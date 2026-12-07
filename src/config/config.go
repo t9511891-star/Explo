@@ -183,6 +183,11 @@ type DiscoveryConfig struct {
 	Discovery       string   `env:"DISCOVERY_SERVICE" env-default:"listenbrainz"`
 	ArtistBlacklist []string `env:"ARTIST_BLACKLIST"`
 	Listenbrainz    Listenbrainz
+	YtMusic         YtMusicConfig
+}
+type YtMusicConfig struct {
+	AuthFile string `env:"YTMUSIC_AUTH_FILE" env-default:"/opt/explo/config/browser.json"`
+	HomeRows int    `env:"YTMUSIC_HOME_ROWS" env-default:"5"`
 }
 type Listenbrainz struct {
 	Discovery              string `env:"LISTENBRAINZ_DISCOVERY" env-default:"playlist"`
@@ -291,7 +296,7 @@ func (cfg *Config) HandleDeprecation() {
 	if cfg.Flags.PersistSet {
 		slog.Warn("--persist has been deprecated since v1.1.3, please use --replace-playlist")
 	}
-	if cfg.DiscoveryCfg.Listenbrainz.UserToken == "" {
+	if cfg.DiscoveryCfg.Discovery == "listenbrainz" && cfg.DiscoveryCfg.Listenbrainz.UserToken == "" {
 		slog.Warn("Provide a ListenBrainz user token via Wizard or env (LISTENBRAINZ_USER_TOKEN)")
 	}
 
@@ -328,14 +333,20 @@ func (cfg *Config) GenPlaylistDetails() {
 
 	cfg.ClientCfg.PlaylistName = getPlaylistName(cfg.Flags.Playlist, cfg.ClientCfg.PlaylistNFormat, cfg.ReplacePlaylist)
 
-	desc := fmt.Sprintf(
-    "Created for %s by Explo, using ListenBrainz recommendations.",
-    cfg.DiscoveryCfg.Listenbrainz.User)
+	source := "ListenBrainz"
+	if cfg.DiscoveryCfg.Discovery == "ytmusic" {
+		source = "YouTube Music"
+	}
+	desc := fmt.Sprintf("Created by Explo using %s recommendations.", source)
+	if cfg.DiscoveryCfg.Discovery == "listenbrainz" && cfg.DiscoveryCfg.Listenbrainz.User != "" {
+		desc = fmt.Sprintf("Created for %s by Explo, using %s recommendations.", cfg.DiscoveryCfg.Listenbrainz.User, source)
+	}
 
 	if strings.HasPrefix(cfg.Flags.Playlist, "custom-") {
-		desc = fmt.Sprintf(
-			"Imported by Explo for %s",
-			cfg.DiscoveryCfg.Listenbrainz.User)
+		desc = "Imported by Explo"
+		if cfg.DiscoveryCfg.Listenbrainz.User != "" {
+			desc = fmt.Sprintf("Imported by Explo for %s", cfg.DiscoveryCfg.Listenbrainz.User)
+		}
 	}
 
 	cfg.ClientCfg.PlaylistDescr = desc

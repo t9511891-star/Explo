@@ -75,6 +75,11 @@ func (c *Youtube) GetConf() (MonitorConfig, error) {
 }
 
 func (c *Youtube) QueryTrack(track *models.Track) error { // Queries youtube for the song
+	if track.YoutubeID != "" {
+		track.ID = track.YoutubeID
+		slog.Debug("using YouTube Music recommendation", "videoID", track.YoutubeID, "track", track.Title)
+		return nil
+	}
 
 	query := fmt.Sprintf("%s - %s", track.Title, track.Artist)
 	if c.Cfg.APIKey == "" { // if no API key set, use Python YT Music module

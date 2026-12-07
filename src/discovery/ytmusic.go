@@ -1,0 +1,101 @@
+package discovery
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os/exec"
+	"strconv"
+	"strings"
+
+	cfg "explo/src/config"
+	"explo/src/models"
+)
+
+type ytmusicRecommendation struct {
+	VideoID    string   `json:"video_id"`
+	Title      string   `json:"title"`
+	Artists    []string `json:"artists"`
+	Album      string   `json:"album"`
+	DurationMS int      `json:"duration_ms"`
+	CoverURL   string   `json:"cover_url"`
+}
+
+type YTMusicDiscovery struct {
+	cfg cfg.YtMusicConfig
+}
+
+func NewYTMusic(config cfg.YtMusicConfig) *YTMusicDiscovery {
+	return &YTMusicDiscovery{cfg: config}
+}
+
+func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
+	rows := c.cfg.HomeRows
+	if rows < 1 {
+		rows = 5
+	}
+
+	cmd := exec.Command("python3", "recommendations_ytmusic.py", c.cfg.AuthFile, strconv.Itoa(rows))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(out))
+		if detail == "" {
+			return nil, fmt.Errorf("YouTube Music recommendations failed: %w", err)
+		}
+		return nil, fmt.Errorf("YouTube Music recommendations failed: %w: %s", err, detail)
+	}
+
+	var recommendations []ytmusicRecommendation
+	if err := json.Unmarshal(out, &recommendations); err != nil {
+		return nil, fmt.Errorf("failed to parse YouTube Music recommendations: %w", err)
+	}
+
+	tracks := tracksFromYTMusic(recommendations)
+	if len(tracks) == 0 {
+		return nil, fmt.Errorf("YouTube Music returned no individual song recommendations; try increasing YTMUSIC_HOME_ROWS")
+	}
+
+	slog.Info("loaded YouTube Music recommendations", "tracks", len(tracks), "rows", rows)
+	return tracks, nil
+}
+
+func tracksFromYTMusic(recommendations []ytmusicRecommendation) []*models.Track {
+	tracks := make([]*models.Track, 0, len(recommendations))
+	seen := make(map[string]struct{}, len(recommendations))
+
+	for _, recommendation := range recommendations {
+		videoID := strings.TrimSpace(recommendation.VideoID)
+		title := strings.TrimSpace(recommendation.Title)
+		if videoID == "" || title == "" {
+			continue
+		}
+		if _, exists := seen[videoID]; exists {
+			continue
+		}
+
+		artists := make([]string, 0, len(recommendation.Artists))
+		for _, artist := range recommendation.Artists {
+			if artist = strings.TrimSpace(artist); artist != "" {
+				artists = append(artists, artist)
+			}
+		}
+		if len(artists) == 0 {
+			continue
+		}
+
+		seen[videoID] = struct{}{}
+		tracks = append(tracks, &models.Track{
+			Title:      title,
+			CleanTitle: title,
+			Artist:     strings.Join(artists, ", "),
+			Artists:    artists,
+			MainArtist: artists[0],
+			Album:      strings.TrimSpace(recommendation.Album),
+			Duration:   recommendation.DurationMS,
+			CoverURL:   recommendation.CoverURL,
+			YoutubeID:  videoID,
+		})
+	}
+
+	return tracks
+}

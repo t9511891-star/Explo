@@ -45,6 +45,7 @@ WORKDIR /opt/explo/
 COPY ./docker/start.sh /start.sh
 COPY --from=builder /app/explo .
 COPY src/downloader/youtube_music/search_ytmusic.py .
+COPY src/discovery/recommendations_ytmusic.py .
 
 
 RUN chmod +x /start.sh ./explo

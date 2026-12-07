@@ -7,6 +7,7 @@ type Track struct {
 	AlbumID                   string  // Used by Lidarr
 	AlbumArtist               string
 	ID                        string
+	YoutubeID                 string // YouTube Music video ID supplied by discovery
 	Artist                    string // All artists as returned by LB
 	Artists                   []string
 	MainArtist                string

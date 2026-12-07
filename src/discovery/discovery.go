@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"fmt"
 	cfg "explo/src/config"
 	"explo/src/models"
 	"explo/src/util"
@@ -21,6 +22,8 @@ func NewDiscoverer(cfg cfg.DiscoveryConfig, httpClient *util.HttpClient) *Discov
 	switch cfg.Discovery {
 	case "listenbrainz":
 		c.Discovery = NewListenBrainz(cfg, httpClient)
+	case "ytmusic":
+		c.Discovery = NewYTMusic(cfg.YtMusic)
 	default:
 		return nil
 	}
@@ -28,6 +31,10 @@ func NewDiscoverer(cfg cfg.DiscoveryConfig, httpClient *util.HttpClient) *Discov
 }
 
 func (c *DiscoverClient) Discover() ([]*models.Track, error) {
+	if c.Discovery == nil {
+		return nil, fmt.Errorf("unsupported discovery service %q (supported: listenbrainz, ytmusic)", c.cfg.Discovery)
+	}
+
 	tracks, err := c.Discovery.QueryTracks()
 	if err != nil {
 		return nil, err
