@@ -33,7 +33,7 @@ func NewYTMusic(config cfg.YtMusicConfig) *YTMusicDiscovery {
 func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
 	authType := strings.ToLower(strings.TrimSpace(c.cfg.AuthType))
 	if authType == "" {
-		authType = "oauth"
+		authType = "browser"
 	}
 	if authType != "browser" {
 		return nil, fmt.Errorf("unsupported YouTube Music authentication type %q (supported: browser)", authType)
@@ -56,7 +56,7 @@ func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
 	cmd := exec.Command("python3", "recommendations_ytmusic.py", c.cfg.AuthFile, strconv.Itoa(rows))
 	cmd.Env = append(os.Environ(),
 		"YTMUSIC_AUTH_TYPE="+authType,
- 		"YTMUSIC_DUTCH_FILTER="+dutchFilter,
+		"YTMUSIC_DUTCH_FILTER="+dutchFilter,
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
