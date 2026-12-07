@@ -51,6 +51,7 @@ func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("GET /api/ui/config/raw", s.auth(s.settings.HandleGetConfigRaw))
 	s.mux.Handle("POST /api/ui/config/reset", s.auth(s.settings.HandleResetConfig))
 	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.settings.HandleSaveSchedule))
+	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.settings.HandleSaveDiscoveryService))
 	s.mux.Handle("POST /api/ui/config/path-template", s.auth(s.settings.HandleSavePathTemplate))
 	s.mux.Handle("POST /api/ui/config/enrich-metadata", s.auth(s.settings.HandleSaveEnrichMetadata))
 	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.settings.HandleSaveReplacePlaylist))
