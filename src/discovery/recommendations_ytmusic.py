@@ -101,16 +101,17 @@ def is_dutch_language_lyrics(lyrics):
 
 def is_dutch_artist_description(description):
     """Recognize explicit Dutch/NL origin wording; unknown bios are not filtered."""
-    text = normalized_text(description)
-    markers = (
-        "dutch",
-        "the netherlands",
-        "netherlands",
-        "nederland",
-        "nederlands",
-        "nederlandse",
+    text = unicodedata.normalize("NFKD", str(description or "")).casefold()
+    patterns = (
+        r"\\bdutch (?:singer|songwriter|musician|rapper|dj|producer|band|artist|composer)\\b",
+        r"\\bfrom (?:the )?netherlands\\b",
+        r"\\bbased in (?:the )?netherlands\\b",
+        r"\\bborn in (?:the )?netherlands\\b",
+        r"\\bnetherlands[- ]born\\b",
+        r"\\bnederlandse? (?:zanger|zangeres|artiest|rapper|dj|producer|muzikant|band)\\b",
+        r"\\buit nederland afkomstig\\b",
     )
-    return any(normalized_text(marker) in text for marker in markers)
+    return any(re.search(pattern, text) for pattern in patterns)
 
 
 def artist_is_dutch(music, artist, cache):
