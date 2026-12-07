@@ -860,7 +860,7 @@ function DiscoveryProviderSection() {
     setStatus('Saving…')
     try {
       await saveDiscoveryService(next)
-      setStatus('Saved. Restart Explo for this change to take effect.')
+      setStatus('Saved. The next playlist run will use this provider; no restart is needed.')
     } catch {
       setService(previous)
       setStatus('Could not save this setting.')
