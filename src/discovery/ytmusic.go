@@ -31,7 +31,14 @@ func NewYTMusic(config cfg.YtMusicConfig) *YTMusicDiscovery {
 }
 
 func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
-	if strings.TrimSpace(c.cfg.ClientID) == "" || strings.TrimSpace(c.cfg.ClientSecret) == "" {
+	authType := strings.ToLower(strings.TrimSpace(c.cfg.AuthType))
+	if authType == "" {
+		authType = "oauth"
+	}
+	if authType != "browser" && authType != "oauth" {
+		return nil, fmt.Errorf("unsupported YouTube Music authentication type %q (supported: browser, oauth)", authType)
+	}
+	if authType == "oauth" && (strings.TrimSpace(c.cfg.ClientID) == "" || strings.TrimSpace(c.cfg.ClientSecret) == "") {
 		return nil, fmt.Errorf("YouTube Music OAuth is not configured: set YTMUSIC_CLIENT_ID and YTMUSIC_CLIENT_SECRET")
 	}
 
@@ -42,6 +49,7 @@ func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
 
 	cmd := exec.Command("python3", "recommendations_ytmusic.py", c.cfg.AuthFile, strconv.Itoa(rows))
 	cmd.Env = append(os.Environ(),
+		"YTMUSIC_AUTH_TYPE="+authType,
 		"YTMUSIC_CLIENT_ID="+c.cfg.ClientID,
 		"YTMUSIC_CLIENT_SECRET="+c.cfg.ClientSecret,
 	)
@@ -64,7 +72,7 @@ func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
 		return nil, fmt.Errorf("YouTube Music returned no individual song recommendations; try increasing YTMUSIC_HOME_ROWS")
 	}
 
-	slog.Info("loaded YouTube Music recommendations", "tracks", len(tracks), "rows", rows)
+	slog.Info("loaded YouTube Music recommendations", "tracks", len(tracks), "rows", rows, "auth_type", authType)
 	return tracks, nil
 }
 
