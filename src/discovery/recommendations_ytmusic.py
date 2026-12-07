@@ -7,7 +7,7 @@ import re
 import sys
 import unicodedata
 
-from ytmusicapi import OAuthCredentials, YTMusic
+from ytmusicapi import YTMusic
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 
 DetectorFactory.seed = 0
@@ -216,28 +216,12 @@ def duration_milliseconds(item):
 
 
 def create_client(auth_file):
-    auth_type = os.environ.get("YTMUSIC_AUTH_TYPE", "oauth").strip().lower()
-
-    if auth_type == "browser":
-        return YTMusic(auth_file)
-
-    if auth_type == "oauth":
-        client_id = os.environ.get("YTMUSIC_CLIENT_ID", "").strip()
-        client_secret = os.environ.get("YTMUSIC_CLIENT_SECRET", "").strip()
-        if not client_id or not client_secret:
-            raise RuntimeError(
-                "YouTube Music OAuth credentials are missing. Set "
-                "YTMUSIC_CLIENT_ID and YTMUSIC_CLIENT_SECRET."
-            )
-        credentials = OAuthCredentials(
-            client_id=client_id,
-            client_secret=client_secret,
+    auth_type = os.environ.get("YTMUSIC_AUTH_TYPE", "browser").strip().lower()
+    if auth_type != "browser":
+        raise ValueError(
+            f"Unsupported YTMUSIC_AUTH_TYPE {auth_type!r}; use 'browser'."
         )
-        return YTMusic(auth_file, oauth_credentials=credentials)
-
-    raise ValueError(
-        f"Unsupported YTMUSIC_AUTH_TYPE {auth_type!r}; use 'browser' or 'oauth'."
-    )
+    return YTMusic(auth_file)
 
 
 def main():
