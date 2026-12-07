@@ -227,9 +227,14 @@ func main() {
 	if cfg.Flags.CleanDownloads && cfg.DownloadCfg.UseSubDir {
 		downloader.DeleteSongs()
 	}
-	if cfg.Flags.DownloadMode != "force" {
-		if err := client.CheckTracks(tracks); err != nil { // Check if tracks exist on system before downloading
-			slog.Warn(err.Error(), "notify", true)
+	// Always check the connected library before downloading, including force mode.
+	// Force may bypass other download preferences, but must never cause known library
+	// tracks to be downloaded again. If the library check fails, stop rather than risk
+	// creating duplicate files.
+	if cfg.Flags.DownloadMode != "skip" {
+		if err := client.CheckTracks(tracks); err != nil {
+			slog.Error("could not verify existing library tracks; refusing to download to avoid duplicates", "err", err, "notify", true)
+			os.Exit(1)
 		}
 	}
 
