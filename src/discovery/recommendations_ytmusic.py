@@ -23,11 +23,14 @@ CHRISTMAS_TERMS = (
     "natale",
     "natal",
     "jingle",
-    "santa",
     "mistletoe",
     "rudolph",
     "reindeer",
     "sleigh",
+    "santa baby",
+    "santa claus",
+    "santa tell me",
+    "here comes santa",
     "frosty the snowman",
     "snowman",
     "deck the halls",
@@ -35,10 +38,8 @@ CHRISTMAS_TERMS = (
     "winter wonderland",
     "white christmas",
     "let it snow",
-    "holiday",
-    "holidays",
     "yuletide",
-    " рождеств",
+    "рождеств",
     "クリスマス",
     "圣诞",
     "聖誕",
@@ -49,7 +50,7 @@ def normalized_text(value):
     """Normalize accents and punctuation for reliable seasonal matching."""
     value = unicodedata.normalize("NFKD", str(value or "").casefold())
     value = "".join(char for char in value if not unicodedata.combining(char))
-    value = re.sub(r"[^\\w]+", " ", value, flags=re.UNICODE)
+    value = re.sub(r"[^\w]+", " ", value, flags=re.UNICODE)
     return f" {value.strip()} "
 
 
