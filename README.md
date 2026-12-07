@@ -9,13 +9,13 @@
 
 **Explo** bridges the gap between music discovery and self-hosted music systems. Its main function is to act as a self-hosted alternative to Spotify’s *Discover Weekly*, automating music discovery based on your listening history.
 
-Explo uses the [ListenBrainz](https://listenbrainz.org/) recommendation engine to retrieve personalized tracks and automatically imports them into your music library.
+Explo uses [ListenBrainz](https://listenbrainz.org/) by default, with optional authenticated YouTube Music home recommendations, to retrieve personalized tracks and automatically import them into your music library.
 
 ---
 
 ## Features
 
-- Automatic music discovery powered by ListenBrainz
+- Automatic music discovery powered by ListenBrainz (default) or optional YouTube Music
 - Web UI for setup, scheduling, and playlist import management
 - Fetch personalized playlists from ListenBrainz:
   - Weekly Exploration
