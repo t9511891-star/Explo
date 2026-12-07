@@ -186,6 +186,7 @@ type DiscoveryConfig struct {
 	YtMusic         YtMusicConfig
 }
 type YtMusicConfig struct {
+	AuthType     string `env:"YTMUSIC_AUTH_TYPE" env-default:"oauth"`
 	AuthFile     string `env:"YTMUSIC_AUTH_FILE" env-default:"/opt/explo/config/oauth.json"`
 	ClientID     string `env:"YTMUSIC_CLIENT_ID"`
 	ClientSecret string `env:"YTMUSIC_CLIENT_SECRET"`
