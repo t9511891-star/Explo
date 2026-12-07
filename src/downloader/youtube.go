@@ -295,6 +295,8 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 		} else {
 			slog.Warn("album artwork unavailable; saving track without embedded cover", "track", track.Title, "cover_url", track.CoverURL)
 		}
+	} else if c.Cfg.EmbedCoverArt {
+		slog.Warn("no album artwork URL available; saving track without embedded cover", "track", track.Title)
 	}
 
 	if err := util.WriteMetadata(streams, c.Cfg.FfmpegPath, outputPath, opts); err != nil {
