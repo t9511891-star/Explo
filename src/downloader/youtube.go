@@ -258,7 +258,7 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 
 	// Reserve the destination atomically. This prevents a second Explo instance,
 	// or a stale library index, from overwriting an existing audio file.
-	reservation, err := os.OpenFile(outputPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	cleanupReservation, err := reserveOutputFile(outputPath)
 	if err != nil {
 		if os.IsExist(err) {
 			slog.Warn("skipping download because destination already exists", "path", outputPath)
@@ -267,17 +267,8 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 		}
 		return false
 	}
-	if err := reservation.Close(); err != nil {
-		_ = os.Remove(outputPath)
-		slog.Error("failed to close output reservation", "path", outputPath, "err", err)
-		return false
-	}
 	outputSaved := false
-	defer func() {
-		if !outputSaved {
-			_ = os.Remove(outputPath)
-		}
-	}()
+	defer func() { cleanupReservation(outputSaved) }()
 
 	var opts ffmpeg.KwArgs
 	var streams []*ffmpeg.Stream
@@ -327,6 +318,25 @@ func (c *Youtube) gatherVideo(cfg cfg.Youtube, videos Videos, track models.Track
 	}
 
 	return ""
+}
+
+// reserveOutputFile creates the destination with O_EXCL so concurrent runs cannot
+// overwrite a file. The returned cleanup removes the reservation only if writing
+// the new track fails.
+func reserveOutputFile(path string) (func(bool), error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return nil, err
+	}
+	return func(keep bool) {
+		if !keep {
+			_ = os.Remove(path)
+		}
+	}, nil
 }
 
 func fetchAndSaveVideo(ctx context.Context, cfg Youtube, track *models.Track) bool {
