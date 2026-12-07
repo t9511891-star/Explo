@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  fetchConfig, fetchConfigRaw, saveConfig, resetConfig,
+  fetchConfig, fetchConfigRaw, saveConfig, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
   fetchCustomPlaylists, deleteCustomPlaylist, savePathTemplate, saveEnrichMetadata,
   saveReplacePlaylist, saveCleanDownloads, saveSuffixRemoval,
@@ -842,7 +842,58 @@ function DownloadPathSection() {
   )
 }
 
+function DiscoveryProviderSection() {
+  const [service, setService] = useState('listenbrainz')
+  const [loaded, setLoaded] = useState(false)
+  const [status, setStatus] = useState('')
+
+  useEffect(() => {
+    fetchConfig().then(({ values }) => {
+      setService(values.DISCOVERY_SERVICE || 'listenbrainz')
+      setLoaded(true)
+    }).catch(() => setLoaded(true))
+  }, [])
+
+  const handleChange = async (next) => {
+    const previous = service
+    setService(next)
+    setStatus('Saving…')
+    try {
+      await saveDiscoveryService(next)
+      setStatus('Saved. Restart Explo for this change to take effect.')
+    } catch {
+      setService(previous)
+      setStatus('Could not save this setting.')
+    }
+  }
+
+  if (!loaded) return null
+  return (
+    <div className="mt-6">
+      <SectionLabel>Music discovery</SectionLabel>
+      <div className="mt-3 flex flex-col gap-2">
+        <label className="text-[13px] text-white" htmlFor="discovery-provider">Recommendation source</label>
+        <select
+          id="discovery-provider"
+          className={selectCls}
+          value={service}
+          onChange={e => handleChange(e.target.value)}
+        >
+          <option value="listenbrainz">ListenBrainz (recommended default)</option>
+          <option value="ytmusic">YouTube Music</option>
+        </select>
+        <p className="text-[11px] text-muted">
+          Choose where Explo gets music recommendations. This does not change your download services.
+          {service === 'ytmusic' ? ' YouTube Music requires a valid browser authentication file in Explo’s config folder.' : ''}
+        </p>
+        {status && <p className="text-[11px] text-muted" role="status">{status}</p>}
+      </div>
+    </div>
+  )
+}
+
 // ── Config Tab ────────────────────────────────────────────────────────────────
+//
 // Raw .env file viewer/editor, plus wizard re-run and full reset actions.
 // Fetches its own raw config text from the API.
 
@@ -882,6 +933,7 @@ function ConfigSection({ onWizard }) {
 
   return (
     <div>
+      <DiscoveryProviderSection />
       <div className="mt-6">
         <div className="flex items-center justify-between mb-3.5">
           <SectionLabel className="">Config file</SectionLabel>
