@@ -3,9 +3,60 @@
 
 import json
 import os
+import re
 import sys
+import unicodedata
 
 from ytmusicapi import OAuthCredentials, YTMusic
+
+
+# Match seasonal wording in track and album titles, across several languages.
+# Deliberately do not inspect artist names: an artist may have ordinary music
+# alongside Christmas releases.
+CHRISTMAS_TERMS = (
+    "christmas",
+    "xmas",
+    "kerst",
+    "noel",
+    "navidad",
+    "weihnacht",
+    "natale",
+    "natal",
+    "jingle",
+    "santa",
+    "mistletoe",
+    "rudolph",
+    "reindeer",
+    "sleigh",
+    "frosty the snowman",
+    "snowman",
+    "deck the halls",
+    "silent night",
+    "winter wonderland",
+    "white christmas",
+    "let it snow",
+    "holiday",
+    "holidays",
+    "yuletide",
+    " рождеств",
+    "クリスマス",
+    "圣诞",
+    "聖誕",
+)
+
+
+def normalized_text(value):
+    """Normalize accents and punctuation for reliable seasonal matching."""
+    value = unicodedata.normalize("NFKD", str(value or "").casefold())
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    value = re.sub(r"[^\\w]+", " ", value, flags=re.UNICODE)
+    return f" {value.strip()} "
+
+
+def is_christmas_related(title, album):
+    """Return True when the track or its album is clearly Christmas-related."""
+    text = normalized_text(f"{title or ''} {album or ''}")
+    return any(normalized_text(term).strip() in text for term in CHRISTMAS_TERMS)
 
 
 def best_thumbnail(item):
@@ -106,6 +157,11 @@ def main():
             if "PODCAST" in video_type:
                 continue
 
+            album = item.get("album") or {}
+            album_title = album.get("name", "")
+            if is_christmas_related(title, album_title):
+                continue
+
             artists = item.get("artists") or []
             artist_names = [
                 artist.get("name", "").strip()
@@ -115,13 +171,12 @@ def main():
             if not artist_names:
                 continue
 
-            album = item.get("album") or {}
             recommendations.append(
                 {
                     "video_id": video_id,
                     "title": title,
                     "artists": artist_names,
-                    "album": album.get("name", ""),
+                    "album": album_title,
                     "duration_ms": duration_milliseconds(item),
                     "cover_url": best_thumbnail(item),
                 }
