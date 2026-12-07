@@ -25,7 +25,7 @@ func NewDiscoverer(cfg cfg.DiscoveryConfig, httpClient *util.HttpClient) *Discov
 	case "ytmusic":
 		c.Discovery = NewYTMusic(cfg.YtMusic)
 	default:
-		return nil
+		// Leave the provider unset so Discover can return a useful configuration error.
 	}
 	return c
 }
