@@ -193,6 +193,15 @@ export async function refreshCustomPlaylist(id) {
   return res.json()
 }
 
+export async function saveDiscoveryService(service) {
+  const res = await apiFetch('/api/ui/config/discovery-service', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ service }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+}
+
 export async function savePathTemplate(template) {
   const res = await apiFetch('/api/ui/config/path-template', {
     method: 'POST',
