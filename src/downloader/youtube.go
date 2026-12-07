@@ -252,9 +252,32 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
-			slog.Error("failed to create output directory", "err", err)
-			return false
+		slog.Error("failed to create output directory", "err", err)
+		return false
 	}
+
+	// Reserve the destination atomically. This prevents a second Explo instance,
+	// or a stale library index, from overwriting an existing audio file.
+	reservation, err := os.OpenFile(outputPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		if os.IsExist(err) {
+			slog.Warn("skipping download because destination already exists", "path", outputPath)
+		} else {
+			slog.Error("failed to reserve output path", "path", outputPath, "err", err)
+		}
+		return false
+	}
+	if err := reservation.Close(); err != nil {
+		_ = os.Remove(outputPath)
+		slog.Error("failed to close output reservation", "path", outputPath, "err", err)
+		return false
+	}
+	outputSaved := false
+	defer func() {
+		if !outputSaved {
+			_ = os.Remove(outputPath)
+		}
+	}()
 
 	var opts ffmpeg.KwArgs
 	var streams []*ffmpeg.Stream
@@ -284,6 +307,7 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 		return false
 	}
 
+	outputSaved = true
 	return true
 }
 
