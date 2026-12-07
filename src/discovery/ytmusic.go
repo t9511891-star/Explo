@@ -38,6 +38,15 @@ func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
 	if authType != "browser" && authType != "oauth" {
 		return nil, fmt.Errorf("unsupported YouTube Music authentication type %q (supported: browser, oauth)", authType)
 	}
+	dutchFilter := strings.ToLower(strings.TrimSpace(c.cfg.DutchFilter))
+	if dutchFilter == "" {
+		dutchFilter = "off"
+	}
+	switch dutchFilter {
+	case "off", "language", "artists", "both":
+	default:
+		return nil, fmt.Errorf("unsupported YTMUSIC_DUTCH_FILTER %q (supported: off, language, artists, both)", dutchFilter)
+	}
 	if authType == "oauth" && (strings.TrimSpace(c.cfg.ClientID) == "" || strings.TrimSpace(c.cfg.ClientSecret) == "") {
 		return nil, fmt.Errorf("YouTube Music OAuth is not configured: set YTMUSIC_CLIENT_ID and YTMUSIC_CLIENT_SECRET")
 	}
@@ -52,6 +61,7 @@ func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
 		"YTMUSIC_AUTH_TYPE="+authType,
 		"YTMUSIC_CLIENT_ID="+c.cfg.ClientID,
 		"YTMUSIC_CLIENT_SECRET="+c.cfg.ClientSecret,
+		"YTMUSIC_DUTCH_FILTER="+dutchFilter,
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
