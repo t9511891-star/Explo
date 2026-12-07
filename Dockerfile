@@ -20,6 +20,7 @@ COPY --from=ui-builder /app/src/web/dist ./src/web/dist
 # Build the Go binary based on the target architecture
 ARG TARGETARCH
 ARG VERSION=dev
+RUN go test ./...
 RUN GOOS=linux GOARCH=$TARGETARCH go build -ldflags "-X explo/src/config.Version=${VERSION}" -o explo ./src/main/
 
 FROM python:3.12-alpine
@@ -46,7 +47,10 @@ COPY ./docker/start.sh /start.sh
 COPY --from=builder /app/explo .
 COPY src/downloader/youtube_music/search_ytmusic.py .
 COPY src/discovery/recommendations_ytmusic.py .
+COPY src/discovery/test_recommendations_ytmusic.py .
 
+# Run the recommendation-filter tests as part of the image build.
+RUN python3 -m unittest test_recommendations_ytmusic && rm test_recommendations_ytmusic.py
 
 RUN chmod +x /start.sh ./explo
 
