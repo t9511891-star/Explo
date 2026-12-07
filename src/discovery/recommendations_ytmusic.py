@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from ytmusicapi import YTMusic
+from ytmusicapi import OAuthCredentials, YTMusic
 
 
 def best_thumbnail(item):
@@ -21,7 +21,7 @@ def best_thumbnail(item):
 
 def main():
     if len(sys.argv) < 2:
-        raise SystemExit("Usage: recommendations_ytmusic.py <auth-file> [home-rows]")
+        raise SystemExit("Usage: recommendations_ytmusic.py <oauth-file> [home-rows]")
 
     auth_file = os.path.abspath(sys.argv[1])
     rows = int(sys.argv[2]) if len(sys.argv) > 2 else 5
@@ -30,12 +30,21 @@ def main():
 
     if not os.path.isfile(auth_file):
         raise FileNotFoundError(
-            "YouTube Music authentication file not found: "
-            f"{auth_file}. Generate it with 'ytmusicapi browser' and set "
+            "YouTube Music OAuth token file not found: "
+            f"{auth_file}. Generate it with 'ytmusicapi oauth' and set "
             "YTMUSIC_AUTH_FILE to its container path."
         )
 
-    music = YTMusic(auth_file)
+    client_id = os.environ.get("YTMUSIC_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("YTMUSIC_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise RuntimeError(
+            "YouTube Music OAuth credentials are missing. Set "
+            "YTMUSIC_CLIENT_ID and YTMUSIC_CLIENT_SECRET in the Explo environment."
+        )
+
+    credentials = OAuthCredentials(client_id=client_id, client_secret=client_secret)
+    music = YTMusic(auth_file, oauth_credentials=credentials)
     home = music.get_home(limit=rows)
 
     recommendations = []
@@ -48,7 +57,7 @@ def main():
             artists = item.get("artists") or []
 
             # Home rows mix songs, albums, artists, playlists and videos.
-            # A song entry has a video ID, artist credits and album metadata.
+            # A song entry has a video ID, artist credits and duration metadata.
             duration_seconds = item.get("duration_seconds")
             if not video_id or not title or duration_seconds is None:
                 continue
