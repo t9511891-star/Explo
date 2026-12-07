@@ -45,6 +45,19 @@ CHRISTMAS_TERMS = (
     "聖誕",
 )
 
+# These are stems or scripts that normally do not use spaces between words.
+# Keep substring matching for them; use whole-word/phrase matching otherwise.
+CHRISTMAS_SUBSTRING_TERMS = {
+    "christmas",
+    "xmas",
+    "kerst",
+    "weihnacht",
+    "рождеств",
+    "クリスマス",
+    "圣诞",
+    "聖誕",
+}
+
 
 def normalized_text(value):
     """Normalize accents and punctuation for reliable seasonal matching."""
@@ -57,7 +70,14 @@ def normalized_text(value):
 def is_christmas_related(title, album):
     """Return True when the track or its album is clearly Christmas-related."""
     text = normalized_text(f"{title or ''} {album or ''}")
-    return any(normalized_text(term).strip() in text for term in CHRISTMAS_TERMS)
+    for term in CHRISTMAS_TERMS:
+        normalized_term = normalized_text(term).strip()
+        if term in CHRISTMAS_SUBSTRING_TERMS:
+            if normalized_term in text:
+                return True
+        elif normalized_text(term) in text:
+            return True
+    return False
 
 
 def best_thumbnail(item):
