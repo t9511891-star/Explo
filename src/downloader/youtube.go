@@ -273,23 +273,27 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 	var opts ffmpeg.KwArgs
 	var streams []*ffmpeg.Stream
 	streams = append(streams, ffmpeg.Input(input))
+	opts = ffmpeg.KwArgs{
+		"map":      "0:a",
+		"metadata": metadata,
+		"loglevel": "error",
+	}
+
 	if c.Cfg.EmbedCoverArt && track.CoverURL != "" {
 		if track.CoverPath == "" {
 			_, track.CoverPath = util.DownloadCover(track.CoverURL, c.Cfg.CoversDir)
 		}
-		streams = append(streams, ffmpeg.Input(track.CoverPath))
-		opts = ffmpeg.KwArgs{
-			"c:v":            "mjpeg",
-			"disposition:v:0": "attached_pic",
-			"metadata:s:v":   []string{"title=Album cover", "comment=Cover (front)"},
-			"metadata":       metadata,
-			"loglevel":       "error",
-		}
-	} else {
-		opts = ffmpeg.KwArgs{
-			"map": "0:a",
-			"metadata": metadata,
-			"loglevel": "error",
+		if info, err := os.Stat(track.CoverPath); err == nil && info.Size() > 0 {
+			streams = append(streams, ffmpeg.Input(track.CoverPath))
+			opts = ffmpeg.KwArgs{
+				"c:v":             "mjpeg",
+				"disposition:v:0": "attached_pic",
+				"metadata:s:v":    []string{"title=Album cover", "comment=Cover (front)"},
+				"metadata":        metadata,
+				"loglevel":        "error",
+			}
+		} else {
+			slog.Warn("album artwork unavailable; saving track without embedded cover", "track", track.Title, "cover_url", track.CoverURL)
 		}
 	}
 
