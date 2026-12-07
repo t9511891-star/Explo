@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -30,12 +31,20 @@ func NewYTMusic(config cfg.YtMusicConfig) *YTMusicDiscovery {
 }
 
 func (c *YTMusicDiscovery) QueryTracks() ([]*models.Track, error) {
+	if strings.TrimSpace(c.cfg.ClientID) == "" || strings.TrimSpace(c.cfg.ClientSecret) == "" {
+		return nil, fmt.Errorf("YouTube Music OAuth is not configured: set YTMUSIC_CLIENT_ID and YTMUSIC_CLIENT_SECRET")
+	}
+
 	rows := c.cfg.HomeRows
 	if rows < 1 {
 		rows = 5
 	}
 
 	cmd := exec.Command("python3", "recommendations_ytmusic.py", c.cfg.AuthFile, strconv.Itoa(rows))
+	cmd.Env = append(os.Environ(),
+		"YTMUSIC_CLIENT_ID="+c.cfg.ClientID,
+		"YTMUSIC_CLIENT_SECRET="+c.cfg.ClientSecret,
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		detail := strings.TrimSpace(string(out))
