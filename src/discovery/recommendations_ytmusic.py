@@ -92,8 +92,6 @@ def main():
 
     recommendations = []
     seen = set()
-    skipped_podcasts = 0
-    skipped_uncredited = 0
 
     for section in home:
         for item in section.get("contents", []):
@@ -106,7 +104,6 @@ def main():
             # other video content. Explicit podcast entries are never tracks.
             video_type = (item.get("videoType") or "").upper()
             if "PODCAST" in video_type:
-                skipped_podcasts += 1
                 continue
 
             artists = item.get("artists") or []
@@ -116,7 +113,6 @@ def main():
                 if isinstance(artist, dict) and artist.get("name", "").strip()
             ]
             if not artist_names:
-                skipped_uncredited += 1
                 continue
 
             album = item.get("album") or {}
@@ -132,12 +128,6 @@ def main():
             )
             seen.add(video_id)
 
-    print(
-        f"Filtered YouTube Music home: {len(recommendations)} tracks, "
-        f"{skipped_podcasts} podcast episodes and "
-        f"{skipped_uncredited} uncredited entries skipped",
-        file=sys.stderr,
-    )
     print(json.dumps(recommendations, ensure_ascii=False))
 
 
