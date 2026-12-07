@@ -103,13 +103,13 @@ def is_dutch_artist_description(description):
     """Recognize explicit Dutch/NL origin wording; unknown bios are not filtered."""
     text = unicodedata.normalize("NFKD", str(description or "")).casefold()
     patterns = (
-        r"\\bdutch (?:singer|songwriter|musician|rapper|dj|producer|band|artist|composer)\\b",
-        r"\\bfrom (?:the )?netherlands\\b",
-        r"\\bbased in (?:the )?netherlands\\b",
-        r"\\bborn in (?:the )?netherlands\\b",
-        r"\\bnetherlands[- ]born\\b",
-        r"\\bnederlandse? (?:zanger|zangeres|artiest|rapper|dj|producer|muzikant|band)\\b",
-        r"\\buit nederland afkomstig\\b",
+        r"\bdutch (?:singer|songwriter|musician|rapper|dj|producer|band|artist|composer)\b",
+        r"\bfrom (?:the )?netherlands\b",
+        r"\bbased in (?:the )?netherlands\b",
+        r"\bborn in (?:the )?netherlands\b",
+        r"\bnetherlands[- ]born\b",
+        r"\bnederlandse? (?:zanger|zangeres|artiest|rapper|dj|producer|muzikant|band)\b",
+        r"\buit nederland afkomstig\b",
     )
     return any(re.search(pattern, text) for pattern in patterns)
 
