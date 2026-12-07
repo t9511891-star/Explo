@@ -8,6 +8,9 @@ import sys
 import unicodedata
 
 from ytmusicapi import OAuthCredentials, YTMusic
+from langdetect import DetectorFactory, LangDetectException, detect_langs
+
+DetectorFactory.seed = 0
 
 
 # Match seasonal wording in track and album titles, across several languages.
@@ -77,6 +80,99 @@ def is_christmas_related(title, album):
                 return True
         elif normalized_text(term) in text:
             return True
+    return False
+
+
+def is_dutch_language_lyrics(lyrics):
+    """Only classify substantial lyrics with a high-confidence Dutch result."""
+    if not isinstance(lyrics, str):
+        return False
+    letters = [char for char in lyrics if char.isalpha()]
+    if len(letters) < 250:
+        return False
+    try:
+        return any(
+            result.lang == "nl" and result.prob >= 0.95
+            for result in detect_langs(lyrics)
+        )
+    except LangDetectException:
+        return False
+
+
+def is_dutch_artist_description(description):
+    """Recognize explicit Dutch/NL origin wording; unknown bios are not filtered."""
+    text = normalized_text(description)
+    markers = (
+        "dutch",
+        "the netherlands",
+        "netherlands",
+        "nederland",
+        "nederlands",
+        "nederlandse",
+    )
+    return any(normalized_text(marker) in text for marker in markers)
+
+
+def artist_is_dutch(music, artist, cache):
+    artist_id = artist.get("id") if isinstance(artist, dict) else None
+    if not artist_id:
+        return False
+    if artist_id not in cache:
+        try:
+            details = music.get_artist(artist_id)
+            cache[artist_id] = is_dutch_artist_description(
+                details.get("description", "") if isinstance(details, dict) else ""
+            )
+        except Exception as error:
+            print(
+                f"Could not check country information for artist {artist.get('name', 'unknown')}: {error}",
+                file=sys.stderr,
+            )
+            cache[artist_id] = False
+    return cache[artist_id]
+
+
+def track_has_dutch_lyrics(music, video_id):
+    """Use YouTube Music lyrics when available; missing lyrics mean unknown, not Dutch."""
+    try:
+        watch = music.get_watch_playlist(videoId=video_id)
+        lyrics_info = watch.get("lyrics") if isinstance(watch, dict) else None
+        if isinstance(lyrics_info, dict):
+            lyrics_browse_id = lyrics_info.get("browseId")
+        elif isinstance(lyrics_info, str):
+            lyrics_browse_id = lyrics_info
+        else:
+            lyrics_browse_id = None
+        if not lyrics_browse_id:
+            return False
+
+        result = music.get_lyrics(lyrics_browse_id)
+        if isinstance(result, dict):
+            lyrics = result.get("lyrics", "")
+        else:
+            lyrics = getattr(result, "lyrics", "")
+        if isinstance(lyrics, list):
+            lyrics = "\n".join(
+                getattr(line, "text", str(line)) for line in lyrics
+            )
+        return is_dutch_language_lyrics(lyrics)
+    except Exception as error:
+        print(
+            f"Could not check lyric language for video {video_id}: {error}",
+            file=sys.stderr,
+        )
+        return False
+
+
+def is_dutch_filtered(music, item, mode, artist_cache):
+    if mode in ("language", "both") and track_has_dutch_lyrics(
+        music, item.get("videoId", "")
+    ):
+        return True
+    if mode in ("artists", "both"):
+        for artist in item.get("artists") or []:
+            if artist_is_dutch(music, artist, artist_cache):
+                return True
     return False
 
 
@@ -164,6 +260,12 @@ def main():
 
     recommendations = []
     seen = set()
+    dutch_filter = os.environ.get("YTMUSIC_DUTCH_FILTER", "off").strip().lower()
+    if dutch_filter not in ("off", "language", "artists", "both"):
+        raise ValueError(
+            "Unsupported YTMUSIC_DUTCH_FILTER; use off, language, artists, or both."
+        )
+    artist_cache = {}
 
     for section in home:
         for item in section.get("contents", []):
@@ -181,6 +283,10 @@ def main():
             album = item.get("album") or {}
             album_title = album.get("name", "")
             if is_christmas_related(title, album_title):
+                continue
+            if dutch_filter != "off" and is_dutch_filtered(
+                music, item, dutch_filter, artist_cache
+            ):
                 continue
 
             artists = item.get("artists") or []
