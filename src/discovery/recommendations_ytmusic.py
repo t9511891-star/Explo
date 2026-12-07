@@ -49,7 +49,8 @@ def main():
 
             # Home rows mix songs, albums, artists, playlists and videos.
             # A song entry has a video ID, artist credits and album metadata.
-            if not video_id or not title or not isinstance(album, dict):
+            duration_seconds = item.get("duration_seconds")
+            if not video_id or not title or duration_seconds is None:
                 continue
             if video_id in seen:
                 continue
@@ -62,11 +63,10 @@ def main():
             if not artist_names:
                 continue
 
-            duration_seconds = item.get("duration_seconds") or 0
             try:
                 duration_ms = int(float(duration_seconds) * 1000)
             except (TypeError, ValueError):
-                duration_ms = 0
+                continue
 
             recommendations.append(
                 {

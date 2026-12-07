@@ -33,7 +33,7 @@ RUN apk add --no-cache \
     su-exec
 
 # Install ytmusicapi in the container
-RUN pip install --no-cache-dir ytmusicapi yt-dlp
+RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp
 
 # Create user to set PUID/PGID values
 RUN useradd -ms /bin/sh explo
