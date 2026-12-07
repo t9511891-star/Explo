@@ -185,7 +185,7 @@ var PlaylistDefs = map[string]playlistDef{
 
 // allConfigKeys is the complete set of env keys the web UI reads and writes.
 var AllConfigKeys = []string{
-	"LISTENBRAINZ_USER", "LISTENBRAINZ_DISCOVERY",
+	"LISTENBRAINZ_USER", "LISTENBRAINZ_DISCOVERY", "DISCOVERY_SERVICE",
 	"WEEKLY_EXPLORATION_SCHEDULE", "WEEKLY_EXPLORATION_FLAGS",
 	"WEEKLY_JAMS_SCHEDULE", "WEEKLY_JAMS_FLAGS",
 	"DAILY_JAMS_SCHEDULE", "DAILY_JAMS_FLAGS",
