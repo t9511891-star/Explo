@@ -169,6 +169,30 @@ func (s *Settings) HandleSaveSchedule(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// HandleSaveDiscoveryService saves the selected discovery provider.
+func (s *Settings) HandleSaveDiscoveryService(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Service string `json:"service"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if body.Service != "listenbrainz" && body.Service != "ytmusic" {
+		http.Error(w, "discovery service must be listenbrainz or ytmusic", http.StatusBadRequest)
+		return
+	}
+	if err := s.UpdateEnvKeys(map[string]string{"DISCOVERY_SERVICE": body.Service}, web.SampleEnv); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
 // handleSavePathTemplate writes the PATH_TEMPLATE key to the .env file.
 func (s *Settings) HandleSavePathTemplate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
