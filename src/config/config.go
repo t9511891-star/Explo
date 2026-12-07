@@ -186,8 +186,10 @@ type DiscoveryConfig struct {
 	YtMusic         YtMusicConfig
 }
 type YtMusicConfig struct {
-	AuthFile string `env:"YTMUSIC_AUTH_FILE" env-default:"/opt/explo/config/browser.json"`
-	HomeRows int    `env:"YTMUSIC_HOME_ROWS" env-default:"5"`
+	AuthFile     string `env:"YTMUSIC_AUTH_FILE" env-default:"/opt/explo/config/oauth.json"`
+	ClientID     string `env:"YTMUSIC_CLIENT_ID"`
+	ClientSecret string `env:"YTMUSIC_CLIENT_SECRET"`
+	HomeRows     int    `env:"YTMUSIC_HOME_ROWS" env-default:"5"`
 }
 type Listenbrainz struct {
 	Discovery              string `env:"LISTENBRAINZ_DISCOVERY" env-default:"playlist"`
