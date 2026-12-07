@@ -186,12 +186,10 @@ type DiscoveryConfig struct {
 	YtMusic         YtMusicConfig
 }
 type YtMusicConfig struct {
-	AuthType     string `env:"YTMUSIC_AUTH_TYPE" env-default:"oauth"`
-	AuthFile     string `env:"YTMUSIC_AUTH_FILE" env-default:"/opt/explo/config/oauth.json"`
-	ClientID     string `env:"YTMUSIC_CLIENT_ID"`
-	ClientSecret string `env:"YTMUSIC_CLIENT_SECRET"`
-	HomeRows     int    `env:"YTMUSIC_HOME_ROWS" env-default:"5"`
-	DutchFilter  string `env:"YTMUSIC_DUTCH_FILTER" env-default:"off"`
+	AuthType    string `env:"YTMUSIC_AUTH_TYPE" env-default:"browser"`
+	AuthFile    string `env:"YTMUSIC_AUTH_FILE" env-default:"/opt/explo/config/browser.json"`
+	HomeRows    int    `env:"YTMUSIC_HOME_ROWS" env-default:"5"`
+	DutchFilter string `env:"YTMUSIC_DUTCH_FILTER" env-default:"off"`
 }
 type Listenbrainz struct {
 	Discovery              string `env:"LISTENBRAINZ_DISCOVERY" env-default:"playlist"`
