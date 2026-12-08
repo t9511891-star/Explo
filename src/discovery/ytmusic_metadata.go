@@ -43,7 +43,7 @@ type mbRecordingDetails struct {
 	ISRCs            []string        `json:"isrcs"`
 	Tags             []mbTag         `json:"tags"`
 	ArtistCredit     []mbArtistCredit `json:"artist-credit"`
-	Releases         []mbRelease     `json:"releases"`
+	Releases         []ytMBRelease     `json:"releases"`
 }
 
 type mbTag struct {
@@ -51,7 +51,7 @@ type mbTag struct {
 	Name  string `json:"name"`
 }
 
-type mbRelease struct {
+type ytMBRelease struct {
 	ID           string          `json:"id"`
 	Title        string          `json:"title"`
 	Date         string          `json:"date"`
@@ -304,8 +304,8 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	}
 }
 
-func chooseMusicBrainzRelease(releases []mbRelease, album, recordingID string) *mbRelease {
-	var fallback *mbRelease
+func chooseMusicBrainzRelease(releases []ytMBRelease, album, recordingID string) *ytMBRelease {
+	var fallback *ytMBRelease
 	for i := range releases {
 		release := &releases[i]
 		if album != "" && normalizeMBText(release.Title) == normalizeMBText(album) {
