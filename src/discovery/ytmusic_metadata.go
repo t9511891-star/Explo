@@ -304,14 +304,11 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if release == nil {
 		return
 	}
-	switch strings.ToLower(strings.TrimSpace(release.ReleaseGroup.PrimaryType)) {
-	case "album", "ep":
-		// Use the matched MusicBrainz release title rather than a provider's
-		// track-like placeholder album value.
+	// Keep the matched release title as the album value regardless of
+	// release type. Singles may therefore have their own album-named folder;
+	// avoiding release-type classification keeps folder placement predictable.
+	if strings.TrimSpace(release.Title) != "" {
 		track.Album = release.Title
-	case "single":
-		// Singles are not stored in album-named directories.
-		track.Album = ""
 	}
 	if track.MusicBrainzAlbumID == "" {
 		track.MusicBrainzAlbumID = release.ID
