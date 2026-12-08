@@ -14,8 +14,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   fetchConfig, fetchConfigRaw, saveConfig, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
-  fetchCustomPlaylists, deleteCustomPlaylist, saveEnrichMetadata,
-  saveReplacePlaylist, saveSuffixRemoval,
+  fetchCustomPlaylists, deleteCustomPlaylist,
+  saveReplacePlaylist,
 } from '../lib/api'
 import { parseSlogLine, cronToFields, highlightEnv } from '../lib/utils'
 import { fetchPlaylistTracks, clearPlaylistCache } from '../lib/listenbrainz'
@@ -525,28 +525,6 @@ function HomeSection() {
 
 
 function DownloadPathSection() {
-  const [enrichEnabled, setEnrichEnabled] = useState(false)
-  const [suffixRemoval, setSuffixRemoval] = useState(false)
-
-  useEffect(() => {
-    fetchConfig().then(({ values }) => {
-      setSuffixRemoval(values.SUFFIX_REMOVAL === 'true')
-      setEnrichEnabled(values.ENRICH_TRACK_METADATA === 'true')
-    })
-  }, [])
-
-  const handleEnrichToggle = async () => {
-    const next = !enrichEnabled
-    setEnrichEnabled(next)
-    try { await saveEnrichMetadata(next) } catch { setEnrichEnabled(!next) }
-  }
-
-  const handleSuffixToggle = async () => {
-    const next = !suffixRemoval
-    setSuffixRemoval(next)
-    try { await saveSuffixRemoval(next) } catch { setSuffixRemoval(!next) }
-  }
-
   return (
     <div className="mt-6">
       <SectionLabel>Music storage</SectionLabel>
@@ -554,23 +532,9 @@ function DownloadPathSection() {
         <p className="text-[13px] text-white">New downloads are organised automatically</p>
         <p className="mt-1 text-[11px] text-muted">Unreviewed music is stored in non-curated/Artist/Album. Curated music will live in curated/Artist/Album. Missing album information is handled by storing the track directly in its artist folder. Playlist names never affect file locations.</p>
       </div>
-      <div className="flex items-start justify-between mt-4 mb-1 gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-white">Auto-tag songs</span>
-          <span className="text-[11px] text-muted">Look up track numbers, year, genre and more from MusicBrainz and write them to downloaded files.</span>
-        </div>
-        <button role="switch" aria-checked={enrichEnabled} onClick={handleEnrichToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${enrichEnabled ? 'bg-accent' : 'bg-[#383838]'}`}>
-          <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${enrichEnabled ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
-        </button>
-      </div>
-      <div className="flex items-start justify-between mt-3 mb-1 gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-white">Remove Apple Music album suffixes</span>
-          <span className="text-[11px] text-muted">Remove suffixes such as “EP” and “Single” from imported album names.</span>
-        </div>
-        <button role="switch" aria-checked={suffixRemoval} onClick={handleSuffixToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${suffixRemoval ? 'bg-accent' : 'bg-[#383838]'}`}>
-          <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${suffixRemoval ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
-        </button>
+      <div className="mt-4 rounded-[8px] border border-ui-border p-3.5">
+        <p className="text-[13px] text-white">Automatic metadata handling</p>
+        <p className="mt-1 text-[11px] text-muted">MusicBrainz fills in metadata that is missing from YouTube Music without replacing information already supplied. Apple Music album names are automatically cleaned of release suffixes such as EP and Single.</p>
       </div>
     </div>
   )
