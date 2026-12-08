@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"encoding/json"
-	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -128,4 +127,3 @@ func parseYTMSearchDuration(value string) int {
 	return seconds * 1000
 }
 
-var _ = fmt.Sprintf
