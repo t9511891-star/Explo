@@ -224,8 +224,8 @@ func main() {
 			slog.Warn(err.Error(), "notify", true)
 		}
 	}
-	if cfg.Flags.CleanDownloads && cfg.DownloadCfg.UseSubDir {
-		downloader.DeleteSongs()
+	if cfg.Flags.CleanDownloads {
+		slog.Warn("ignoring deprecated --clean-downloads flag; managed music is retained")
 	}
 	// Always check the connected library before downloading, including force mode.
 	// Force may bypass other download preferences, but must never cause known library
