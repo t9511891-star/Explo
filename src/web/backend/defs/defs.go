@@ -93,11 +93,6 @@ var CustomIDRe = regexp.MustCompile(`^custom-[a-z0-9]+$`)
 		Required:    true,
 	},
 	{
-		Key: "USE_SUBDIRECTORY", Label: "Use playlist subfolders",
-		Type: "text", Section: "downloader",
-		Hint: "When enabled, Explo creates a subfolder per playlist inside the download directory.",
-	},
-	{
 		Key: "YOUTUBE_API_KEY", Label: "YouTube API Key",
 		Type: "text", Section: "downloader",
 		Placeholder:  "AIza…",
@@ -194,7 +189,7 @@ var AllConfigKeys = []string{
 	"FRESH_RELEASES_DAYS", "FRESH_RELEASES_MAX_RELEASES",
 	"EXPLO_SYSTEM", "SYSTEM_URL", "API_KEY", "LIBRARY_NAME",
 	"SYSTEM_USERNAME", "SYSTEM_PASSWORD", "PLAYLIST_DIR", "SLEEP", "PUBLIC_PLAYLIST",
-	"DOWNLOAD_DIR", "USE_SUBDIRECTORY", "PATH_TEMPLATE", "ENRICH_TRACK_METADATA",
+	"DOWNLOAD_DIR", "ENRICH_TRACK_METADATA",
 	"DOWNLOAD_SERVICES", "YOUTUBE_API_KEY", "TRACK_EXTENSION", "FILTER_LIST",
 	"SUFFIX_REMOVAL", "SLSKD_URL", "SLSKD_API_KEY", "SLSKD_MIGRATE_DOWNLOADS",
 	"LIDARR_URL", "LIDARR_API_KEY", "LIDARR_MIGRATE_DOWNLOADS", "LIDARR_ROOT_FOLDER",
