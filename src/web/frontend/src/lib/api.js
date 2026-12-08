@@ -142,6 +142,18 @@ export async function fetchLogs() {
   return res.text()
 }
 
+
+export async function downloadSelectedTracks(playlist, ranks) {
+  const res = await apiFetch('/api/ui/run/selected', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playlist, ranks }),
+  })
+  if (res.status === 409) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function saveJamPlaylist(playlist, name = '') {
   const res = await apiFetch('/api/ui/playlists/save', {
     method: 'POST',
