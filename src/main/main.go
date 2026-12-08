@@ -185,9 +185,14 @@ func main() {
 	} else {
 		disc := discovery.NewDiscoverer(cfg.DiscoveryCfg, httpClient)
 		tracks, err = disc.Discover()
-		if err == nil && cfg.DiscoveryCfg.Discovery == "ytmusic" {
-			discovery.EnrichYTMusicMetadata(httpClient, tracks)
-		}
+	}
+
+	// Enrich YouTube Music tracks after either normal discovery or custom
+	// playlist loading. Selected-track downloads use a temporary custom
+	// playlist, so enriching only the discovery branch leaves their cached
+	// provider metadata unchanged.
+	if err == nil && cfg.DiscoveryCfg.Discovery == "ytmusic" {
+		discovery.EnrichYTMusicMetadata(httpClient, tracks)
 	}
 
 	if err != nil {
