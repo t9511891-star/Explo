@@ -15,7 +15,7 @@ import {
   fetchConfig, fetchConfigRaw, saveConfig, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
   fetchCustomPlaylists, deleteCustomPlaylist, saveEnrichMetadata,
-  saveReplacePlaylist, saveCleanDownloads, saveSuffixRemoval,
+  saveReplacePlaylist, saveSuffixRemoval,
 } from '../lib/api'
 import { parseSlogLine, cronToFields, highlightEnv } from '../lib/utils'
 import { fetchPlaylistTracks, clearPlaylistCache } from '../lib/listenbrainz'
@@ -528,15 +528,12 @@ function HomeSection() {
 
 function DownloadPathSection() {
   const [enrichEnabled, setEnrichEnabled] = useState(false)
-  const [cleanDownloads, setCleanDownloads] = useState(false)
   const [suffixRemoval, setSuffixRemoval] = useState(false)
 
   useEffect(() => {
     fetchConfig().then(({ values }) => {
       setSuffixRemoval(values.SUFFIX_REMOVAL === 'true')
       setEnrichEnabled(values.ENRICH_TRACK_METADATA === 'true')
-      const anyFlags = values.WEEKLY_EXPLORATION_FLAGS || values.WEEKLY_JAMS_FLAGS || values.DAILY_JAMS_FLAGS || values.ON_REPEAT_FLAGS || ''
-      setCleanDownloads(anyFlags.includes('--clean-downloads'))
     })
   }, [])
 
@@ -544,12 +541,6 @@ function DownloadPathSection() {
     const next = !enrichEnabled
     setEnrichEnabled(next)
     try { await saveEnrichMetadata(next) } catch { setEnrichEnabled(!next) }
-  }
-
-  const handleCleanToggle = async () => {
-    const next = !cleanDownloads
-    setCleanDownloads(next)
-    try { await saveCleanDownloads(next) } catch { setCleanDownloads(!next) }
   }
 
   const handleSuffixToggle = async () => {
@@ -572,15 +563,6 @@ function DownloadPathSection() {
         </div>
         <button role="switch" aria-checked={enrichEnabled} onClick={handleEnrichToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${enrichEnabled ? 'bg-accent' : 'bg-[#383838]'}`}>
           <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${enrichEnabled ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
-        </button>
-      </div>
-      <div className="flex items-start justify-between mt-3 mb-1 gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-white">Clean old downloads</span>
-          <span className="text-[11px] text-muted">Remove temporary downloads before a run. This does not move or delete curated music.</span>
-        </div>
-        <button role="switch" aria-checked={cleanDownloads} onClick={handleCleanToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${cleanDownloads ? 'bg-accent' : 'bg-[#383838]'}`}>
-          <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${cleanDownloads ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
         </button>
       </div>
       <div className="flex items-start justify-between mt-3 mb-1 gap-4">
