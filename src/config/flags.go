@@ -36,7 +36,7 @@ func (cfg *Config) GetFlags() error {
 	flag.BoolVarP(&showVersion, "version", "v", false, "Print version and exit")
 	flag.StringVar(&searchMBID, "search-mbid", "", "Test Plex search for a single recording MBID (resolves via ListenBrainz, then searches your library)")
 	flag.BoolVar(&refreshOnly, "refresh-only", false, "Trigger alibrary rescan and exit; skips discovery and downloads")
-	flag.BoolVar(&cleanDownloads, "clean-downloads", false, "Delete previously downloaded tracks before downloading new ones (requires USE_SUBDIRECTORY)")
+	flag.BoolVar(&cleanDownloads, "clean-downloads", false, "Deprecated: retained for compatibility; managed music is never deleted automatically")
 
 	flag.Parse()
 
