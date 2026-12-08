@@ -291,6 +291,12 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
   const youtubeMusicURL = selectedTrack?.youtubeId
     ? `https://music.youtube.com/watch?v=${encodeURIComponent(selectedTrack.youtubeId)}`
     : ''
+  const playlistDurationMs = tracks.reduce((total, track) => total + (Number(track.durationMs) || 0), 0)
+  const selectedDurationMs = selectedRanks.length
+    ? tracks.filter(track => selectedRanks.includes(track.rank))
+      .reduce((total, track) => total + (Number(track.durationMs) || 0), 0)
+    : 0
+  const displayedDurationMs = selectedRanks.length ? selectedDurationMs : playlistDurationMs
 
   return (
     <div style={{ marginTop: 16 }}>
@@ -375,6 +381,9 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
           >
             {downloading ? 'Starting…' : `Download selected (${selectedRanks.length})`}
           </button>
+          <span style={{ fontSize: 10, color: '#777', whiteSpace: 'nowrap' }}>
+            {selectedRanks.length ? 'Selected' : 'Playlist'}: {formatTrackDuration(displayedDurationMs) || 'Duration unavailable'}
+          </span>
           {downloadStatus && <span role="status" style={{ fontSize: 11, color: '#aaa' }}>{downloadStatus}</span>}
         </div>
       )}
