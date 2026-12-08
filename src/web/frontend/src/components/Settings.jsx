@@ -391,6 +391,17 @@ function HomeSection() {
               setLogEntries([])
               connect()
             }}
+            onSaved={async () => {
+              const list = await fetchCustomPlaylists()
+              setCustomPlaylists(list)
+              const latest = list[list.length - 1]
+              if (latest) {
+                setSchedules(prev => ({
+                  ...prev,
+                  [latest.id]: { name: latest.name, enabled: true, editing: false, day: -2, hour: 4, minute: 0 },
+                }))
+              }
+            }}
           />
         </TracklistSlide>
         <p className="text-[12px] text-muted mt-3">Schedule changes take effect after restarting the container.</p>
