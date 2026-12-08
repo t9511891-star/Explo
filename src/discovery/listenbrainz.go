@@ -150,6 +150,7 @@ type TopRecordings struct {
 
 type MBRecording struct {
 	ID       string `json:"id"`
+	Length   int    `json:"length"`
 	Releases []struct {
 		ID           string `json:"id"`
 		Title        string `json:"title"`
@@ -246,8 +247,40 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 			return nil, err
 		}
 	}
+	c.enrichMissingDurations(tracks)
 	attachYouTubeMusicLinks(tracks)
 	return tracks, nil
+}
+
+// enrichMissingDurations fills only missing durations from the exact MusicBrainz
+// recording IDs already attached to tracks. Existing source durations are preserved.
+// MusicBrainz requests are spaced at least one second apart.
+func (c *ListenBrainz) enrichMissingDurations(tracks []*models.Track) {
+	var lastRequest time.Time
+	for _, track := range tracks {
+		if track == nil || track.Duration > 0 || track.MusicBrainzTrackID == "" {
+			continue
+		}
+		if !lastRequest.IsZero() {
+			if wait := time.Until(lastRequest.Add(time.Second)); wait > 0 {
+				time.Sleep(wait)
+			}
+		}
+		body, err := c.mbRequest(fmt.Sprintf("recording/%s?fmt=json", track.MusicBrainzTrackID))
+		lastRequest = time.Now()
+		if err != nil {
+			slog.Debug("could not retrieve missing track duration from MusicBrainz", "mbid", track.MusicBrainzTrackID, "err", err)
+			continue
+		}
+		var recording MBRecording
+		if err := util.ParseResp(body, &recording); err != nil {
+			slog.Debug("could not parse MusicBrainz recording duration", "mbid", track.MusicBrainzTrackID, "err", err)
+			continue
+		}
+		if recording.Length > 0 {
+			track.Duration = recording.Length
+		}
+	}
 }
 
 func (c *ListenBrainz) getAPIRecommendations(user string) ([]string, error) {
@@ -650,13 +683,21 @@ func (c *ListenBrainz) getImportPlaylist(user string) (string, error) {
 // FetchPlaylistByMBID fetches a LB playlist by MBID. For use outside the discovery flow.
 func FetchPlaylistByMBID(httpClient *util.HttpClient, mbid string) (string, []*models.Track, error) {
 	lb := &ListenBrainz{HttpClient: httpClient}
-	return lb.parsePlaylist(mbid, false)
+	name, tracks, err := lb.parsePlaylist(mbid, false)
+	if err == nil {
+		lb.enrichMissingDurations(tracks)
+	}
+	return name, tracks, err
 }
 
 // FetchTopRecordings returns the user's top recordings for the current month.
 func FetchTopRecordings(httpClient *util.HttpClient, user string) ([]*models.Track, error) {
 	lb := &ListenBrainz{HttpClient: httpClient}
-	return lb.getTopRecordings(user)
+	tracks, err := lb.getTopRecordings(user)
+	if err == nil {
+		lb.enrichMissingDurations(tracks)
+	}
+	return tracks, err
 }
 
 // EnrichTracks fetches MusicBrainz metadata for tracks that have recording MBIDs,
@@ -674,6 +715,9 @@ func FetchMostRecentPlaylistByType(httpClient *util.HttpClient, user, playlistTy
 		return nil, err
 	}
 	_, tracks, err := lb.parsePlaylist(id, false)
+	if err == nil {
+		lb.enrichMissingDurations(tracks)
+	}
 	return tracks, err
 }
 
