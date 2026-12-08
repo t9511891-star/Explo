@@ -164,6 +164,8 @@ function CustomPlaylistsSection({
                 trackId={cp.id}
                 artworkUrl={cp.artwork_url || undefined}
                 {...scheduleProps(cp.id)}
+                fixedSchedule={cp.source === 'saved_jam'}
+                onToggle={cp.source === 'saved_jam' ? undefined : scheduleProps(cp.id).onToggle}
                 index={i}
                 nextRunText={schedules[cp.id]?.enabled
                   ? SCHEDULE_DAYS.find(d => d.value === schedules[cp.id].day)?.summary ?? 'Every day'
