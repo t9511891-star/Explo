@@ -200,6 +200,11 @@ func main() {
 		slog.Info("Saved playlist", "playlist", cfg.Flags.Playlist, "tracks", len(allTracks))
 	}
 
+	if cfg.Flags.DiscoveryOnly {
+		slog.Info("discovery-only run completed; recommendations cached without library checks or downloads")
+		return
+	}
+
 	client, err := client.NewClient(&cfg)
 	if err != nil {
 		slog.Error(err.Error(), "notify", true)
