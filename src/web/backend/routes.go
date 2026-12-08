@@ -54,7 +54,6 @@ func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.settings.HandleSaveDiscoveryService))
 	s.mux.Handle("POST /api/ui/config/enrich-metadata", s.auth(s.settings.HandleSaveEnrichMetadata))
 	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.settings.HandleSaveReplacePlaylist))
-	s.mux.Handle("POST /api/ui/config/clean-downloads", s.auth(s.settings.HandleSaveCleanDownloads))
 	s.mux.Handle("POST /api/ui/config/suffix-removal", s.auth(s.settings.HandleSaveSuffixRemoval))
 
 
