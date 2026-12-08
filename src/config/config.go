@@ -95,6 +95,8 @@ type SubsonicConfig struct {
 
 type DownloadConfig struct {
 	DownloadDir       string   `env:"DOWNLOAD_DIR" env-default:"/data/"`
+	PathTemplate      string   `env:"PATH_TEMPLATE"` // Deprecated; accepted for compatibility and ignored.
+	UseSubDir         bool     `env:"USE_SUBDIRECTORY" env-default:"true"` // Deprecated; playlist folders are no longer used.
 	Youtube           Youtube
 	YoutubeMusic      YoutubeMusic
 	Slskd             Slskd
@@ -122,6 +124,7 @@ type Youtube struct {
 	FileExtension string `env:"TRACK_EXTENSION" env-default:"mp3"` // yt-dlp
 	EmbedCoverArt bool   `env:"EMBED_COVER_ART" env-default:"true"`
 	CookiesPath   string `env:"COOKIES_PATH" env-default:"./cookies.txt"`
+	PathTemplate  string `env:"PATH_TEMPLATE"` // Deprecated; accepted for compatibility and ignored.
 	Filters       Filters
 	CoversDir     string
 }
@@ -138,6 +141,9 @@ type Slskd struct {
 	Retry             int    `env:"SLSKD_RETRY" env-default:"5"`       // Number of times to check search status before skipping the track
 	DownloadAttempts  int    `env:"SLSKD_DL_ATTEMPTS" env-default:"3"` // Max number of files to attempt downloading per track
 	SlskdDir          string `env:"SLSKD_DIR" env-default:"/slskd/"`
+	MigrateDL         bool   `env:"SLSKD_MIGRATE_DOWNLOADS" env-default:"false"` // Deprecated; completed downloads are always moved into managed storage.
+	MigrateDLOld      bool   `env:"MIGRATE_DOWNLOADS" env-default:"false"` // Deprecated compatibility alias; ignored.
+	PathTemplate      string `env:"PATH_TEMPLATE"` // Deprecated; accepted for compatibility and ignored.
 	RenameTrack       bool   `env:"RENAME_TRACK" env-default:"false"`    // Rename track in {title}-{artist} format (will be deprecated)
 	OverwriteMetadata bool   `env:"SLSKD_OVERWRITE_METADATA" env-default:"false"` // overwrite metadata when migrating downloads
 	KeepPermissions   bool   `env:"SLSKD_KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
@@ -158,6 +164,8 @@ type Lidarr struct {
 	URL              string `env:"LIDARR_URL"`
 	Retry            int    `env:"LIDARR_RETRY" env-default:"8"`       // Number of times to check album/track search status before skipping the track
 	LidarrDir        string `env:"LIDARR_DIR" env-default:"/lidarr/"`
+	MigrateDL        bool   `env:"LIDARR_MIGRATE_DOWNLOADS" env-default:"false"` // Deprecated; completed downloads are always moved into managed storage.
+	PathTemplate     string `env:"PATH_TEMPLATE"` // Deprecated; accepted for compatibility and ignored.
 	Timeout          int    `env:"LIDARR_TIMEOUT" env-default:"20"`
 	RootFolder       string `env:"LIDARR_ROOT_FOLDER" env-default:"Music"` // Root folder name to use in Lidarr
 	KeepPermissions   bool   `env:"LIDARR_KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
@@ -310,7 +318,7 @@ func (cfg *Config) HandleDeprecation() {
 	}
 
 	if cfg.DownloadCfg.RenameTrack {
-		slog.Warn("RENAME_TRACK has been superseded by path templating. Check the wiki or UI Settings page to configure path templates")
+		slog.Warn("RENAME_TRACK is deprecated; managed file names are generated from track metadata")
 	}
 }
 
