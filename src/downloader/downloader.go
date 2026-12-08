@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -239,44 +238,6 @@ func sanitize(s string) string {
     return s
 }
 
-func buildTrackPath(template string, track *models.Track) (string, error) {
-	replacements := map[string]string{
-		"Artist":		sanitize(track.MainArtist),
-		"Album":		sanitize(track.Album),
-		"AlbumName":	sanitize(track.Album),
-		"TrackName":	sanitize(track.CleanTitle),
-		"TrackNumber":	fmt.Sprintf("%02d", track.TrackNumber),
-		"DiscNumber":	fmt.Sprintf("%02d", track.DiscNumber),
-		"Year":			strconv.Itoa(track.OriginalYear),
-		"File":			sanitize(track.File),
-		"ext":			strings.TrimPrefix(filepath.Ext(track.File), "."),
-	}
-
-	result := template
-
-	for key, value := range replacements {
-		result = strings.ReplaceAll(
-			result,
-			"{{"+key+"}}",
-			value,
-		)
-	}
-	cleanPath := filepath.Clean(result)
-
-	if !filepath.IsLocal(cleanPath) {
-        return "", fmt.Errorf("path template resolves to a non-local path: %s", cleanPath)
-    }
-
-	file := filepath.Base(cleanPath)
-	if ext := filepath.Ext(file); ext == "" {
-		slog.Warn("path template does not have file extension ( {{ext}} ) appended, adding it automatically")
-		file += filepath.Ext(track.File)
-		cleanPath = filepath.Join(filepath.Dir(cleanPath), file)
-	}
-
-	track.File = file
-	return cleanPath, nil
-}
 
 func overwriteMetadata(metadata []string, srcFile string) error {
 	opts := ffmpeg.KwArgs{
