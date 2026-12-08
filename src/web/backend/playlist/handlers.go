@@ -85,19 +85,7 @@ func (p *Playlist) HandleImportCustomPlaylist(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// Read .env
-	var envValues map[string]string
-	var enabled = false
-	if data, err := os.ReadFile(p.cfg.WebEnvPath); err == nil {
-		envValues = p.settings.ParseEnvText(string(data))
-	} else {
-		envValues = map[string]string{}
-	}
-	if envValues["SUFFIX_REMOVAL"] == "true" {
-		enabled = true
-	}
-
-	result, err := fetchCustomPlaylistTracks(CustomPlaylist{Source: body.Source, SourceURL: body.URL}, enabled)
+	result, err := fetchCustomPlaylistTracks(CustomPlaylist{Source: body.Source, SourceURL: body.URL}, true)
 	if err != nil {
 		slog.Error("custom-playlists: fetch failed", "source", body.Source, "err", err)
 		http.Error(w, "failed to fetch playlist: "+err.Error(), http.StatusBadGateway)
@@ -230,16 +218,7 @@ func (p *Playlist) HandleRefreshCustomPlaylist(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	var envValues map[string]string
-	var AMSuffixRe = false
-	if data, err := os.ReadFile(p.cfg.WebEnvPath); err == nil {
-		envValues = p.settings.ParseEnvText(string(data))
-	} else {
-		envValues = map[string]string{}
-	}
-	if envValues["SUFFIX_REMOVAL"] == "true" {
-		AMSuffixRe = true
-	}
+	AMSuffixRe := true
 
 	plist := playlists[idx]
 	slog.Info("custom-playlists: manual refresh", "id", id, "source", plist.Source)
