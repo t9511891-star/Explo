@@ -235,18 +235,20 @@ func (c *Subsonic) CheckRefreshState() bool {
 }
 
 func (c *Subsonic) CreatePlaylist(tracks []*models.Track) error {
-	_ = c.SearchPlaylist()
+	if err := c.SearchPlaylist(); err != nil {
+		return fmt.Errorf("failed to find existing playlist: %w", err)
+	}
 
-	var trackIDs strings.Builder
-	for _, track := range tracks { // build songID parameters
-		fmt.Fprintf(&trackIDs, "&songId=%s", track.ID)
+	trackIDParams, matchedTracks := subsonicPlaylistTrackIDParams(tracks)
+	if matchedTracks == 0 {
+		return fmt.Errorf("no tracks matched in the Navidrome library; refusing to create an empty playlist")
 	}
 
 	var reqParam string
 	if c.Cfg.PlaylistID != "" {
-		reqParam = fmt.Sprintf("createPlaylist?playlistId=%s&name=%s%s&f=json", url.QueryEscape(c.Cfg.PlaylistID), url.QueryEscape(c.Cfg.PlaylistName), trackIDs.String())
+		reqParam = fmt.Sprintf("createPlaylist?playlistId=%s&name=%s%s&f=json", url.QueryEscape(c.Cfg.PlaylistID), url.QueryEscape(c.Cfg.PlaylistName), trackIDParams)
 	} else {
-		reqParam = fmt.Sprintf("createPlaylist?name=%s%s&f=json", url.QueryEscape(c.Cfg.PlaylistName), trackIDs.String())
+		reqParam = fmt.Sprintf("createPlaylist?name=%s%s&f=json", url.QueryEscape(c.Cfg.PlaylistName), trackIDParams)
 	}
 
 	body, err := c.subsonicRequest(reqParam)
@@ -261,6 +263,22 @@ func (c *Subsonic) CreatePlaylist(tracks []*models.Track) error {
 	
 	c.Cfg.PlaylistID = resp.SubsonicResponse.Playlist.ID
 	return nil
+}
+
+// subsonicPlaylistTrackIDParams includes only tracks that were matched to
+// actual library entries. Empty IDs are not valid songId values and can cause
+// Navidrome playlist updates to fail or produce an empty playlist.
+func subsonicPlaylistTrackIDParams(tracks []*models.Track) (string, int) {
+	var params strings.Builder
+	matched := 0
+	for _, track := range tracks {
+		if track == nil || strings.TrimSpace(track.ID) == "" {
+			continue
+		}
+		fmt.Fprintf(&params, "&songId=%s", url.QueryEscape(track.ID))
+		matched++
+	}
+	return params.String(), matched
 }
 
 func (c *Subsonic) SearchPlaylist() error {
