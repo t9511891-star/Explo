@@ -1,0 +1,75 @@
+package client
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"explo/src/config"
+	"explo/src/models"
+	"explo/src/util"
+)
+
+func newSubsonicSearchTestClient(t *testing.T, handler http.HandlerFunc) *Subsonic {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	return NewSubsonic(config.ClientConfig{
+		URL: server.URL,
+		Creds: config.Credentials{User: "test", Password: "test"},
+		Subsonic: config.Subsonic{Version: "1.16.1"},
+		ClientID: "explo-test",
+	}, &util.HttpClient{Client: server.Client()})
+}
+
+func TestSubsonicSearchSongsClearsProviderIDWhenNoLibraryMatch(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[]}}}`))
+	})
+
+	track := &models.Track{
+		CleanTitle: "Example Track",
+		ID:         "youtube-video-id",
+		YoutubeID:  "youtube-video-id",
+		Present:    true,
+	}
+	if err := c.SearchSongs([]*models.Track{track}); err != nil {
+		t.Fatalf("SearchSongs returned error: %v", err)
+	}
+	if track.ID != "" {
+		t.Fatalf("track.ID = %q, want empty when no Navidrome match exists", track.ID)
+	}
+	if track.Present {
+		t.Fatal("track.Present = true, want false when no Navidrome match exists")
+	}
+	if track.YoutubeID != "youtube-video-id" {
+		t.Fatalf("track.YoutubeID = %q, want provider ID preserved", track.YoutubeID)
+	}
+}
+
+func TestSubsonicSearchSongsUsesFreshNavidromeID(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"navidrome-song-42","title":"Example Track","artist":"Example Artist","album":"Example Album","duration":180}]}}}`))
+	})
+
+	track := &models.Track{
+		CleanTitle: "Example Track",
+		MainArtist: "Example Artist",
+		Album:      "Example Album",
+		Duration:   180000,
+		ID:         "stale-youtube-video-id",
+		YoutubeID:  "youtube-video-id",
+	}
+	if err := c.SearchSongs([]*models.Track{track}); err != nil {
+		t.Fatalf("SearchSongs returned error: %v", err)
+	}
+	if track.ID != "navidrome-song-42" {
+		t.Fatalf("track.ID = %q, want fresh Navidrome ID", track.ID)
+	}
+	if !track.Present {
+		t.Fatal("track.Present = false, want true for a fresh library match")
+	}
+}
