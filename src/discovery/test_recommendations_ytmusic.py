@@ -6,6 +6,7 @@ from recommendations_ytmusic import (
     is_dutch_artist_description,
     is_dutch_filtered,
     is_dutch_language_lyrics,
+    duration_milliseconds,
 )
 
 
@@ -22,6 +23,29 @@ The lights are shining brightly and the city becomes still
 I think about the people and the places I have known
 And wonder where tomorrow will take us all
 """ * 5
+
+
+class DurationTests(unittest.TestCase):
+    def test_uses_duration_from_home_recommendation(self):
+        self.assertEqual(duration_milliseconds({"duration": "3:25"}), 205000)
+        self.assertEqual(duration_milliseconds({"duration_seconds": 90}), 90000)
+
+    def test_falls_back_to_song_details_when_home_duration_missing(self):
+        music = Mock()
+        music.get_song.return_value = {
+            "videoDetails": {"lengthSeconds": "247"}
+        }
+        self.assertEqual(
+            duration_milliseconds({"videoId": "video-1"}, music), 247000
+        )
+        music.get_song.assert_called_once_with("video-1")
+
+    def test_missing_song_details_leave_duration_unknown(self):
+        music = Mock()
+        music.get_song.return_value = {"videoDetails": {}}
+        self.assertEqual(
+            duration_milliseconds({"videoId": "video-1"}, music), 0
+        )
 
 
 class DutchFilterTests(unittest.TestCase):
