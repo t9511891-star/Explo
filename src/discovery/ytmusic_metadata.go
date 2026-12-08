@@ -93,9 +93,8 @@ type mbTrackRecording struct {
 	ID string `json:"id"`
 }
 
-// EnrichYTMusicMetadata adds MusicBrainz metadata to YouTube Music tracks.
-// It only fills empty fields; YouTube Music's title, artist, album and artwork
-// remain authoritative whenever they are already present.
+// EnrichYTMusicMetadata enriches YouTube Music tracks with verified MusicBrainz metadata.
+// A reliable recording match is authoritative for release-level album and artwork data.
 func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) {
 	if httpClient == nil {
 		return
@@ -305,8 +304,14 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if release == nil {
 		return
 	}
-	if track.Album == "" {
+	switch strings.ToLower(strings.TrimSpace(release.ReleaseGroup.PrimaryType)) {
+	case "album", "ep":
+		// Use the matched MusicBrainz release title rather than a provider's
+		// track-like placeholder album value.
 		track.Album = release.Title
+	case "single":
+		// Singles are not stored in album-named directories.
+		track.Album = ""
 	}
 	if track.MusicBrainzAlbumID == "" {
 		track.MusicBrainzAlbumID = release.ID
@@ -361,30 +366,30 @@ func chooseMusicBrainzRelease(releases []ytMBRelease, album, recordingID string)
 	var fallback *ytMBRelease
 	for i := range releases {
 		release := &releases[i]
+		containsRecording := false
+		for _, media := range release.Media {
+			for _, track := range media.Tracks {
+				if track.Recording.ID == recordingID {
+					containsRecording = true
+					break
+				}
+			}
+			if containsRecording {
+				break
+			}
+		}
+		// Only use a release when its track listing confirms this recording.
+		if !containsRecording {
+			continue
+		}
 		if album != "" && normalizeMBText(release.Title) == normalizeMBText(album) {
 			return release
 		}
-		for _, media := range release.Media {
-			for _, track := range media.Tracks {
-				if track.Recording.ID == recordingID || track.ID == recordingID {
-					if fallback == nil {
-						fallback = release
-					}
-				}
-			}
+		if fallback == nil {
+			fallback = release
 		}
 	}
-	if fallback != nil {
-		return fallback
-	}
-	if album == "" {
-		for i := range releases {
-			if len(releases[i].Media) > 0 {
-				return &releases[i]
-			}
-		}
-	}
-	return nil
+	return fallback
 }
 
 func musicBrainzArtistMatches(credits []mbArtistCredit, artist string) bool {
