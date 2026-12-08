@@ -188,31 +188,45 @@ def best_thumbnail(item):
     return thumbnail.get("url", "")
 
 
-def duration_milliseconds(item):
-    """Return duration in milliseconds when the home response provides it."""
+def duration_milliseconds(item, music=None):
+    """Return duration from the home response, falling back to song details."""
     seconds = item.get("duration_seconds")
     if seconds is not None:
         try:
-            return max(0, int(float(seconds) * 1000))
+            duration_ms = max(0, int(float(seconds) * 1000))
+            if duration_ms:
+                return duration_ms
         except (TypeError, ValueError):
             pass
 
     duration = item.get("duration")
-    if not isinstance(duration, str) or not duration.strip():
-        return 0
+    if isinstance(duration, str) and duration.strip():
+        try:
+            parts = [int(part) for part in duration.split(":")]
+            if 1 <= len(parts) <= 3 and all(part >= 0 for part in parts):
+                total_seconds = 0
+                for part in parts:
+                    total_seconds = total_seconds * 60 + part
+                if total_seconds:
+                    return total_seconds * 1000
+        except ValueError:
+            pass
 
-    try:
-        parts = [int(part) for part in duration.split(":")]
-    except ValueError:
-        return 0
+    video_id = item.get("videoId")
+    if music is not None and video_id:
+        try:
+            song = music.get_song(video_id)
+            video_details = song.get("videoDetails", {}) if isinstance(song, dict) else {}
+            detailed_seconds = video_details.get("lengthSeconds")
+            if detailed_seconds is not None:
+                return max(0, int(float(detailed_seconds) * 1000))
+        except Exception as error:
+            print(
+                f"Could not retrieve duration for video {video_id}: {error}",
+                file=sys.stderr,
+            )
 
-    if not 1 <= len(parts) <= 3 or any(part < 0 for part in parts):
-        return 0
-
-    total_seconds = 0
-    for part in parts:
-        total_seconds = total_seconds * 60 + part
-    return total_seconds * 1000
+    return 0
 
 
 def create_client(auth_file):
@@ -289,7 +303,7 @@ def main():
                     "title": title,
                     "artists": artist_names,
                     "album": album_title,
-                    "duration_ms": duration_milliseconds(item),
+                    "duration_ms": duration_milliseconds(item, music),
                     "cover_url": best_thumbnail(item),
                 }
             )
