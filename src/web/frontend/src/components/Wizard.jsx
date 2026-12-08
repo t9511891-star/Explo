@@ -489,7 +489,6 @@ const rankDownloaders = (services) =>
 function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
   const {
     downloadDir,
-    useSubdirectory,
     slskdMigrateDownloads,
     dlServices,
     youtubeApiKey,
@@ -578,14 +577,7 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                 <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
                   placeholder="/data/" />
               </TextField>
-              <ToggleRow
-                checked={useSubdirectory}
-                onChange={(v) => setField("useSubdirectory", v)}
-                disabled={isLocked("USE_SUBDIRECTORY")}
-                name="Use playlist subfolders"
-                desc="Create a subfolder per playlist inside the download directory"
-              />
-            </div>
+</div>
           </Collapse>
         </div>
 
@@ -640,14 +632,7 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                     <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
                       placeholder="/data/" />
                   </TextField>
-                  <ToggleRow
-                    checked={useSubdirectory}
-                    onChange={(v) => setField("useSubdirectory", v)}
-                    disabled={isLocked("USE_SUBDIRECTORY")}
-                    name="Use playlist subfolders"
-                    desc="Create a subfolder per playlist inside the download directory"
-                  />
-                </div>
+</div>
               </Collapse>
             </div>
           </Collapse>
@@ -698,14 +683,7 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                     <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
                       placeholder="/data/" />
                   </TextField>
-                  <ToggleRow
-                    checked={useSubdirectory}
-                    onChange={v => setField('useSubdirectory', v)}
-                    disabled={isLocked('USE_SUBDIRECTORY')}
-                    name="Use playlist subfolders"
-                    desc="Create a subfolder per playlist inside the download directory"
-                  />
-                </div>
+</div>
               </Collapse>
             </div>
           </Collapse>
@@ -759,7 +737,6 @@ export default function Wizard({
       publicPlaylist: config.PUBLIC_PLAYLIST === "true",
       // Step 3
       downloadDir: config.DOWNLOAD_DIR || "",
-      useSubdirectory: config.USE_SUBDIRECTORY !== "false",
       dlServices: (config.DOWNLOAD_SERVICES || "").split(",").filter(Boolean),
       youtubeApiKey: config.YOUTUBE_API_KEY || "",
       trackExtension: config.TRACK_EXTENSION || "",
@@ -846,7 +823,6 @@ export default function Wizard({
     try {
       await wizardStep3({
         download_dir: fields.downloadDir,
-        use_subdirectory: fields.useSubdirectory,
         slskd_migrate_downloads: fields.slskdMigrateDownloads,
         download_services: rankDownloaders(fields.dlServices),
         youtube_api_key: fields.youtubeApiKey,
