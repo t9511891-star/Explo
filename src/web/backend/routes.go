@@ -83,6 +83,7 @@ func (s *Server) registerPlaylistRoutes() {
 
 func (s *Server) registerRunRoutes() {
 	s.mux.Handle("POST /api/ui/run", s.auth(s.manualRun.HandleRun))
+	s.mux.Handle("POST /api/ui/run/selected", s.auth(s.manualRun.HandleRunSelected))
 	s.mux.Handle("GET /api/ui/run/events", s.auth(s.manualRun.HandleRunEvents))
 	s.mux.Handle("POST /api/ui/run/stop", s.auth(s.manualRun.HandleStopRun))
 	s.mux.Handle("GET /api/ui/run/status", s.auth(s.manualRun.HandleRunStatus))
