@@ -300,7 +300,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
       let offset = baseline.length
       for (let attempt = 0; attempt < 7200; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 1000))
-        const [logText, run] = await Promise.all([fetchLogs(), fetchRunStatus()])
+        const [logText, run] = await Promise.all([fetchLogs().catch(() => ''), fetchRunStatus()])
         const fresh = logText.slice(offset)
         offset = logText.length
         if (fresh) {
@@ -329,7 +329,6 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
             }
             return next
           })
-          const completed = selectedTracks.filter(track => ['completed', 'skipped'].includes(trackDownloadStates[track.rank]?.status)).length
           setDownloadStatus(run.exit_code === 0 ? 'Download run finished' : 'Download run failed; check Output')
           addActivity(`Selected-track download run finished (exit ${run.exit_code ?? 'unknown'}).`, run.exit_code === 0 ? 'INFO' : 'ERROR')
           break
