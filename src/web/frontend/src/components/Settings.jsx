@@ -520,10 +520,8 @@ function HomeSection() {
   )
 }
 
-// ── Download Path Tab ─────────────────────────────────────────────────────────
-// Profile-picker for the PATH_TEMPLATE env key. Users select a preset folder
-// structure (or author their own via the modal) and apply it. Pending changes
-// are previewed inline before being written to .env via the confirm bar.
+// ── Music Storage settings ────────────────────────────────────────────────────
+// New downloads use the fixed non-curated artist/album structure.
 
 
 function DownloadPathSection() {
