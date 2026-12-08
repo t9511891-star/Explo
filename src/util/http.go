@@ -137,7 +137,7 @@ func coverCacheID(rawURL string) string {
 
 	host := strings.ToLower(u.Hostname())
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if host == "coverartarchive.org" && len(parts) >= 3 && parts[len(parts)-1] == "front-250" {
+	if host == "coverartarchive.org" && len(parts) >= 2 {
 		return parts[len(parts)-2]
 	}
 	if strings.Contains(host, "scdn.co") || strings.Contains(host, "spotifycdn.com") {
