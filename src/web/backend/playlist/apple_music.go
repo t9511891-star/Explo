@@ -174,13 +174,9 @@ func extractServerData(htmlStr string, enabled bool) (string, string, []Playlist
 	return playlistName, artworkURL, tracks, nil
 }
 
-// suffixRegexRemoval checks .env and removes the suffixes created my Apple Music using regex.
-func suffixRegexRemoval(albumName string, enabled bool) string {
-	if enabled {
-		var newAlbumName = albumSuffixRe.ReplaceAllString(albumName, "")
-		return newAlbumName
-	}
-	return albumName
+// suffixRegexRemoval always removes Apple Music's trailing EP and Single release labels.
+func suffixRegexRemoval(albumName string, _ bool) string {
+	return strings.TrimSpace(albumSuffixRe.ReplaceAllString(albumName, ""))
 }
 
 // extractPlaylistNameFromJSONLD pulls the playlist title from the JSON-LD MusicPlaylist block.
