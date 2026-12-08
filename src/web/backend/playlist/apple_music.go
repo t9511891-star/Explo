@@ -56,7 +56,7 @@ func resolveArtworkURL(tpl string) string {
 // fetchAppleMusicPlaylist scrapes a public Apple Music playlist page and extracts
 // track info from the embedded server data.
 // Returns (playlistName, artworkURL, tracks, error) where tracks are [title, artist, album, coverURL].
-func fetchAppleMusicPlaylist(pageURL string, enabled bool) (string, string, []PlaylistTrack, error) {
+func fetchAppleMusicPlaylist(pageURL string) (string, string, []PlaylistTrack, error) {
 	req, err := http.NewRequest("GET", pageURL, nil)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("apple music: invalid URL: %w", err)
@@ -88,7 +88,7 @@ func fetchAppleMusicPlaylist(pageURL string, enabled bool) (string, string, []Pl
 	htmlStr := string(body)
 
 	// Parse the serialized-server-data for everything: playlist name, artwork, tracks.
-	playlistName, artworkURL, tracks, err := extractServerData(htmlStr, enabled)
+	playlistName, artworkURL, tracks, err := extractServerData(htmlStr)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -107,7 +107,7 @@ func fetchAppleMusicPlaylist(pageURL string, enabled bool) (string, string, []Pl
 
 // extractServerData parses the <script id="serialized-server-data"> blob for
 // the playlist name, playlist artwork URL (from the header section), and tracks with artwork.
-func extractServerData(htmlStr string, enabled bool) (string, string, []PlaylistTrack, error) {
+func extractServerData(htmlStr string) (string, string, []PlaylistTrack, error) {
 	scripts := extractScriptByID(htmlStr, "serialized-server-data")
 	if len(scripts) == 0 {
 		return "", "", nil, fmt.Errorf("apple music: no serialized-server-data found in page")
@@ -151,7 +151,7 @@ func extractServerData(htmlStr string, enabled bool) (string, string, []Playlist
 			for _, item := range sec.Items {
 				album := ""
 				if len(item.TertiaryLinks) > 0 {
-					album = suffixRegexRemoval(item.TertiaryLinks[0].Title, enabled)
+					album = suffixRegexRemoval(item.TertiaryLinks[0].Title)
 				}
 				coverURL := ""
 				if item.Artwork != nil {
@@ -175,7 +175,7 @@ func extractServerData(htmlStr string, enabled bool) (string, string, []Playlist
 }
 
 // suffixRegexRemoval always removes Apple Music's trailing EP and Single release labels.
-func suffixRegexRemoval(albumName string, _ bool) string {
+func suffixRegexRemoval(albumName string) string {
 	return strings.TrimSpace(albumSuffixRe.ReplaceAllString(albumName, ""))
 }
 
