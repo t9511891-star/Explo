@@ -407,8 +407,13 @@ func (p *Playlist) HandleSaveJam(w http.ResponseWriter, r *http.Request) {
 		var title, artist string
 		_ = json.Unmarshal(track["title"], &title)
 		_ = json.Unmarshal(track["artist"], &artist)
-		key := strings.ToLower(strings.TrimSpace(title)) + "|" + strings.ToLower(strings.TrimSpace(artist))
-		if strings.Trim(key, "|") == "" || seen[key] {
+		title = strings.TrimSpace(title)
+		artist = strings.TrimSpace(artist)
+		if title == "" || artist == "" {
+			continue
+		}
+		key := strings.ToLower(title) + "|" + strings.ToLower(artist)
+		if seen[key] {
 			continue
 		}
 		seen[key] = true
