@@ -219,6 +219,7 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 		if err != nil {
 			return nil, err
 		}
+		attachYouTubeMusicLinks(tracks)
 		return tracks, nil
 	}
 
@@ -245,6 +246,7 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 			return nil, err
 		}
 	}
+	attachYouTubeMusicLinks(tracks)
 	return tracks, nil
 }
 
