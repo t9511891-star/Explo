@@ -4,6 +4,7 @@ import { Toggle } from './Toggle'
 import { Button } from './common'
 import { fetchPlaylistTracks } from '../../lib/listenbrainz'
 import { prefetchPlaylists, saveJamPlaylist, downloadSelectedTracks, refreshDiscoveryPlaylist, fetchRunStatus } from '../../lib/api'
+import { addActivity } from '../../lib/activity'
 
 // ── TrackRow ──────────────────────────────────────────────────────────────────
 
@@ -128,7 +129,7 @@ function nextUpdateLabel(playlistType) {
   return `Next update ${nextMonday.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}`
 }
 
-export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTick = 0 }) {
+export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSaved, refreshTick = 0 }) {
   const [tracks, setTracks] = useState([])
   const [generatedAt, setGeneratedAt] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -180,9 +181,10 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
   const handleFetch = () => {
     if (!lbUser) return
     setFetching(true)
+    addActivity(`Playlist tracks requested from ListenBrainz: ${playlist}.`)
     prefetchPlaylists(lbUser, [playlist])
-      .then(() => loadTracks(true))
-      .catch(e => setError(e.message))
+      .then(() => { addActivity(`Playlist tracks fetched: ${playlist}.`); loadTracks(true) })
+      .catch(e => { setError(e.message); addActivity(`Could not fetch playlist tracks: ${e.message}`, 'ERROR') })
       .finally(() => setFetching(false))
   }
 
@@ -191,10 +193,13 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
     setRunning(true)
     setRunStatus('')
     try {
+      addActivity(`Playlist run requested: ${playlist}.`)
       await onRun()
+      addActivity(`Playlist run started: ${playlist}.`)
       setRunStatus('Started')
       setTimeout(() => setRunStatus(''), 3000)
     } catch (e) {
+      addActivity(`Playlist run failed to start: ${e.message}`, 'ERROR')
       setRunStatus(e.message || 'Error')
     } finally {
       setRunning(false)
@@ -206,20 +211,30 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
     if (refreshing) return
     setRefreshing(true)
     setRefreshStatus('Refreshing recommendations…')
+    addActivity(`Recommendation refresh requested: ${playlist}.`)
     try {
       await refreshDiscoveryPlaylist(playlist)
+      addActivity(`Recommendation refresh started: ${playlist}.`)
+      onRunStarted?.()
       for (let attempt = 0; attempt < 240; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 1000))
         const status = await fetchRunStatus()
         if (!status.running) {
           await loadTracks(true)
-          setRefreshStatus('Recommendations updated')
+          if (status.exit_code === 0) {
+            addActivity(`Recommendations refreshed: ${playlist}.`)
+            setRefreshStatus('Recommendations updated')
+          } else {
+            addActivity(`Recommendation refresh failed: ${playlist} (exit ${status.exit_code ?? 'unknown'}).`, 'ERROR')
+            setRefreshStatus('Recommendation refresh failed; check the Output log')
+          }
           setRefreshing(false)
           return
         }
       }
       setRefreshStatus('Refresh is taking longer than expected; check the run log')
     } catch (e) {
+      addActivity(`Recommendation refresh failed to start: ${e.message}`, 'ERROR')
       setRefreshStatus(e.message || 'Could not refresh recommendations')
     } finally {
       setRefreshing(false)
@@ -232,10 +247,12 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
     setSaveStatus('')
     try {
       const result = await saveJamPlaylist(playlist, savedName)
+      addActivity(`Playlist saved as permanent jam: ${result.name}.`)
       setSavedName('')
       setSaveStatus(`Saved as “${result.name}”`)
       await onSaved?.(result)
     } catch (e) {
+      addActivity(`Could not save playlist: ${e.message}`, 'ERROR')
       setSaveStatus(e.message || 'Could not save playlist')
     } finally {
       setSaving(false)
@@ -252,11 +269,17 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
     if (downloading || !ranks?.length) return
     setDownloading(true)
     setDownloadStatus('')
+    const selectedTracks = tracks.filter(track => ranks.includes(track.rank))
+    const trackLabel = selectedTracks.map(track => `${track.title} — ${track.artist}`).join('; ')
+    addActivity(`Selected-track download requested: ${trackLabel || `${ranks.length} track(s)`}.`)
     try {
       const result = await downloadSelectedTracks(playlist, ranks)
+      addActivity(`Selected-track download started for ${result.selected} track${result.selected === 1 ? '' : 's'}.`)
+      onRunStarted?.()
       setDownloadStatus(`Download started for ${result.selected} track${result.selected === 1 ? '' : 's'}`)
       setSelectedRanks(current => current.filter(rank => !ranks.includes(rank)))
     } catch (e) {
+      addActivity(`Selected-track download failed to start: ${e.message}`, 'ERROR')
       setDownloadStatus(e.message || 'Could not start download')
     } finally {
       setDownloading(false)
