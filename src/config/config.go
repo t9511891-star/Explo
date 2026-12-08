@@ -41,6 +41,7 @@ type Flags struct {
 	SearchMBID     string
 	RefreshOnly    bool
 	CleanDownloads bool
+	DownloadOnly   bool
 }
 
 type ServerConfig struct {
