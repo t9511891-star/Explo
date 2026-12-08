@@ -89,3 +89,23 @@ func TestBuildManagedTrackPathUsesArtistFallbackAndSanitizesFilename(t *testing.
 	want := filepath.Join("non-curated", "Fallback Artist", "Album", "unsafe-name.flac")
 	if got != want { t.Fatalf("got %q, want %q", got, want) }
 }
+
+func TestMoveTrackUsesManagedPathAndPreservesExistingDestination(t *testing.T) {
+	root := t.TempDir()
+	sourceDir := filepath.Join(root, "incoming")
+	destinationDir := filepath.Join(root, "library")
+	if err := os.MkdirAll(sourceDir, 0755); err != nil { t.Fatal(err) }
+	source := filepath.Join(sourceDir, "song.flac")
+	if err := os.WriteFile(source, []byte("incoming audio"), 0644); err != nil { t.Fatal(err) }
+	track := &models.Track{MainArtist: "Artist", Album: "Album", File: "song.flac"}
+	if err := moveTrack(source, destinationDir, track, "", true); err != nil { t.Fatal(err) }
+	destination := filepath.Join(destinationDir, "non-curated", "Artist", "Album", "song.flac")
+	if got, err := os.ReadFile(destination); err != nil || string(got) != "incoming audio" { t.Fatalf("managed file mismatch: %q, %v", got, err) }
+	if _, err := os.Stat(source); !os.IsNotExist(err) { t.Fatalf("source should be moved, stat error: %v", err) }
+
+	if err := os.MkdirAll(sourceDir, 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("second incoming audio"), 0644); err != nil { t.Fatal(err) }
+	if err := moveTrack(source, destinationDir, track, "", true); err == nil { t.Fatal("expected refusal to overwrite existing managed track") }
+	if got, err := os.ReadFile(destination); err != nil || string(got) != "incoming audio" { t.Fatalf("existing managed file was changed: %q, %v", got, err) }
+	if got, err := os.ReadFile(source); err != nil || string(got) != "second incoming audio" { t.Fatalf("source should remain after refused move: %q, %v", got, err) }
+}
