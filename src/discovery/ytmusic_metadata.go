@@ -65,6 +65,16 @@ type ytMBRelease struct {
 	Media []mbMedia `json:"media"`
 }
 
+type mbCoverArtArchiveResponse struct {
+	Images []mbCoverArtArchiveImage `json:"images"`
+}
+
+type mbCoverArtArchiveImage struct {
+	Front bool `json:"front"`
+	Image string `json:"image"`
+	Thumbnails map[string]string `json:"thumbnails"`
+}
+
 type mbMedia struct {
 	Position   int       `json:"position"`
 	Format     string    `json:"format"`
@@ -118,6 +128,15 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 			continue
 		}
 		mergeMissingMusicBrainzMetadata(track, details)
+		if release := chooseMusicBrainzRelease(details.Releases, track.Album, details.ID); release != nil {
+			coverURL, coverErr := fetchMusicBrainzCoverArt(httpClient, release.ID)
+			time.Sleep(time.Second)
+			if coverErr != nil {
+				slog.Debug("MusicBrainz cover art lookup failed", "release_id", release.ID, "err", coverErr)
+			} else if coverURL != "" {
+				track.CoverURL = coverURL
+			}
+		}
 		enriched++
 	}
 	slog.Info("MusicBrainz missing-tag enrichment finished", "enriched_tracks", enriched, "checked_tracks", len(tracks))
@@ -206,6 +225,40 @@ func fetchMusicBrainzRecording(httpClient *util.HttpClient, mbid string) (*mbRec
 		return nil, err
 	}
 	return &details, nil
+}
+
+// fetchMusicBrainzCoverArt returns the original-resolution front image for a
+// specific MusicBrainz release. An absent archive image leaves provider art intact.
+func fetchMusicBrainzCoverArt(httpClient *util.HttpClient, releaseID string) (string, error) {
+	if httpClient == nil || strings.TrimSpace(releaseID) == "" {
+		return "", nil
+	}
+	endpoint := "https://coverartarchive.org/release/" + url.PathEscape(releaseID)
+	body, err := httpClient.MakeRequest("GET", endpoint, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	var response mbCoverArtArchiveResponse
+	if err := util.ParseResp(body, &response); err != nil {
+		return "", err
+	}
+	return bestMusicBrainzCoverArtURL(response.Images), nil
+}
+
+func bestMusicBrainzCoverArtURL(images []mbCoverArtArchiveImage) string {
+	for _, image := range images {
+		if image.Front {
+			if value := strings.TrimSpace(image.Image); value != "" { return value }
+			if value := strings.TrimSpace(image.Thumbnails["large"]); value != "" { return value }
+			if value := strings.TrimSpace(image.Thumbnails["500"]); value != "" { return value }
+		}
+	}
+	for _, image := range images {
+		if value := strings.TrimSpace(image.Image); value != "" { return value }
+		if value := strings.TrimSpace(image.Thumbnails["large"]); value != "" { return value }
+		if value := strings.TrimSpace(image.Thumbnails["500"]); value != "" { return value }
+	}
+	return ""
 }
 
 func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDetails) {
