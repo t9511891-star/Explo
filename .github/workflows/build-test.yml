@@ -1,0 +1,21 @@
+name: Build and test
+
+on:
+  push:
+    branches:
+      - feature/ytmusic-discovery
+  pull_request:
+    branches:
+      - dev
+      - main
+  workflow_dispatch:
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build application image
+        run: docker build --tag explo:ci .
