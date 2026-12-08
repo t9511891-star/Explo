@@ -110,7 +110,11 @@ function TrackRow({ track, index = 0, selected = false, onToggle, onOpen, downlo
 }
 
 function slogFieldMatches(line, key, value) {
-  const escaped = String(value).replace(/[.*+?^\x24{}()|[\]\\]/g, '\\function formatTrackDuration(milliseconds) {')
+  const escaped = String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp('(?:^|\\s)' + key + '=(?:"' + escaped + '"|' + escaped + ')(?=\\s|$)')
+  return pattern.test(line)
+}
+function formatTrackDuration(milliseconds) {')
   const pattern = new RegExp(`(?:^|\\s)${key}=(?:"${escaped}"|${escaped})(?=\\s|$)`)
   return pattern.test(line)
 }
