@@ -128,7 +128,7 @@ func (s *Settings) HandleSaveSchedule(w http.ResponseWriter, r *http.Request) {
 		currentFlags = s.ParseEnvText(string(data))[envPrefix+"_FLAGS"]
 	}
 	mergeFlags := func(base string) string {
-		injected := []string{"--replace-playlist=false", "--clean-downloads"}
+		injected := []string{"--replace-playlist=false"}
 		var extras []string
 		for _, f := range injected {
 			if strings.Contains(currentFlags, f) {
@@ -274,51 +274,6 @@ func (s *Settings) HandleSaveReplacePlaylist(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusOK)
 }
 
-// HandleSaveCleanDownloads injects or removes --clean-downloads from every playlist's FLAGS env var.
-func (s *Settings) HandleSaveCleanDownloads(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	const cleanFlag = "--clean-downloads"
-
-	data, err := os.ReadFile(s.cfg.WebEnvPath)
-	if err != nil && !os.IsNotExist(err) {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	current := s.ParseEnvText(string(data))
-
-	updates := map[string]string{}
-	for _, def := range defs.PlaylistDefs {
-		flagsKey := def.EnvPrefix + "_FLAGS"
-		flags := current[flagsKey]
-		if flags == "" {
-			flags = def.DefaultFlags
-		}
-		hasFlag := strings.Contains(flags, cleanFlag)
-		if body.Enabled && !hasFlag {
-			flags = strings.TrimSpace(flags + " " + cleanFlag)
-		} else if !body.Enabled && hasFlag {
-			flags = strings.TrimSpace(strings.ReplaceAll(flags, cleanFlag, ""))
-			for strings.Contains(flags, "  ") {
-				flags = strings.ReplaceAll(flags, "  ", " ")
-			}
-		}
-		updates[flagsKey] = flags
-	}
-
-	if err := s.UpdateEnvKeys(updates, web.SampleEnv); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
 // handleWizardStep1 saves discovery settings (username + enabled playlists with default schedules).
 func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -434,7 +389,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DownloadDir      string   `json:"download_dir"`
-		UseSubdirectory  bool     `json:"use_subdirectory"`
 		SlskdMigrateDL   bool     `json:"slskd_migrate_downloads"`
 		DownloadServices []string `json:"download_services"`
 		YoutubeAPIKey    string   `json:"youtube_api_key"`
@@ -457,10 +411,6 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 	}
 	joined := strings.Join(body.DownloadServices, ",")
 
-	useSubdir := "false"
-	if body.UseSubdirectory {
-		useSubdir = "true"
-	}
 	slskdMigrateDL := "false"
 	if body.SlskdMigrateDL {
 		slskdMigrateDL = "true"
@@ -471,7 +421,6 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 	}
 	updates := map[string]string{
 		"DOWNLOAD_DIR":             body.DownloadDir,
-		"USE_SUBDIRECTORY":         useSubdir,
 		"SLSKD_MIGRATE_DOWNLOADS":  slskdMigrateDL,
 		"DOWNLOAD_SERVICES":        joined,
 		"YOUTUBE_API_KEY":          body.YoutubeAPIKey,
