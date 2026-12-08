@@ -4,6 +4,7 @@ import { importCustomPlaylist } from '../../lib/api'
 import listenbrainzIcon from '../../assets/listenbrainz.svg'
 import appleMusicIcon from '../../assets/apple-music.svg'
 import spotifyIcon from '../../assets/spotify.svg'
+import { addActivity } from '../../lib/activity'
 
 const REFRESH_OPTIONS = [
   { value: 0,  label: 'Never' },
@@ -131,11 +132,14 @@ export function ImportModal({ onClose, onImported, onSync }) {
   const handleImport = async () => {
     if (!url.trim() || loading) return
     setLoading(true)
+    addActivity(`Playlist import requested from ${sourceCfg?.label || source}.`)
     try {
       const data = await importCustomPlaylist(url.trim(), source, refreshDays)
+      addActivity(`Playlist imported successfully: ${data.name || 'custom playlist'} (${data.track_count || 0} tracks).`)
       setResult(data)
       setPhase('success')
     } catch (e) {
+      addActivity(`Playlist import failed: ${e.message || 'unknown error'}.`, 'ERROR')
       setErrorMsg(e.message || 'Import failed')
       setPhase('error')
     } finally {
