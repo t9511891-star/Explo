@@ -125,7 +125,7 @@ func (c *Slskd) GetConf() (MonitorConfig, error) {
 		CheckInterval: time.Duration(c.Cfg.MonitorConfig.Interval) * time.Minute,
 		StallDuration: time.Duration(c.Cfg.MonitorConfig.StallDuration) * time.Minute,
 		MaxDuration: time.Duration(c.Cfg.MonitorConfig.MaxDuration) * time.Minute,
-		MigrateDownload: c.Cfg.MigrateDL,
+		MigrateDownload: true,
 		ToDir: c.DownloadDir,
 		FromDir: c.Cfg.SlskdDir,
 		Service: "slskd",
