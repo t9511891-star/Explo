@@ -192,29 +192,6 @@ func (s *Settings) HandleSaveDiscoveryService(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleSaveEnrichMetadata writes ENRICH_TRACK_METADATA=true/false to the .env file.
-func (s *Settings) HandleSaveEnrichMetadata(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var body struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	val := "false"
-	if body.Enabled {
-		val = "true"
-	}
-	if err := s.UpdateEnvKeys(map[string]string{"ENRICH_TRACK_METADATA": val}, web.SampleEnv); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
 
 // HandleSaveReplacePlaylist injects or removes --replace-playlist=false from a playlist's FLAGS env var.
 func (s *Settings) HandleSaveReplacePlaylist(w http.ResponseWriter, r *http.Request) {
@@ -441,28 +418,3 @@ func (s *Settings) HandleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleSaveSuffixRemoval handles toggling Suffix Removal for Apple Music.
-func (s *Settings) HandleSaveSuffixRemoval(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var body struct {
-		Enabled bool `json:"enabled"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	val := "false"
-	if body.Enabled {
-		val = "true"
-	}
-	if err := s.UpdateEnvKeys(map[string]string{"SUFFIX_REMOVAL": val}, web.SampleEnv); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
