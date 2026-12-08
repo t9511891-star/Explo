@@ -181,6 +181,9 @@ func main() {
 	} else {
 		disc := discovery.NewDiscoverer(cfg.DiscoveryCfg, httpClient)
 		tracks, err = disc.Discover()
+		if err == nil && cfg.DiscoveryCfg.Discovery == "ytmusic" {
+			discovery.EnrichYTMusicMetadata(httpClient, tracks)
+		}
 	}
 
 	if err != nil {
