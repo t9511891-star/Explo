@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react'
 import { Toggle } from './Toggle'
 import { Button } from './common'
 import { fetchPlaylistTracks } from '../../lib/listenbrainz'
-import { prefetchPlaylists, saveJamPlaylist, downloadSelectedTracks } from '../../lib/api'
+import { prefetchPlaylists, saveJamPlaylist, downloadSelectedTracks, refreshDiscoveryPlaylist, fetchRunStatus } from '../../lib/api'
 
 // ── TrackRow ──────────────────────────────────────────────────────────────────
 
@@ -143,6 +143,8 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
   const [selectedTrack, setSelectedTrack] = useState(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadStatus, setDownloadStatus] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshStatus, setRefreshStatus] = useState('')
 
   const loadTracks = (withRetry = false) => {
     let cancelled = false
@@ -199,6 +201,31 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
     }
   }
 
+
+  const handleRefreshRecommendations = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshStatus('Refreshing recommendations…')
+    try {
+      await refreshDiscoveryPlaylist(playlist)
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        const status = await fetchRunStatus()
+        if (!status.running) {
+          await loadTracks(true)
+          setRefreshStatus('Recommendations updated')
+          setRefreshing(false)
+          return
+        }
+      }
+      setRefreshStatus('Refresh is taking longer than expected; check the run log')
+    } catch (e) {
+      setRefreshStatus(e.message || 'Could not refresh recommendations')
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   const handleSaveJam = async () => {
     if (saving || tracks.length === 0) return
     setSaving(true)
@@ -252,23 +279,38 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
             Generated {genDate.toLocaleDateString([], { month: 'short', day: 'numeric' })}
           </span>
         )}
-        {onRun && (
-          <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-            {runStatus && <span style={{ fontSize: 10, color: '#999' }}>{runStatus}</span>}
-            <button
-              onClick={handleRun}
-              disabled={running}
-              style={{
-                background: 'none', border: 'none', padding: 0,
-                fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase',
-                color: running ? '#3a3a3a' : '#999',
-                cursor: running ? 'default' : 'pointer',
-              }}
-            >
-              {running ? 'Starting…' : '▶ Run'}
-            </button>
-          </span>
-        )}
+        <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {refreshStatus && <span role="status" style={{ fontSize: 10, color: '#999' }}>{refreshStatus}</span>}
+          <button
+            type="button"
+            onClick={handleRefreshRecommendations}
+            disabled={refreshing}
+            style={{
+              background: 'none', border: 'none', padding: 0,
+              fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase',
+              color: refreshing ? '#555' : '#999', cursor: refreshing ? 'default' : 'pointer',
+            }}
+          >
+            {refreshing ? 'Refreshing…' : '↻ Refresh recommendations'}
+          </button>
+          {onRun && (
+            <>
+              {runStatus && <span style={{ fontSize: 10, color: '#999' }}>{runStatus}</span>}
+              <button
+                onClick={handleRun}
+                disabled={running}
+                style={{
+                  background: 'none', border: 'none', padding: 0,
+                  fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase',
+                  color: running ? '#3a3a3a' : '#999',
+                  cursor: running ? 'default' : 'pointer',
+                }}
+              >
+                {running ? 'Starting…' : 'Download all'}
+              </button>
+            </>
+          )}
+        </span>
       </div>
 
       {!playlist.startsWith('custom-') && tracks.length > 0 && !loading && (
