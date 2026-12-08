@@ -193,26 +193,6 @@ func (s *Settings) HandleSaveDiscoveryService(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleSavePathTemplate writes the PATH_TEMPLATE key to the .env file.
-func (s *Settings) HandleSavePathTemplate(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var body struct {
-		Template string `json:"template"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := s.UpdateEnvKeys(map[string]string{"PATH_TEMPLATE": body.Template}, web.SampleEnv); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
 // handleSaveEnrichMetadata writes ENRICH_TRACK_METADATA=true/false to the .env file.
 func (s *Settings) HandleSaveEnrichMetadata(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
