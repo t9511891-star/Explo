@@ -237,19 +237,12 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 
 	metadata := util.BuildffmpegMetadata(*track)
 
-	outputPath := filepath.Join(c.DownloadDir, track.File)
-
-	if c.Cfg.PathTemplate != "" {
-		relativePath, err := buildTrackPath(c.Cfg.PathTemplate, track) 
-		if err != nil {
-			slog.Error("invalid path template", "err", err)
-			return false
-		}
-			outputPath = filepath.Join(
-				c.DownloadDir,
-				relativePath,
-			)
+	relativePath, err := buildManagedTrackPath(track)
+	if err != nil {
+		slog.Error("could not build managed music path", "err", err)
+		return false
 	}
+	outputPath := filepath.Join(c.DownloadDir, relativePath)
 
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
 		slog.Error("failed to create output directory", "err", err)
