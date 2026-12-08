@@ -218,14 +218,18 @@ func (c *Client) CreatePlaylist(tracks []*models.Track) error {
 		return fmt.Errorf("could not get music system")
 	}
 
+	// Library scanning is optional for playlist management. Some Subsonic
+	// accounts can search the library and manage playlists but cannot start a
+	// server-wide scan. Do not let that optional permission block playlist sync.
 	if err := c.API.RefreshLibrary(); err != nil {
-		return fmt.Errorf("[%s] failed to schedule a library scan: %s", c.System, err.Error())
-	}
-	slog.Info("Refreshing library...", "system", c.System)
-	if !c.API.CheckRefreshState() {
-		slog.Debug("could not check library refresh state, either the client doesn't support it or threw an error")
-		slog.Debug("falling back on SLEEP env variable")
-		time.Sleep(time.Duration(c.Cfg.Sleep) * time.Minute)
+		slog.Warn("library refresh could not be started; continuing with the currently indexed library", "system", c.System, "err", err)
+	} else {
+		slog.Info("Refreshing library...", "system", c.System)
+		if !c.API.CheckRefreshState() {
+			slog.Debug("could not check library refresh state, either the client doesn't support it or threw an error")
+			slog.Debug("falling back on SLEEP env variable")
+			time.Sleep(time.Duration(c.Cfg.Sleep) * time.Minute)
+		}
 	}
 
 	if err := c.API.SearchSongs(tracks); err != nil { // search newly added songs
