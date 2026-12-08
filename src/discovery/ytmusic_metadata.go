@@ -95,32 +95,38 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 		if track == nil || strings.TrimSpace(track.Title) == "" || strings.TrimSpace(track.Artist) == "" {
 			continue
 		}
-		if track.MusicBrainzTrackID != "" && hasUsefulMusicBrainzMetadata(track) {
+		if hasCompleteMusicBrainzMetadata(track) {
 			continue
 		}
 
-		mbid, err := findMusicBrainzRecording(httpClient, track)
-		if err != nil {
-			slog.Debug("MusicBrainz match not found for YouTube Music track", "title", track.Title, "artist", track.Artist, "err", err)
-			continue
+		// Reuse a known recording ID; otherwise find an exact, version-safe match.
+		mbid := track.MusicBrainzTrackID
+		if mbid == "" {
+			var err error
+			mbid, err = findMusicBrainzRecording(httpClient, track)
+			// MusicBrainz permits one request per second, including unsuccessful searches.
+			time.Sleep(time.Second)
+			if err != nil {
+				slog.Debug("MusicBrainz match not found for YouTube Music track", "title", track.Title, "artist", track.Artist, "err", err)
+				continue
+			}
 		}
-		// MusicBrainz permits one request per second. Keep lookups sequential.
-		time.Sleep(time.Second)
 		details, err := fetchMusicBrainzRecording(httpClient, mbid)
+		time.Sleep(time.Second)
 		if err != nil {
 			slog.Warn("MusicBrainz metadata lookup failed", "title", track.Title, "artist", track.Artist, "err", err)
 			continue
 		}
 		mergeMissingMusicBrainzMetadata(track, details)
 		enriched++
-		time.Sleep(time.Second)
 	}
 	slog.Info("MusicBrainz missing-tag enrichment finished", "enriched_tracks", enriched, "checked_tracks", len(tracks))
 }
 
-func hasUsefulMusicBrainzMetadata(track *models.Track) bool {
-	return track.OriginalDate != "" || track.OriginalYear != 0 || track.TrackNumber != 0 ||
-		track.Genres != "" || track.MusicBrainzAlbumID != "" || track.MusicBrainzArtistID != ""
+func hasCompleteMusicBrainzMetadata(track *models.Track) bool {
+	return track.MusicBrainzTrackID != "" && track.OriginalDate != "" && track.OriginalYear != 0 &&
+		track.TrackNumber != 0 && track.Genres != "" && track.MusicBrainzAlbumID != "" &&
+		track.MusicBrainzArtistID != ""
 }
 
 func findMusicBrainzRecording(httpClient *util.HttpClient, track *models.Track) (string, error) {
