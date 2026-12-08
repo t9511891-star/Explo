@@ -306,37 +306,60 @@ func tempAudioFile(path string) string {
 }
 
 
-func moveTrack(srcFile, destDir string, track *models.Track, pathTemplate string, keepPerms bool) error {
-	var dstFile string
-    if pathTemplate != "" {
-        relativePath, err := buildTrackPath(pathTemplate, track)
-		if err != nil {
-			return err
-		}
+// buildManagedTrackPath returns the fixed non-curated storage path for a new track.
+// Artist collaborations use MainArtist when available; tracks without album metadata
+// are stored directly in the artist folder.
+func buildManagedTrackPath(track *models.Track) (string, error) {
+	if track == nil {
+		return "", fmt.Errorf("cannot build storage path for a nil track")
+	}
 
-        if track.File == "." || track.File == string(filepath.Separator) {
-            track.File = getFilename(track.CleanTitle, track.MainArtist) + filepath.Ext(srcFile)
-            relativePath = filepath.Join(filepath.Dir(relativePath), track.File)
-            slog.Warn("invalid path template result",
-                "track", track.Title,
-                "artist", track.Artist,
-                "filename", track.File)
-        }
+	artist := strings.TrimSpace(track.MainArtist)
+	if artist == "" {
+		artist = strings.TrimSpace(track.Artist)
+	}
+	if artist == "" {
+		artist = "Unknown Artist"
+	}
 
-        dstFile = filepath.Join(destDir, relativePath)
-    } else {
-        if err := os.MkdirAll(destDir, os.ModePerm); err != nil {
-            return err
-        }
-        dstFile = filepath.Join(destDir, track.File)
-    }
+	filename := strings.TrimSpace(filepath.Base(track.File))
+	if filename == "" || filename == "." || filename == string(filepath.Separator) {
+		return "", fmt.Errorf("track has no valid filename: %s - %s", track.Title, artist)
+	}
+	filename = sanitize(filename)
+	if filename == "" || filename == "_" {
+		return "", fmt.Errorf("track has no valid filename: %s - %s", track.Title, artist)
+	}
 
-    if err := moveFile(srcFile, dstFile, keepPerms); err != nil {
-        return err
-    }
+	parts := []string{"non-curated", sanitize(artist)}
+	if album := strings.TrimSpace(track.Album); album != "" {
+		parts = append(parts, sanitize(album))
+	}
+	parts = append(parts, filename)
 
-    srcDir := filepath.Dir(srcFile)
-    isEmpty, err := isDirEmpty(srcDir)
+	relativePath := filepath.Clean(filepath.Join(parts...))
+	if !filepath.IsLocal(relativePath) {
+		return "", fmt.Errorf("generated track path is not local: %s", relativePath)
+	}
+	track.File = filename
+	return relativePath, nil
+}
+
+func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms bool) error {
+	relativePath, err := buildManagedTrackPath(track)
+	if err != nil {
+		return err
+	}
+	dstFile := filepath.Join(destDir, relativePath)
+	if err := os.MkdirAll(filepath.Dir(dstFile), 0755); err != nil {
+		return fmt.Errorf("failed to create managed track directory: %w", err)
+	}
+	if err := moveFile(srcFile, dstFile, keepPerms); err != nil {
+		return err
+	}
+
+	srcDir := filepath.Dir(srcFile)
+	isEmpty, err := isDirEmpty(srcDir)
 	if err != nil {
 		return fmt.Errorf("couldn't check if directory is empty: %s", err.Error())
 	} else if isEmpty {
@@ -344,8 +367,7 @@ func moveTrack(srcFile, destDir string, track *models.Track, pathTemplate string
 			return fmt.Errorf("failed to remove empty directory: %s", err.Error())
 		}
 	}
-
-    return nil
+	return nil
 }
 
 func moveFile(srcFile, dstFile string, keepPermissions bool) error {
