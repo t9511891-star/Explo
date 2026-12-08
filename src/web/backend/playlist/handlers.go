@@ -379,11 +379,14 @@ func (p *Playlist) HandleSaveJam(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		base := time.Now().Format("2006-01-02") + " Saved " + label
 		name = base
-		for suffix := 2; playlistNameExists(name, existing); suffix++ {
+		for suffix := 2; playlistNameExists(name, existing) || playlistEnvPrefixExists(name, existing); suffix++ {
 			name = fmt.Sprintf("%s (%d)", base, suffix)
 		}
 	} else if playlistNameExists(name, existing) {
 		http.Error(w, "a playlist with that name already exists", http.StatusConflict)
+		return
+	} else if playlistEnvPrefixExists(name, existing) {
+		http.Error(w, "that name conflicts with another playlist's settings identifier; choose a different name", http.StatusConflict)
 		return
 	}
 
@@ -483,6 +486,16 @@ func (p *Playlist) HandleSaveJam(w http.ResponseWriter, r *http.Request) {
 func playlistNameExists(name string, playlists []CustomPlaylist) bool {
 	for _, playlist := range playlists {
 		if strings.EqualFold(strings.TrimSpace(playlist.Name), name) {
+			return true
+		}
+	}
+	return false
+}
+
+func playlistEnvPrefixExists(name string, playlists []CustomPlaylist) bool {
+	prefix := util.CustomEnvPrefix(name)
+	for _, playlist := range playlists {
+		if util.CustomEnvPrefix(playlist.Name) == prefix {
 			return true
 		}
 	}
