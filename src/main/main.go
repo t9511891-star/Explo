@@ -176,22 +176,7 @@ func main() {
 		tracks, playlistName, err = loadCustomTracks(cfg.ServerCfg.WebDataDir, cfg.Flags.Playlist)
 		if err == nil {
 			cfg.ClientCfg.PlaylistName = playlistName
-			hasMBIDs := func() bool {
-				for _, t := range tracks {
-					if t.MusicBrainzTrackID != "" {
-						return true
-					}
-				}
-				return false
-			}()
-			if cfg.DiscoveryCfg.Listenbrainz.EnrichTrackMetadata && hasMBIDs {
-				enriched, enrichErr := discovery.EnrichTracks(httpClient, cfg.DiscoveryCfg.Listenbrainz, tracks)
-				if enrichErr != nil {
-					slog.Warn("failed to enrich custom playlist metadata", "error", enrichErr)
-				} else {
-					tracks = enriched
-				}
-			}
+
 		}
 	} else {
 		disc := discovery.NewDiscoverer(cfg.DiscoveryCfg, httpClient)
