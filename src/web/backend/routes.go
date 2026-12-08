@@ -74,6 +74,7 @@ func (s *Server) registerSettingRoutes() {
 
 func (s *Server) registerPlaylistRoutes() {
 	s.mux.Handle("GET /api/ui/playlists", s.auth(s.customPlaylist.HandleGetPlaylist))
+	s.mux.Handle("POST /api/ui/playlists/save", s.auth(s.customPlaylist.HandleSaveJam))
 	s.mux.Handle("POST /api/ui/playlists/prefetch", s.auth(s.customPlaylist.HandlePrefetchCovers))
 
 	// custom playlists: GET list, POST import (same path); per-ID actions under prefix
