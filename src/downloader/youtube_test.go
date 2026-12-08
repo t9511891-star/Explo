@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	cfg "explo/src/config"
 	"explo/src/models"
 )
 
@@ -108,4 +109,14 @@ func TestMoveTrackUsesManagedPathAndPreservesExistingDestination(t *testing.T) {
 	if err := moveTrack(source, destinationDir, track, "", true); err == nil { t.Fatal("expected refusal to overwrite existing managed track") }
 	if got, err := os.ReadFile(destination); err != nil || string(got) != "incoming audio" { t.Fatalf("existing managed file was changed: %q, %v", got, err) }
 	if got, err := os.ReadFile(source); err != nil || string(got) != "second incoming audio" { t.Fatalf("source should remain after refused move: %q, %v", got, err) }
+}
+
+func TestExternalDownloadersAlwaysMigrateIntoManagedStorage(t *testing.T) {
+	slskd, err := NewSlskd(cfg.Slskd{}, t.TempDir()).GetConf()
+	if err != nil { t.Fatal(err) }
+	if !slskd.MigrateDownload { t.Fatal("Slskd downloads must be moved into managed storage") }
+
+	lidarr, err := NewLidarr(cfg.Lidarr{}, t.TempDir()).GetConf()
+	if err != nil { t.Fatal(err) }
+	if !lidarr.MigrateDownload { t.Fatal("Lidarr downloads must be moved into managed storage") }
 }
