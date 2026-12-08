@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -136,21 +135,6 @@ func (c *DownloadClient) needsDownloadDir() bool {
 	return c.Cfg.Slskd.MigrateDL
 }
 
-func (c *DownloadClient) DeleteSongs() {
-	entries, err := os.ReadDir(c.Cfg.DownloadDir)
-	if err != nil {
-		slog.Error("failed to read directory", "context", err.Error())
-	}
-	for _, entry := range entries {
-		if !(entry.IsDir()) {
-			err = os.Remove(path.Join(c.Cfg.DownloadDir, entry.Name()))
-
-			if err != nil {
-				slog.Error("failed to remove file", "context", err.Error())
-			}
-		}
-	}
-}
 
 func filterLocalTracks(tracks *[]*models.Track, preDownload bool) { // filter local tracks
 	filteredTracks := (*tracks)[:0]
