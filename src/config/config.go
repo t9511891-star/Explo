@@ -138,8 +138,6 @@ type Slskd struct {
 	Retry             int    `env:"SLSKD_RETRY" env-default:"5"`       // Number of times to check search status before skipping the track
 	DownloadAttempts  int    `env:"SLSKD_DL_ATTEMPTS" env-default:"3"` // Max number of files to attempt downloading per track
 	SlskdDir          string `env:"SLSKD_DIR" env-default:"/slskd/"`
-	MigrateDL         bool   `env:"SLSKD_MIGRATE_DOWNLOADS" env-default:"false"` // Move downloads from SlskdDir to DownloadDir
-	MigrateDLOld         bool   `env:"MIGRATE_DOWNLOADS" env-default:"false"` // Move downloads from SlskdDir to DownloadDir (Old)
 	RenameTrack       bool   `env:"RENAME_TRACK" env-default:"false"`    // Rename track in {title}-{artist} format (will be deprecated)
 	OverwriteMetadata bool   `env:"SLSKD_OVERWRITE_METADATA" env-default:"false"` // overwrite metadata when migrating downloads
 	KeepPermissions   bool   `env:"SLSKD_KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
@@ -160,7 +158,6 @@ type Lidarr struct {
 	URL              string `env:"LIDARR_URL"`
 	Retry            int    `env:"LIDARR_RETRY" env-default:"8"`       // Number of times to check album/track search status before skipping the track
 	LidarrDir        string `env:"LIDARR_DIR" env-default:"/lidarr/"`
-	MigrateDL        bool   `env:"LIDARR_MIGRATE_DOWNLOADS" env-default:"false"` // Move downloads from LidarrDir to DownloadDir
 	Timeout          int    `env:"LIDARR_TIMEOUT" env-default:"20"`
 	RootFolder       string `env:"LIDARR_ROOT_FOLDER" env-default:"Music"` // Root folder name to use in Lidarr
 	KeepPermissions   bool   `env:"LIDARR_KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
@@ -312,10 +309,6 @@ func (cfg *Config) HandleDeprecation() {
 		slog.Warn("KEEP_PERMISSIONS is deprecated as of v1.2; using SLSKD_KEEP_PERMISSIONS instead. Consider renaming the variable in your env file")
 	}
 
-	if cfg.DownloadCfg.Slskd.MigrateDLOld {
-		cfg.DownloadCfg.Slskd.MigrateDL = cfg.DownloadCfg.Slskd.MigrateDLOld
-		slog.Warn("MIGRATE_DOWNLOADS is deprecated as of v1.2; using SLSKD_MIGRATE_DOWNLOADS instead. Consider renaming the variable in your env file")
-	}
 	if cfg.DownloadCfg.RenameTrack {
 		slog.Warn("RENAME_TRACK has been superseded by path templating. Check the wiki or UI Settings page to configure path templates")
 	}
