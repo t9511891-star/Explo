@@ -142,6 +142,17 @@ export async function fetchLogs() {
   return res.text()
 }
 
+export async function saveJamPlaylist(playlist, name = '') {
+  const res = await apiFetch('/api/ui/playlists/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playlist, name }),
+  })
+  if (res.status === 409) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function prefetchPlaylists(user, playlists, options = {}) {
   await apiFetch('/api/ui/playlists/prefetch', {
     method: 'POST',
