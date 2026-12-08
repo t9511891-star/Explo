@@ -25,8 +25,9 @@ type mbRecordingSearchResult struct {
 }
 
 type mbArtistCredit struct {
-	Name   string   `json:"name"`
-	Artist mbArtist `json:"artist"`
+	Name       string   `json:"name"`
+	JoinPhrase string   `json:"joinphrase"`
+	Artist     mbArtist `json:"artist"`
 }
 
 type mbArtist struct {
@@ -267,6 +268,18 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if track.MusicBrainzTrackID == "" {
 		track.MusicBrainzTrackID = details.ID
 	}
+	// The recording has already passed exact title, artist and duration
+	// matching, so use MusicBrainz's canonical recording title and artist
+	// credit for the embedded tags.
+	if title := strings.TrimSpace(details.Title); title != "" {
+		track.Title = title
+		track.CleanTitle = title
+	}
+	if names, credit := musicBrainzArtistCredit(details.ArtistCredit); len(names) > 0 {
+		track.Artists = names
+		track.Artist = credit
+		track.MainArtist = names[0]
+	}
 	if track.OriginalDate == "" {
 		track.OriginalDate = details.FirstReleaseDate
 	}
@@ -325,8 +338,8 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if track.MusicBrainzReleaseGroupID == "" {
 		track.MusicBrainzReleaseGroupID = release.ReleaseGroup.ID
 	}
-	if track.AlbumArtist == "" && len(release.ArtistCredit) > 0 {
-		track.AlbumArtist = release.ArtistCredit[0].Name
+	if names, credit := musicBrainzArtistCredit(release.ArtistCredit); len(names) > 0 {
+		track.AlbumArtist = credit
 	}
 	for _, media := range release.Media {
 		for _, item := range media.Tracks {
@@ -387,6 +400,24 @@ func chooseMusicBrainzRelease(releases []ytMBRelease, album, recordingID string)
 		}
 	}
 	return fallback
+}
+
+func musicBrainzArtistCredit(credits []mbArtistCredit) ([]string, string) {
+	names := make([]string, 0, len(credits))
+	var credit strings.Builder
+	for _, item := range credits {
+		name := strings.TrimSpace(item.Name)
+		if name == "" {
+			name = strings.TrimSpace(item.Artist.Name)
+		}
+		if name == "" {
+			continue
+		}
+		names = append(names, name)
+		credit.WriteString(name)
+		credit.WriteString(item.JoinPhrase)
+	}
+	return names, strings.TrimSpace(credit.String())
 }
 
 func musicBrainzArtistMatches(credits []mbArtistCredit, artist string) bool {
