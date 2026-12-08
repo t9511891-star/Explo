@@ -334,6 +334,7 @@ func (c *ListenBrainz) getTracks(mbids []string, singleArtist bool) ([]*models.T
 	for mbTrackID, recording := range recordings {
 		rec := recording.Recording
 		rel := recording.Release
+		coverURL := listenBrainzCoverURL(rel, c.cfg.CoverArtSize)
 
 		title := rec.Name
 		artist := recording.Artist.Name
@@ -363,6 +364,7 @@ func (c *ListenBrainz) getTracks(mbids []string, singleArtist bool) ([]*models.T
 			CleanTitle:                rec.Name,
 			Title:                     title,
 			Duration:                  rec.Length,
+			CoverURL:                  coverURL,
 			MusicBrainzTrackID:        mbTrackID,
 			MusicBrainzAlbumID:        rel.CaaReleaseMbid,
 			MusicBrainzReleaseGroupID: rel.ReleaseGroupMbid,
@@ -571,6 +573,20 @@ func (c *ListenBrainz) enrichTracks(tracks []*models.Track, singleArtist bool) (
 
 	return tracks, nil
 
+}
+
+
+// listenBrainzCoverURL builds a Cover Art Archive image URL from ListenBrainz
+// release metadata. Prefer the specific CAA image ID when available, and fall
+// back to the release's front image when ListenBrainz only supplies its MBID.
+func listenBrainzCoverURL(release ReleaseMetadata, size string) string {
+	if release.CaaReleaseMbid == "" {
+		return ""
+	}
+	if release.CaaID != 0 {
+		return fmt.Sprintf("https://coverartarchive.org/release/%s/%d-%s.jpg", release.CaaReleaseMbid, release.CaaID, size)
+	}
+	return fmt.Sprintf("https://coverartarchive.org/release/%s/front-%s", release.CaaReleaseMbid, size)
 }
 
 // Get user LB playlists and find wanted playlists ID
