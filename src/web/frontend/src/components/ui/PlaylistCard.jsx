@@ -109,6 +109,12 @@ function TrackRow({ track, index = 0, selected = false, onToggle, onOpen, downlo
   )
 }
 
+function slogFieldMatches(line, key, value) {
+  const escaped = String(value).replace(/[.*+?^\x24{}()|[\]\\]/g, '\\function formatTrackDuration(milliseconds) {')
+  const pattern = new RegExp(`(?:^|\\s)${key}=(?:"${escaped}"|${escaped})(?=\\s|$)`)
+  return pattern.test(line)
+}
+
 function formatTrackDuration(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
   if (!seconds) return ''
@@ -308,7 +314,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
           setTrackDownloadStates(current => {
             const next = { ...current }
             for (const track of selectedTracks) {
-              const matches = lines.filter(line => line.includes(`title="${track.title}"`) && line.includes(`artist="${track.artist}"`))
+              const matches = lines.filter(line => slogFieldMatches(line, 'title', track.title) && slogFieldMatches(line, 'artist', track.artist))
               for (const line of matches) {
                 if (line.includes('track download started')) next[track.rank] = { status: 'downloading', label: 'Downloading' }
                 else if (line.includes('track download completed')) next[track.rank] = { status: 'completed', label: 'Downloaded' }
