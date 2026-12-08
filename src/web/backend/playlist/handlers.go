@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"explo/src/util"
@@ -338,6 +339,149 @@ func (p *Playlist) HandleDeleteCustomPlaylist(w http.ResponseWriter, r *http.Req
 
 	slog.Info("custom-playlists: deleted", "id", id)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// HandleSaveJam snapshots a generated playlist into a persistent custom playlist.
+// The saved copy is independent of future refreshes to the source playlist.
+func (p *Playlist) HandleSaveJam(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Playlist string `json:"playlist"`
+		Name     string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !validPlaylistTypes[body.Playlist] {
+		http.Error(w, "only generated playlists can be saved as jams", http.StatusBadRequest)
+		return
+	}
+
+	labels := map[string]string{
+		"daily-jams": "Daily Jam",
+		"weekly-jams": "Weekly Jam",
+		"weekly-exploration": "Weekly Exploration",
+		"on-repeat": "On Repeat",
+		"fresh-releases": "Fresh Releases",
+	}
+	label, ok := labels[body.Playlist]
+	if !ok {
+		http.Error(w, "unsupported playlist type", http.StatusBadRequest)
+		return
+	}
+
+	name := strings.TrimSpace(body.Name)
+	if len(name) > 100 {
+		http.Error(w, "playlist name must be 100 characters or fewer", http.StatusBadRequest)
+		return
+	}
+	existing := loadCustomPlaylists(p.cfg.WebDataDir)
+	if name == "" {
+		base := time.Now().Format("2006-01-02") + " Saved " + label
+		name = base
+		for suffix := 2; playlistNameExists(name, existing); suffix++ {
+			name = fmt.Sprintf("%s (%d)", base, suffix)
+		}
+	} else if playlistNameExists(name, existing) {
+		http.Error(w, "a playlist with that name already exists", http.StatusConflict)
+		return
+	}
+
+	sourcePath := filepath.Join(p.cfg.WebDataDir, "cache", body.Playlist+".json")
+	raw, err := os.ReadFile(sourcePath)
+	if err != nil {
+		http.Error(w, "no generated playlist is available to save yet", http.StatusNotFound)
+		return
+	}
+	var payload struct {
+		Tracks []map[string]json.RawMessage `json:"tracks"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		http.Error(w, "generated playlist cache is invalid", http.StatusInternalServerError)
+		return
+	}
+	// Remove duplicate title/artist pairs while preserving all available metadata.
+	seen := make(map[string]bool, len(payload.Tracks))
+	unique := make([]map[string]json.RawMessage, 0, len(payload.Tracks))
+	for _, track := range payload.Tracks {
+		var title, artist string
+		_ = json.Unmarshal(track["title"], &title)
+		_ = json.Unmarshal(track["artist"], &artist)
+		key := strings.ToLower(strings.TrimSpace(title)) + "|" + strings.ToLower(strings.TrimSpace(artist))
+		if strings.Trim(key, "|") == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		rank, _ := json.Marshal(len(unique) + 1)
+		track["rank"] = rank
+		unique = append(unique, track)
+	}
+	if len(unique) == 0 {
+		http.Error(w, "the generated playlist has no tracks to save", http.StatusBadRequest)
+		return
+	}
+
+	if err := os.MkdirAll(filepath.Join(p.cfg.WebDataDir, "cache"), 0755); err != nil {
+		http.Error(w, "could not create playlist cache directory", http.StatusInternalServerError)
+		return
+	}
+	id := ""
+	for {
+		candidate := fmt.Sprintf("custom-%x", rand.Uint32())
+		if GetCustomPlaylist(p.cfg.WebDataDir, candidate) == nil {
+			if _, err := os.Stat(filepath.Join(p.cfg.WebDataDir, "cache", candidate+".json")); os.IsNotExist(err) {
+				id = candidate
+				break
+			}
+		}
+	}
+	saved, err := json.Marshal(struct {
+		Tracks []map[string]json.RawMessage `json:"tracks"`
+	}{Tracks: unique})
+	if err != nil {
+		http.Error(w, "could not prepare saved playlist", http.StatusInternalServerError)
+		return
+	}
+	cachePath := filepath.Join(p.cfg.WebDataDir, "cache", id+".json")
+	if err := os.WriteFile(cachePath, saved, 0644); err != nil {
+		http.Error(w, "could not write saved playlist", http.StatusInternalServerError)
+		return
+	}
+
+	cp := CustomPlaylist{
+		ID: id, Name: name, Source: "saved_jam",
+		ColorIndex: len(existing), LastFetched: time.Now().UTC(),
+	}
+	existing = append(existing, cp)
+	if err := saveCustomPlaylists(p.cfg.WebDataDir, existing); err != nil {
+		_ = os.Remove(cachePath)
+		http.Error(w, "could not save playlist details", http.StatusInternalServerError)
+		return
+	}
+	prefix := util.CustomEnvPrefix(name)
+	if err := p.settings.UpdateEnvKeys(map[string]string{prefix + "_FLAGS": "--playlist " + id}, web.SampleEnv); err != nil {
+		existing = existing[:len(existing)-1]
+		_ = saveCustomPlaylists(p.cfg.WebDataDir, existing)
+		_ = os.Remove(cachePath)
+		http.Error(w, "could not register saved playlist", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]any{
+		"id": id, "name": name, "track_count": len(unique), "color_index": cp.ColorIndex,
+	}); err != nil {
+		slog.Error("saved-jam: failed to write response", "err", err)
+	}
+}
+
+func playlistNameExists(name string, playlists []CustomPlaylist) bool {
+	for _, playlist := range playlists {
+		if strings.EqualFold(strings.TrimSpace(playlist.Name), name) {
+			return true
+		}
+	}
+	return false
 }
 
 // handleGetPlaylist serves the tracklist cache written by explo during its last run.
