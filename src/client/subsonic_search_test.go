@@ -18,7 +18,7 @@ func newSubsonicSearchTestClient(t *testing.T, handler http.HandlerFunc) *Subson
 	return NewSubsonic(config.ClientConfig{
 		URL: server.URL,
 		Creds: config.Credentials{User: "test", Password: "test"},
-		Subsonic: config.Subsonic{Version: "1.16.1"},
+		Subsonic: config.SubsonicConfig{Version: "1.16.1"},
 		ClientID: "explo-test",
 	}, &util.HttpClient{Client: server.Client()})
 }
