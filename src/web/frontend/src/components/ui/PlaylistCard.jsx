@@ -281,7 +281,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
         )}
         <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           {refreshStatus && <span role="status" style={{ fontSize: 10, color: '#999' }}>{refreshStatus}</span>}
-          <button
+          {!playlist.startsWith('custom-') && <button
             type="button"
             onClick={handleRefreshRecommendations}
             disabled={refreshing}
@@ -292,7 +292,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
             }}
           >
             {refreshing ? 'Refreshing…' : '↻ Refresh recommendations'}
-          </button>
+          </button>}
           {onRun && (
             <>
               {runStatus && <span style={{ fontSize: 10, color: '#999' }}>{runStatus}</span>}
@@ -436,6 +436,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
                   {downloading ? 'Starting…' : 'Download this track'}
                 </button>
               </div>
+              {downloadStatus && <div role="status" style={{ marginTop: 12, color: '#aaa', fontSize: 11 }}>{downloadStatus}</div>}
               <button
                 type="button"
                 onClick={() => setSelectedTrack(null)}
