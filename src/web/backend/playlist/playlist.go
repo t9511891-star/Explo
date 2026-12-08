@@ -27,11 +27,13 @@ const lbAPIBase = "https://api.listenbrainz.org/1"
 // Replaces the raw [][4]string{title, artist, album, coverURL} pattern
 // with named fields and adds MainArtist for accurate matching in music servers.
 type PlaylistTrack struct {
-	Title      string
-	Artist     string
-	MainArtist string
-	Album      string
+	Title              string
+	Artist             string
+	MainArtist         string
+	Album              string
 	CoverURL           string
+	YoutubeID          string
+	DurationMS         int
 	MusicBrainzTrackID string
 }
 
@@ -96,6 +98,8 @@ func modelTracksToPlaylistTracks(tracks []*models.Track) []PlaylistTrack {
 			MainArtist: t.MainArtist,
 			Album:      t.Album,
 			CoverURL:           t.CoverURL,
+			YoutubeID:          t.YoutubeID,
+			DurationMS:         t.Duration,
 			MusicBrainzTrackID: t.MusicBrainzTrackID,
 		}
 	}
@@ -112,6 +116,9 @@ func WritePlaylistCache(cfgPath, playlist string, tracks []*models.Track, added 
 		Release   string `json:"release"`
 		CoverURL  string `json:"coverUrl,omitempty"`
 		CoverPath string `json:"coverPath,omitempty"`
+		YoutubeID string `json:"youtubeId,omitempty"`
+		DurationMS int `json:"durationMs,omitempty"`
+		MainArtist string `json:"mainArtist,omitempty"`
 		InLibrary *bool  `json:"inLibrary,omitempty"`
 	}
 	type cache struct {
@@ -125,8 +132,12 @@ func WritePlaylistCache(cfgPath, playlist string, tracks []*models.Track, added 
 
 	ct := make([]cachedTrack, len(tracks))
 	for i, t := range tracks {
-		if t.CoverPath == "" {
-			t.CoverURL, t.CoverPath = util.DownloadCover(t.CoverURL, coversDir)
+		if t.CoverPath == "" && t.CoverURL != "" {
+			// Keep the remote URL as a browser fallback if the local cover cache fails.
+			if localURL, localPath := util.DownloadCover(t.CoverURL, coversDir); localURL != "" {
+				t.CoverURL = localURL
+				t.CoverPath = localPath
+			}
 		}
 		var inLibrary *bool
 		if added != nil {
@@ -140,6 +151,9 @@ func WritePlaylistCache(cfgPath, playlist string, tracks []*models.Track, added 
 			Release:   t.Album,
 			CoverURL:  t.CoverURL,
 			CoverPath: t.CoverPath,
+			YoutubeID: t.YoutubeID,
+			DurationMS: t.Duration,
+			MainArtist: t.MainArtist,
 			InLibrary: inLibrary,
 		}
 	}
@@ -183,6 +197,8 @@ type cachedPrefetchTrack struct {
 	CoverURL   string `json:"coverUrl,omitempty"`
 	CoverPath          string `json:"coverPath,omitempty"`
 	MusicBrainzTrackID string `json:"mbTrackId,omitempty"`
+	YoutubeID          string `json:"youtubeId,omitempty"`
+	DurationMS         int    `json:"durationMs,omitempty"`
 }
 
 // writePreliminaryCache writes the track cache with remote cover URLs immediately.
@@ -190,7 +206,7 @@ type cachedPrefetchTrack struct {
 func writePreliminaryCache(cfgDir, playlistType string, tracks []PlaylistTrack) bool {
 	ct := make([]cachedPrefetchTrack, len(tracks))
 	for i, t := range tracks {
-		ct[i] = cachedPrefetchTrack{Rank: i + 1, Title: t.Title, Artist: t.Artist, MainArtist: t.MainArtist, Release: t.Album, CoverURL: t.CoverURL, MusicBrainzTrackID: t.MusicBrainzTrackID}
+		ct[i] = cachedPrefetchTrack{Rank: i + 1, Title: t.Title, Artist: t.Artist, MainArtist: t.MainArtist, Release: t.Album, CoverURL: t.CoverURL, MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID, DurationMS: t.DurationMS}
 	}
 	if !writeTrackCache(cfgDir, playlistType, ct) {
 		return false
@@ -210,7 +226,7 @@ func downloadAndCacheCovers(cfgDir, playlistType string, tracks []PlaylistTrack)
 	ct := make([]cachedPrefetchTrack, len(tracks))
 	for i, t := range tracks {
 		APIPath, coverPath := util.DownloadCover(t.CoverURL, coversDir)
-		ct[i] = cachedPrefetchTrack{Rank: i + 1, Title: t.Title, Artist: t.Artist, MainArtist: t.MainArtist, Release: t.Album, CoverURL: APIPath, CoverPath: coverPath, MusicBrainzTrackID: t.MusicBrainzTrackID}
+		ct[i] = cachedPrefetchTrack{Rank: i + 1, Title: t.Title, Artist: t.Artist, MainArtist: t.MainArtist, Release: t.Album, CoverURL: APIPath, CoverPath: coverPath, MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID, DurationMS: t.DurationMS}
 	}
 	if writeTrackCache(cfgDir, playlistType, ct) {
 		slog.Info("prefetch: cache updated", "playlist", playlistType, "covers", "local")
