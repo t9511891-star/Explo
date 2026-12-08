@@ -3,12 +3,12 @@ import { motion, AnimatePresence } from 'motion/react'
 import { Toggle } from './Toggle'
 import { Button } from './common'
 import { fetchPlaylistTracks } from '../../lib/listenbrainz'
-import { prefetchPlaylists, saveJamPlaylist, downloadSelectedTracks, refreshDiscoveryPlaylist, fetchRunStatus } from '../../lib/api'
+import { prefetchPlaylists, saveJamPlaylist, downloadSelectedTracks, refreshDiscoveryPlaylist, fetchRunStatus, fetchLogs } from '../../lib/api'
 import { addActivity } from '../../lib/activity'
 
 // ── TrackRow ──────────────────────────────────────────────────────────────────
 
-function TrackRow({ track, index = 0, selected = false, onToggle, onOpen }) {
+function TrackRow({ track, index = 0, selected = false, onToggle, onOpen, downloadState }) {
   const [imgFailed, setImgFailed] = useState(false)
   const [imgLoaded, setImgLoaded] = useState(false)
 
@@ -86,7 +86,17 @@ function TrackRow({ track, index = 0, selected = false, onToggle, onOpen }) {
         </div>
       </button>
 
-      {track.inLibrary != null && (
+      {downloadState && (
+        <span role="status" title={downloadState.label} style={{
+          flexShrink: 0, fontSize: 10, fontWeight: 600,
+          color: downloadState.status === 'completed' || downloadState.status === 'skipped' ? '#34d399'
+            : downloadState.status === 'failed' ? '#e07070' : '#d0b46a',
+          letterSpacing: '0.02em',
+        }}>
+          {downloadState.label}
+        </span>
+      )}
+      {!downloadState && track.inLibrary != null && (
         <span title={track.inLibrary ? 'Added to library' : 'Not added'} style={{
           flexShrink: 0, fontSize: 10, fontWeight: 600,
           color: track.inLibrary ? '#34d399' : '#666',
@@ -144,6 +154,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
   const [selectedTrack, setSelectedTrack] = useState(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadStatus, setDownloadStatus] = useState('')
+  const [trackDownloadStates, setTrackDownloadStates] = useState({})
   const [refreshing, setRefreshing] = useState(false)
   const [refreshStatus, setRefreshStatus] = useState('')
 
@@ -274,11 +285,56 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
     const trackLabel = selectedTracks.map(track => `${track.title} — ${track.artist}`).join('; ')
     addActivity(`Selected-track download requested: ${trackLabel || `${ranks.length} track(s)`}.`)
     try {
+      const baseline = await fetchLogs().catch(() => '')
       const result = await downloadSelectedTracks(playlist, ranks)
       addActivity(`Selected-track download started for ${result.selected} track${result.selected === 1 ? '' : 's'}.`)
       onRunStarted?.()
-      setDownloadStatus(`Download started for ${result.selected} track${result.selected === 1 ? '' : 's'}`)
+      setTrackDownloadStates(current => {
+        const next = { ...current }
+        for (const track of selectedTracks) next[track.rank] = { status: 'pending', label: 'Queued' }
+        return next
+      })
+      setDownloadStatus(`Queued ${result.selected} track${result.selected === 1 ? '' : 's'}`)
       setSelectedRanks(current => current.filter(rank => !ranks.includes(rank)))
+
+      let offset = baseline.length
+      for (let attempt = 0; attempt < 7200; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        const [logText, run] = await Promise.all([fetchLogs(), fetchRunStatus()])
+        const fresh = logText.slice(offset)
+        offset = logText.length
+        if (fresh) {
+          const lines = fresh.split(/\r?\n/)
+          setTrackDownloadStates(current => {
+            const next = { ...current }
+            for (const track of selectedTracks) {
+              const matches = lines.filter(line => line.includes(`title="${track.title}"`) && line.includes(`artist="${track.artist}"`))
+              for (const line of matches) {
+                if (line.includes('track download started')) next[track.rank] = { status: 'downloading', label: 'Downloading' }
+                else if (line.includes('track download completed')) next[track.rank] = { status: 'completed', label: 'Downloaded' }
+                else if (line.includes('track download skipped')) next[track.rank] = { status: 'skipped', label: 'Already in library' }
+                else if (line.includes('track download failed')) next[track.rank] = { status: 'failed', label: 'Failed' }
+              }
+            }
+            return next
+          })
+        }
+        if (!run.running) {
+          setTrackDownloadStates(current => {
+            const next = { ...current }
+            for (const track of selectedTracks) {
+              if (next[track.rank]?.status === 'pending' || next[track.rank]?.status === 'downloading') {
+                next[track.rank] = { status: 'failed', label: 'No result — check log' }
+              }
+            }
+            return next
+          })
+          const completed = selectedTracks.filter(track => ['completed', 'skipped'].includes(trackDownloadStates[track.rank]?.status)).length
+          setDownloadStatus(run.exit_code === 0 ? 'Download run finished' : 'Download run failed; check Output')
+          addActivity(`Selected-track download run finished (exit ${run.exit_code ?? 'unknown'}).`, run.exit_code === 0 ? 'INFO' : 'ERROR')
+          break
+        }
+      }
     } catch (e) {
       addActivity(`Selected-track download failed to start: ${e.message}`, 'ERROR')
       setDownloadStatus(e.message || 'Could not start download')
@@ -413,6 +469,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
               track={track}
               index={i}
               selected={selectedRanks.includes(track.rank)}
+              downloadState={trackDownloadStates[track.rank]}
               onToggle={toggleRank}
               onOpen={() => setSelectedTrack(track)}
             />
