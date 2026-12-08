@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"explo/src/models"
 )
 
 func TestReserveOutputFileDoesNotOverwriteExistingFile(t *testing.T) {
@@ -62,4 +64,28 @@ func TestReserveOutputFileKeepsSuccessfulFile(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "audio" {
 		t.Fatalf("successful output was not preserved: data=%q err=%v", data, err)
 	}
+}
+
+func TestBuildManagedTrackPathUsesMainArtistAndAlbum(t *testing.T) {
+	track := &models.Track{MainArtist: "Main Artist", Artist: "Main Artist feat. Guest", Album: "First Album", File: "01 - Song.flac"}
+	got, err := buildManagedTrackPath(track)
+	if err != nil { t.Fatal(err) }
+	want := filepath.Join("non-curated", "Main Artist", "First Album", "01 - Song.flac")
+	if got != want { t.Fatalf("got %q, want %q", got, want) }
+}
+
+func TestBuildManagedTrackPathOmitsMissingAlbum(t *testing.T) {
+	track := &models.Track{Artist: "Solo Artist", File: "Song.mp3"}
+	got, err := buildManagedTrackPath(track)
+	if err != nil { t.Fatal(err) }
+	want := filepath.Join("non-curated", "Solo Artist", "Song.mp3")
+	if got != want { t.Fatalf("got %q, want %q", got, want) }
+}
+
+func TestBuildManagedTrackPathUsesArtistFallbackAndSanitizesFilename(t *testing.T) {
+	track := &models.Track{Artist: "Fallback Artist", Album: "Album", File: "../../unsafe:name.flac"}
+	got, err := buildManagedTrackPath(track)
+	if err != nil { t.Fatal(err) }
+	want := filepath.Join("non-curated", "Fallback Artist", "Album", "unsafe-name.flac")
+	if got != want { t.Fatalf("got %q, want %q", got, want) }
 }
