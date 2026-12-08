@@ -6,7 +6,7 @@ import (
 	"explo/src/models"
 )
 
-func TestMergeMissingMusicBrainzMetadataPreservesYouTubeMusicFields(t *testing.T) {
+func TestMergeMusicBrainzMetadataUsesMatchedAlbumRelease(t *testing.T) {
 	track := &models.Track{
 		Title: "YouTube title",
 		Artist: "YouTube artist",
@@ -53,9 +53,9 @@ func TestMergeMissingMusicBrainzMetadataPreservesYouTubeMusicFields(t *testing.T
 	mergeMissingMusicBrainzMetadata(track, details)
 
 	if track.Title != "YouTube title" || track.Artist != "YouTube artist" ||
-		track.MainArtist != "YouTube artist" || track.Album != "YouTube album" ||
+		track.MainArtist != "YouTube artist" || track.Album != "Different release title" ||
 		track.CoverURL != "https://example.test/yt-cover.jpg" || track.Duration != 182000 {
-		t.Fatalf("YouTube Music metadata was overwritten: %+v", track)
+		t.Fatalf("expected track identity fields to remain while album uses matched release: %+v", track)
 	}
 	if track.MusicBrainzTrackID != "recording-id" || track.MusicBrainzArtistID != "artist-id" ||
 		track.MusicBrainzAlbumID != "release-id" || track.MusicBrainzReleaseGroupID != "release-group-id" {
@@ -119,5 +119,64 @@ func TestBestMusicBrainzCoverArtURLFallsBackToAvailableImage(t *testing.T) {
 func TestBestMusicBrainzCoverArtURLReturnsEmptyWhenNoArtwork(t *testing.T) {
 	if got := bestMusicBrainzCoverArtURL(nil); got != "" {
 		t.Fatalf("expected empty URL for missing artwork, got %q", got)
+	}
+}
+
+func TestMergeMusicBrainzSingleClearsAlbumForArtistFolder(t *testing.T) {
+	track := &models.Track{Title: "You Deserve It All", Artist: "John Legend", MainArtist: "John Legend", Album: "You Deserve It All"}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Releases: []ytMBRelease{{
+			ID: "single-release-id",
+			Title: "You Deserve It All",
+			ReleaseGroup: struct {
+				ID string `json:"id"`
+				PrimaryType string `json:"primary-type"`
+			}{ID: "single-group-id", PrimaryType: "Single"},
+			Media: []mbMedia{{Tracks: []mbTrack{{Recording: mbTrackRecording{ID: "recording-id"}}}}},
+		}},
+	}
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.Album != "" {
+		t.Fatalf("single release should not create an album folder, got album %q", track.Album)
+	}
+}
+
+func TestMergeMusicBrainzEPKeepsReleaseTitleAsAlbumFolder(t *testing.T) {
+	track := &models.Track{Title: "Song", Artist: "Artist", MainArtist: "Artist", Album: "Song"}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Releases: []ytMBRelease{{
+			ID: "ep-release-id",
+			Title: "The EP",
+			ReleaseGroup: struct {
+				ID string `json:"id"`
+				PrimaryType string `json:"primary-type"`
+			}{ID: "ep-group-id", PrimaryType: "EP"},
+			Media: []mbMedia{{Tracks: []mbTrack{{Recording: mbTrackRecording{ID: "recording-id"}}}}},
+		}},
+	}
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.Album != "The EP" {
+		t.Fatalf("EP release title should be used as album folder, got %q", track.Album)
+	}
+}
+
+func TestChooseMusicBrainzReleaseRequiresMatchedRecordingInRelease(t *testing.T) {
+	releases := []ytMBRelease{
+		{
+			ID: "wrong-release",
+			Title: "Song",
+			Media: []mbMedia{{Tracks: []mbTrack{{Recording: mbTrackRecording{ID: "another-recording"}}}}},
+		},
+		{
+			ID: "matching-release",
+			Title: "Correct Album",
+			Media: []mbMedia{{Tracks: []mbTrack{{Recording: mbTrackRecording{ID: "recording-id"}}}}},
+		},
+	}
+	got := chooseMusicBrainzRelease(releases, "Song", "recording-id")
+	if got == nil || got.ID != "matching-release" {
+		t.Fatalf("expected release containing matched recording, got %#v", got)
 	}
 }
