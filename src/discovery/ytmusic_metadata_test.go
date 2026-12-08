@@ -52,10 +52,12 @@ func TestMergeMusicBrainzMetadataUsesMatchedAlbumRelease(t *testing.T) {
 
 	mergeMissingMusicBrainzMetadata(track, details)
 
-	if track.Title != "YouTube title" || track.Artist != "YouTube artist" ||
-		track.MainArtist != "YouTube artist" || track.Album != "Different release title" ||
+	if track.Title != "MusicBrainz title" || track.CleanTitle != "MusicBrainz title" ||
+		track.Artist != "MusicBrainz artist" || track.MainArtist != "MusicBrainz artist" ||
+		len(track.Artists) != 1 || track.Artists[0] != "MusicBrainz artist" ||
+		track.Album != "Different release title" ||
 		track.CoverURL != "https://example.test/yt-cover.jpg" || track.Duration != 182000 {
-		t.Fatalf("expected track identity fields to remain while album uses matched release: %+v", track)
+		t.Fatalf("expected verified MusicBrainz recording credits and matched release metadata: %+v", track)
 	}
 	if track.MusicBrainzTrackID != "recording-id" || track.MusicBrainzArtistID != "artist-id" ||
 		track.MusicBrainzAlbumID != "release-id" || track.MusicBrainzReleaseGroupID != "release-group-id" {
@@ -72,6 +74,19 @@ func TestMergeMusicBrainzMetadataUsesMatchedAlbumRelease(t *testing.T) {
 	}
 	if len(track.ISRCs) != 1 || track.ISRCs[0] != "USAAA1800001" {
 		t.Fatalf("expected ISRC to be filled: %+v", track.ISRCs)
+	}
+}
+
+func TestMusicBrainzArtistCreditPreservesJoinPhrases(t *testing.T) {
+	names, credit := musicBrainzArtistCredit([]mbArtistCredit{
+		{Name: "Artist One", JoinPhrase: " & "},
+		{Name: "Artist Two"},
+	})
+	if len(names) != 2 || names[0] != "Artist One" || names[1] != "Artist Two" {
+		t.Fatalf("unexpected artist names: %#v", names)
+	}
+	if credit != "Artist One & Artist Two" {
+		t.Fatalf("expected join phrase to be preserved, got %q", credit)
 	}
 }
 
