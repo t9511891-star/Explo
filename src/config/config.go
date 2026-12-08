@@ -95,7 +95,6 @@ type SubsonicConfig struct {
 
 type DownloadConfig struct {
 	DownloadDir       string   `env:"DOWNLOAD_DIR" env-default:"/data/"`
-	PathTemplate	  string   `env:"PATH_TEMPLATE"`
 	Youtube           Youtube
 	YoutubeMusic      YoutubeMusic
 	Slskd             Slskd
@@ -126,7 +125,6 @@ type Youtube struct {
 	CookiesPath   string `env:"COOKIES_PATH" env-default:"./cookies.txt"`
 	Filters       Filters
 	CoversDir     string
-	PathTemplate  string `env:"PATH_TEMPLATE"`
 }
 
 type YoutubeMusic struct {
@@ -144,7 +142,6 @@ type Slskd struct {
 	MigrateDL         bool   `env:"SLSKD_MIGRATE_DOWNLOADS" env-default:"false"` // Move downloads from SlskdDir to DownloadDir
 	MigrateDLOld         bool   `env:"MIGRATE_DOWNLOADS" env-default:"false"` // Move downloads from SlskdDir to DownloadDir (Old)
 	RenameTrack       bool   `env:"RENAME_TRACK" env-default:"false"`    // Rename track in {title}-{artist} format (will be deprecated)
-	PathTemplate	  string `env:"PATH_TEMPLATE"`
 	OverwriteMetadata bool   `env:"SLSKD_OVERWRITE_METADATA" env-default:"false"` // overwrite metadata when migrating downloads
 	KeepPermissions   bool   `env:"SLSKD_KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
 	Timeout           int    `env:"SLSKD_TIMEOUT" env-default:"20"`
@@ -167,7 +164,6 @@ type Lidarr struct {
 	MigrateDL        bool   `env:"LIDARR_MIGRATE_DOWNLOADS" env-default:"false"` // Move downloads from LidarrDir to DownloadDir
 	Timeout          int    `env:"LIDARR_TIMEOUT" env-default:"20"`
 	RootFolder       string `env:"LIDARR_ROOT_FOLDER" env-default:"Music"` // Root folder name to use in Lidarr
-	PathTemplate	  string `env:"PATH_TEMPLATE"`
 	KeepPermissions   bool   `env:"LIDARR_KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
 	Filters          Filters
 	MonitorConfig    LidarrMon
@@ -353,12 +349,6 @@ func (cfg *Config) GenPlaylistDetails() {
 
 	cfg.ClientCfg.PlaylistDescr = desc
 
-	if cfg.DownloadCfg.UseSubDir {
-		// add playlist name to downloadDir so all songs get downloaded to a single sub directory.
-		cfg.DownloadCfg.DownloadDir = filepath.Join(
-			cfg.DownloadCfg.DownloadDir,
-			cfg.ClientCfg.PlaylistName)
-	}
 }
 
 func getPlaylistName(playlistType, format string, replace bool) string {
