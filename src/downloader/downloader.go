@@ -312,6 +312,19 @@ func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms
 		return err
 	}
 	dstFile := filepath.Join(destDir, relativePath)
+	srcAbs, err := filepath.Abs(srcFile)
+	if err != nil { return fmt.Errorf("could not resolve source path: %w", err) }
+	dstAbs, err := filepath.Abs(dstFile)
+	if err != nil { return fmt.Errorf("could not resolve destination path: %w", err) }
+	if srcAbs == dstAbs {
+		track.File = filepath.Base(dstFile)
+		return nil
+	}
+	if _, err := os.Lstat(dstFile); err == nil {
+		return fmt.Errorf("refusing to overwrite existing managed track: %s", dstFile)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("could not inspect managed track destination: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(dstFile), 0755); err != nil {
 		return fmt.Errorf("failed to create managed track directory: %w", err)
 	}
@@ -332,53 +345,43 @@ func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms
 }
 
 func moveFile(srcFile, dstFile string, keepPermissions bool) error {
-    in, err := os.Open(srcFile)
-    if err != nil {
-        return fmt.Errorf("couldn't open source file: %w", err)
-    }
-    defer func() {
-    	if err := in.Close(); err != nil {
-        	slog.Warn("failed to close source file", "err", err)
-    	}
+	in, err := os.Open(srcFile)
+	if err != nil {
+		return fmt.Errorf("couldn't open source file: %w", err)
+	}
+	defer func() {
+		if err := in.Close(); err != nil { slog.Warn("failed to close source file", "err", err) }
 	}()
+
 	if err := os.MkdirAll(filepath.Dir(dstFile), 0755); err != nil {
 		return fmt.Errorf("couldn't create directory for file: %w", err)
 	}
-    out, err := os.Create(dstFile)
-    if err != nil {
-        return fmt.Errorf("couldn't create destination file: %w", err)
-    }
-
-    if _, err := io.Copy(out, in); err != nil {
-        if closeErr := out.Close(); closeErr != nil {
-        	slog.Warn("failed to close destination file", "err", closeErr)
-    	}
-        return fmt.Errorf("copy failed: %w", err)
-    }
-
-    if err := out.Sync(); err != nil {
-        if closeErr := out.Close(); closeErr != nil {
-        	slog.Warn("failed to close destination file", "err", closeErr)
-    	}
-        return fmt.Errorf("sync failed: %w", err)
-    }
-
-    if err := out.Close(); err != nil {
-        return fmt.Errorf("failed to close destination file: %w", err)
-    }
-
-    if keepPermissions {
-        info, err := os.Stat(srcFile)
-        if err != nil {
-            return fmt.Errorf("stat error: %w", err)
-        }
-
-        if err := os.Chmod(dstFile, info.Mode()); err != nil {
-            return fmt.Errorf("chmod failed: %w", err)
-        }
-    }
-
-    return os.Remove(srcFile)
+	out, err := os.OpenFile(dstFile, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return fmt.Errorf("couldn't create destination file without overwriting: %w", err)
+	}
+	removePartial := func() {
+		_ = out.Close()
+		_ = os.Remove(dstFile)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		removePartial()
+		return fmt.Errorf("copy failed: %w", err)
+	}
+	if err := out.Sync(); err != nil {
+		removePartial()
+		return fmt.Errorf("sync failed: %w", err)
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dstFile)
+		return fmt.Errorf("failed to close destination file: %w", err)
+	}
+	if keepPermissions {
+		info, err := os.Stat(srcFile)
+		if err != nil { _ = os.Remove(dstFile); return fmt.Errorf("stat error: %w", err) }
+		if err := os.Chmod(dstFile, info.Mode()); err != nil { _ = os.Remove(dstFile); return fmt.Errorf("chmod failed: %w", err) }
+	}
+	return os.Remove(srcFile)
 }
 
 func isDirEmpty(path string) (bool, error) {
