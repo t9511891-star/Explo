@@ -487,7 +487,6 @@ function HomeSection() {
             {[
               { value: 'normal', name: 'Normal', desc: "Download only if the track isn't found locally" },
               { value: 'skip',   name: 'Skip',   desc: 'No downloads — builds a playlist from tracks already in your library. Good for testing.' },
-              { value: 'force',  name: 'Force',  desc: 'Always download, ignoring local tracks' },
             ].map(m => (
               <button
                 key={m.value}
@@ -500,7 +499,7 @@ function HomeSection() {
             ))}
           </div>
           <p className="text-[11px] text-muted">
-            {({ normal: "Download only if the track isn't found locally", skip: 'No downloads — builds a playlist from tracks already in your library. Good for testing.', force: 'Always download, ignoring local tracks' })[dlmode]}
+            {({ normal: "Download only if the track isn't found locally", skip: 'No downloads — builds a playlist from tracks already in your library. Good for testing.' })[dlmode]}
           </p>
         </div>
         <div className="flex gap-2.5 items-center flex-wrap mb-2.5">
