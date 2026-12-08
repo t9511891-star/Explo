@@ -26,7 +26,7 @@ func TestMergeMissingMusicBrainzMetadataPreservesYouTubeMusicFields(t *testing.T
 			Name: "MusicBrainz artist",
 			Artist: mbArtist{ID: "artist-id", Name: "MusicBrainz artist", SortName: "Artist, MusicBrainz"},
 		}},
-		Releases: []mbRelease{{
+		Releases: []ytMBRelease{{
 			ID: "release-id",
 			Title: "Different release title",
 			Country: "US",
