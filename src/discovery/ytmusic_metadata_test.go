@@ -122,7 +122,7 @@ func TestBestMusicBrainzCoverArtURLReturnsEmptyWhenNoArtwork(t *testing.T) {
 	}
 }
 
-func TestMergeMusicBrainzSingleClearsAlbumForArtistFolder(t *testing.T) {
+func TestMergeMusicBrainzSingleKeepsReleaseTitleAsAlbumFolder(t *testing.T) {
 	track := &models.Track{Title: "You Deserve It All", Artist: "John Legend", MainArtist: "John Legend", Album: "You Deserve It All"}
 	details := &mbRecordingDetails{
 		ID: "recording-id",
@@ -137,8 +137,8 @@ func TestMergeMusicBrainzSingleClearsAlbumForArtistFolder(t *testing.T) {
 		}},
 	}
 	mergeMissingMusicBrainzMetadata(track, details)
-	if track.Album != "" {
-		t.Fatalf("single release should not create an album folder, got album %q", track.Album)
+	if track.Album != "You Deserve It All" {
+		t.Fatalf("single release title should be retained as album folder, got album %q", track.Album)
 	}
 }
 
