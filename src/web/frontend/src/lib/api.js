@@ -143,6 +143,19 @@ export async function fetchLogs() {
 }
 
 
+
+export async function refreshDiscoveryPlaylist(playlist) {
+  const form = new FormData()
+  form.set('playlist', playlist)
+  form.set('download_mode', 'normal')
+  form.set('replace_playlist', 'false')
+  form.set('discovery_only', 'true')
+  const res = await apiFetch('/api/ui/run', { method: 'POST', body: form })
+  if (res.status === 409) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function downloadSelectedTracks(playlist, ranks) {
   const res = await apiFetch('/api/ui/run/selected', {
     method: 'POST',
