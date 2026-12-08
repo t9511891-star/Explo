@@ -127,6 +127,16 @@ func (c *Subsonic) AddLibrary() error {
 
 func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 	for _, track := range tracks {
+		if track == nil {
+			continue
+		}
+
+		// Track.ID is also used temporarily by downloaders for provider IDs
+		// (for example, YouTube video IDs). Clear it before library lookup so
+		// only a fresh Subsonic search match can be submitted as a songId.
+		track.ID = ""
+		track.Present = false
+
 		searchQuery := util.CleanSearchTitle(track.CleanTitle)
 		reqParam := fmt.Sprintf("search3?query=%s&f=json", url.QueryEscape(searchQuery))
 
