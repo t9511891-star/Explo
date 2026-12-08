@@ -388,7 +388,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		DownloadDir      string   `json:"download_dir"`
-		SlskdMigrateDL   bool     `json:"slskd_migrate_downloads"`
 		DownloadServices []string `json:"download_services"`
 		YoutubeAPIKey    string   `json:"youtube_api_key"`
 		TrackExtension   string   `json:"track_extension"` // yt-dlp
@@ -397,7 +396,6 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 		SlskdAPIKey      string   `json:"slskd_api_key"`
 		LidarrURL        string   `json:"lidarr_url"`
 		LidarrAPIKey     string   `json:"lidarr_api_key"`
-		LidarrMigrateDL  bool     `json:"lidarr_migrate_downloads"`
 		Extensions       string   `json:"extensions"` // slskd
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -410,17 +408,8 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 	}
 	joined := strings.Join(body.DownloadServices, ",")
 
-	slskdMigrateDL := "false"
-	if body.SlskdMigrateDL {
-		slskdMigrateDL = "true"
-	}
-	lidarrMigrateDL := "false"
-	if body.LidarrMigrateDL {
-		lidarrMigrateDL = "true"
-	}
 	updates := map[string]string{
 		"DOWNLOAD_DIR":             body.DownloadDir,
-		"SLSKD_MIGRATE_DOWNLOADS":  slskdMigrateDL,
 		"DOWNLOAD_SERVICES":        joined,
 		"YOUTUBE_API_KEY":          body.YoutubeAPIKey,
 		"TRACK_EXTENSION":          body.TrackExtension, // yt-dlp
@@ -429,7 +418,6 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 		"SLSKD_API_KEY":            body.SlskdAPIKey,
 		"LIDARR_URL":               body.LidarrURL,
 		"LIDARR_API_KEY":           body.LidarrAPIKey,
-		"LIDARR_MIGRATE_DOWNLOADS": lidarrMigrateDL,
 		"EXTENSIONS":               body.Extensions, // slskd
 		"WIZARD_COMPLETE":          "true",
 	}
