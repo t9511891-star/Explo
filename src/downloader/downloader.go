@@ -79,6 +79,7 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 
 		for _, track := range *tracks {
 			if track.Present {
+				slog.Info("track download skipped", "title", track.Title, "artist", track.Artist, "reason", "already in library")
 				continue
 			}
 
@@ -86,25 +87,29 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 
 			g.Go(func() error {
 				ctx := context.Background()
+				slog.Info("track download started", "title", track.Title, "artist", track.Artist)
 
 				if err := limiter.Wait(ctx); err != nil {
+					slog.Warn("track download failed", "title", track.Title, "artist", track.Artist, "stage", "rate_limit", "err", err)
 					return err
 				}
 
 				if err := d.QueryTrack(track); err != nil {
-					slog.Warn(err.Error())
+					slog.Warn("track download failed", "title", track.Title, "artist", track.Artist, "stage", "search", "err", err)
 					return nil
 				}
 
 				if err := limiter.Wait(ctx); err != nil {
+					slog.Warn("track download failed", "title", track.Title, "artist", track.Artist, "stage", "rate_limit", "err", err)
 					return err
 				}
 
 				if err := d.GetTrack(track); err != nil {
-					slog.Warn(err.Error())
+					slog.Warn("track download failed", "title", track.Title, "artist", track.Artist, "stage", "download", "err", err)
 					return nil
 				}
 
+				slog.Info("track download completed", "title", track.Title, "artist", track.Artist)
 				return nil
 			})
 		}
