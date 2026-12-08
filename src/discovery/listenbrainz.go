@@ -220,6 +220,7 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 		if err != nil {
 			return nil, err
 		}
+		c.enrichMissingDurations(tracks)
 		attachYouTubeMusicLinks(tracks)
 		return tracks, nil
 	}
