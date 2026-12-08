@@ -139,9 +139,26 @@ func findMusicBrainzRecording(httpClient *util.HttpClient, track *models.Track) 
 		return "", err
 	}
 
+	bestID := bestMusicBrainzSearchResult(response.Recordings, track)
+	if bestID == "" {
+		return "", fmt.Errorf("no unambiguous exact title, artist and duration match found")
+	}
+	return bestID, nil
+}
+
+
+func bestMusicBrainzSearchResult(candidates []mbRecordingSearchResult, track *models.Track) string {
+	if track == nil {
+		return ""
+	}
+	artist := track.MainArtist
+	if artist == "" {
+		artist = track.Artist
+	}
 	bestID := ""
 	bestDurationDelta := int(^uint(0) >> 1)
-	for _, candidate := range response.Recordings {
+	ambiguous := false
+	for _, candidate := range candidates {
 		if candidate.ID == "" || normalizeMBText(candidate.Title) != normalizeMBText(track.Title) {
 			continue
 		}
@@ -160,12 +177,15 @@ func findMusicBrainzRecording(httpClient *util.HttpClient, track *models.Track) 
 		if bestID == "" || durationDelta < bestDurationDelta {
 			bestID = candidate.ID
 			bestDurationDelta = durationDelta
+			ambiguous = false
+		} else if durationDelta == bestDurationDelta {
+			ambiguous = true
 		}
 	}
-	if bestID == "" {
-		return "", fmt.Errorf("no exact title and artist match found")
+	if ambiguous {
+		return ""
 	}
-	return bestID, nil
+	return bestID
 }
 
 func fetchMusicBrainzRecording(httpClient *util.HttpClient, mbid string) (*mbRecordingDetails, error) {
