@@ -25,6 +25,7 @@ import { Button, SectionLabel, Panel, LogRow } from './ui/common'
 import { PlaylistCard, TracklistDropdown } from './ui/PlaylistCard'
 import { ImportModal } from './ui/ImportModal'
 import { UpdateNotification } from './ui/UpdateNotification'
+import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
 
 const tabBtnCls = active =>
   `bg-transparent border-none border-b-2 pb-2 px-3.5 text-[13px] leading-none cursor-pointer transition-colors
@@ -130,6 +131,7 @@ function CustomPlaylistsSection({
   lbUser,
   onImportedRefresh,
   onSync,
+  onRunStarted,
   onDelete,
   showImportModal,
   setShowImportModal,
@@ -184,6 +186,7 @@ function CustomPlaylistsSection({
           playlist={openTracklist}
           lbUser={null}
           onRun={() => onSync(openTracklist)}
+          onRunStarted={onRunStarted}
           refreshTick={refreshTick}
         />
       </TracklistSlide>
@@ -215,7 +218,7 @@ function HomeSection() {
 
   const [running, setRunning] = useState(false)
   const [status, setStatus] = useState('')
-  const [logEntries, setLogEntries] = useState([])
+  const [logEntries, setLogEntries] = useState(() => getActivityEntries().map(raw => ({ raw, ...parseSlogLine(raw) })))
   const [rawLog, setRawLog] = useState(false)
   const logRef = useRef(null)
 
@@ -253,6 +256,10 @@ function HomeSection() {
     })
   }, [])
 
+  useEffect(() => subscribeActivity(raw => {
+    setLogEntries(prev => [...prev, { raw, ...parseSlogLine(raw) }])
+  }), [])
+
   const onLine = useCallback(data => {
     setLogEntries(prev => [...prev, { raw: data, ...parseSlogLine(data) }])
     requestAnimationFrame(() => {
@@ -262,6 +269,7 @@ function HomeSection() {
 
   const onDone = useCallback(code => {
     setStatus(code === 0 ? 'done ✓' : code === null ? 'error' : `failed (exit ${code})`)
+    addActivity(code === 0 ? 'Explo run completed successfully.' : code === null ? 'Explo run output stream disconnected.' : `Explo run failed (exit ${code}).`, code === 0 ? 'INFO' : 'ERROR')
     setRunning(false)
     if (code !== null) {
       clearPlaylistCache()
@@ -276,7 +284,6 @@ function HomeSection() {
       if (s.running) {
         setRunning(true)
         setStatus('running…')
-        setLogEntries([])
         connect()
       }
     })
@@ -301,17 +308,18 @@ function HomeSection() {
       scheduleSaveStatus: scheduleSaveStatus[id] || '',
       onToggle: v => {
         setSchedules(prev => ({ ...prev, [id]: { ...prev[id], enabled: v } }))
+        addActivity(`Schedule ${v ? 'enabled' : 'disabled'}: ${s.name || id}.`)
         saveSchedule(id, s.name, v, s.day, s.hour, s.minute)
-          .then(() => flashStatus(id, 'Saved.'))
-          .catch(() => flashStatus(id, 'Error saving.'))
+          .then(() => { flashStatus(id, 'Saved.'); addActivity(`Schedule saved: ${s.name || id}.`) })
+          .catch(e => { flashStatus(id, 'Error saving.'); addActivity(`Schedule save failed: ${e.message}`, 'ERROR') })
       },
       onToggleEdit: () => setSchedules(prev => ({
         ...prev, [id]: { ...prev[id], editing: !prev[id].editing }
       })),
       onSave: () => {
         saveSchedule(id, s.name, s.enabled, s.day, s.hour, s.minute)
-          .then(() => flashStatus(id, 'Saved.'))
-          .catch(() => flashStatus(id, 'Error saving.'))
+          .then(() => { flashStatus(id, 'Saved.'); addActivity(`Schedule saved: ${s.name || id}.`) })
+          .catch(e => { flashStatus(id, 'Error saving.'); addActivity(`Schedule save failed: ${e.message}`, 'ERROR') })
         setSchedules(prev => ({ ...prev, [id]: { ...prev[id], editing: false } }))
       },
       onCancelEdit: () => setSchedules(prev => ({
@@ -321,9 +329,9 @@ function HomeSection() {
       onReplaceToggle: () => {
         const next = !(replacePlaylists[id] ?? true)
         setReplacePlaylists(prev => ({ ...prev, [id]: next }))
-        saveReplacePlaylist(id, s.name, next).catch(() =>
-          setReplacePlaylists(prev => ({ ...prev, [id]: !next }))
-        )
+        saveReplacePlaylist(id, s.name, next)
+          .then(() => addActivity(`Playlist replacement ${next ? 'enabled' : 'disabled'}: ${s.name || id}.`))
+          .catch(e => { setReplacePlaylists(prev => ({ ...prev, [id]: !next })); addActivity(`Playlist setting save failed: ${e.message}`, 'ERROR') })
       },
       onDayChange: day => setSchedules(prev => ({
         ...prev, [id]: { ...prev[id], day }
@@ -339,22 +347,25 @@ function HomeSection() {
 
   const handleRun = async () => {
     setRunning(true)
-    setLogEntries([])
     setStatus('running…')
+    addActivity(`Manual run requested: ${playlist}.`)
     try {
       await startRun(playlist, dlmode, replacePlaylists[playlist] ?? true)
+      addActivity(`Manual run started: ${playlist}.`)
       connect()
     } catch (e) {
-      if (e.conflict) { setStatus('already running'); setRunning(false); return }
+      if (e.conflict) { setStatus('already running'); setRunning(false); addActivity('Could not start manual run: another run is already in progress.', 'WARN'); return }
       setStatus('error')
+      addActivity(`Manual run failed to start: ${e.message}`, 'ERROR')
       setRunning(false)
     }
   }
 
   const handleStop = async () => {
     setStatus('stopping…')
+    addActivity('Stop requested for the active run.')
     try { await stopRun() }
-    catch { setStatus('error stopping run') }
+    catch (e) { setStatus('error stopping run'); addActivity(`Could not stop run: ${e.message}`, 'ERROR') }
   }
 
   if (!schedules) return null
@@ -384,11 +395,12 @@ function HomeSection() {
             lbUser={lbUser}
             playlist={openTracklist}
             refreshTick={refreshTick}
+            onRunStarted={() => { setRunning(true); setStatus('running…'); connect() }}
             onRun={async () => {
               await startRun(openTracklist, 'normal', replacePlaylists[playlist] ?? true)
+              addActivity(`Playlist run started: ${openTracklist}.`)
               setRunning(true)
               setStatus('running…')
-              setLogEntries([])
               connect()
             }}
             onSaved={async () => {
@@ -419,6 +431,7 @@ function HomeSection() {
         showImportModal={showImportModal}
         setShowImportModal={setShowImportModal}
         onImportedRefresh={() => {
+          addActivity('Playlist import completed.')
           fetchCustomPlaylists().then(list => {
             setCustomPlaylists(list)
             setSchedules(prev => {
@@ -436,20 +449,24 @@ function HomeSection() {
           }).catch(() => {})
           setShowImportModal(false)
         }}
+        onRunStarted={() => { setRunning(true); setStatus('running…'); connect() }}
         onSync={async (id) => {
+          addActivity(`Playlist sync requested: ${id}.`)
           await startRun(id, 'normal')
+          addActivity(`Playlist sync started: ${id}.`)
           setRunning(true)
           setStatus('running…')
-          setLogEntries([])
           connect()
         }}
         onDelete={async (id, opts) => {
+          addActivity(`Playlist deletion requested: ${id}.`)
           try {
             await deleteCustomPlaylist(id, opts)
+            addActivity(`Playlist deleted: ${id}.`)
             setCustomPlaylists(prev => prev.filter(p => p.id !== id))
             setSchedules(prev => { const next = { ...prev }; delete next[id]; return next })
             if (openTracklist === id) setOpenTracklist(null)
-          } catch {}
+          } catch (e) { addActivity(`Playlist deletion failed: ${e.message}`, 'ERROR') }
         }}
       />
 
@@ -558,9 +575,11 @@ function DiscoveryProviderSection() {
     setStatus('Saving…')
     try {
       await saveDiscoveryService(next)
+      addActivity(`Discovery provider changed to ${next === 'ytmusic' ? 'YouTube Music' : 'ListenBrainz'}.`)
       setStatus('Saved. The next playlist run will use this provider; no restart is needed.')
-    } catch {
+    } catch (e) {
       setService(previous)
+      addActivity(`Discovery provider change failed: ${e.message}`, 'ERROR')
       setStatus('Could not save this setting.')
     }
   }
@@ -607,10 +626,12 @@ function ConfigSection({ onWizard }) {
   const handleSave = async () => {
     try {
       await saveConfig(rawConfig)
+      addActivity('Configuration file saved.')
       setEditing(false)
       setSaveStatus('Saved.')
       setTimeout(() => setSaveStatus(''), 2500)
-    } catch {
+    } catch (e) {
+      addActivity(`Configuration save failed: ${e.message}`, 'ERROR')
       setSaveStatus('Error saving.')
     }
   }
@@ -619,12 +640,14 @@ function ConfigSection({ onWizard }) {
     if (!confirm('Reset all settings? This will restart the container and take you back to setup.')) return
     try {
       await resetConfig()
+      addActivity('Configuration reset requested.')
       const poll = async () => {
         try { await fetch('/api/config'); location.reload() }
         catch { setTimeout(poll, 1500) }
       }
       setTimeout(poll, 3000)
     } catch (e) {
+      addActivity(`Configuration reset failed: ${e.message}`, 'ERROR')
       alert('Reset failed: ' + e.message)
     }
   }
