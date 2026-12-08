@@ -434,8 +434,7 @@ function HomeSection() {
         lbUser={lbUser}
         showImportModal={showImportModal}
         setShowImportModal={setShowImportModal}
-        onImportedRefresh={(result) => {
-          addActivity(`Playlist imported: ${result?.name || 'custom playlist'}.`)
+        onImportedRefresh={() => {
           fetchCustomPlaylists().then(list => {
             setCustomPlaylists(list)
             setSchedules(prev => {
