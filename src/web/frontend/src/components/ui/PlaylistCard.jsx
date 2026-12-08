@@ -232,6 +232,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
           return
         }
       }
+      addActivity(`Recommendation refresh is still running after four minutes: ${playlist}.`, 'WARN')
       setRefreshStatus('Refresh is taking longer than expected; check the run log')
     } catch (e) {
       addActivity(`Recommendation refresh failed to start: ${e.message}`, 'ERROR')
