@@ -260,6 +260,10 @@ function HomeSection() {
     setLogEntries(prev => [...prev, { raw, ...parseSlogLine(raw) }])
   }), [])
 
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+  }, [logEntries])
+
   const onLine = useCallback(data => {
     setLogEntries(prev => [...prev, { raw: data, ...parseSlogLine(data) }])
     requestAnimationFrame(() => {
@@ -430,8 +434,8 @@ function HomeSection() {
         lbUser={lbUser}
         showImportModal={showImportModal}
         setShowImportModal={setShowImportModal}
-        onImportedRefresh={() => {
-          addActivity('Playlist import completed.')
+        onImportedRefresh={(result) => {
+          addActivity(`Playlist imported: ${result?.name || 'custom playlist'}.`)
           fetchCustomPlaylists().then(list => {
             setCustomPlaylists(list)
             setSchedules(prev => {
