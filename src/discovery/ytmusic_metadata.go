@@ -1,0 +1,356 @@
+package discovery
+
+import (
+	"fmt"
+	"log/slog"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"explo/src/models"
+	"explo/src/util"
+)
+
+type mbRecordingSearchResponse struct {
+	Recordings []mbRecordingSearchResult `json:"recordings"`
+}
+
+type mbRecordingSearchResult struct {
+	ID               string              `json:"id"`
+	Title            string              `json:"title"`
+	Length           int                 `json:"length"`
+	ArtistCredit     []mbArtistCredit    `json:"artist-credit"`
+	FirstReleaseDate string              `json:"first-release-date"`
+}
+
+type mbArtistCredit struct {
+	Name   string   `json:"name"`
+	Artist mbArtist `json:"artist"`
+}
+
+type mbArtist struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	SortName string `json:"sort-name"`
+}
+
+type mbRecordingDetails struct {
+	ID               string          `json:"id"`
+	Title            string          `json:"title"`
+	Length           int             `json:"length"`
+	FirstReleaseDate string          `json:"first-release-date"`
+	ISRCs            []string        `json:"isrcs"`
+	Tags             []mbTag         `json:"tags"`
+	ArtistCredit     []mbArtistCredit `json:"artist-credit"`
+	Releases         []mbRelease     `json:"releases"`
+}
+
+type mbTag struct {
+	Count int    `json:"count"`
+	Name  string `json:"name"`
+}
+
+type mbRelease struct {
+	ID           string          `json:"id"`
+	Title        string          `json:"title"`
+	Date         string          `json:"date"`
+	Country      string          `json:"country"`
+	Status       string          `json:"status"`
+	ArtistCredit []mbArtistCredit `json:"artist-credit"`
+	ReleaseGroup struct {
+		ID          string `json:"id"`
+		PrimaryType string `json:"primary-type"`
+	} `json:"release-group"`
+	Media []mbMedia `json:"media"`
+}
+
+type mbMedia struct {
+	Position   int       `json:"position"`
+	Format     string    `json:"format"`
+	TrackCount int       `json:"track-count"`
+	Tracks     []mbTrack `json:"tracks"`
+}
+
+type mbTrack struct {
+	ID       string         `json:"id"`
+	Number   string         `json:"number"`
+	Position int            `json:"position"`
+	Recording mbTrackRecording `json:"recording"`
+}
+
+type mbTrackRecording struct {
+	ID string `json:"id"`
+}
+
+// EnrichYTMusicMetadata adds MusicBrainz metadata to YouTube Music tracks.
+// It only fills empty fields; YouTube Music's title, artist, album and artwork
+// remain authoritative whenever they are already present.
+func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) {
+	if httpClient == nil {
+		return
+	}
+	enriched := 0
+	for _, track := range tracks {
+		if track == nil || strings.TrimSpace(track.Title) == "" || strings.TrimSpace(track.Artist) == "" {
+			continue
+		}
+		if track.MusicBrainzTrackID != "" && hasUsefulMusicBrainzMetadata(track) {
+			continue
+		}
+
+		mbid, err := findMusicBrainzRecording(httpClient, track)
+		if err != nil {
+			slog.Debug("MusicBrainz match not found for YouTube Music track", "title", track.Title, "artist", track.Artist, "err", err)
+			continue
+		}
+		// MusicBrainz permits one request per second. Keep lookups sequential.
+		time.Sleep(time.Second)
+		details, err := fetchMusicBrainzRecording(httpClient, mbid)
+		if err != nil {
+			slog.Warn("MusicBrainz metadata lookup failed", "title", track.Title, "artist", track.Artist, "err", err)
+			continue
+		}
+		mergeMissingMusicBrainzMetadata(track, details)
+		enriched++
+		time.Sleep(time.Second)
+	}
+	slog.Info("MusicBrainz missing-tag enrichment finished", "enriched_tracks", enriched, "checked_tracks", len(tracks))
+}
+
+func hasUsefulMusicBrainzMetadata(track *models.Track) bool {
+	return track.OriginalDate != "" || track.OriginalYear != 0 || track.TrackNumber != 0 ||
+		track.Genres != "" || track.MusicBrainzAlbumID != "" || track.MusicBrainzArtistID != ""
+}
+
+func findMusicBrainzRecording(httpClient *util.HttpClient, track *models.Track) (string, error) {
+	artist := track.MainArtist
+	if artist == "" {
+		artist = track.Artist
+	}
+	query := fmt.Sprintf(`recording:"%s" AND artist:"%s"`, track.Title, artist)
+	endpoint := "https://musicbrainz.org/ws/2/recording/?query=" + url.QueryEscape(query) + "&fmt=json&limit=10"
+	body, err := httpClient.MakeRequest("GET", endpoint, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	var response mbRecordingSearchResponse
+	if err := util.ParseResp(body, &response); err != nil {
+		return "", err
+	}
+
+	bestID := ""
+	bestDurationDelta := int(^uint(0) >> 1)
+	for _, candidate := range response.Recordings {
+		if candidate.ID == "" || normalizeMBText(candidate.Title) != normalizeMBText(track.Title) {
+			continue
+		}
+		if !musicBrainzArtistMatches(candidate.ArtistCredit, artist) {
+			continue
+		}
+		durationDelta := 0
+		if track.Duration > 0 && candidate.Length > 0 {
+			durationDelta = absInt(track.Duration - candidate.Length)
+			// Reject likely live/remix/alternate recordings rather than enriching
+			// a different version of the song.
+			if durationDelta > 15000 {
+				continue
+			}
+		}
+		if bestID == "" || durationDelta < bestDurationDelta {
+			bestID = candidate.ID
+			bestDurationDelta = durationDelta
+		}
+	}
+	if bestID == "" {
+		return "", fmt.Errorf("no exact title and artist match found")
+	}
+	return bestID, nil
+}
+
+func fetchMusicBrainzRecording(httpClient *util.HttpClient, mbid string) (*mbRecordingDetails, error) {
+	endpoint := "https://musicbrainz.org/ws/2/recording/" + url.PathEscape(mbid) +
+		"?inc=artists+releases+artist-credits+tags+isrcs+media+release-groups&fmt=json"
+	body, err := httpClient.MakeRequest("GET", endpoint, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	var details mbRecordingDetails
+	if err := util.ParseResp(body, &details); err != nil {
+		return nil, err
+	}
+	return &details, nil
+}
+
+func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDetails) {
+	if track == nil || details == nil {
+		return
+	}
+	if track.MusicBrainzTrackID == "" {
+		track.MusicBrainzTrackID = details.ID
+	}
+	if track.OriginalDate == "" {
+		track.OriginalDate = details.FirstReleaseDate
+	}
+	if track.OriginalYear == 0 && len(details.FirstReleaseDate) >= 4 {
+		if year, err := strconv.Atoi(details.FirstReleaseDate[:4]); err == nil {
+			track.OriginalYear = year
+		}
+	}
+	if track.Duration == 0 {
+		track.Duration = details.Length
+	}
+	if len(track.ISRCs) == 0 {
+		track.ISRCs = append([]string(nil), details.ISRCs...)
+	}
+	if track.Genres == "" {
+		track.Genres = musicBrainzGenres(details.Tags, 3)
+	}
+	if len(details.ArtistCredit) > 0 {
+		primary := details.ArtistCredit[0].Artist
+		if track.MusicBrainzArtistID == "" {
+			track.MusicBrainzArtistID = primary.ID
+		}
+		if track.MainArtistID == "" {
+			track.MainArtistID = primary.ID
+		}
+		if track.ArtistSort == "" {
+			track.ArtistSort = primary.SortName
+		}
+	}
+	if len(details.Releases) == 0 {
+		return
+	}
+
+	release := chooseMusicBrainzRelease(details.Releases, track.Album, details.ID)
+	if release == nil {
+		return
+	}
+	if track.Album == "" {
+		track.Album = release.Title
+	}
+	if track.MusicBrainzAlbumID == "" {
+		track.MusicBrainzAlbumID = release.ID
+	}
+	if track.ReleaseCountry == "" {
+		track.ReleaseCountry = release.Country
+	}
+	if track.ReleaseStatus == "" {
+		track.ReleaseStatus = release.Status
+	}
+	if track.ReleaseType == "" {
+		track.ReleaseType = release.ReleaseGroup.PrimaryType
+	}
+	if track.MusicBrainzReleaseGroupID == "" {
+		track.MusicBrainzReleaseGroupID = release.ReleaseGroup.ID
+	}
+	if track.AlbumArtist == "" && len(release.ArtistCredit) > 0 {
+		track.AlbumArtist = release.ArtistCredit[0].Name
+	}
+	for _, media := range release.Media {
+		for _, item := range media.Tracks {
+			if item.Recording.ID != details.ID && item.ID != details.ID {
+				continue
+			}
+			if track.TrackNumber == 0 {
+				track.TrackNumber = item.Position
+				if track.TrackNumber == 0 {
+					track.TrackNumber, _ = strconv.Atoi(item.Number)
+				}
+			}
+			if track.DiscNumber == 0 {
+				track.DiscNumber = media.Position
+			}
+			if track.TrackTotal == 0 {
+				track.TrackTotal = media.TrackCount
+			}
+			if track.DiscTotal == 0 {
+				track.DiscTotal = len(release.Media)
+			}
+			if track.Media == "" {
+				track.Media = media.Format
+			}
+			if track.MusicBrainzReleaseTrackID == "" {
+				track.MusicBrainzReleaseTrackID = item.ID
+			}
+			return
+		}
+	}
+}
+
+func chooseMusicBrainzRelease(releases []mbRelease, album, recordingID string) *mbRelease {
+	var fallback *mbRelease
+	for i := range releases {
+		release := &releases[i]
+		if album != "" && normalizeMBText(release.Title) == normalizeMBText(album) {
+			return release
+		}
+		for _, media := range release.Media {
+			for _, track := range media.Tracks {
+				if track.Recording.ID == recordingID || track.ID == recordingID {
+					if fallback == nil {
+						fallback = release
+					}
+				}
+			}
+		}
+	}
+	if fallback != nil {
+		return fallback
+	}
+	if album == "" {
+		for i := range releases {
+			if len(releases[i].Media) > 0 {
+				return &releases[i]
+			}
+		}
+	}
+	return nil
+}
+
+func musicBrainzArtistMatches(credits []mbArtistCredit, artist string) bool {
+	artist = normalizeMBText(artist)
+	for _, credit := range credits {
+		if normalizeMBText(credit.Name) == artist || normalizeMBText(credit.Artist.Name) == artist {
+			return true
+		}
+	}
+	return false
+}
+
+func musicBrainzGenres(tags []mbTag, limit int) string {
+	if len(tags) == 0 {
+		return ""
+	}
+	ordered := append([]mbTag(nil), tags...)
+	for i := 0; i < len(ordered); i++ {
+		for j := i + 1; j < len(ordered); j++ {
+			if ordered[j].Count > ordered[i].Count {
+				ordered[i], ordered[j] = ordered[j], ordered[i]
+			}
+		}
+	}
+	out := make([]string, 0, limit)
+	for _, tag := range ordered {
+		name := strings.TrimSpace(tag.Name)
+		if name == "" {
+			continue
+		}
+		out = append(out, name)
+		if len(out) == limit {
+			break
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+func normalizeMBText(value string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(value))), " ")
+}
+
+func absInt(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
