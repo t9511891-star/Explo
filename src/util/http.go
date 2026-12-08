@@ -1,6 +1,8 @@
 package util
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -82,7 +84,6 @@ func requestEndpoint(rawURL string) string {
 }
 
 func ParseResp[T any](body []byte, target *T) error {
-
 	if err := json.Unmarshal(body, target); err != nil {
 		return fmt.Errorf("error unmarshaling response body: %s", err.Error())
 	}
@@ -123,28 +124,46 @@ func DownloadFile(url, destPath string) (string, error) {
 	return destPath, nil
 }
 
+// coverCacheID returns a stable filename stem for an artwork URL. Preserve the
+// existing readable IDs for Cover Art Archive and Spotify, whose URL paths
+// contain unique release/image identifiers. Other providers (including YouTube
+// Music) use a hash of the complete URL to avoid collisions between image URLs
+// hosted on the same CDN hostname.
+func coverCacheID(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+
+	host := strings.ToLower(u.Hostname())
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if host == "coverartarchive.org" && len(parts) >= 3 && parts[len(parts)-1] == "front-250" {
+		return parts[len(parts)-2]
+	}
+	if strings.Contains(host, "scdn.co") || strings.Contains(host, "spotifycdn.com") {
+		if len(parts) > 0 && parts[len(parts)-1] != "" {
+			return parts[len(parts)-1]
+		}
+	}
+
+	sum := sha256.Sum256([]byte(rawURL))
+	return hex.EncodeToString(sum[:])
+}
+
 // DownloadCover downloads coverURL into coversDir and returns cover api and filesystem path.
-// For CoverArtArchive URLs the id is the MusicBrainz release MBID (second-to-last
-// path segment). For Spotify CDN URLs (i.scdn.co) the id is the image hash (last
-// path segment). Returns "" if url is empty.
-func DownloadCover(url, coversDir string) (string, string) {
-	if url == "" {
+// Returns "" if url is empty or cannot be parsed.
+func DownloadCover(coverURL, coversDir string) (string, string) {
+	if coverURL == "" {
 		return "", ""
 	}
-	parts := strings.Split(strings.TrimRight(url, "/"), "/")
-
-	if len(parts) < 2 {
-	return "", ""
-}
-	// Spotify CDN: https://i.scdn.co/image/<hash>  → use last segment
-	// CAA:         https://coverartarchive.org/release/<mbid>/front-250 → use second-to-last
-	id := parts[len(parts)-2]
-	if strings.Contains(url, "scdn.co") || strings.Contains(url, "spotifycdn.com") {
-		id = parts[len(parts)-1]
+	id := coverCacheID(coverURL)
+	if id == "" {
+		return "", ""
 	}
+
 	destPath := filepath.Join(coversDir, id+".jpg")
 	if _, err := os.Stat(destPath); os.IsNotExist(err) {
-		resp, err := http.Get(url) //nolint:noctx
+		resp, err := http.Get(coverURL) //nolint:noctx
 		if err == nil {
 			func() {
 				defer func() {
