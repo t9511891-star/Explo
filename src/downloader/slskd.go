@@ -506,7 +506,7 @@ func (c *Slskd) MoveDownload(srcDir, destDir, trackPath string, track *models.Tr
 			slog.Warn("problem overwriting metadata", "msg", err.Error())
 		}
 	}
-	if err := moveTrack(srcFile, destDir, track, c.Cfg.PathTemplate, c.Cfg.KeepPermissions); err != nil {
+	if err := moveTrack(srcFile, destDir, track, "", c.Cfg.KeepPermissions); err != nil {
         return fmt.Errorf("failed to move track: %w", err)
     }
 
