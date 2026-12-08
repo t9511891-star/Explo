@@ -489,7 +489,6 @@ const rankDownloaders = (services) =>
 function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
   const {
     downloadDir,
-    slskdMigrateDownloads,
     dlServices,
     youtubeApiKey,
     trackExtension,
@@ -498,7 +497,6 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
     slskdApiKey,
     lidarrUrl,
     lidarrApiKey,
-    lidarrMigrateDownloads,
     lidarrRootFolder,
     extensions,
   } = fields;
@@ -612,20 +610,9 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                     placeholder="live,remix,instrumental,extended,clean,acapella" autoComplete="off" spellCheck={false} disabled={isLocked('FILTER_LIST')} />
                 </TextField>
               </Collapse>
-              <div className="flex flex-col gap-1.5">
-                <p className="text-[12px] text-muted leading-relaxed">
-                  By default, slskd saves tracks to whichever download path is
-                  configured in your slskd instance.
-                </p>
-                <ToggleRow
-                  checked={slskdMigrateDownloads}
-                  onChange={(v) => setField("slskdMigrateDownloads", v)}
-                  disabled={isLocked("SLSKD_MIGRATE_DOWNLOADS")}
-                  desc="Move completed downloads to a separate directory after transfer"
-                />
-              </div>
+              <p className="text-[12px] text-muted leading-relaxed">Explo automatically moves completed downloads into its non-curated music folder.</p>
               {/* Only show download dir here when YouTube isn't also enabled — otherwise it lives in the YouTube section */}
-              <Collapse open={slskdMigrateDownloads && !isEnabled("youtube")}>
+              <Collapse open={!isEnabled("youtube")}>
                 <div className="flex flex-col gap-4 pt-4 pb-1">
                   <TextField label="Download directory"
                     hint="Custom download directory. Leave blank to use the default (recommended when running in a container).">
@@ -661,19 +648,9 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                 <input type="text" className={inputCls} value={lidarrRootFolder} onChange={e => setField('lidarrRootFolder', e.target.value)}
                   placeholder="Music" autoComplete="off" spellCheck={false} disabled={isLocked('LIDARR_ROOT_FOLDER')} />
               </TextField>
-              <div className="flex flex-col gap-1.5">
-                <p className="text-[12px] text-muted leading-relaxed">
-                  By default, lidarr saves tracks to whichever download path is configured in your Root Folder.
-                </p>
-                <ToggleRow
-                  checked={lidarrMigrateDownloads}
-                  onChange={v => setField('lidarrMigrateDownloads', v)}
-                  disabled={isLocked('LIDARR_MIGRATE_DOWNLOADS')}
-                  desc="Move completed downloads to a separate directory after transfer"
-                />
-              </div>
+              <p className="text-[12px] text-muted leading-relaxed">Explo automatically moves completed album downloads into its non-curated music folder.</p>
               {/* Only show download dir here when previous downloaders aren't enabled — otherwise it lives in the YouTube or slskd section */}
-              <Collapse open={lidarrMigrateDownloads && (!isEnabled("youtube") && !slskdMigrateDownloads)}>
+              <Collapse open={!isEnabled("youtube") && !isEnabled("slskd")}>
                 <div className="flex flex-col gap-4 pt-4 pb-1">
                    <p className="text-[12px] text-muted leading-relaxed">
                       <strong>Alternative:</strong> Create a dedicated Root Folder for Explo in Lidarr and define it above. Lidarr will handle organizing downloads itself, allowing you to leave "Move completed downloads" disabled.
@@ -743,11 +720,9 @@ export default function Wizard({
       filterList: config.FILTER_LIST || "",
       slskdUrl: config.SLSKD_URL || "",
       slskdApiKey: config.SLSKD_API_KEY || "",
-      slskdMigrateDownloads: config.SLSKD_MIGRATE_DOWNLOADS === "true",
       lidarrUrl:        config.LIDARR_URL || '',
       lidarrApiKey:     config.LIDARR_API_KEY || '',
       lidarrRootFolder: config.LIDARR_ROOT_FOLDER || "",
-      lidarrMigrateDownloads: config.LIDARR_MIGRATE_DOWNLOADS === "true",
       extensions: config.EXTENSIONS || "",
       adminAuthMethod: config.ADMIN_AUTH_METHOD || "password",
       adminApiKey: config.ADMIN_API_KEY || "",
@@ -823,7 +798,6 @@ export default function Wizard({
     try {
       await wizardStep3({
         download_dir: fields.downloadDir,
-        slskd_migrate_downloads: fields.slskdMigrateDownloads,
         download_services: rankDownloaders(fields.dlServices),
         youtube_api_key: fields.youtubeApiKey,
         track_extension: fields.trackExtension,
@@ -833,7 +807,6 @@ export default function Wizard({
         lidarr_url: fields.lidarrUrl,
         lidarr_api_key: fields.lidarrApiKey,
         lidarr_root_folder: fields.lidarrRootFolder,
-        lidarr_migrate_downloads: fields.lidarrMigrateDownloads,
         extensions: fields.extensions,
       });
       onComplete();
