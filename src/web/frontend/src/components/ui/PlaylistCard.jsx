@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react'
 import { Toggle } from './Toggle'
 import { Button } from './common'
 import { fetchPlaylistTracks } from '../../lib/listenbrainz'
-import { prefetchPlaylists } from '../../lib/api'
+import { prefetchPlaylists, saveJamPlaylist } from '../../lib/api'
 
 // ── TrackRow ──────────────────────────────────────────────────────────────────
 
@@ -114,7 +114,7 @@ function nextUpdateLabel(playlistType) {
   return `Next update ${nextMonday.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}`
 }
 
-export function TracklistDropdown({ playlist, lbUser, onRun, refreshTick = 0 }) {
+export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTick = 0 }) {
   const [tracks, setTracks] = useState([])
   const [generatedAt, setGeneratedAt] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -122,6 +122,9 @@ export function TracklistDropdown({ playlist, lbUser, onRun, refreshTick = 0 }) 
   const [fetching, setFetching] = useState(false)
   const [running, setRunning] = useState(false)
   const [runStatus, setRunStatus] = useState('')
+  const [savedName, setSavedName] = useState('')
+  const [saveStatus, setSaveStatus] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const loadTracks = (withRetry = false) => {
     let cancelled = false
@@ -177,6 +180,22 @@ export function TracklistDropdown({ playlist, lbUser, onRun, refreshTick = 0 }) 
     }
   }
 
+  const handleSaveJam = async () => {
+    if (saving || tracks.length === 0) return
+    setSaving(true)
+    setSaveStatus('')
+    try {
+      const result = await saveJamPlaylist(playlist, savedName)
+      setSavedName('')
+      setSaveStatus(`Saved as “${result.name}”`)
+      await onSaved?.(result)
+    } catch (e) {
+      setSaveStatus(e.message || 'Could not save playlist')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const genDate = generatedAt ? new Date(generatedAt) : null
 
   return (
@@ -211,6 +230,27 @@ export function TracklistDropdown({ playlist, lbUser, onRun, refreshTick = 0 }) 
           </span>
         )}
       </div>
+
+      {!playlist.startsWith('custom-') && tracks.length > 0 && !loading && (
+        <div style={{ display: 'flex', gap: 7, alignItems: 'center', padding: '10px 0', flexWrap: 'wrap' }}>
+          <input
+            value={savedName}
+            onChange={e => setSavedName(e.target.value)}
+            maxLength={100}
+            placeholder="Saved playlist name (optional)"
+            aria-label="Saved playlist name"
+            style={{ flex: '1 1 180px', minWidth: 0, background: '#161616', border: '1px solid #303030', borderRadius: 6, color: 'white', padding: '7px 9px', fontSize: 11 }}
+          />
+          <button
+            onClick={handleSaveJam}
+            disabled={saving}
+            className="bg-transparent border border-ui-border text-muted rounded-full px-3 py-1.5 text-[11px] cursor-pointer hover:text-white hover:border-[#444] transition-colors disabled:opacity-50"
+          >
+            {saving ? 'Saving…' : 'Save as permanent playlist'}
+          </button>
+          {saveStatus && <span role="status" style={{ width: '100%', fontSize: 10, color: '#8f8f8f' }}>{saveStatus}</span>}
+        </div>
+      )}
 
       {/* Track list */}
       <div className="no-scrollbar" style={{ maxHeight: 560, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
