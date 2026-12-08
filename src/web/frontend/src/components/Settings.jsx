@@ -257,7 +257,7 @@ function HomeSection() {
   }, [])
 
   useEffect(() => subscribeActivity(raw => {
-    setLogEntries(prev => [...prev, { raw, ...parseSlogLine(raw) }])
+    setLogEntries(prev => [...prev, { raw, ...parseSlogLine(raw) }].slice(-500))
   }), [])
 
   useEffect(() => {
@@ -265,7 +265,7 @@ function HomeSection() {
   }, [logEntries])
 
   const onLine = useCallback(data => {
-    setLogEntries(prev => [...prev, { raw: data, ...parseSlogLine(data) }])
+    setLogEntries(prev => [...prev, { raw: data, ...parseSlogLine(data) }].slice(-500))
     requestAnimationFrame(() => {
       if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
     })
@@ -273,7 +273,7 @@ function HomeSection() {
 
   const onDone = useCallback(code => {
     setStatus(code === 0 ? 'done ✓' : code === null ? 'error' : `failed (exit ${code})`)
-    addActivity(code === 0 ? 'Explo run completed successfully.' : code === null ? 'Explo run output stream disconnected.' : `Explo run failed (exit ${code}).`, code === 0 ? 'INFO' : 'ERROR')
+    addActivity(code === 0 ? 'Explo run completed successfully.' : code === null ? 'Explo run output stream disconnected.' : `Explo run failed (exit ${code}).`, code === 0 ? 'INFO' : code === null ? 'WARN' : 'ERROR')
     setRunning(false)
     if (code !== null) {
       clearPlaylistCache()
