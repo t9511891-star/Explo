@@ -3,11 +3,11 @@ import { motion, AnimatePresence } from 'motion/react'
 import { Toggle } from './Toggle'
 import { Button } from './common'
 import { fetchPlaylistTracks } from '../../lib/listenbrainz'
-import { prefetchPlaylists, saveJamPlaylist } from '../../lib/api'
+import { prefetchPlaylists, saveJamPlaylist, downloadSelectedTracks } from '../../lib/api'
 
 // ── TrackRow ──────────────────────────────────────────────────────────────────
 
-function TrackRow({ track, index = 0 }) {
+function TrackRow({ track, index = 0, selected = false, onToggle, onOpen }) {
   const [imgFailed, setImgFailed] = useState(false)
   const [imgLoaded, setImgLoaded] = useState(false)
 
@@ -17,76 +17,91 @@ function TrackRow({ track, index = 0 }) {
       style={{
         '--delay': `${index * 30}ms`,
         display: 'flex', alignItems: 'center', gap: 12,
-        padding: '0 2px', minHeight: 52,
+        padding: '5px 2px', minHeight: 58,
         borderBottom: '1px solid rgba(255,255,255,0.04)',
+        background: selected ? 'rgba(30,215,96,0.06)' : 'transparent',
       }}>
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={() => onToggle?.(track.rank)}
+        aria-label={`Select ${track.title}`}
+        style={{ accentColor: '#1ed760', flexShrink: 0, cursor: 'pointer' }}
+      />
       <span style={{
-        width: 24, fontSize: 11, color: '#3a3a3a', textAlign: 'right',
+        width: 20, fontSize: 11, color: '#555', textAlign: 'right',
         flexShrink: 0, fontVariantNumeric: 'tabular-nums',
       }}>
         {track.rank}
       </span>
 
-      <div style={{
-        position: 'relative', width: 42, height: 42, borderRadius: 3, flexShrink: 0,
-        background: '#1e1e1e', overflow: 'hidden',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}>
-        {track.coverUrl && !imgFailed ? (
-          <>
-            <img
-              src={track.coverUrl}
-              alt=""
-              loading="lazy"
-              style={{
-                width: '100%', height: '100%', objectFit: 'cover', display: 'block',
-                opacity: imgLoaded ? 1 : 0, transition: 'opacity 0.35s ease',
-              }}
-              onLoad={() => setImgLoaded(true)}
-              onError={() => setImgFailed(true)}
-            />
-            <motion.div
-              animate={{ backgroundPosition: ['200% 0', '-200% 0'], opacity: imgLoaded ? 0 : 1 }}
-              transition={{ backgroundPosition: { duration: 1.2, repeat: Infinity, ease: 'linear' }, opacity: { duration: 0.35 } }}
-              style={{
-                position: 'absolute', inset: 0,
-                background: 'linear-gradient(90deg, #1e1e1e 25%, #2e2e2e 50%, #1e1e1e 75%)',
-                backgroundSize: '200% 100%',
-              }}
-            />
-          </>
-        ) : (
-          <span style={{ fontSize: 14, color: '#2e2e2e' }}>♪</span>
-        )}
-      </div>
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`Show details for ${track.title}`}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0,
+          padding: 0, border: 0, background: 'transparent', color: 'inherit',
+          textAlign: 'left', cursor: 'pointer',
+        }}>
+        <div style={{
+          position: 'relative', width: 46, height: 46, borderRadius: 4, flexShrink: 0,
+          background: '#1e1e1e', overflow: 'hidden',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+        }}>
+          {track.coverUrl && !imgFailed ? (
+            <>
+              <img
+                src={track.coverUrl}
+                alt={`${track.title} artwork`}
+                loading="lazy"
+                style={{
+                  width: '100%', height: '100%', objectFit: 'cover', display: 'block',
+                  opacity: imgLoaded ? 1 : 0, transition: 'opacity 0.25s ease',
+                }}
+                onLoad={() => setImgLoaded(true)}
+                onError={() => setImgFailed(true)}
+              />
+              {!imgLoaded && <span style={{ position: 'absolute', color: '#666', fontSize: 15 }}>♪</span>}
+            </>
+          ) : (
+            <span style={{ fontSize: 16, color: '#666' }}>♪</span>
+          )}
+        </div>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{
-          fontSize: 13, color: 'white', fontWeight: 500,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>
-          {track.title}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{
+            fontSize: 13, color: 'white', fontWeight: 500,
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}>
+            {track.title}
+          </div>
+          <div style={{
+            fontSize: 11, color: '#777', marginTop: 3,
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}>
+            {track.artist}{track.release ? ` — ${track.release}` : ''}
+          </div>
         </div>
-        <div style={{
-          fontSize: 11, color: '#4e4e4e', marginTop: 2,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>
-          {track.artist}{track.release ? ` — ${track.release}` : ''}
-        </div>
-      </div>
+      </button>
 
       {track.inLibrary != null && (
         <span title={track.inLibrary ? 'Added to library' : 'Not added'} style={{
           flexShrink: 0, fontSize: 10, fontWeight: 600,
-          color: track.inLibrary ? '#34d399' : '#3a3a3a',
+          color: track.inLibrary ? '#34d399' : '#666',
           letterSpacing: '0.04em',
         }}>
           {track.inLibrary ? '✓' : '✕'}
         </span>
       )}
-
     </div>
   )
+}
+
+function formatTrackDuration(milliseconds) {
+  const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
+  if (!seconds) return ''
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 // ── TracklistDropdown ─────────────────────────────────────────────────────────
@@ -107,7 +122,6 @@ function nextUpdateLabel(playlistType) {
     nextWednesday.setDate(now.getDate() + daysUntilWednesday)
     return `Next update ${nextWednesday.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}`
   }
-  // Weekly playlists: LB generates on Mondays
   const daysUntilMonday = (8 - now.getDay()) % 7 || 7
   const nextMonday = new Date(now)
   nextMonday.setDate(now.getDate() + daysUntilMonday)
@@ -125,6 +139,10 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
   const [savedName, setSavedName] = useState('')
   const [saveStatus, setSaveStatus] = useState('')
   const [saving, setSaving] = useState(false)
+  const [selectedRanks, setSelectedRanks] = useState([])
+  const [selectedTrack, setSelectedTrack] = useState(null)
+  const [downloading, setDownloading] = useState(false)
+  const [downloadStatus, setDownloadStatus] = useState('')
 
   const loadTracks = (withRetry = false) => {
     let cancelled = false
@@ -143,6 +161,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
           }
           setTracks(t)
           setGeneratedAt(g)
+          setSelectedRanks([])
           setLoading(false)
         })
         .catch(e => { if (!cancelled) { setError(e.message); setLoading(false) } })
@@ -196,34 +215,55 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
     }
   }
 
+  const toggleRank = rank => {
+    setSelectedRanks(current => current.includes(rank)
+      ? current.filter(value => value !== rank)
+      : [...current, rank])
+  }
+
+  const handleDownload = async ranks => {
+    if (downloading || !ranks?.length) return
+    setDownloading(true)
+    setDownloadStatus('')
+    try {
+      const result = await downloadSelectedTracks(playlist, ranks)
+      setDownloadStatus(`Download started for ${result.selected} track${result.selected === 1 ? '' : 's'}`)
+      setSelectedRanks(current => current.filter(rank => !ranks.includes(rank)))
+    } catch (e) {
+      setDownloadStatus(e.message || 'Could not start download')
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   const genDate = generatedAt ? new Date(generatedAt) : null
+  const youtubeMusicURL = selectedTrack?.youtubeId
+    ? `https://music.youtube.com/watch?v=${encodeURIComponent(selectedTrack.youtubeId)}`
+    : ''
 
   return (
     <div style={{ marginTop: 16 }}>
-      {/* Header */}
       <div style={{ paddingBottom: 12, borderBottom: '1px solid #232323', display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ fontSize: 11, color: '#ffffff', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
           {!loading && tracks.length ? `${tracks.length} Tracks` : 'Tracks'}
         </span>
         {!loading && genDate && (
-          <span style={{ fontSize: 10, color: '#565656' }}>
+          <span style={{ fontSize: 10, color: '#777' }}>
             Generated {genDate.toLocaleDateString([], { month: 'short', day: 'numeric' })}
           </span>
         )}
         {onRun && (
           <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-            {runStatus && <span style={{ fontSize: 10, color: '#565656' }}>{runStatus}</span>}
+            {runStatus && <span style={{ fontSize: 10, color: '#999' }}>{runStatus}</span>}
             <button
               onClick={handleRun}
               disabled={running}
               style={{
                 background: 'none', border: 'none', padding: 0,
                 fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase',
-                color: running ? '#3a3a3a' : '#565656',
+                color: running ? '#3a3a3a' : '#999',
                 cursor: running ? 'default' : 'pointer',
               }}
-              onMouseEnter={e => { if (!running) e.currentTarget.style.color = 'white' }}
-              onMouseLeave={e => { if (!running) e.currentTarget.style.color = '#565656' }}
             >
               {running ? 'Starting…' : '▶ Run'}
             </button>
@@ -248,18 +288,38 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
           >
             {saving ? 'Saving…' : 'Save as permanent playlist'}
           </button>
-          {saveStatus && <span role="status" style={{ width: '100%', fontSize: 10, color: '#8f8f8f' }}>{saveStatus}</span>}
+          {saveStatus && <span role="status" style={{ width: '100%', fontSize: 10, color: '#999' }}>{saveStatus}</span>}
         </div>
       )}
 
-      {/* Track list */}
+      {!loading && tracks.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '9px 0' }}>
+          <button
+            type="button"
+            onClick={() => setSelectedRanks(selectedRanks.length === tracks.length ? [] : tracks.map(track => track.rank))}
+            style={{ background: 'transparent', border: '1px solid #333', borderRadius: 20, color: '#aaa', padding: '5px 10px', fontSize: 11, cursor: 'pointer' }}
+          >
+            {selectedRanks.length === tracks.length ? 'Clear selection' : 'Select all'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDownload(selectedRanks)}
+            disabled={!selectedRanks.length || downloading}
+            style={{ background: selectedRanks.length ? '#1ed760' : '#242424', border: 0, borderRadius: 20, color: selectedRanks.length ? '#071b0e' : '#666', padding: '6px 12px', fontSize: 11, fontWeight: 600, cursor: selectedRanks.length && !downloading ? 'pointer' : 'default' }}
+          >
+            {downloading ? 'Starting…' : `Download selected (${selectedRanks.length})`}
+          </button>
+          {downloadStatus && <span role="status" style={{ fontSize: 11, color: '#aaa' }}>{downloadStatus}</span>}
+        </div>
+      )}
+
       <div className="no-scrollbar" style={{ maxHeight: 560, overflowY: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
         {loading ? (
-          <div style={{ padding: '16px 2px', fontSize: 12, color: '#4a4a4a' }}>{fetching ? 'Fetching…' : 'Loading…'}</div>
+          <div style={{ padding: '16px 2px', fontSize: 12, color: '#777' }}>{fetching ? 'Fetching…' : 'Loading…'}</div>
         ) : error ? (
           <div style={{ padding: '16px 2px', fontSize: 12, color: '#c0392b' }}>{error}</div>
         ) : tracks.length === 0 ? (
-          <div style={{ padding: '16px 2px', fontSize: 12, color: '#4a4a4a', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ padding: '16px 2px', fontSize: 12, color: '#777', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <span>No playlist found yet. {nextUpdateLabel(playlist)}.</span>
             {lbUser && (
               <button
@@ -272,11 +332,79 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onSaved, refreshTic
             )}
           </div>
         ) : (
-          tracks.map((t, i) => (
-            <TrackRow key={`${t.rank}-${t.title}-${t.artist}`} track={t} index={i} />
+          tracks.map((track, i) => (
+            <TrackRow
+              key={`${track.rank}-${track.title}-${track.artist}`}
+              track={track}
+              index={i}
+              selected={selectedRanks.includes(track.rank)}
+              onToggle={toggleRank}
+              onOpen={() => setSelectedTrack(track)}
+            />
           ))
         )}
       </div>
+
+      <AnimatePresence>
+        {selectedTrack && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setSelectedTrack(null)}
+            style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.78)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }}
+          >
+            <motion.div
+              initial={{ y: 12, scale: 0.98 }} animate={{ y: 0, scale: 1 }} exit={{ y: 8, scale: 0.98 }}
+              onClick={event => event.stopPropagation()}
+              role="dialog" aria-modal="true" aria-label={`Track details: ${selectedTrack.title}`}
+              style={{ width: '100%', maxWidth: 430, background: '#171717', border: '1px solid #333', borderRadius: 14, padding: 20, boxShadow: '0 20px 70px rgba(0,0,0,0.55)' }}
+            >
+              <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+                {selectedTrack.coverUrl ? (
+                  <img src={selectedTrack.coverUrl} alt="" style={{ width: 104, height: 104, borderRadius: 7, objectFit: 'cover', background: '#252525' }} />
+                ) : (
+                  <div style={{ width: 104, height: 104, borderRadius: 7, background: '#252525', display: 'grid', placeItems: 'center', color: '#777', fontSize: 30 }}>♪</div>
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 17, color: 'white', fontWeight: 600, lineHeight: 1.3 }}>{selectedTrack.title}</div>
+                  <div style={{ fontSize: 13, color: '#aaa', marginTop: 7 }}>{selectedTrack.artist}</div>
+                  {selectedTrack.release && <div style={{ fontSize: 12, color: '#777', marginTop: 4 }}>{selectedTrack.release}</div>}
+                  {formatTrackDuration(selectedTrack.durationMs) && <div style={{ fontSize: 11, color: '#777', marginTop: 4 }}>{formatTrackDuration(selectedTrack.durationMs)}</div>}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 20 }}>
+                {youtubeMusicURL ? (
+                  <a
+                    href={youtubeMusicURL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', borderRadius: 20, padding: '8px 13px', background: '#292929', color: 'white', fontSize: 12, textDecoration: 'none' }}
+                  >
+                    Open in YouTube Music ↗
+                  </a>
+                ) : (
+                  <span style={{ fontSize: 11, color: '#777', alignSelf: 'center' }}>No direct YouTube Music listing is available for this track.</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleDownload([selectedTrack.rank])}
+                  disabled={downloading}
+                  style={{ border: 0, borderRadius: 20, padding: '8px 13px', background: '#1ed760', color: '#071b0e', fontSize: 12, fontWeight: 600, cursor: downloading ? 'default' : 'pointer', opacity: downloading ? 0.6 : 1 }}
+                >
+                  {downloading ? 'Starting…' : 'Download this track'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTrack(null)}
+                style={{ display: 'block', marginLeft: 'auto', marginTop: 18, background: 'transparent', border: 0, color: '#888', fontSize: 12, cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
