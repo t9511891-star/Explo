@@ -42,6 +42,7 @@ type Flags struct {
 	RefreshOnly    bool
 	CleanDownloads bool
 	DownloadOnly   bool
+	DiscoveryOnly  bool
 }
 
 type ServerConfig struct {
