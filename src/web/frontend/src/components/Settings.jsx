@@ -368,7 +368,7 @@ function HomeSection() {
   const handleStop = async () => {
     setStatus('stopping…')
     addActivity('Stop requested for the active run.')
-    try { await stopRun() }
+    try { await stopRun(); addActivity('Stop request accepted by Explo.') }
     catch (e) { setStatus('error stopping run'); addActivity(`Could not stop run: ${e.message}`, 'ERROR') }
   }
 
@@ -455,11 +455,16 @@ function HomeSection() {
         onRunStarted={() => { setRunning(true); setStatus('running…'); connect() }}
         onSync={async (id) => {
           addActivity(`Playlist sync requested: ${id}.`)
-          await startRun(id, 'normal')
-          addActivity(`Playlist sync started: ${id}.`)
-          setRunning(true)
-          setStatus('running…')
-          connect()
+          try {
+            await startRun(id, 'normal')
+            addActivity(`Playlist sync started: ${id}.`)
+            setRunning(true)
+            setStatus('running…')
+            connect()
+          } catch (e) {
+            addActivity(`Playlist sync failed to start: ${e.message}`, 'ERROR')
+            throw e
+          }
         }}
         onDelete={async (id, opts) => {
           addActivity(`Playlist deletion requested: ${id}.`)
