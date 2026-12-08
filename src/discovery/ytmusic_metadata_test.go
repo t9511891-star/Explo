@@ -98,3 +98,26 @@ func TestFindMusicBrainzRecordingDoesNotGuessAmbiguousVersion(t *testing.T) {
 		t.Fatalf("expected ambiguous match to be rejected, got %q", got)
 	}
 }
+
+func TestBestMusicBrainzCoverArtURLPrefersOriginalFrontCover(t *testing.T) {
+	images := []mbCoverArtArchiveImage{
+		{Image: "https://example.test/back.jpg", Front: false},
+		{Image: "https://example.test/front-original.jpg", Front: true, Thumbnails: map[string]string{"large": "https://example.test/front-500.jpg"}},
+	}
+	if got := bestMusicBrainzCoverArtURL(images); got != "https://example.test/front-original.jpg" {
+		t.Fatalf("expected original front cover, got %q", got)
+	}
+}
+
+func TestBestMusicBrainzCoverArtURLFallsBackToAvailableImage(t *testing.T) {
+	images := []mbCoverArtArchiveImage{{Thumbnails: map[string]string{"large": "https://example.test/large.jpg"}}}
+	if got := bestMusicBrainzCoverArtURL(images); got != "https://example.test/large.jpg" {
+		t.Fatalf("expected large thumbnail fallback, got %q", got)
+	}
+}
+
+func TestBestMusicBrainzCoverArtURLReturnsEmptyWhenNoArtwork(t *testing.T) {
+	if got := bestMusicBrainzCoverArtURL(nil); got != "" {
+		t.Fatalf("expected empty URL for missing artwork, got %q", got)
+	}
+}
