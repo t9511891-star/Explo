@@ -14,9 +14,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   fetchConfig, fetchConfigRaw, saveConfig, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
-  fetchCustomPlaylists, deleteCustomPlaylist, savePathTemplate, saveEnrichMetadata,
+  fetchCustomPlaylists, deleteCustomPlaylist, saveEnrichMetadata,
   saveReplacePlaylist, saveCleanDownloads, saveSuffixRemoval,
-  fetchPathTemplatePresets, addPathTemplatePreset, deletePathTemplatePreset,
 } from '../lib/api'
 import { parseSlogLine, cronToFields, highlightEnv } from '../lib/utils'
 import { fetchPlaylistTracks, clearPlaylistCache } from '../lib/listenbrainz'
@@ -25,7 +24,6 @@ import { Toggle } from './ui/Toggle'
 import { Button, SectionLabel, Panel, LogRow } from './ui/common'
 import { PlaylistCard, TracklistDropdown } from './ui/PlaylistCard'
 import { ImportModal } from './ui/ImportModal'
-import { SEED_PRESETS, PathLine, PathTemplateModal } from './ui/PathTemplateModal'
 import { UpdateNotification } from './ui/UpdateNotification'
 
 const tabBtnCls = active =>
@@ -529,49 +527,16 @@ function HomeSection() {
 
 
 function DownloadPathSection() {
-  const [profiles, setProfiles] = useState(() => SEED_PRESETS.map(p => ({ ...p, seed: true })))
-  const [appliedIdx, setAppliedIdx] = useState(null)
-  const [selectedIdx, setSelectedIdx] = useState(null)
-  const [loaded, setLoaded] = useState(false)
-  const [saveStatus, setSaveStatus] = useState('')
-  const [showModal, setShowModal] = useState(false)
-  const [openMenuIdx, setOpenMenuIdx] = useState(null)
   const [enrichEnabled, setEnrichEnabled] = useState(false)
   const [cleanDownloads, setCleanDownloads] = useState(false)
-  const [templateEnabled, setTemplateEnabled] = useState(false)
   const [suffixRemoval, setSuffixRemoval] = useState(false)
 
   useEffect(() => {
-    Promise.all([
-      fetchConfig(),
-      fetchPathTemplatePresets().catch(() => []),
-    ]).then(([{ values }, jsonPresets]) => {
-      const allProfiles = [
-        ...SEED_PRESETS.map(p => ({ ...p, seed: true })),
-        ...jsonPresets,
-      ]
+    fetchConfig().then(({ values }) => {
       setSuffixRemoval(values.SUFFIX_REMOVAL === 'true')
       setEnrichEnabled(values.ENRICH_TRACK_METADATA === 'true')
       const anyFlags = values.WEEKLY_EXPLORATION_FLAGS || values.WEEKLY_JAMS_FLAGS || values.DAILY_JAMS_FLAGS || values.ON_REPEAT_FLAGS || ''
       setCleanDownloads(anyFlags.includes('--clean-downloads'))
-      const t = values.PATH_TEMPLATE || ''
-      if (t) {
-        setTemplateEnabled(true)
-        const idx = allProfiles.findIndex(p => p.template === t)
-        if (idx >= 0) {
-          setProfiles(allProfiles)
-          setAppliedIdx(idx)
-          setSelectedIdx(idx)
-        } else {
-          const customIdx = allProfiles.length
-          setProfiles([...allProfiles, { name: 'Custom', template: t }])
-          setAppliedIdx(customIdx)
-          setSelectedIdx(customIdx)
-        }
-      } else {
-        setProfiles(allProfiles)
-      }
-      setLoaded(true)
     })
   }, [])
 
@@ -587,270 +552,46 @@ function DownloadPathSection() {
     try { await saveCleanDownloads(next) } catch { setCleanDownloads(!next) }
   }
 
-  const handleTemplateToggle = async () => {
-    if (templateEnabled) {
-      setTemplateEnabled(false)
-      setAppliedIdx(null)
-      setSelectedIdx(null)
-      try { await savePathTemplate('') } catch { setTemplateEnabled(true) }
-    } else {
-      setTemplateEnabled(true)
-      if (selectedIdx === null) setSelectedIdx(0)
-    }
-  }
-
   const handleSuffixToggle = async () => {
     const next = !suffixRemoval
     setSuffixRemoval(next)
     try { await saveSuffixRemoval(next) } catch { setSuffixRemoval(!next) }
   }
 
-  useEffect(() => {
-    if (!showModal) return
-    const handle = e => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', handle)
-    return () => window.removeEventListener('beforeunload', handle)
-  }, [showModal])
-
-  useEffect(() => {
-    if (openMenuIdx === null) return
-    const handle = () => setOpenMenuIdx(null)
-    document.addEventListener('click', handle)
-    return () => document.removeEventListener('click', handle)
-  }, [openMenuIdx])
-
-  const dirty = selectedIdx !== appliedIdx
-
-  if (!loaded) return null
-
-  const handleDeleteProfile = async (i) => {
-    const profile = profiles[i]
-    if (!profile.seed) {
-      try { await deletePathTemplatePreset(profile.name) } catch {}
-    }
-    const newApplied = appliedIdx === i ? null : appliedIdx !== null && appliedIdx > i ? appliedIdx - 1 : appliedIdx
-    const newSelected = selectedIdx === i ? newApplied : selectedIdx !== null && selectedIdx > i ? selectedIdx - 1 : selectedIdx
-    setProfiles(prev => prev.filter((_, j) => j !== i))
-    setAppliedIdx(newApplied)
-    setSelectedIdx(newSelected)
-    setOpenMenuIdx(null)
-  }
-  const previewTemplate = selectedIdx !== null
-    ? (profiles[selectedIdx]?.template ?? SEED_PRESETS[0].template)
-    : SEED_PRESETS[0].template
-
-  const handleSave = async () => {
-    const t = selectedIdx !== null ? profiles[selectedIdx].template : ''
-    try {
-      await savePathTemplate(t)
-      setAppliedIdx(selectedIdx)
-      setSaveStatus('Saved.')
-      setTimeout(() => setSaveStatus(''), 2500)
-    } catch {
-      setSaveStatus('Error saving.')
-    }
-  }
-
-  const handleSavePreset = async ({ name, template }) => {
-    try { await addPathTemplatePreset(name, template) } catch {}
-    const newIdx = profiles.length
-    setProfiles(prev => [...prev, { name, template }])
-    setSelectedIdx(newIdx)
-    setShowModal(false)
-  }
-
   return (
     <div className="mt-6">
-      <SectionLabel>Folder Structure</SectionLabel>
-      {/* ENRICH_TRACK_METADATA toggle */}
-      <div className="flex items-start justify-between mt-3 mb-1 gap-4">
+      <SectionLabel>Music storage</SectionLabel>
+      <div className="mt-3 rounded-[8px] border border-ui-border p-3.5">
+        <p className="text-[13px] text-white">New downloads are organised automatically</p>
+        <p className="mt-1 text-[11px] text-muted">Unreviewed music is stored in non-curated/Artist/Album. Curated music will live in curated/Artist/Album. Missing album information is handled by storing the track directly in its artist folder. Playlist names never affect file locations.</p>
+      </div>
+      <div className="flex items-start justify-between mt-4 mb-1 gap-4">
         <div className="flex flex-col gap-0.5">
           <span className="text-[13px] text-white">Auto-tag songs</span>
-          <span className="text-[11px] text-muted">Looks up track numbers, year, genre & more from MusicBrainz and writes them to downloaded files. Applies to scheduled playlists only — not custom imports.</span>
+          <span className="text-[11px] text-muted">Look up track numbers, year, genre and more from MusicBrainz and write them to downloaded files.</span>
         </div>
-        <button
-          role="switch"
-          aria-checked={enrichEnabled}
-          onClick={handleEnrichToggle}
-          className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${enrichEnabled ? 'bg-accent' : 'bg-[#383838]'}`}
-        >
+        <button role="switch" aria-checked={enrichEnabled} onClick={handleEnrichToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${enrichEnabled ? 'bg-accent' : 'bg-[#383838]'}`}>
           <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${enrichEnabled ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
         </button>
       </div>
-
-      {/* Clean old downloads toggle */}
       <div className="flex items-start justify-between mt-3 mb-1 gap-4">
         <div className="flex flex-col gap-0.5">
           <span className="text-[13px] text-white">Clean old downloads</span>
-          <span className="text-[11px] text-muted">Remove previously downloaded tracks before each run. Only affects Explo's download folder, not your main library.</span>
+          <span className="text-[11px] text-muted">Remove temporary downloads before a run. This does not move or delete curated music.</span>
         </div>
-        <button
-          role="switch"
-          aria-checked={cleanDownloads}
-          onClick={handleCleanToggle}
-          className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${cleanDownloads ? 'bg-accent' : 'bg-[#383838]'}`}
-        >
+        <button role="switch" aria-checked={cleanDownloads} onClick={handleCleanToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${cleanDownloads ? 'bg-accent' : 'bg-[#383838]'}`}>
           <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${cleanDownloads ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
         </button>
       </div>
-
-      {/* Organize into folders toggle */}
       <div className="flex items-start justify-between mt-3 mb-1 gap-4">
         <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-white">Organize into folders</span>
-          <span className="text-[11px] text-muted">Sort downloads into subfolders by artist, album, etc.</span>
+          <span className="text-[13px] text-white">Remove Apple Music album suffixes</span>
+          <span className="text-[11px] text-muted">Remove suffixes such as “EP” and “Single” from imported album names.</span>
         </div>
-        <button
-          role="switch"
-          aria-checked={templateEnabled}
-          onClick={handleTemplateToggle}
-          className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${templateEnabled ? 'bg-accent' : 'bg-[#383838]'}`}
-        >
-          <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${templateEnabled ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
+        <button role="switch" aria-checked={suffixRemoval} onClick={handleSuffixToggle} className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${suffixRemoval ? 'bg-accent' : 'bg-[#383838]'}`}>
+          <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${suffixRemoval ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
         </button>
       </div>
-
-      {/* Remove suffixes from album names for Apple Music*/}
-      <div className="flex items-start justify-between mt-3 mb-1 gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] text-white">Remove suffixes from album names from Apple Music</span>
-          <span className="text-[13px] text-muted">Removes the additional suffixes (e.g " - EP", " - Single") Apple Music generates when importing playlists.</span>
-        </div>
-        <button
-          role="switch"
-          aria-checked={suffixRemoval}
-          onClick={handleSuffixToggle}
-          className={`relative inline-flex h-[22px] w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ${suffixRemoval ? 'bg-accent' : 'bg-[#383838]'}`}
-          >
-            <span className={`inline-block h-[18px] w-[18px] my-[2px] rounded-full bg-white shadow transition-transform duration-200 ${suffixRemoval ? 'translate-x-[20px]' : 'translate-x-[2px]'}`} />
-          </button>
-      </div>
-
-      {templateEnabled && (<>
-      {/* Current / pending path readout */}
-      <div className="flex items-baseline gap-2.5 overflow-x-auto py-1 mt-6">
-        <span className={`text-[11px] shrink-0 transition-colors ${dirty ? 'text-accent' : 'text-muted'}`}>
-          {dirty ? 'Preview:' : 'Active:'}
-        </span>
-        <div className="text-[13px] font-medium whitespace-nowrap">
-          <PathLine template={previewTemplate} />
-        </div>
-      </div>
-
-      
-      
-
-      {/* Profile card grid */}
-      <div className="grid grid-cols-1 min-[520px]:grid-cols-2 min-[720px]:grid-cols-4 gap-3 mt-2">
-        {profiles.map((profile, i) => {
-          const isSelected = i === selectedIdx
-          return (
-            <div
-              key={i}
-              onClick={() => setSelectedIdx(i)}
-              className={`group relative flex flex-col gap-2.5 p-4 bg-transparent rounded-[8px] cursor-pointer select-none transition-all duration-[120ms] border
-                ${isSelected
-                  ? 'border-accent'
-                  : 'border-ui-border hover:border-[#404040] hover:-translate-y-px'}`}
-              style={{ minHeight: 112, ...(isSelected ? { boxShadow: '0 0 0 3px rgba(30,215,96,0.14)' } : {}) }}
-            >
-              <div className="flex items-start justify-between gap-1.5">
-                <span className="text-[14px] font-medium text-white leading-snug">{profile.name}</span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {!profile.seed && (
-                    <div className="relative" onClick={e => e.stopPropagation()}>
-                      <button
-                        onClick={e => { e.stopPropagation(); setOpenMenuIdx(openMenuIdx === i ? null : i) }}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity bg-transparent border-none text-muted hover:text-white text-[15px] leading-none cursor-pointer px-1 py-0"
-                        title="Options"
-                      >
-                        ···
-                      </button>
-                      {openMenuIdx === i && (
-                        <div className="absolute right-0 top-full mt-1 bg-well border border-ui-border rounded-[6px] z-10 py-1 min-w-[80px]"
-                          style={{ boxShadow: '0 8px 24px #00000066' }}
-                        >
-                          <button
-                            onClick={() => handleDeleteProfile(i)}
-                            className="w-full text-left px-3 py-1.5 text-[12px] text-danger hover:bg-well transition-colors cursor-pointer bg-transparent border-none whitespace-nowrap"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="mt-auto pt-2.5 border-t border-dashed border-ui-border">
-                <div className="text-[11px] leading-relaxed">
-                  <PathLine template={profile.template} />
-                </div>
-              </div>
-            </div>
-          )
-        })}
-
-        {/* New template card */}
-        <div
-          onClick={() => setShowModal(true)}
-          className="flex flex-col items-center justify-center gap-2 p-4 bg-transparent rounded-[8px] border border-dashed border-ui-border cursor-pointer transition-colors text-muted hover:text-accent hover:border-accent"
-          style={{ minHeight: 112 }}
-        >
-          <span className="text-[26px] leading-none">+</span>
-          <span className="text-[13px]">New template</span>
-        </div>
-      </div>
-
-      {/* Confirm bar */}
-      <AnimatePresence>
-        {dirty && (
-          <motion.div
-            key="confirmbar"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6 }}
-            transition={{ duration: 0.2 }}
-            className="flex items-center gap-4 mt-5"
-          >
-            <span className="mr-auto text-[12px] text-muted">
-              {saveStatus || 'Preview only — not applied yet.'}
-            </span>
-            <button
-              onClick={() => setSelectedIdx(appliedIdx)}
-              className="bg-transparent border-none text-muted text-[13px] cursor-pointer p-0 hover:text-white transition-colors"
-            >
-              Cancel
-            </button>
-            <Button onClick={handleSave}>
-              Save folder structure
-            </Button>
-          </motion.div>
-        )}
-        {!dirty && saveStatus && (
-          <motion.p
-            key="savestatus"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="text-[12px] text-accent mt-4"
-          >
-            {saveStatus}
-          </motion.p>
-        )}
-      </AnimatePresence>
-
-      </>)}
-
-      <AnimatePresence>
-        {showModal && (
-          <PathTemplateModal
-            onClose={() => setShowModal(false)}
-            onSave={handleSavePreset}
-            enrichEnabled={enrichEnabled}
-          />
-        )}
-      </AnimatePresence>
     </div>
   )
 }
