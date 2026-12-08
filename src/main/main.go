@@ -37,6 +37,8 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		CoverURL   string `json:"coverUrl"`
 		CoverPath          string `json:"coverPath"`
 		MusicBrainzTrackID string `json:"mbTrackId,omitempty"`
+		YoutubeID          string `json:"youtubeId,omitempty"`
+		DurationMS         int    `json:"durationMs,omitempty"`
 	}
 	type cacheFile struct {
 		Tracks []cachedTrack `json:"tracks"`
@@ -84,6 +86,8 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 			CoverURL:   t.CoverURL,
 			CoverPath:          t.CoverPath,
 			MusicBrainzTrackID: t.MusicBrainzTrackID,
+			YoutubeID:          t.YoutubeID,
+			Duration:           t.DurationMS,
 		}
 	}
 	return tracks, name, nil
@@ -232,6 +236,11 @@ func main() {
 			slog.Error("couldn't download any tracks", "notify", true)
 			os.Exit(1)
 		}
+	}
+
+	if cfg.Flags.DownloadOnly {
+		slog.Info("download-only run completed; skipping playlist creation")
+		return
 	}
 
 	if err := client.CreatePlaylist(tracks); err != nil {
