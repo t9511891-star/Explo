@@ -104,7 +104,6 @@ type DownloadConfig struct {
 	OverwriteMetadata bool     `env:"OVERWRITE_METADATA" env-default:"false"` // overwrite metadata when migrating downloads
 	KeepPermissions   bool     `env:"KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
 	RenameTrack       bool     `env:"RENAME_TRACK" env-default:"false"`    // Rename track in {title}-{artist} format
-	UseSubDir         bool     `env:"USE_SUBDIRECTORY" env-default:"true"`
 	Discovery         string   `env:"LISTENBRAINZ_DISCOVERY" env-default:"playlist"`
 	Services          []string `env:"DOWNLOAD_SERVICES" env-default:"youtube"`
 }
@@ -296,10 +295,6 @@ func (cfg *Config) HandleDeprecation() {
 	}
 	if cfg.DiscoveryCfg.Discovery == "listenbrainz" && cfg.DiscoveryCfg.Listenbrainz.UserToken == "" {
 		slog.Warn("Provide a ListenBrainz user token via Wizard or env (LISTENBRAINZ_USER_TOKEN)")
-	}
-
-	if cfg.Flags.CleanDownloads && !cfg.DownloadCfg.UseSubDir {
-		slog.Warn("Deleting tracks requires 'USE_SUBDIRECTORY' to be true")
 	}
 
 	if cfg.DownloadCfg.Slskd.MonitorConfig.OldMonDuration != 15 {
