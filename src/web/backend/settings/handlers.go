@@ -16,6 +16,29 @@ import (
 	"explo/src/web/backend/tenant"
 )
 
+var tenantReservedConfigKeys = map[string]struct{}{
+	"WEB_UI": {}, "WEB_ADDR": {}, "WEB_DATA_PATH": {}, "WEB_ENV_PATH": {},
+	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
+	"CONTROL_DB_DSN": {}, "DB_PROVISIONER_DSN": {}, "EXPLO_STORAGE_ROOT": {},
+	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {},
+	"YTDLP_PATH": {}, "FFMPEG_PATH": {},
+}
+
+func stripTenantReservedConfigKeys(data []byte) []byte {
+	lines := strings.Split(string(data), "\n")
+	filtered := make([]string, 0, len(lines))
+	for _, line := range lines {
+		key, _, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if ok {
+			if _, reserved := tenantReservedConfigKeys[strings.TrimSpace(key)]; reserved {
+				continue
+			}
+		}
+		filtered = append(filtered, line)
+	}
+	return []byte(strings.Join(filtered, "\n"))
+}
+
 // handleGetConfig returns resolved config as JSON: { values, sources }.
 // File keys are checked first because cleanenv sets them as OS env vars on startup,
 // so checking os.LookupEnv first would misclassify all file keys as "env".
@@ -73,14 +96,8 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if tenant.IsRequestScoped(r.Context()) {
 		values := s.ParseEnvText(string(data))
-		reserved := map[string]bool{
-			"WEB_UI": true, "WEB_ADDR": true, "WEB_DATA_PATH": true, "WEB_ENV_PATH": true,
-			"WEB_CACHE_MB": true, "BACKUP_RETENTION_DAYS": true, "UI_USERNAME": true, "UI_PASSWORD": true,
-			"CONTROL_DB_DSN": true, "DB_PROVISIONER_DSN": true, "EXPLO_STORAGE_ROOT": true,
-			"EXPLO_ALLOWED_MUSIC_ROOTS": true, "EXPLO_TENANT_MASTER_KEY": true,
-		}
 		for key := range values {
-			if reserved[key] {
+			if _, reserved := tenantReservedConfigKeys[key]; reserved {
 				http.Error(w, key+" is controlled by the server administrator", http.StatusForbidden)
 				return
 			}
@@ -124,7 +141,7 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		resetData := string(data)
+		resetData := string(stripTenantReservedConfigKeys(data))
 		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", env.MusicRoot)
 		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
 		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
