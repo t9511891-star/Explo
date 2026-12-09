@@ -14,6 +14,22 @@ on:
 jobs:
   go-tests:
     runs-on: ubuntu-latest
+    env:
+      TEST_MARIADB_DSN: root:root-ci-password@tcp(127.0.0.1:3306)/explo_control?parseTime=true
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root-ci-password
+          MARIADB_ROOT_HOST: "%"
+          MARIADB_DATABASE: explo_control
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Check out source
         uses: actions/checkout@v4
