@@ -161,7 +161,7 @@ func (s *Settings) HandleSaveSchedule(w http.ResponseWriter, r *http.Request) {
 		updates[envPrefix+"_FLAGS"] = mergeFlags(defaultFlags)
 	}
 
-	if err := s.UpdateEnvKeys(updates, web.SampleEnv); err != nil {
+	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -185,7 +185,7 @@ func (s *Settings) HandleSaveDiscoveryService(w http.ResponseWriter, r *http.Req
 		http.Error(w, "discovery service must be listenbrainz or ytmusic", http.StatusBadRequest)
 		return
 	}
-	if err := s.UpdateEnvKeys(map[string]string{"DISCOVERY_SERVICE": body.Service}, web.SampleEnv); err != nil {
+	if err := s.UpdateEnvKeysAt(s.envPath(r), map[string]string{"DISCOVERY_SERVICE": body.Service}, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -243,7 +243,7 @@ func (s *Settings) HandleSaveReplacePlaylist(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	if err := s.UpdateEnvKeys(map[string]string{flagsKey: newFlags}, web.SampleEnv); err != nil {
+	if err := s.UpdateEnvKeysAt(s.envPath(r), map[string]string{flagsKey: newFlags}, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -287,7 +287,7 @@ func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.UpdateEnvKeys(updates, web.SampleEnv); err != nil {
+	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -354,7 +354,7 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		"ADMIN_SYSTEM_APIKEY":   body.AdminAPIKey,
 	}
 
-	if err := s.UpdateEnvKeys(updates, web.SampleEnv); err != nil {
+	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -399,7 +399,7 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 		"WIZARD_COMPLETE":          "true",
 	}
 
-	if err := s.UpdateEnvKeys(updates, web.SampleEnv); err != nil {
+	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
