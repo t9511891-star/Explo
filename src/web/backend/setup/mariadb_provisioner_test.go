@@ -42,3 +42,23 @@ func TestValidateMusicRootRequiresAllowlistedDirectory(t *testing.T){
 	if err:=manager.ValidateMusicRoot(t.Context(),root);err!=nil{t.Fatalf("allowed root rejected: %v",err)}
 	if err:=manager.ValidateMusicRoot(t.Context(),outside);err==nil{t.Fatal("outside root accepted")}
 }
+
+
+func TestTenantDatabaseCredentialsPreserveTLSConfigWhenEncrypted(t *testing.T) {
+	provisioner := &MariaDBProvisioner{MasterKey: []byte("0123456789abcdef0123456789abcdef")}
+	want := tenantDBCredentials{
+		Host: "db.internal", Port: "3306", Database: "explo_t_test",
+		Username: "explo_w_test", Password: "private-password", TLSConfig: "true",
+	}
+	ciphertext, err := provisioner.encrypt(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got tenantDBCredentials
+	if err := provisioner.decrypt(ciphertext, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("decrypted tenant credentials = %#v, want %#v", got, want)
+	}
+}
