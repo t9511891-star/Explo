@@ -37,14 +37,14 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 		return errors.New("cannot provision a disabled account")
 	}
 
-	rows, err := tx.QueryContext(ctx, "SELECT user_id, music_root FROM tenant_allocations FOR UPDATE")
+	rows, err := tx.QueryContext(ctx, "SELECT user_id, music_root, provisioning_state FROM tenant_allocations FOR UPDATE")
 	if err != nil {
 		return fmt.Errorf("check existing music allocations: %w", err)
 	}
 	existingForUser := false
 	for rows.Next() {
-		var existingUser, existingRoot string
-		if err := rows.Scan(&existingUser, &existingRoot); err != nil {
+		var existingUser, existingRoot, existingState string
+		if err := rows.Scan(&existingUser, &existingRoot, &existingState); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -54,6 +54,10 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 			return err
 		}
 		if existingUser == a.UserID {
+			if existingState == "ready" {
+				_ = rows.Close()
+				return errors.New("tenant is already provisioned; use personal settings instead")
+			}
 			if existingRoot != a.MusicRoot {
 				_ = rows.Close()
 				return errors.New("a tenant's music root cannot be changed after allocation")
