@@ -29,11 +29,6 @@ func (b *MariaDBBackupVerifier) CreateAndVerifyInitialBackup(ctx context.Context
 	if err:=b.ControlDB.QueryRowContext(ctx,"SELECT database_name,data_root,db_read_secret FROM tenant_allocations WHERE user_id=?",userID).Scan(&dbName,&dataRoot,&readCipher);err!=nil{return fmt.Errorf("load tenant backup allocation: %w",err)}
 	var readCreds tenantDBCredentials
 	if err:=b.Provisioner.decrypt(readCipher,&readCreds);err!=nil{return fmt.Errorf("decrypt backup credentials: %w",err)}
-	var adminUser,adminPass,adminHost,adminPort string
-	// The provisioner connection is already authenticated. Credentials are
-	// supplied separately by deployment so command-line tools can verify restore.
-	if err:=b.ControlDB.QueryRowContext(ctx,"SELECT DATABASE()").Scan(&adminHost);err!=nil{return err}
-	_ = adminUser; _ = adminPass; _ = adminPort; _ = adminHost
 	return b.createVerifiedDump(ctx,dumpBin,restoreBin,dbName,dataRoot,readCreds)
 }
 
@@ -78,5 +73,5 @@ func writeClientDefaults(username,password,host,port string)(string,error){
 }
 
 func (b *MariaDBBackupVerifier) adminDefaultsFile()(string,error){
-	return "",errors.New("admin client credentials must be provided through a protected defaults file")
+	return writeClientDefaults(b.AdminUsername,b.AdminPassword,b.AdminHost,b.AdminPort)
 }
