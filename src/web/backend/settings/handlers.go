@@ -75,7 +75,7 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		values := s.ParseEnvText(string(data))
 		reserved := map[string]bool{
 			"WEB_UI": true, "WEB_ADDR": true, "WEB_DATA_PATH": true, "WEB_ENV_PATH": true,
-			"WEB_CACHE_MB": true, "UI_USERNAME": true, "UI_PASSWORD": true,
+			"WEB_CACHE_MB": true, "BACKUP_RETENTION_DAYS": true, "UI_USERNAME": true, "UI_PASSWORD": true,
 			"CONTROL_DB_DSN": true, "DB_PROVISIONER_DSN": true, "EXPLO_STORAGE_ROOT": true,
 			"EXPLO_ALLOWED_MUSIC_ROOTS": true, "EXPLO_TENANT_MASTER_KEY": true,
 		}
