@@ -118,7 +118,10 @@ func NewServer(cfg config.ServerConfig) *Server {
 							host, port, splitErr := net.SplitHostPort(parsed.Addr)
 							if splitErr == nil {
 								provisioner := &setup.MariaDBProvisioner{AdminDB:adminDB, ControlDB:db, MasterKey:masterKey, Host:host, Port:port}
-								backup := &setup.MariaDBBackupVerifier{ControlDB:db, AdminDB:adminDB, Provisioner:provisioner, AdminUsername:parsed.User, AdminPassword:parsed.Passwd, AdminHost:host, AdminPort:port}
+								retentionDays := cfg.BackupRetentionDays
+								if retentionDays < 1 { retentionDays = 30 }
+								if retentionDays > 3650 { retentionDays = 3650 }
+								backup := &setup.MariaDBBackupVerifier{ControlDB:db, AdminDB:adminDB, Provisioner:provisioner, AdminUsername:parsed.User, AdminPassword:parsed.Passwd, AdminHost:host, AdminPort:port, RetentionDays: retentionDays}
 								allowedRoots := strings.Split(cfg.AllowedMusicRoots, ",")
 								for i := range allowedRoots { allowedRoots[i] = strings.TrimSpace(allowedRoots[i]) }
 								service := &setup.Service{Allocations:setup.SQLAllocationStore{DB:db}, Directories:setup.FilesystemDirectories{AllowedMusicRoots:allowedRoots}, Provisioner:provisioner, Backups:backup, StorageRoot:cfg.StorageRoot}
