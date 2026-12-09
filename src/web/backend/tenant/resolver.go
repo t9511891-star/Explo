@@ -26,6 +26,7 @@ type tenantCredentials struct {
 	Database string `json:"database"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	TLSConfig string `json:"tls_config,omitempty"`
 }
 
 type cachedConnections struct {
@@ -210,6 +211,7 @@ func openTenantDB(ctx context.Context, credentials tenantCredentials) (*sql.DB, 
 		Timeout:      5 * time.Second,
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
+		TLSConfig:    credentials.TLSConfig,
 	}
 	db, err := sql.Open("mysql", cfg.FormatDSN())
 	if err != nil {
