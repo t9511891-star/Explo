@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"explo/src/web/backend/app"
 )
 
 func TestTenantPathWithinRejectsOutsideAndSymlinkEscapes(t *testing.T) {
@@ -36,5 +38,29 @@ func TestReadEnvValueIgnoresCommentsAndReadsQuotedValues(t *testing.T) {
 	value, ok := readEnvValue(path, "YTMUSIC_AUTH_FILE")
 	if !ok || value != "/tenant/config/browser.json" {
 		t.Fatalf("readEnvValue() = %q, %v", value, ok)
+	}
+}
+
+
+func TestStartRunRejectsTenantRootReplacedBySymlink(t *testing.T) {
+	musicRoot := t.TempDir()
+	dataRoot := t.TempDir()
+	configDir := filepath.Join(dataRoot, "config")
+	if err := os.Mkdir(configDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "music-link")
+	if err := os.Symlink(musicRoot, link); err != nil {
+		t.Fatal(err)
+	}
+
+	controller := NewManualRun(app.Config{
+		WebDataDir: dataRoot,
+		WebEnvPath: filepath.Join(configDir, ".env"),
+		MusicRoot:  link,
+		ExploPath:  filepath.Join(t.TempDir(), "unused-explo"),
+	})
+	if err := controller.startRun(nil); err == nil || err.Error() != "tenant music root is no longer a safe canonical directory" {
+		t.Fatalf("startRun() error = %v, want symlink-root rejection", err)
 	}
 }
