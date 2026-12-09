@@ -52,7 +52,7 @@ _cfg="${WEB_ENV_PATH:-/opt/explo/.env}"
 # EXECUTE_ON_START against a shared process-wide configuration.
 MULTI_USER_MODE="${CONTROL_DB_DSN:-}"
 if [ -z "$MULTI_USER_MODE" ] && [ -f "$_cfg" ]; then
-  if grep -Eq '^[[:space:]]*CONTROL_DB_DSN[[:space:]]*=[[:space:]]*[^[:space:]#]' "$_cfg"; then
+  if grep -Eq "^[[:space:]]*CONTROL_DB_DSN[[:space:]]*=[[:space:]]*[\x27\x22]?[^[:space:]\x27\x22]" "$_cfg"; then
     MULTI_USER_MODE="true"
   fi
 fi
