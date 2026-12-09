@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net"
 	"strings"
 	"time"
 
@@ -57,7 +58,7 @@ func (a *PersistentAuth) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	if a.Sessions == nil || a.Accounts == nil { http.Error(w, "authentication is not configured", http.StatusServiceUnavailable); return }
 	if err := r.ParseForm(); err != nil { http.Error(w, "invalid request", http.StatusBadRequest); return }
 	username, password := r.FormValue("username"), r.FormValue("password")
-	if a.LoginRateLimiter != nil && !a.LoginRateLimiter.Allow(strings.ToLower(strings.TrimSpace(username))) {
+	if a.LoginRateLimiter != nil && !a.LoginRateLimiter.Allow(net.JoinHostPort(clientIP(r), strings.ToLower(strings.TrimSpace(username)))) {
 		http.Error(w, "too many login attempts", http.StatusTooManyRequests); return
 	}
 	identity, err := Authenticate(r.Context(), a.Accounts, username, password)
@@ -166,4 +167,14 @@ func (a *PersistentAuth) RequireReadyTenant(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+
+// clientIP uses the immediate peer address. Forwarded headers are deliberately
+// ignored because they are untrusted unless a separately configured proxy trust
+// policy is introduced.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil { return host }
+	return r.RemoteAddr
 }
