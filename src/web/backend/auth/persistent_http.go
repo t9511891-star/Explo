@@ -97,7 +97,7 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 		}
 		session, err := a.Sessions.Load(r.Context(),cookie.Value)
 		if err != nil { next.ServeHTTP(w,r); return }
-		identity := Identity{UserID:session.UserID}
+		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role}
 		ctx := WithIdentity(r.Context(),identity)
 		r = r.WithContext(ctx)
 		if r.Method==http.MethodPost || r.Method==http.MethodPut || r.Method==http.MethodPatch || r.Method==http.MethodDelete {
