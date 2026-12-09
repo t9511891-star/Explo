@@ -24,7 +24,10 @@ Keep `.env.multi-user-test` private. Do not commit it or share its contents. The
 Create empty bind-mount directories and start the stack:
 
 ```sh
-mkdir -p .test-runtime/config .test-runtime/data .test-runtime/music
+mkdir -p .test-runtime/config .test-runtime/data \\
+  .test-runtime/music/admin-library \\
+  .test-runtime/music/user-a-library \\
+  .test-runtime/music/user-b-library
 docker compose --env-file .env.multi-user-test -f docker-compose.multi-user-test.yaml up -d --build
 ```
 
@@ -33,10 +36,10 @@ The web UI is available at `http://<test-host>:7291`. The test music root visibl
 ## First-run checks
 
 1. Confirm the UI offers first-administrator creation; no account should exist.
-2. Create the first administrator and complete the initial server setup.
+2. Create the first administrator and complete the initial server setup, selecting the existing `/music/admin-library` directory (the approved root itself is not a valid tenant music directory).
 3. Verify that setup creates the administrator's private data directories, tenant database, scoped write/read accounts and a non-empty verified backup.
 4. Create an ordinary user through administrator account management and provision that user.
-5. Sign in as the ordinary user, select a dedicated subdirectory under `/music`, and complete personal setup.
+5. Sign in as the first ordinary user, select `/music/user-a-library`, and complete personal setup. Select `/music/user-b-library` for the second ordinary user.
 6. Verify that the user cannot browse the administrator's music/data roots or access administrator-only account management.
 7. Create a second ordinary user and verify that neither ordinary user can access the other's files, database, settings, credentials or job state.
 8. Restart the stack and verify that accounts, tenant allocations and sessions persist and that each tenant's scheduled jobs are restored.
