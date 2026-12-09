@@ -25,6 +25,7 @@ import (
 	"explo/src/web/backend/auth"
 	"explo/src/web/backend/control"
 	"explo/src/web/backend/setup"
+	"explo/src/web/backend/tenant"
 	mysql "github.com/go-sql-driver/mysql"
 )
 
@@ -106,6 +107,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 			if cfg.ProvisionerDSN != "" && cfg.TenantMasterKey != "" && cfg.StorageRoot != "" {
 				if adminDB, adminErr := control.OpenProvisioner(context.Background(), cfg.ProvisionerDSN); adminErr == nil {
 					if masterKey, keyErr := base64.StdEncoding.DecodeString(cfg.TenantMasterKey); keyErr == nil && len(masterKey) == 32 {
+						s.persistentAuth.TenantResolver = &tenant.Resolver{ControlDB: db, MasterKey: masterKey}
 						if parsed, parseErr := mysql.ParseDSN(cfg.ProvisionerDSN); parseErr == nil {
 							host, port, splitErr := net.SplitHostPort(parsed.Addr)
 							if splitErr == nil {
