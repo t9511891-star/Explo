@@ -1,6 +1,8 @@
 package backend
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -116,4 +118,86 @@ func (s *Server) handleTenantCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.ServeFile(w, r, path)
+}
+
+
+// registerTenantJobsForUser adds scheduled maintenance for exactly one ready
+// tenant. A single scheduler is shared, but every task closes over tenant-only
+// paths and services. Repeated setup requests do not register duplicate jobs.
+func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) error {
+	if s.persistentAuth == nil || s.controlDB == nil || s.cronJobs == nil || s.persistentAuth.TenantResolver == nil {
+		return nil
+	}
+	s.tenantJobsMu.Lock()
+	defer s.tenantJobsMu.Unlock()
+	if s.tenantJobs == nil {
+		s.tenantJobs = make(map[string]bool)
+	}
+	if s.tenantJobs[userID] {
+		return nil
+	}
+
+	var username string
+	if err := s.controlDB.QueryRowContext(ctx, "SELECT username FROM users WHERE id = ? AND enabled = 1", userID).Scan(&username); err != nil {
+		return err
+	}
+	env, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, userID, username)
+	if err != nil {
+		return err
+	}
+	if state != "ready" {
+		return nil
+	}
+	cfg := app.Config{
+		WebEnvPath: filepath.Join(env.DataRoot, "config", ".env"),
+		WebDataDir: env.DataRoot,
+		ExploPath:  s.cfg.ExploPath,
+	}
+	if err := s.cronJobs.RegisterCoverCleanup("0 3 * * *", cfg.CoversDir(), s.cfg.CacheSizeMB<<20); err != nil {
+		slog.Warn("tenant cover cleanup job was not registered", "user_id", userID, "err", err)
+	}
+	service := playlist.NewPlaylist(cfg, settings.NewSettings(cfg))
+	if err := service.RegisterCustomPlaylistRefresh(s.cronJobs); err != nil {
+		slog.Warn("tenant custom playlist refresh jobs were not fully registered", "user_id", userID, "err", err)
+	}
+	s.tenantJobs[userID] = true
+	return nil
+}
+
+// registerReadyTenantJobs restores per-tenant scheduled maintenance after a
+// server restart. Only enabled users with a completed allocation are loaded.
+func (s *Server) registerReadyTenantJobs(ctx context.Context) error {
+	if s.controlDB == nil {
+		return nil
+	}
+	rows, err := s.controlDB.QueryContext(ctx, `
+		SELECT t.user_id
+		FROM tenant_allocations t
+		INNER JOIN users u ON u.id = t.user_id
+		WHERE t.provisioning_state = 'ready' AND u.enabled = 1
+		ORDER BY t.user_id
+	`)
+	if err != nil {
+		return err
+	}
+	var userIDs []string
+	for rows.Next() {
+		var userID string
+		if err := rows.Scan(&userID); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		userIDs = append(userIDs, userID)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+	for _, userID := range userIDs {
+		if err := s.registerTenantJobsForUser(ctx, userID); err != nil {
+			slog.Warn("tenant scheduled jobs could not be restored", "user_id", userID, "err", err)
+		}
+	}
+	return nil
 }
