@@ -76,6 +76,7 @@ func (s *Server) manualRunFor(r *http.Request) (*run.ManualRun, error) {
 	cfg := app.Config{
 		WebEnvPath: filepath.Join(env.DataRoot, "config", ".env"),
 		WebDataDir: env.DataRoot,
+		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
 	}
 	controller := run.NewManualRun(cfg)
@@ -152,6 +153,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 	cfg := app.Config{
 		WebEnvPath: filepath.Join(env.DataRoot, "config", ".env"),
 		WebDataDir: env.DataRoot,
+		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
 	}
 	if err := s.cronJobs.RegisterCoverCleanup("0 3 * * *", cfg.CoversDir(), s.cfg.CacheSizeMB<<20); err != nil {
