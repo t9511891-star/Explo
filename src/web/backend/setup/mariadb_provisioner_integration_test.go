@@ -25,7 +25,6 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer controlDB.Close()
 	if err := controlDB.PingContext(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -37,20 +36,38 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer adminDB.Close()
 	if err := adminDB.PingContext(ctx); err != nil {
 		t.Fatal(err)
 	}
+
+	var createdUsers []string
+	t.Cleanup(func() {
+		for _, userID := range createdUsers {
+			database, writeUser, readUser, idErr := tenantIdentifiers(userID)
+			if idErr != nil {
+				continue
+			}
+			_, _ = adminDB.Exec("DROP DATABASE IF EXISTS " + quoteIdentifier(database))
+			_, _ = adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'")
+			_, _ = adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'")
+			_, _ = controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID)
+			_, _ = controlDB.Exec("DELETE FROM users WHERE id = ?", userID)
+		}
+		_ = adminDB.Close()
+		_ = controlDB.Close()
+	})
 
 	accountStore := auth.SQLAccountStore{DB: controlDB}
 	first, err := accountStore.CreateUser(ctx, "isolation_first", "temporary-password-first")
 	if err != nil {
 		t.Fatal(err)
 	}
+	createdUsers = append(createdUsers, first.ID)
 	second, err := accountStore.CreateUser(ctx, "isolation_second", "temporary-password-second")
 	if err != nil {
 		t.Fatal(err)
 	}
+	createdUsers = append(createdUsers, second.ID)
 
 	firstMusic := t.TempDir()
 	secondMusic := t.TempDir()
@@ -148,17 +165,4 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 		t.Fatalf("first tenant observed unexpected value %q", firstValue)
 	}
 
-	t.Cleanup(func() {
-		for _, userID := range []string{first.ID, second.ID} {
-			database, writeUser, readUser, idErr := tenantIdentifiers(userID)
-			if idErr != nil {
-				continue
-			}
-			_, _ = adminDB.Exec("DROP DATABASE IF EXISTS " + quoteIdentifier(database))
-			_, _ = adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'")
-			_, _ = adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'")
-			_, _ = controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID)
-			_, _ = controlDB.Exec("DELETE FROM users WHERE id = ?", userID)
-		}
-	})
 }
