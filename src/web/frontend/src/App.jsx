@@ -43,6 +43,19 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
 }
 
 
+function PendingSetup() {
+  return (
+    <div className="min-h-screen bg-bg flex items-center justify-center px-6">
+      <div className="w-full max-w-[440px] rounded-xl border border-ui-border bg-surface p-6">
+        <div className="text-[11px] tracking-[3px] uppercase text-muted font-semibold">Explo · account setup</div>
+        <h1 className="text-[28px] font-bold text-white mt-3">Your workspace is being prepared<span className="text-accent">.</span></h1>
+        <p className="text-[13px] text-muted mt-3">Your administrator still needs to provision your private music directory and database. You can continue with your personal integrations once that is complete.</p>
+        <p className="text-[12px] text-muted mt-5">Please contact your Explo administrator. You can sign out and return later.</p>
+      </div>
+    </div>
+  )
+}
+
 function PasswordChange({ onComplete }) {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -113,7 +126,7 @@ export default function App() {
       } else if (auth.mustChangePassword) {
         setView('passwordChange')
       } else if (auth.provisioningState !== 'ready') {
-        setView('serverSetup')
+        setView(auth.role === 'admin' ? 'serverSetup' : 'pendingSetup')
       } else {
         loadPersonalConfig(false)
       }
@@ -142,7 +155,7 @@ export default function App() {
       return
     }
     if (auth.provisioningState !== 'ready') {
-      setView('serverSetup')
+      setView(auth.role === 'admin' ? 'serverSetup' : 'pendingSetup')
       return
     }
     await loadPersonalConfig(true)
@@ -159,6 +172,10 @@ export default function App() {
 
   if (view === 'passwordChange') {
     return <PasswordChange onComplete={() => setView('login')} />
+  }
+
+  if (view === 'pendingSetup') {
+    return <PendingSetup />
   }
 
   if (view === 'serverSetup') {
