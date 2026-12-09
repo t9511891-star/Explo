@@ -95,6 +95,8 @@ Initial setup must perform an actual export and verify that it can be read befor
 
 Keep a last-known-good backup. Replace the rolling backup only after a new export completes and passes integrity checks. Create dated snapshots separately; prune old snapshots only after a new snapshot is verified. A failed backup must never remove or overwrite the last known-good copy.
 
+The control-plane database is not part of an individual tenant backup. The deployment operator must include it in the MariaDB server backup policy and retain the exact `EXPLO_TENANT_MASTER_KEY` securely alongside the recovery procedure. Restoring the control database without the matching master key makes the encrypted tenant database credentials unusable. Tenant backups alone are not a complete server recovery.
+
 ## Setup and lifecycle states
 
 Suggested states:
