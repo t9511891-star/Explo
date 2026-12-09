@@ -118,7 +118,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		_ = s.controlDB.Close()
 	})
 
-	for index, user := range []auth.User{first, second} {
+	for index, user := range []auth.ManagedAccount{first, second} {
 		musicRoot := filepath.Join(musicBase, fmt.Sprintf("user-%d", index+1))
 		if err := os.MkdirAll(musicRoot, 0700); err != nil {
 			t.Fatal(err)
@@ -204,7 +204,6 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Fatalf("ordinary user accessed server provisioning: %d", got)
 	}
 
-	firstMusic := filepath.Join(musicBase, "user-1")
 	secondMusic := filepath.Join(musicBase, "user-2")
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/browse?path="+url.QueryEscape(secondMusic), "").Code; got != http.StatusForbidden {
 		t.Fatalf("first user browsed second user's music directory: %d", got)
