@@ -11,9 +11,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 	"regexp"
 	"strings"
 	"time"
+
+	mysql "github.com/go-sql-driver/mysql"
 )
 
 var safeIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
@@ -24,6 +28,7 @@ type tenantDBCredentials struct {
 	Database string `json:"database"`
 	Username string `json:"username"`
 	Password string `json:"password"`
+	TLSConfig string `json:"tls_config,omitempty"`
 }
 
 // MariaDBProvisioner creates one database and two database-scoped accounts per
@@ -34,6 +39,7 @@ type MariaDBProvisioner struct {
 	MasterKey []byte
 	Host      string
 	Port      string
+	TLSConfig string
 }
 
 func (p *MariaDBProvisioner) ProvisionTenant(ctx context.Context, userID string) error {
@@ -52,8 +58,8 @@ func (p *MariaDBProvisioner) ProvisionTenant(ctx context.Context, userID string)
 		"SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES"); err != nil { return err }
 	if err := createScopedAccount(ctx, p.AdminDB, readUser, readPassword, dbName, "SELECT"); err != nil { return err }
 
-	write := tenantDBCredentials{Host:p.Host,Port:p.Port,Database:dbName,Username:writeUser,Password:writePassword}
-	read := tenantDBCredentials{Host:p.Host,Port:p.Port,Database:dbName,Username:readUser,Password:readPassword}
+	write := tenantDBCredentials{Host:p.Host,Port:p.Port,Database:dbName,Username:writeUser,Password:writePassword,TLSConfig:p.TLSConfig}
+	read := tenantDBCredentials{Host:p.Host,Port:p.Port,Database:dbName,Username:readUser,Password:readPassword,TLSConfig:p.TLSConfig}
 	writeCipher, err := p.encrypt(write); if err != nil { return err }
 	readCipher, err := p.encrypt(read); if err != nil { return err }
 	_, err = p.ControlDB.ExecContext(ctx, `
@@ -74,9 +80,18 @@ func (p *MariaDBProvisioner) VerifyTenantConnections(ctx context.Context, userID
 	for label, ciphertext := range map[string][]byte{"write":writeCipher,"read-only":readCipher} {
 		var creds tenantDBCredentials
 		if err:=p.decrypt(ciphertext,&creds);err!=nil{return fmt.Errorf("decrypt %s database credentials: %w",label,err)}
-		dsn:=fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=true&loc=UTC&timeout=5s&readTimeout=10s&writeTimeout=10s",
-			creds.Username,creds.Password,creds.Host,creds.Port,creds.Database)
-		db,err:=sql.Open("mysql",dsn);if err!=nil{return fmt.Errorf("open %s tenant database: %w",label,err)}
+		port, portErr := strconv.Atoi(creds.Port)
+		if portErr != nil || port < 1 || port > 65535 {
+			return fmt.Errorf("open %s tenant database: invalid database port", label)
+		}
+		cfg := mysql.Config{
+			User: creds.Username, Passwd: creds.Password, Net: "tcp",
+			Addr: net.JoinHostPort(creds.Host, creds.Port), DBName: creds.Database,
+			Params: map[string]string{"charset": "utf8mb4"}, ParseTime: true,
+			Loc: time.UTC, Timeout: 5*time.Second, ReadTimeout: 10*time.Second,
+			WriteTimeout: 10*time.Second, TLSConfig: creds.TLSConfig,
+		}
+		db,err:=sql.Open("mysql",cfg.FormatDSN());if err!=nil{return fmt.Errorf("open %s tenant database: %w",label,err)}
 		pingCtx,cancel:=context.WithTimeout(ctx,5*time.Second)
 		err=db.PingContext(pingCtx);cancel()
 		if err!=nil{_ = db.Close();return fmt.Errorf("verify %s tenant database: %w",label,err)}
