@@ -25,7 +25,6 @@ Create empty bind-mount directories and start the stack:
 
 ```sh
 mkdir -p .test-runtime/config .test-runtime/data \
-  .test-runtime/music/admin-library \
   .test-runtime/music/user-a-library \
   .test-runtime/music/user-b-library
 docker compose --env-file .env.multi-user-test -f docker-compose.multi-user-test.yaml up -d --build

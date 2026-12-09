@@ -51,6 +51,15 @@ func (s *Server) registerAuthRoutes() {
 			s.mux.HandleFunc("POST /api/ui/login", s.persistentAuth.LoginHandler)
 			s.mux.HandleFunc("POST /api/ui/setup/first-admin", s.persistentAuth.FirstAdminHandler)
 			s.mux.Handle("POST /api/ui/setup/initialize", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
+				identity, ok := auth.IdentityFromContext(r.Context())
+				if !ok {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+					return
+				}
+				if identity.Role != "admin" {
+					http.Error(w, "administrator access required", http.StatusForbidden)
+					return
+				}
 				http.Error(w, "administrator accounts do not have personal tenant setup", http.StatusGone)
 			}))
 			s.mux.Handle("GET /api/ui/setup/music-roots", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {

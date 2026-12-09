@@ -130,7 +130,7 @@ function PasswordChange({ onComplete }) {
         </label>
         <label className="text-[12px] text-muted flex flex-col gap-1.5">
           Confirm new password
-          <input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full bg-bg border border-ui-border text-white rounded-[6px] px-3 py-2.5 outline-none focus:border-accent" />
+          <input type="password" autoComplete="new-password" minLength={6} maxLength={72} required value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full bg-bg border border-ui-border text-white rounded-[6px] px-3 py-2.5 outline-none focus:border-accent" />
         </label>
         {error && <p className="text-[12px] text-danger">{error}</p>}
         <button type="submit" disabled={loading || password.length < 6 || password !== confirm} className="rounded-full bg-accent text-black px-6 py-3 text-[12px] font-bold uppercase tracking-wider disabled:opacity-40">
