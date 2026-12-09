@@ -25,9 +25,10 @@ type Input struct {
 // Allocation is created by the control plane after the first administrator
 // identity has been authenticated.
 type Allocation struct {
-	UserID    string
+	UserID string
+	DatabaseName string
 	MusicRoot string
-	DataRoot  string
+	DataRoot string
 }
 
 type AllocationStore interface {
