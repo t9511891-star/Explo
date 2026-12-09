@@ -65,7 +65,7 @@ func TestCopyBackupAtomicReplacesCurrentFile(t *testing.T) {
 
 func TestRewriteDumpDatabaseTargetsOnlyDatabaseSelection(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tenant.sql")
-	dump := "-- Current Database: \`source_db\`\nUSE \`source_db\`;\nINSERT INTO settings VALUES ('USE \`source_db\`;');\n"
+	dump := "-- Current Database: `source_db`\nUSE `source_db`;\nINSERT INTO settings VALUES ('USE `source_db`;');\n"
 	if err := os.WriteFile(path, []byte(dump), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestRewriteDumpDatabaseTargetsOnlyDatabaseSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := "-- Current Database: \`source_db\`\nUSE \`verify_db\`;\nINSERT INTO settings VALUES ('USE \`source_db\`;');\n"
+	expected := "-- Current Database: `source_db`\nUSE `verify_db`;\nINSERT INTO settings VALUES ('USE `source_db`;');\n"
 	if string(got) != expected {
 		t.Fatalf("rewritten dump mismatch:\n%s", got)
 	}
