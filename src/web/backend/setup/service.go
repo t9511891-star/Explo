@@ -37,6 +37,7 @@ type Allocation struct {
 type AllocationStore interface {
 	CreatePending(context.Context, Allocation) error
 	SetState(context.Context, string, string) error
+	SetMusicRoot(context.Context, string, string) error
 }
 
 type Provisioner interface {
@@ -67,28 +68,34 @@ type Service struct {
 }
 
 func (s *Service) InitializeTenant(ctx context.Context, userID string, input Input) error {
+	return s.initializeTenant(ctx, userID, input, true)
+}
+
+// InitializeTenantForUser provisions a managed user's private data and
+// database first. The user selects their own approved music directory later.
+func (s *Service) InitializeTenantForUser(ctx context.Context, userID string) error {
+	return s.initializeTenant(ctx, userID, Input{}, false)
+}
+
+func (s *Service) initializeTenant(ctx context.Context, userID string, input Input, requireMusicRoot bool) error {
 	if s == nil {
 		return ErrProvisioningUnavailable
 	}
-	s.mu.Lock()
-	if s.inProgress == nil {
-		s.inProgress = make(map[string]struct{})
+	release, err := s.beginProvisioning(userID)
+	if err != nil {
+		return err
 	}
-	if _, exists := s.inProgress[userID]; exists {
-		s.mu.Unlock()
-		return errors.New("tenant provisioning is already in progress")
-	}
-	s.inProgress[userID] = struct{}{}
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		delete(s.inProgress, userID)
-		s.mu.Unlock()
-	}()
+	defer release()
 	if userID == "" || s.Allocations == nil || s.Directories == nil || s.Provisioner == nil || s.Backups == nil {
 		return ErrProvisioningUnavailable
 	}
-	if !filepath.IsAbs(s.StorageRoot) || strings.TrimSpace(input.MusicRoot) == "" || !filepath.IsAbs(input.MusicRoot) {
+	if !filepath.IsAbs(s.StorageRoot) {
+		return ErrInvalidSetupInput
+	}
+	if requireMusicRoot && (strings.TrimSpace(input.MusicRoot) == "" || !filepath.IsAbs(input.MusicRoot)) {
+		return ErrInvalidSetupInput
+	}
+	if !requireMusicRoot && strings.TrimSpace(input.MusicRoot) != "" {
 		return ErrInvalidSetupInput
 	}
 
@@ -112,51 +119,12 @@ func (s *Service) InitializeTenant(ctx context.Context, userID string, input Inp
 	if err != nil {
 		return fmt.Errorf("resolve tenant data root: %w", err)
 	}
-	if err := s.Directories.ValidateMusicRoot(ctx, input.MusicRoot); err != nil {
-		return fmt.Errorf("validate music root: %w", err)
-	}
-	resolvedMusicRoot, err := filepath.EvalSymlinks(input.MusicRoot)
-	if err != nil {
-		return fmt.Errorf("resolve canonical music root: %w", err)
-	}
-	input.MusicRoot = resolvedMusicRoot
-
-	// The music library and Explo-managed tenant storage must be disjoint.
-	// Otherwise a tenant could reach another user's configuration, cache or
-	// backups through a library path that contains the shared storage root.
-	if isWithin(storageRoot, resolvedMusicRoot) || isWithin(resolvedMusicRoot, storageRoot) {
-		return errors.New("music library and Explo storage roots must not overlap")
-	}
-
-	// Verify the service account can create, write, read and remove files in
-	// the selected library before allocating it to this tenant.
-	probe, err := os.CreateTemp(resolvedMusicRoot, ".explo-setup-check-*")
-	if err != nil {
-		return fmt.Errorf("music root is not writable: %w", err)
-	}
-	probePath := probe.Name()
-	defer func() { _ = os.Remove(probePath) }()
-	probeData := []byte("explo music-root permission check")
-	if _, err := probe.Write(probeData); err != nil {
-		_ = probe.Close()
-		return fmt.Errorf("write test in music root: %w", err)
-	}
-	if err := probe.Sync(); err != nil {
-		_ = probe.Close()
-		return fmt.Errorf("sync test file in music root: %w", err)
-	}
-	if err := probe.Close(); err != nil {
-		return fmt.Errorf("close test file in music root: %w", err)
-	}
-	readBack, err := os.ReadFile(probePath)
-	if err != nil {
-		return fmt.Errorf("read test file in music root: %w", err)
-	}
-	if !bytes.Equal(readBack, probeData) {
-		return errors.New("music root write verification returned unexpected data")
-	}
-	if err := os.Remove(probePath); err != nil {
-		return fmt.Errorf("remove test file from music root: %w", err)
+	if requireMusicRoot {
+		resolvedMusicRoot, err := s.validateAndProbeMusicRoot(ctx, storageRoot, input.MusicRoot)
+		if err != nil {
+			return err
+		}
+		input.MusicRoot = resolvedMusicRoot
 	}
 
 	databaseName, _, _, err := tenantIdentifiers(userID)
@@ -185,9 +153,105 @@ func (s *Service) InitializeTenant(ctx context.Context, userID string, input Inp
 			return fmt.Errorf("record setup step %s: %w", step.state, err)
 		}
 	}
-	if err := s.Allocations.SetState(ctx, userID, "ready"); err != nil {
+	finalState := "awaiting_music_root"
+	if requireMusicRoot {
+		finalState = "ready"
+	}
+	if err := s.Allocations.SetState(ctx, userID, finalState); err != nil {
 		_ = s.Allocations.SetState(ctx, userID, "failed_recoverable")
-		return fmt.Errorf("mark tenant ready: %w", err)
+		return fmt.Errorf("mark tenant %s: %w", finalState, err)
 	}
 	return nil
+}
+
+func (s *Service) SetMusicRoot(ctx context.Context, userID, musicRoot string) error {
+	if s == nil || userID == "" || s.Allocations == nil || s.Directories == nil || !filepath.IsAbs(musicRoot) {
+		return ErrInvalidSetupInput
+	}
+	release, err := s.beginProvisioning(userID)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	storageRoot, err := filepath.Abs(s.StorageRoot)
+	if err != nil {
+		return err
+	}
+	resolvedStorageRoot, err := filepath.EvalSymlinks(storageRoot)
+	if err != nil || resolvedStorageRoot != storageRoot {
+		return errors.New("deployment storage root must be a canonical directory")
+	}
+	resolvedMusicRoot, err := s.validateAndProbeMusicRoot(ctx, storageRoot, musicRoot)
+	if err != nil {
+		return err
+	}
+	if err := s.Allocations.SetMusicRoot(ctx, userID, resolvedMusicRoot); err != nil {
+		return fmt.Errorf("assign personal music root: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) beginProvisioning(userID string) (func(), error) {
+	if userID == "" {
+		return nil, ErrInvalidSetupInput
+	}
+	s.mu.Lock()
+	if s.inProgress == nil {
+		s.inProgress = make(map[string]struct{})
+	}
+	if _, exists := s.inProgress[userID]; exists {
+		s.mu.Unlock()
+		return nil, errors.New("tenant provisioning is already in progress")
+	}
+	s.inProgress[userID] = struct{}{}
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		delete(s.inProgress, userID)
+		s.mu.Unlock()
+	}, nil
+}
+
+func (s *Service) validateAndProbeMusicRoot(ctx context.Context, storageRoot, musicRoot string) (string, error) {
+	if err := s.Directories.ValidateMusicRoot(ctx, musicRoot); err != nil {
+		return "", fmt.Errorf("validate music root: %w", err)
+	}
+	resolvedMusicRoot, err := filepath.EvalSymlinks(musicRoot)
+	if err != nil {
+		return "", fmt.Errorf("resolve canonical music root: %w", err)
+	}
+	if isWithin(storageRoot, resolvedMusicRoot) || isWithin(resolvedMusicRoot, storageRoot) {
+		return "", errors.New("music library and Explo storage roots must not overlap")
+	}
+
+	probe, err := os.CreateTemp(resolvedMusicRoot, ".explo-setup-check-*")
+	if err != nil {
+		return "", fmt.Errorf("music root is not writable: %w", err)
+	}
+	probePath := probe.Name()
+	defer func() { _ = os.Remove(probePath) }()
+	probeData := []byte("explo music-root permission check")
+	if _, err := probe.Write(probeData); err != nil {
+		_ = probe.Close()
+		return "", fmt.Errorf("write test file in music root: %w", err)
+	}
+	if err := probe.Sync(); err != nil {
+		_ = probe.Close()
+		return "", fmt.Errorf("sync test file in music root: %w", err)
+	}
+	if err := probe.Close(); err != nil {
+		return "", fmt.Errorf("close test file in music root: %w", err)
+	}
+	readBack, err := os.ReadFile(probePath)
+	if err != nil {
+		return "", fmt.Errorf("read test file in music root: %w", err)
+	}
+	if !bytes.Equal(readBack, probeData) {
+		return "", errors.New("music root write verification returned unexpected data")
+	}
+	if err := os.Remove(probePath); err != nil {
+		return "", fmt.Errorf("remove test file from music root: %w", err)
+	}
+	return resolvedMusicRoot, nil
 }
