@@ -142,9 +142,21 @@ func NewServer(cfg config.ServerConfig) *Server {
 }
 
 func (s *Server) Start() error {
-	if s.startupErr != nil { return s.startupErr }
-	if s.persistentAuth != nil { return fmt.Errorf("multi-user mode is not ready: tenant configuration and filesystem boundaries still require verification") }
-	if s.persistentAuth == nil {
+	if s.startupErr != nil {
+		return s.startupErr
+	}
+	if s.persistentAuth != nil {
+		// Multi-user hosting is enabled only when the control plane, tenant
+		// resolver, filesystem allocation and database provisioner are all
+		// available. Never fall back to the legacy shared application state.
+		if s.controlDB == nil || s.adminDB == nil || s.persistentAuth.TenantResolver == nil ||
+			s.setupHandler == nil || s.setupHandler.Service == nil ||
+			s.setupHandler.Service.Allocations == nil || s.setupHandler.Service.Directories == nil ||
+			s.setupHandler.Service.Provisioner == nil || s.setupHandler.Service.Backups == nil ||
+			strings.TrimSpace(s.cfg.AllowedMusicRoots) == "" {
+			return fmt.Errorf("multi-user mode is configured incompletely; verify CONTROL_DB_DSN, DB_PROVISIONER_DSN, EXPLO_TENANT_MASTER_KEY, EXPLO_STORAGE_ROOT and EXPLO_ALLOWED_MUSIC_ROOTS")
+		}
+	} else {
 		s.manualRun.InitServerLog()
 	}
 	s.startJobs()
