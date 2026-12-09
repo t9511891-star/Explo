@@ -165,10 +165,11 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
 	}
-	if err := s.cronJobs.RegisterCoverCleanup("0 3 * * *", cfg.CoversDir(), s.cfg.CacheSizeMB<<20); err != nil {
+	if err := s.cronJobs.RegisterCoverCleanup("0 3 * * *", cfg.CoversDir(), s.cfg.CacheSizeMB<<20, tenantJobTag(userID)); err != nil {
 		slog.Warn("tenant cover cleanup job was not registered", "user_id", userID, "err", err)
 	}
 	service := playlist.NewPlaylist(cfg, settings.NewSettings(cfg))
+	service.JobTags = []string{tenantJobTag(userID)}
 	service.IsActive = func() bool {
 		checkCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -209,6 +210,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 					slog.Warn("tenant scheduled playlist run could not start", "user_id", userID, "playlist", playlistID, "err", err)
 				}
 			}),
+			gocron.WithTags(tenantJobTag(userID)),
 		)
 		if jobErr != nil {
 			slog.Warn("tenant playlist schedule could not be registered", "user_id", userID, "playlist", playlistID, "err", jobErr)
@@ -237,6 +239,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 					slog.Error("scheduled tenant database backup failed", "user_id", userID, "err", err)
 				}
 			}),
+			gocron.WithTags(tenantJobTag(userID)),
 		)
 		if err != nil {
 			slog.Warn("tenant database backup job could not be registered", "user_id", userID, "err", err)
@@ -244,6 +247,23 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 	}
 	s.tenantJobs[userID] = true
 	return nil
+}
+
+func tenantJobTag(userID string) string {
+	return "tenant-" + userID
+}
+
+// refreshTenantJobsForUser replaces the jobs built from this user's latest
+// configuration. Tags ensure no other tenant's scheduled work is affected.
+func (s *Server) refreshTenantJobsForUser(ctx context.Context, userID string) error {
+	if s.persistentAuth == nil || s.cronJobs == nil || s.cronJobs.Scheduler == nil {
+		return nil
+	}
+	s.tenantJobsMu.Lock()
+	s.cronJobs.Scheduler.RemoveByTags(tenantJobTag(userID))
+	delete(s.tenantJobs, userID)
+	s.tenantJobsMu.Unlock()
+	return s.registerTenantJobsForUser(ctx, userID)
 }
 
 // registerReadyTenantJobs restores per-tenant scheduled maintenance after a
@@ -288,6 +308,13 @@ func (s *Server) registerReadyTenantJobs(ctx context.Context) error {
 // stopTenant stops any active manual run when an administrator deactivates
 // the account. Tenant files and databases are deliberately retained.
 func (s *Server) stopTenant(userID string) {
+	s.tenantJobsMu.Lock()
+	if s.cronJobs != nil && s.cronJobs.Scheduler != nil {
+		s.cronJobs.Scheduler.RemoveByTags(tenantJobTag(userID))
+	}
+	delete(s.tenantJobs, userID)
+	s.tenantJobsMu.Unlock()
+
 	s.tenantRunMu.Lock()
 	controller := s.tenantRuns[userID]
 	s.tenantRunMu.Unlock()
