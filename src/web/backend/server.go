@@ -140,6 +140,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 
 func (s *Server) Start() error {
 	if s.startupErr != nil { return s.startupErr }
+	if s.persistentAuth != nil { return fmt.Errorf("multi-user mode is not ready: tenant configuration and filesystem boundaries still require verification") }
 	if s.persistentAuth == nil {
 		s.manualRun.InitServerLog()
 	}
