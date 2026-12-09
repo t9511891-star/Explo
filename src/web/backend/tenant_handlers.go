@@ -130,7 +130,7 @@ func (s *Server) handleTenantCover(w http.ResponseWriter, r *http.Request) {
 // tenant. A single scheduler is shared, but every task closes over tenant-only
 // paths and services. Repeated setup requests do not register duplicate jobs.
 func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) error {
-	if s.persistentAuth == nil || s.controlDB == nil || s.cronJobs == nil || s.persistentAuth.TenantResolver == nil {
+	if s.persistentAuth == nil || s.controlDB == nil || s.cronJobs == nil || s.cronJobs.Scheduler == nil || s.persistentAuth.TenantResolver == nil {
 		return nil
 	}
 	s.tenantJobsMu.Lock()
