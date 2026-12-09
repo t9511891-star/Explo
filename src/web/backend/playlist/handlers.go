@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"explo/src/web/backend/tenant"
 	"strings"
 	"time"
 
@@ -297,14 +299,25 @@ func (p *Playlist) HandleDeleteCustomPlaylist(w http.ResponseWriter, r *http.Req
 		if data, err := os.ReadFile(p.cfg.WebEnvPath); err == nil {
 			env := p.settings.ParseEnvText(string(data))
 			if env["USE_SUBDIRECTORY"] == "true" && env["DOWNLOAD_DIR"] != "" {
-				prefix := cases.Title(language.Und).String(id) // "custom-1234" -> "Custom-1234"
-				removed, err := util.RemoveDirsByPrefix(env["DOWNLOAD_DIR"], prefix)
-				if err != nil {
-					slog.Warn("custom-playlists: track cleanup failed", "id", id, "err", err)
-				} else {
-					slog.Info("custom-playlists: removed download dirs", "id", id, "count", removed)
-					if removed > 0 {
-						util.TriggerLibraryRefresh(p.cfg)
+				downloadDir := env["DOWNLOAD_DIR"]
+				if p.cfg.MusicRoot != "" {
+					var pathErr error
+					downloadDir, pathErr = tenantDirectory(p.cfg.MusicRoot, downloadDir)
+					if pathErr != nil {
+						slog.Warn("custom-playlists: refusing cleanup outside tenant music root", "id", id, "err", pathErr)
+						downloadDir = ""
+					}
+				}
+				if downloadDir != "" {
+					prefix := cases.Title(language.Und).String(id) // "custom-1234" -> "Custom-1234"
+					removed, err := util.RemoveDirsByPrefix(downloadDir, prefix)
+					if err != nil {
+						slog.Warn("custom-playlists: track cleanup failed", "id", id, "err", err)
+					} else {
+						slog.Info("custom-playlists: removed download dirs", "id", id, "count", removed)
+						if removed > 0 {
+							util.TriggerLibraryRefresh(p.cfg)
+						}
 					}
 				}
 			} else {
@@ -574,4 +587,33 @@ func (p *Playlist) HandleBackgroundArt(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(map[string]string{"url": url}); err != nil {
 		slog.Error("background-art: failed to write response", "err", err.Error())
 	}
+}
+
+
+// tenantDirectory resolves an absolute path beneath a tenant's music root.
+// It rejects traversal and symlink escapes before any destructive cleanup.
+func tenantDirectory(root, requested string) (string, error) {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(requested) {
+		return "", fmt.Errorf("tenant paths must be absolute")
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil || resolvedRoot != rootAbs {
+		return "", fmt.Errorf("tenant music root is not canonical")
+	}
+	candidate, err := filepath.Abs(filepath.Clean(requested))
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(rootAbs, candidate)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("download path is outside tenant music root")
+	}
+	if relative == "." {
+		return rootAbs, nil
+	}
+	return tenant.ResolveWithinRoot(rootAbs, relative)
 }
