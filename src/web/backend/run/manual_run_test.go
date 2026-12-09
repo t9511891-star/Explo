@@ -3,6 +3,7 @@ package run
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"explo/src/web/backend/app"
@@ -63,4 +64,52 @@ func TestStartRunRejectsTenantRootReplacedBySymlink(t *testing.T) {
 	if err := controller.startRun(nil); err == nil || err.Error() != "tenant music root is no longer a safe canonical directory" {
 		t.Fatalf("startRun() error = %v, want symlink-root rejection", err)
 	}
+}
+
+
+func TestBuildRunEnvDoesNotInheritServerSecretsForTenant(t *testing.T) {
+	t.Setenv("LISTENBRAINZ_USER_TOKEN", "server-user-token")
+	t.Setenv("CONTROL_DB_DSN", "control-secret")
+	t.Setenv("DB_PROVISIONER_DSN", "provisioner-secret")
+	t.Setenv("EXPLO_TENANT_MASTER_KEY", "master-secret")
+	t.Setenv("WEB_UI", "true")
+
+	musicRoot := t.TempDir()
+	dataRoot := t.TempDir()
+	configDir := filepath.Join(dataRoot, "config")
+	if err := os.Mkdir(configDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	envPath := filepath.Join(configDir, ".env")
+	if err := os.WriteFile(envPath, []byte("LISTENBRAINZ_USER_TOKEN=tenant-user-token\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	env := buildRunEnv(app.Config{
+		MusicRoot: musicRoot,
+		WebDataDir: dataRoot,
+		WebEnvPath: envPath,
+	})
+	for _, forbidden := range []string{
+		"LISTENBRAINZ_USER_TOKEN", "CONTROL_DB_DSN", "DB_PROVISIONER_DSN",
+		"EXPLO_TENANT_MASTER_KEY", "WEB_UI",
+	} {
+		for _, entry := range env {
+			if strings.HasPrefix(entry, forbidden+"=") {
+				t.Fatalf("tenant child inherited server environment variable %q", forbidden)
+			}
+		}
+	}
+	if !containsEnvEntry(env, "WEB_DATA_PATH", dataRoot) || !containsEnvEntry(env, "WEB_ENV_PATH", envPath) {
+		t.Fatalf("tenant child environment does not point at its private paths: %#v", env)
+	}
+}
+
+func containsEnvEntry(env []string, key, value string) bool {
+	for _, entry := range env {
+		if entry == key+"="+value {
+			return true
+		}
+	}
+	return false
 }
