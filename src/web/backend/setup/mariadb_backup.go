@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,7 @@ type MariaDBBackupVerifier struct {
 	AdminPassword string
 	AdminHost string
 	AdminPort string
+	RetentionDays int
 }
 
 func (b *MariaDBBackupVerifier) CreateAndVerifyInitialBackup(ctx context.Context,userID string)error{
@@ -62,9 +64,24 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	stderr.Reset();restore.Stderr=&stderr
 	if err:=restore.Run();err!=nil{return fmt.Errorf("restore verification failed: %w: %s",err,strings.TrimSpace(stderr.String()))}
 
-	finalPath:=filepath.Join(backupDir,"current.sql")
-	if err:=os.Rename(tmpPath,finalPath);err!=nil{return fmt.Errorf("promote verified backup: %w",err)}
-	dir,err:=os.Open(backupDir);if err==nil{_ = dir.Sync();_ = dir.Close()}
+	stamp := time.Now().UTC().Format("20060102T150405.000000000Z")
+	snapshotPath := filepath.Join(backupDir, "backup-"+stamp+".sql")
+	if err := os.Rename(tmpPath, snapshotPath); err != nil {
+		return fmt.Errorf("promote verified backup snapshot: %w", err)
+	}
+	finalPath := filepath.Join(backupDir, "current.sql")
+	if err := copyBackupAtomic(snapshotPath, finalPath); err != nil {
+		return fmt.Errorf("update current verified backup: %w", err)
+	}
+	retentionDays := b.RetentionDays
+	if retentionDays < 1 {
+		retentionDays = 30
+	}
+	if err := pruneBackupSnapshots(backupDir, time.Now().UTC().Add(-time.Duration(retentionDays)*24*time.Hour)); err != nil {
+		// The verified current backup remains valid even if old snapshot cleanup
+		// fails. Report the cleanup issue without invalidating the backup.
+		return fmt.Errorf("backup verified but retention cleanup failed: %w", err)
+	}
 	return nil
 }
 
@@ -78,4 +95,62 @@ func writeClientDefaults(username,password,host,port string)(string,error){
 
 func (b *MariaDBBackupVerifier) adminDefaultsFile()(string,error){
 	return writeClientDefaults(b.AdminUsername,b.AdminPassword,b.AdminHost,b.AdminPort)
+}
+
+
+func copyBackupAtomic(source, destination string) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.CreateTemp(filepath.Dir(destination), "current-*.sql.tmp")
+	if err != nil {
+		return err
+	}
+	temporary := output.Name()
+	defer os.Remove(temporary)
+	if _, err := io.Copy(output, input); err != nil {
+		_ = output.Close()
+		return err
+	}
+	if err := output.Sync(); err != nil {
+		_ = output.Close()
+		return err
+	}
+	if err := output.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, destination); err != nil {
+		return err
+	}
+	if dir, err := os.Open(filepath.Dir(destination)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
+}
+
+func pruneBackupSnapshots(directory string, cutoff time.Time) error {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "backup-") || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(directory, name)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
