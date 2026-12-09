@@ -25,6 +25,8 @@ var tenantDirectories = []string{
 	"logs",
 	"backups",
 	"tmp",
+	"tmp/slskd",
+	"tmp/lidarr",
 	"quarantine",
 }
 
