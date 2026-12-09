@@ -90,3 +90,34 @@ func TestIdentityContext(t *testing.T) {
 		t.Fatal("expected missing identity")
 	}
 }
+
+
+func TestValidatePassword(t *testing.T) {
+	if err := ValidatePassword("a-valid-long-password"); err != nil {
+		t.Fatalf("valid password rejected: %v", err)
+	}
+	if err := ValidatePassword("short"); err == nil {
+		t.Fatal("short password accepted")
+	}
+	if err := ValidatePassword(string(make([]byte, 73))); err == nil {
+		t.Fatal("password longer than bcrypt's byte limit accepted")
+	}
+}
+
+func TestAuthenticateCarriesPasswordRotationRequirement(t *testing.T) {
+	hash, err := HashPassword("temporary-password-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := memoryAccountStore{user: User{
+		ID: "user-immutable-id", Username: "newuser",
+		PasswordHash: hash, Role: "user", Enabled: true, MustChangePassword: true,
+	}}
+	identity, err := Authenticate(context.Background(), store, "newuser", "temporary-password-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !identity.MustChangePassword {
+		t.Fatal("password rotation requirement was not carried into identity")
+	}
+}
