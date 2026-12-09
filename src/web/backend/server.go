@@ -2,6 +2,8 @@ package backend
 
 import (
 	"context"
+	"encoding/base64"
+	"net"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -22,6 +24,8 @@ import (
 	"explo/src/web/backend/settings"
 	"explo/src/web/backend/auth"
 	"explo/src/web/backend/control"
+	"explo/src/web/backend/setup"
+	mysql "github.com/go-sql-driver/mysql"
 )
 
 // ConfigResponse is returned by GET /api/config.
@@ -96,6 +100,24 @@ func NewServer(cfg config.ServerConfig) *Server {
 			s.persistentAuth = &auth.PersistentAuth{
 				Accounts: auth.SQLAccountStore{DB: db},
 				Sessions: auth.SQLSessionRepository{DB: db},
+			}
+			if cfg.ProvisionerDSN != "" && cfg.TenantMasterKey != "" && cfg.StorageRoot != "" {
+				if adminDB, adminErr := control.OpenProvisioner(context.Background(), cfg.ProvisionerDSN); adminErr == nil {
+					if masterKey, keyErr := base64.StdEncoding.DecodeString(cfg.TenantMasterKey); keyErr == nil && len(masterKey) == 32 {
+						if parsed, parseErr := mysql.ParseDSN(cfg.ProvisionerDSN); parseErr == nil {
+							host, port, splitErr := net.SplitHostPort(parsed.Addr)
+							if splitErr == nil {
+								provisioner := &setup.MariaDBProvisioner{AdminDB:adminDB, ControlDB:db, MasterKey:masterKey, Host:host, Port:port}
+								backup := &setup.MariaDBBackupVerifier{ControlDB:db, AdminDB:adminDB, Provisioner:provisioner, AdminUsername:parsed.User, AdminPassword:parsed.Passwd, AdminHost:host, AdminPort:port}
+								allowedRoots := strings.Split(cfg.AllowedMusicRoots, ",")
+								for i := range allowedRoots { allowedRoots[i] = strings.TrimSpace(allowedRoots[i]) }
+								service := &setup.Service{Allocations:setup.SQLAllocationStore{DB:db}, Directories:setup.FilesystemDirectories{AllowedMusicRoots:allowedRoots}, Provisioner:provisioner, Backups:backup, StorageRoot:cfg.StorageRoot}
+								s.setupHandler = &setup.HTTPHandler{Service:service}
+								s.adminDB = adminDB
+							} else { _ = adminDB.Close() }
+						} else { _ = adminDB.Close() }
+					} else { _ = adminDB.Close() }
+				}
 			}
 			s.server.Handler = s.persistentAuth.Middleware(mux)
 		}
