@@ -27,6 +27,12 @@ func NewSettings(Config app.Config) *Settings {
 	return &Settings{cfg: Config}
 }
 
+func normalizedEnvKey(key string) string {
+	key = strings.TrimSpace(key)
+	key = strings.TrimPrefix(key, "export ")
+	return strings.TrimSpace(key)
+}
+
 // parseEnvText parses key=value lines, ignoring comments, blanks and unquotes variables
 func (s *Settings) ParseEnvText(text string) map[string]string {
 	out := map[string]string{}
@@ -39,7 +45,7 @@ func (s *Settings) ParseEnvText(text string) map[string]string {
 		if !ok {
 			continue
 		}
-		if k = strings.TrimSpace(k); k != "" {
+		if k = normalizedEnvKey(k); k != "" {
 			v = strings.TrimSpace(v)
 
 			// unquote if quoted
@@ -99,7 +105,7 @@ func (s *Settings) UpdateEnvKeysAt(path string, updates map[string]string, fallb
 		if !ok {
 			continue
 		}
-		key = strings.TrimSpace(key)
+		key = normalizedEnvKey(key)
 		if val, ok := updates[key]; ok {
 			if val == "" {
 				lines[i] = "" // remove by blanking
