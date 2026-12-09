@@ -22,6 +22,7 @@ func (h HTTPHandler) Initialize(w http.ResponseWriter,r *http.Request){
 		http.Error(w,"invalid setup request",http.StatusBadRequest);return
 	}
 	if err:=h.Service.InitializeTenant(r.Context(),identity.UserID,input);err!=nil{
+		slog.Error("initial tenant setup failed", "user_id", identity.UserID, "err", err)
 		http.Error(w,"initial setup failed; check the server logs and retry after correcting the setup issue",http.StatusUnprocessableEntity);return
 	}
 	if h.OnReady != nil {
@@ -52,6 +53,7 @@ func (h HTTPHandler) ProvisionUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.UserID == identity.UserID { http.Error(w,"use initial server setup for the administrator account",http.StatusConflict); return }
 	if err:=h.Service.InitializeTenant(r.Context(),input.UserID,Input{MusicRoot:input.MusicRoot}); err!=nil {
+		slog.Error("managed user provisioning failed", "user_id", input.UserID, "err", err)
 		http.Error(w,"user provisioning failed; check server logs",http.StatusUnprocessableEntity); return
 	}
 	if h.OnReady != nil {
