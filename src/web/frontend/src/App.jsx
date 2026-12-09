@@ -41,7 +41,7 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
       <div className="relative z-10 w-full px-6 sm:px-0 sm:ml-[8%] sm:max-w-[460px]">
         <div className="text-[11px] tracking-[3px] uppercase text-muted mb-8 font-semibold">explo · server setup</div>
         <h1 className="text-[32px] sm:text-[40px] font-bold leading-tight text-white mb-2">Set up your server<span className="text-accent">.</span></h1>
-        <p className="text-muted text-[14px] mb-4">Choose the music library directory for this administrator account. It must be inside a music root allowed by the server administrator.</p>
+        <p className="text-muted text-[14px] mb-4">Choose a dedicated subfolder for this administrator account inside one of the server-approved music roots. Do not select the shared root itself.</p>
         <div className="rounded-lg border border-ui-border bg-surface/70 p-4 mb-6">
           <div className="text-[12px] font-semibold text-white mb-2">Explo will prepare this account automatically</div>
           <ul className="text-[12px] text-muted space-y-1.5 list-disc pl-4">
@@ -56,7 +56,7 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
           <label className="text-[13px] text-muted" htmlFor="music-root">Music library directory</label>
           {loadingRoots ? <p className="text-[11px] text-muted">Loading approved locations…</p> : (
             <div className="flex flex-col gap-1">
-              {approvedRoots.map(root => <button key={root} type="button" onClick={() => setMusicRoot(root)} className="text-left text-[11px] text-muted hover:text-white break-all">{root}</button>)}
+              {approvedRoots.map(root => <button key={root} type="button" onClick={() => setMusicRoot((root.endsWith('/') ? root : root + '/') + 'your-library')} className="text-left text-[11px] text-muted hover:text-white break-all">{root}</button>)}
             </div>
           )}
           <input id="music-root" className="w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[15px] outline-none focus:border-accent" value={musicRoot} onChange={e => setMusicRoot(e.target.value)} placeholder={approvedRoots.length ? (approvedRoots[0].endsWith('/') ? approvedRoots[0].slice(0, -1) : approvedRoots[0]) + '/your-library' : '/music/library'} required />
@@ -129,7 +129,7 @@ function MusicRootSetup({ onComplete, onLogout }) {
           <input id="personal-music-root" value={musicRoot} onChange={e => setMusicRoot(e.target.value)}
             placeholder={roots.length ? roots[0] + '/your-library' : '/path/to/your/music'}
             className="w-full bg-bg border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[13px] outline-none focus:border-accent" required />
-          <p className="text-[11px] text-muted">Choose an existing folder inside one of the approved locations. Explo will leave your music files where they are and will not rewrite them during setup.</p>
+          <p className="text-[11px] text-muted">Choose an existing personal subfolder inside one of the approved locations, not the shared root itself. Explo will leave your music files where they are and will not rewrite them during setup.</p>
           {error && <p className="text-[12px] text-danger">{error}</p>}
           <button type="submit" disabled={saving || loadingRoots || !roots.length || !musicRoot.trim()}
             className="rounded-full bg-accent text-black px-6 py-3 text-[12px] font-bold uppercase tracking-wider disabled:opacity-40">
