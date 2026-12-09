@@ -49,28 +49,11 @@ func NewServer(cfg config.ServerConfig) *Server {
 		"session",
 	)
 
-	authStore := auth.NewAuthStore(cfg.Username, cfg.Password, sessionManager)
-	var controlDB *sql.DB
-	var persistentAuth *auth.PersistentAuth
-	var startupErr error
-	handler := sessionManager.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "server is not initialized", http.StatusServiceUnavailable)
-	}))
-	if cfg.ControlDBDSN != "" {
-		controlDB, startupErr = control.Open(context.Background(), cfg.ControlDBDSN)
-		if startupErr == nil {
-			accounts := auth.SQLAccountStore{DB: controlDB}
-			sessions := auth.SQLSessionRepository{DB: controlDB}
-			persistentAuth = &auth.PersistentAuth{Accounts: accounts, Sessions: sessions}
-			handler = persistentAuth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				http.Error(w, "routes are not initialized", http.StatusServiceUnavailable)
-			}))
-		}
-	} else {
-		handler = sessionManager.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "routes are not initialized", http.StatusServiceUnavailable)
-		}))
-	}
+	authStore := auth.NewAuthStore(
+		cfg.Username,
+		cfg.Password,
+		sessionManager,
+	)
 	webCfg := app.Config{
 		WebEnvPath: cfg.WebEnvPath,
 		WebDataDir: cfg.WebDataDir,
@@ -89,7 +72,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 		mux: mux,
 		server: &http.Server{
 			Addr:    cfg.Port,
-			Handler: handler,
+			Handler: sessionManager.Handle(mux),
 		},
 		authStore:      authStore,
 		settings:       settings,
