@@ -158,3 +158,10 @@ func (s *Settings) EnvPath(r *http.Request) (string, error) {
 }
 
 type tenantContextMarker struct{}
+
+ 
+func (s *Settings) envPath(r *http.Request) string {
+	path, err := s.EnvPath(r)
+	if err != nil { return "" }
+	return path
+}
