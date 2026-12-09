@@ -9,6 +9,7 @@ import (
 	"strings"
 	"context"
 	"sync"
+	"path/filepath"
 
 	"explo/src/web/backend/app"
 )
@@ -55,13 +56,19 @@ func newManualRunState() manualRunState {
 func (mr *ManualRun) startRun(args []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, mr.cfg.ExploPath, args...)
-	// Strip WEB_UI from env so the child process runs normally, not as web server.
-	env := make([]string, 0, len(os.Environ()))
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "WEB_UI=") {
-			env = append(env, e)
+	// Do not inherit the web server's environment: it may contain another
+	// user's credentials or global paths. Keep only the small runtime baseline
+	// and explicitly point the child at this run controller's tenant config.
+	env := make([]string, 0, 12)
+	for _, key := range []string{"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
 		}
 	}
+	env = append(env,
+		"WEB_DATA_PATH="+filepath.Join(mr.cfg.WebDataDir, "config"),
+		"WEB_ENV_PATH="+mr.cfg.WebEnvPath,
+	)
 	cmd.Env = env
 
 	pr, pw, err := os.Pipe()
