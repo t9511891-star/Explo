@@ -33,9 +33,10 @@ type AccountStore interface {
 }
 
 type Identity struct {
-	UserID   string
-	Username string
-	Role     string
+\tUserID string
+\tUsername string
+\tRole string
+\tProvisioningState string
 }
 
 type identityContextKey struct{}
