@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS tenant_allocations (
         provisioning_state IN (
             'uninitialized', 'admin_created', 'folders_ready',
             'database_provisioning', 'database_ready', 'backup_verified',
-            'ready', 'failed_recoverable', 'disabled'
+            'ready', 'awaiting_music_root', 'failed_recoverable', 'disabled'
         )
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
