@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -152,7 +153,21 @@ func formatEnvValue(v string) string {
 // requests must never fall back to the process-wide .env file.
 func (s *Settings) EnvPath(r *http.Request) (string, error) {
 	if env, err := tenant.FromContext(r.Context()); err == nil {
-		return filepath.Join(env.DataRoot, "config", ".env"), nil
+		configDir := filepath.Join(env.DataRoot, "config")
+		info, statErr := os.Lstat(configDir)
+		if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return "", errors.New("tenant configuration directory is not a real directory")
+		}
+		path, resolveErr := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", ".env"))
+		if resolveErr != nil {
+			return "", resolveErr
+		}
+		if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return "", errors.New("tenant configuration file must not be a symlink")
+		} else if statErr != nil && !os.IsNotExist(statErr) {
+			return "", statErr
+		}
+		return path, nil
 	}
 	if tenant.IsRequestScoped(r.Context()) {
 		return "", tenant.ErrMissingContext
