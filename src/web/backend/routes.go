@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-\t"explo/src/web/backend/auth"
+
+	"explo/src/web/backend/auth"
 )
 
 func (s *Server) registerRoutes() {
@@ -107,11 +108,23 @@ func (s *Server) registerMiscRoutes() {
 	s.mux.Handle("GET /api/ui/logs", s.auth(s.handleGetLog))
 	s.mux.Handle("GET /api/ui/browse", s.auth(s.handleBrowse))
 
-	coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
-	s.mux.Handle("GET /api/covers/", http.StripPrefix("/api/covers/", http.FileServer(http.Dir(coversDir))))
+	if s.persistentAuth == nil {
+		coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
+		s.mux.Handle("GET /api/covers/", http.StripPrefix("/api/covers/", http.FileServer(http.Dir(coversDir))))
+	}
 }
 
 // small helper func for auth routing
 func (s *Server) auth(h http.HandlerFunc) http.Handler {
+	if s.persistentAuth != nil {
+		return s.persistentAuth.RequireReadyTenant(h)
+	}
+	return s.authStore.RequireAuth(h)
+}
+
+func (s *Server) identityAuth(h http.HandlerFunc) http.Handler {
+	if s.persistentAuth != nil {
+		return s.persistentAuth.RequireIdentity(h)
+	}
 	return s.authStore.RequireAuth(h)
 }
