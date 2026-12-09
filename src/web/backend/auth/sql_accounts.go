@@ -1,0 +1,98 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// SQLAccountStore accesses only the control-plane users table. It must never
+// receive a tenant catalogue connection.
+type SQLAccountStore struct {
+	DB *sql.DB
+}
+
+func (s SQLAccountStore) FindByUsername(ctx context.Context, normalizedUsername string) (User, error) {
+	if s.DB == nil {
+		return User{}, errors.New("control-plane database is not configured")
+	}
+	var user User
+	var enabled bool
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT id, username, password_hash, role, enabled
+		FROM users
+		WHERE username = ?
+		LIMIT 1
+	`, NormalizeUsername(normalizedUsername)).Scan(
+		&user.ID, &user.Username, &user.PasswordHash, &user.Role, &enabled,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrAccountNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("load control-plane account: %w", err)
+	}
+	user.Enabled = enabled
+	return user, nil
+}
+
+// CreateFirstAdmin atomically creates the first account only when the control
+// plane is empty. Concurrent first-run requests cannot create two admins.
+func (s SQLAccountStore) CreateFirstAdmin(ctx context.Context, username, password string) (Identity, error) {
+	if s.DB == nil {
+		return Identity{}, errors.New("control-plane database is not configured")
+	}
+	if err := ValidateNewAccount(username, password); err != nil {
+		return Identity{}, err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return Identity{}, err
+	}
+	id, err := newAccountID()
+	if err != nil {
+		return Identity{}, err
+	}
+
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return Identity{}, fmt.Errorf("begin first-admin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&count); err != nil {
+		return Identity{}, fmt.Errorf("check first-admin state: %w", err)
+	}
+	if count != 0 {
+		return Identity{}, errors.New("initial administrator has already been created")
+	}
+
+	displayUsername := strings.TrimSpace(username)
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO users (id, username, password_hash, role, enabled)
+		VALUES (?, ?, ?, 'admin', 1)
+	`, id, displayUsername, hash)
+	if err != nil {
+		return Identity{}, fmt.Errorf("create initial administrator: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Identity{}, fmt.Errorf("commit initial administrator: %w", err)
+	}
+	return Identity{UserID: id, Username: displayUsername, Role: "admin"}, nil
+}
+
+func newAccountID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate account ID: %w", err)
+	}
+	raw[6] = (raw[6] & 0x0f) | 0x40
+	raw[8] = (raw[8] & 0x3f) | 0x80
+	encoded := hex.EncodeToString(raw[:])
+	return encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:], nil
+}
