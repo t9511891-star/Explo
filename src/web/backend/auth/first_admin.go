@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -56,7 +57,7 @@ func (a *PersistentAuth) FirstAdminHandler(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "administrator created; sign in to continue", http.StatusInternalServerError)
 		return
 	}
-	secure := a.SecureCookie || r.TLS != nil
+	secure := a.SecureCookie || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{Name: a.cookieName(), Value: token, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(a.ttl().Seconds())})
 	http.SetCookie(w, &http.Cookie{Name: "explo_csrf", Value: csrf, Path: "/", Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(a.ttl().Seconds())})
 	w.Header().Set("Content-Type", "application/json")
