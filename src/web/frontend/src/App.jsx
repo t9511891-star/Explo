@@ -52,12 +52,14 @@ export default function App() {
   const [bgLoaded, setBgLoaded] = useState(false)
   const [fadingOut, setFadingOut] = useState(false)
   const [authDisabled, setAuthDisabled] = useState(false)
+  const [isAdmin, setIsAdmin] = useState(false)
 
   useEffect(() => {
     Promise.all([checkAuth(), fetchSetupStatus()]).then(([auth, status]) => {
       setIsFirstTime(status ? !status.initial_setup_done : false)
       setFirstAdminRequired(!!status?.first_admin_required)
       setAuthDisabled(auth.authDisabled)
+      setIsAdmin(auth.role === 'admin')
       if (!auth.authenticated) {
         setView('login')
       } else if (auth.provisioningState !== 'ready') {
@@ -84,6 +86,7 @@ export default function App() {
 
   async function handleLoginSuccess() {
     const auth = await checkAuth()
+    setIsAdmin(auth.role === 'admin')
     if (auth.provisioningState !== 'ready') {
       setView('serverSetup')
       return
@@ -111,6 +114,6 @@ export default function App() {
       onComplete={() => loadPersonalConfig(false).then(() => setView('settings'))} />
   }
 
-  return <Settings authDisabled={authDisabled} onWizard={() => setView('wizard')}
+  return <Settings authDisabled={authDisabled} isAdmin={isAdmin} onWizard={() => setView('wizard')}
     onLogout={() => logout().then(() => setView('login'))} />
 }
