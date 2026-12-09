@@ -12,6 +12,9 @@ type SetupStatus struct {
 	InitialSetupDone   bool   `json:"initial_setup_done"`
 }
 
+// SetupStatusHandler exposes only bootstrap state to anonymous visitors. Once
+// authenticated, it reports the tenant belonging to that immutable identity;
+// it never reports another user's provisioning state.
 func (s SQLAccountStore) SetupStatusHandler(w http.ResponseWriter, r *http.Request) {
 	status := SetupStatus{FirstAdminRequired: true, TenantState: "uninitialized"}
 	if s.DB == nil {
@@ -24,14 +27,19 @@ func (s SQLAccountStore) SetupStatusHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	status.FirstAdminRequired = count == 0
-	if count > 0 {
-		// The initial wizard supports one first tenant. Further user provisioning
-		// is an administrator workflow added after the first tenant lifecycle.
-		err := s.DB.QueryRowContext(r.Context(), "SELECT provisioning_state FROM tenant_allocations ORDER BY created_at LIMIT 1").Scan(&status.TenantState)
+	if identity, ok := IdentityFromContext(r.Context()); ok {
+		status.Authenticated = true
+		err := s.DB.QueryRowContext(r.Context(),
+			"SELECT provisioning_state FROM tenant_allocations WHERE user_id=? LIMIT 1", identity.UserID,
+		).Scan(&status.TenantState)
 		if err != nil {
-			status.TenantState = "admin_created"
+			status.TenantState = "uninitialized"
 		}
 		status.InitialSetupDone = status.TenantState == "ready"
+	} else if count > 0 {
+		// Anonymous clients need only know that bootstrap has closed. Tenant
+		// state is intentionally not exposed until a user authenticates.
+		status.TenantState = "admin_created"
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(status)
