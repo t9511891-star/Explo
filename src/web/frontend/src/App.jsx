@@ -286,7 +286,7 @@ export default function App() {
   }
 
   if (view === 'musicRootSetup') {
-    return <MusicRootSetup onComplete={checkAuth} onLogout={handleLogout} />
+    return <MusicRootSetup onComplete={() => loadPersonalConfig(true)} onLogout={handleLogout} />
   }
 
   if (view === 'serverSetup') {
