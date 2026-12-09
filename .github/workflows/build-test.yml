@@ -49,6 +49,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Install MariaDB client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client
       - name: Run Go tests
         run: go test ./...
 
