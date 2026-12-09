@@ -122,7 +122,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 								allowedRoots := strings.Split(cfg.AllowedMusicRoots, ",")
 								for i := range allowedRoots { allowedRoots[i] = strings.TrimSpace(allowedRoots[i]) }
 								service := &setup.Service{Allocations:setup.SQLAllocationStore{DB:db}, Directories:setup.FilesystemDirectories{AllowedMusicRoots:allowedRoots}, Provisioner:provisioner, Backups:backup, StorageRoot:cfg.StorageRoot}
-								s.setupHandler = &setup.HTTPHandler{Service:service}
+								s.setupHandler = &setup.HTTPHandler{Service: service, OnReady: func(ctx context.Context, userID string) error { return s.registerTenantJobsForUser(ctx, userID) }}
 								s.adminDB = adminDB
 							} else { _ = adminDB.Close() }
 						} else { _ = adminDB.Close() }
