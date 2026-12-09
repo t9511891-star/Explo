@@ -61,11 +61,27 @@ export async function initializeServerSetup(musicRoot) {
   return res.json()
 }
 
-export async function provisionUserTenant(userId, musicRoot) {
+export async function provisionUserTenant(userId) {
   const res = await apiFetch('/api/ui/admin/users/provision', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: userId, music_root: musicRoot }),
+    body: JSON.stringify({ user_id: userId }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function fetchAllowedMusicRoots() {
+  const res = await apiFetch('/api/ui/setup/music-roots')
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function setPersonalMusicRoot(musicRoot) {
+  const res = await apiFetch('/api/ui/setup/music-root', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ music_root: musicRoot }),
   })
   if (!res.ok) throw new Error(await res.text())
   return res.json()
