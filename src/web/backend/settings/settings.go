@@ -75,7 +75,10 @@ func validateEnvText(text string) error {
 // updateEnvKeys reads the env file (falling back to fallback if missing), updates the
 // given key=value pairs in-place preserving comments, and writes the result back.
 func (s *Settings) UpdateEnvKeys(updates map[string]string, fallback []byte) error {
-	path := s.cfg.WebEnvPath
+	return s.UpdateEnvKeysAt(s.cfg.WebEnvPath, updates, fallback)
+}
+
+func (s *Settings) UpdateEnvKeysAt(path string, updates map[string]string, fallback []byte) error {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		data = fallback
