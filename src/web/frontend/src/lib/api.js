@@ -33,7 +33,7 @@ export async function checkAuth() {
   return { authenticated: res.ok, authDisabled: !!data.auth_disabled }
 }
 
-export async function login(username, password) {
+export async function createFirstAdmin(username, password) {\n  const form = new URLSearchParams()\n  form.append('username', username)\n  form.append('password', password)\n  const res = await apiFetch('/api/ui/setup/first-admin', {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },\n    body: form.toString(),\n  })\n  if (!res.ok) throw new Error(await res.text())\n}\n\nexport async function initializeServerSetup(musicRoot) {\n  const res = await apiFetch('/api/ui/setup/initialize', {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ music_root: musicRoot }),\n  })\n  if (!res.ok) throw new Error(await res.text())\n  return res.json()\n}\n\nexport async function login(username, password) {
   const form = new URLSearchParams()
   form.append('username', username)
   form.append('password', password)
