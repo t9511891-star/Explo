@@ -61,3 +61,33 @@ func TestCopyBackupAtomicReplacesCurrentFile(t *testing.T) {
 		t.Fatalf("current backup = %q", got)
 	}
 }
+
+
+func TestRewriteDumpDatabaseTargetsOnlyDatabaseSelection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenant.sql")
+	dump := "-- Current Database: \`source_db\`\nUSE \`source_db\`;\nINSERT INTO settings VALUES ('USE \`source_db\`;');\n"
+	if err := os.WriteFile(path, []byte(dump), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rewriteDumpDatabase(path, "source_db", "verify_db"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := "-- Current Database: \`source_db\`\nUSE \`verify_db\`;\nINSERT INTO settings VALUES ('USE \`source_db\`;');\n"
+	if string(got) != expected {
+		t.Fatalf("rewritten dump mismatch:\n%s", got)
+	}
+}
+
+func TestRewriteDumpDatabaseFailsWhenSourceSelectionMissing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenant.sql")
+	if err := os.WriteFile(path, []byte("CREATE TABLE example (id INT);\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rewriteDumpDatabase(path, "source_db", "verify_db"); err == nil {
+		t.Fatal("expected missing source database selection to fail")
+	}
+}
