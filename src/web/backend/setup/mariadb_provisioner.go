@@ -12,8 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,7 +89,8 @@ func (p *MariaDBProvisioner) VerifyTenantConnections(ctx context.Context, userID
 			Addr: net.JoinHostPort(creds.Host, creds.Port), DBName: creds.Database,
 			Params: map[string]string{"charset": "utf8mb4"}, ParseTime: true,
 			Loc: time.UTC, Timeout: 5*time.Second, ReadTimeout: 10*time.Second,
-			WriteTimeout: 10*time.Second, TLSConfig: creds.TLSConfig,
+			WriteTimeout: 10*time.Second, AllowNativePasswords: true,
+			TLSConfig: creds.TLSConfig,
 		}
 		db,err:=sql.Open("mysql",cfg.FormatDSN());if err!=nil{return fmt.Errorf("open %s tenant database: %w",label,err)}
 		pingCtx,cancel:=context.WithTimeout(ctx,5*time.Second)
