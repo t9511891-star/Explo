@@ -8,7 +8,9 @@ Run these commands from the repository root on the test host:
 
 ```sh
 cp .env.multi-user-test.example .env.multi-user-test
-sed -i "s/replace_with_openssl_rand_hex_32/$(openssl rand -hex 32)/" .env.multi-user-test
+sed -i "s#^MARIADB_ROOT_PASSWORD=.*#MARIADB_ROOT_PASSWORD=$(openssl rand -hex 32)#" .env.multi-user-test
+sed -i "s#^CONTROL_DB_PASSWORD=.*#CONTROL_DB_PASSWORD=$(openssl rand -hex 32)#" .env.multi-user-test
+sed -i "s#^PROVISIONER_DB_PASSWORD=.*#PROVISIONER_DB_PASSWORD=$(openssl rand -hex 32)#" .env.multi-user-test
 ```
 
 The previous command replaces all three hexadecimal password placeholders with fresh values. Generate the master key separately:
