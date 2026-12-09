@@ -40,11 +40,10 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	if !enabled {
 		return errors.New("cannot provision a disabled account")
 	}
-	// Managed-user provisioning deliberately starts without a music root.
-	// Only ordinary user accounts may enter that flow; administrator setup
-	// uses InitializeTenant with an explicitly selected root instead.
-	if a.MusicRoot == "" && role != "user" {
-		return errors.New("only ordinary user accounts can use managed-user provisioning")
+	// Only ordinary user accounts may ever receive tenant allocations.
+	// Administrators are control-plane identities regardless of request data.
+	if role != "user" {
+		return errors.New("only ordinary user accounts can receive tenant allocations")
 	}
 
 	rows, err := tx.QueryContext(ctx, "SELECT user_id, COALESCE(music_root, ''), data_root, database_name, provisioning_state FROM tenant_allocations FOR UPDATE")
@@ -146,11 +145,15 @@ func (s SQLAllocationStore) SetMusicRoot(ctx context.Context, userID, musicRoot 
 	defer func() { _ = tx.Rollback() }()
 
 	var enabled bool
-	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM users WHERE id = ? FOR UPDATE", userID).Scan(&enabled); err != nil {
+	var role string
+	if err := tx.QueryRowContext(ctx, "SELECT enabled, role FROM users WHERE id = ? FOR UPDATE", userID).Scan(&enabled, &role); err != nil {
 		return err
 	}
 	if !enabled {
 		return errors.New("disabled users cannot assign a music root")
+	}
+	if role != "user" {
+		return errors.New("only ordinary user accounts can select a music root")
 	}
 	var state, existingRoot string
 	if err := tx.QueryRowContext(ctx, "SELECT provisioning_state, COALESCE(music_root, '') FROM tenant_allocations WHERE user_id = ? FOR UPDATE", userID).Scan(&state, &existingRoot); err != nil {

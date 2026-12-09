@@ -84,6 +84,24 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if adminAllocations != 0 {
 		t.Fatalf("administrator received %d tenant allocations; administrator must remain control-plane-only", adminAllocations)
 	}
+	if err := s.setupHandler.Service.InitializeTenantForUser(ctx, admin.UserID); err == nil {
+		t.Fatal("tenant service accepted an administrator account")
+	}
+	var adminDatabaseName string
+	adminDatabaseName, _, _, err = setupTenantIdentifiers(admin.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adminDatabases int
+	if err := s.adminDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = ?", adminDatabaseName).Scan(&adminDatabases); err != nil {
+		t.Fatal(err)
+	}
+	if adminDatabases != 0 {
+		t.Fatalf("administrator received a tenant database %q", adminDatabaseName)
+	}
+	if _, err := os.Lstat(filepath.Join(storageRoot, "users", admin.UserID)); !os.IsNotExist(err) {
+		t.Fatalf("administrator received a personal data directory: %v", err)
+	}
 	if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, admin.UserID, admin.Username); err != nil || state != "uninitialized" {
 		t.Fatalf("administrator unexpectedly resolved a tenant: state=%q err=%v", state, err)
 	}
