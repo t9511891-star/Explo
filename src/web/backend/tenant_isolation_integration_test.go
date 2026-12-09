@@ -276,6 +276,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if disabled.Code != http.StatusOK {
 		t.Fatalf("administrator could not deactivate tenant: %d %s", disabled.Code, disabled.Body.String())
 	}
+	if got := len(s.cronJobs.Scheduler.Jobs()); got != 3 {
+		t.Fatalf("deactivating one tenant left %d scheduled jobs, want 3 for the other tenant", got)
+	}
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
 		t.Fatalf("deactivated tenant retained API access: %d", got)
 	}
@@ -286,6 +289,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	reactivated := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+first.ID+"/enabled", `{"enabled":true}`)
 	if reactivated.Code != http.StatusOK {
 		t.Fatalf("administrator could not reactivate tenant: %d %s", reactivated.Code, reactivated.Body.String())
+	}
+	if got := len(s.cronJobs.Scheduler.Jobs()); got != 6 {
+		t.Fatalf("reactivating tenant restored %d scheduled jobs, want 6", got)
 	}
 	firstTokenAfterReactivate, firstCSRFAfterReactivate := "user-a-session-token-reactivated", "user-a-csrf-token-reactivated"
 	if err := s.persistentAuth.Sessions.Create(ctx, firstTokenAfterReactivate, firstCSRFAfterReactivate, first.ID, time.Now().Add(time.Hour)); err != nil {
