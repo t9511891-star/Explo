@@ -45,6 +45,10 @@ func (p *Playlist) RegisterCustomPlaylistRefresh(j *jobs.Jobs, afterSchedule ...
 			schedule = "0 4 * * *"
 		}
 		replacePlaylist := !strings.Contains(flags, "--replace-playlist=false")
+		jobOptions := []gocron.JobOption{}
+		if len(p.JobTags) > 0 {
+			jobOptions = append(jobOptions, gocron.WithTags(p.JobTags...))
+		}
 		_, err := j.Scheduler.NewJob(
 			gocron.CronJob(schedule, false),
 			gocron.NewTask(func() {
@@ -87,6 +91,7 @@ func (p *Playlist) RegisterCustomPlaylistRefresh(j *jobs.Jobs, afterSchedule ...
 					}
 				}
 			}),
+			jobOptions...,
 		)
 		if err != nil {
 			slog.Warn("custom-playlists: failed to register refresh job", "id", plist.ID, "err", err)
