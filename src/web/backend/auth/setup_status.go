@@ -29,13 +29,18 @@ func (s SQLAccountStore) SetupStatusHandler(w http.ResponseWriter, r *http.Reque
 	status.FirstAdminRequired = count == 0
 	if identity, ok := IdentityFromContext(r.Context()); ok {
 		status.Authenticated = true
-		err := s.DB.QueryRowContext(r.Context(),
-			"SELECT provisioning_state FROM tenant_allocations WHERE user_id=? LIMIT 1", identity.UserID,
-		).Scan(&status.TenantState)
-		if err != nil {
-			status.TenantState = "uninitialized"
+		if identity.Role == "admin" {
+			status.TenantState = "admin"
+			status.InitialSetupDone = true
+		} else {
+			err := s.DB.QueryRowContext(r.Context(),
+				"SELECT provisioning_state FROM tenant_allocations WHERE user_id=? LIMIT 1", identity.UserID,
+			).Scan(&status.TenantState)
+			if err != nil {
+				status.TenantState = "uninitialized"
+			}
+			status.InitialSetupDone = status.TenantState == "ready"
 		}
-		status.InitialSetupDone = status.TenantState == "ready"
 	} else if count > 0 {
 		// Anonymous clients need only know that bootstrap has closed. Tenant
 		// state is intentionally not exposed until a user authenticates.

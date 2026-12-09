@@ -102,15 +102,19 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 		session, err := a.Sessions.Load(r.Context(),cookie.Value)
 		if err != nil { next.ServeHTTP(w,r); return }
 		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role, ProvisioningState:session.ProvisioningState, MustChangePassword:session.MustChangePassword}
-		ctx := tenant.WithRequestScope(WithIdentity(r.Context(),identity))
-		if a.TenantResolver != nil {
+		// Administrators are control-plane identities, never tenant identities.
+		// Do not resolve a catalogue database or attach personal filesystem paths.
+		ctx := tenant.WithRequestScope(r.Context())
+		if identity.Role == "admin" {
+			identity.ProvisioningState = "admin"
+		} else if a.TenantResolver != nil {
+			ctx = WithIdentity(ctx, identity)
 			env, state, resolveErr := a.TenantResolver.Resolve(ctx, session.UserID, session.Username)
 			if resolveErr != nil {
 				http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			identity.ProvisioningState = state
-			ctx = WithIdentity(ctx, identity)
 			if state == "ready" {
 				var contextErr error
 				ctx, contextErr = tenant.WithContext(ctx, env)
@@ -120,6 +124,7 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 				}
 			}
 		}
+		ctx = WithIdentity(ctx, identity)
 		r = r.WithContext(ctx)
 		if r.Method==http.MethodPost || r.Method==http.MethodPut || r.Method==http.MethodPatch || r.Method==http.MethodDelete {
 			if r.URL.Path!="/api/ui/login" && r.URL.Path!="/api/ui/setup/first-admin" {
@@ -164,6 +169,10 @@ func (a *PersistentAuth) RequireReadyTenant(next http.Handler) http.Handler {
 		}
 		if identity.MustChangePassword {
 			http.Error(w, "password change required", http.StatusForbidden)
+			return
+		}
+		if identity.Role == "admin" {
+			http.Error(w, "administrator accounts do not have a personal tenant", http.StatusForbidden)
 			return
 		}
 		if identity.ProvisioningState != "ready" {

@@ -54,7 +54,7 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 	tokenHash := sha256.Sum256([]byte(token))
 	var session PersistentSession
 	err := r.DB.QueryRowContext(ctx, `
-		SELECT s.user_id, u.username, u.role, COALESCE(t.provisioning_state, 'uninitialized'), u.must_change_password, s.expires_at
+		SELECT s.user_id, u.username, u.role, CASE WHEN u.role='admin' THEN 'admin' ELSE COALESCE(t.provisioning_state, 'uninitialized') END, u.must_change_password, s.expires_at
 		FROM sessions AS s
 		INNER JOIN users AS u ON u.id = s.user_id
 		LEFT JOIN tenant_allocations AS t ON t.user_id = u.id

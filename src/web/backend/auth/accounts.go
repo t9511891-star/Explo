@@ -76,8 +76,8 @@ func ValidateNewAccount(username, password string) error {
 }
 
 func ValidatePassword(password string) error {
-	if len(password) < 12 {
-		return errors.New("password must be at least 12 characters")
+	if len(password) < 6 {
+		return errors.New("password must be at least 6 characters")
 	}
 	if len(password) > 72 {
 		return errors.New("password must not exceed 72 bytes")
