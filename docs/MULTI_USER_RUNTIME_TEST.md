@@ -24,9 +24,9 @@ Keep `.env.multi-user-test` private. Do not commit it or share its contents. The
 Create empty bind-mount directories and start the stack:
 
 ```sh
-mkdir -p .test-runtime/config .test-runtime/data \\
-  .test-runtime/music/admin-library \\
-  .test-runtime/music/user-a-library \\
+mkdir -p .test-runtime/config .test-runtime/data \
+  .test-runtime/music/admin-library \
+  .test-runtime/music/user-a-library \
   .test-runtime/music/user-b-library
 docker compose --env-file .env.multi-user-test -f docker-compose.multi-user-test.yaml up -d --build
 ```
