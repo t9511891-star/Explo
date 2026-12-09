@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/go-co-op/gocron/v2 v2.21.1
+\tgithub.com/go-sql-driver/mysql v1.9.3
 	github.com/ilyakaznacheev/cleanenv v1.5.0
 	github.com/nikoksr/notify v1.4.0
 	github.com/spf13/pflag v1.0.10
