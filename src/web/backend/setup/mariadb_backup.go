@@ -14,9 +14,13 @@ import (
 )
 
 type MariaDBBackupVerifier struct {
-	ControlDB  *sql.DB
-	AdminDB    *sql.DB
+	ControlDB *sql.DB
+	AdminDB *sql.DB
 	Provisioner *MariaDBProvisioner
+	AdminUsername string
+	AdminPassword string
+	AdminHost string
+	AdminPort string
 }
 
 func (b *MariaDBBackupVerifier) CreateAndVerifyInitialBackup(ctx context.Context,userID string)error{
