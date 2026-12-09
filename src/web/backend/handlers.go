@@ -7,11 +7,18 @@ import (
 	"log/slog"
 	"encoding/json"
 	"strings"
+
+	"explo/src/web/backend/tenant"
 )
 
 // handleGetLog returns the contents of the rolling log file.
 func (s *Server) handleGetLog(w http.ResponseWriter, r *http.Request) {
-	data, err := os.ReadFile(s.manualRun.LogPath())
+	controller, controllerErr := s.manualRunFor(r)
+	if controllerErr != nil {
+		http.Error(w, "tenant log unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	data, err := os.ReadFile(controller.LogPath())
 	if err != nil && !os.IsNotExist(err) {
 		http.Error(w, "failed to read log", http.StatusInternalServerError)
 		return
@@ -31,6 +38,42 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if !filepath.IsAbs(path) {
 		http.Error(w, "path must be absolute", http.StatusBadRequest)
 		return
+	}
+
+	if s.persistentAuth != nil {
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		root, err := filepath.Abs(env.MusicRoot)
+		if err != nil {
+			http.Error(w, "music root unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		resolvedRoot, err := filepath.EvalSymlinks(root)
+		if err != nil || resolvedRoot != root {
+			http.Error(w, "music root is not a safe directory", http.StatusForbidden)
+			return
+		}
+		candidate, err := filepath.Abs(filepath.Clean(path))
+		if err != nil {
+			http.Error(w, "invalid path", http.StatusBadRequest)
+			return
+		}
+		relative, err := filepath.Rel(root, candidate)
+		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			http.Error(w, "path is outside your music library", http.StatusForbidden)
+			return
+		}
+		if relative != "." {
+			candidate, err = tenant.ResolveWithinRoot(root, relative)
+			if err != nil {
+				http.Error(w, "path is outside your music library", http.StatusForbidden)
+				return
+			}
+		}
+		path = candidate
 	}
 
 	entries, err := os.ReadDir(path)
