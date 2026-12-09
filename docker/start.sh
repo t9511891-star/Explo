@@ -31,15 +31,13 @@ if [ "$RUN_USER" != "root" ]; then
   chown -R explo:explo /opt/explo
 fi
 
-echo "[setup] Starting web UI..."
-# If user incorectly mounts the config path as a directory, we'll try to automatically append it to .env inside it instead of failing.
+# If the config path is mounted as a directory, use the .env file inside it.
 WEB_ENV_PATH="${WEB_ENV_PATH:-/opt/explo/.env}"
+WEB_ADDR="${WEB_ADDR:-:7288}"
 if [ -d "$WEB_ENV_PATH" ]; then
     WEB_ENV_PATH="$WEB_ENV_PATH/.env"
     echo "[setup] Config path is a directory, using $WEB_ENV_PATH"
 fi
-WEB_UI=true WEB_ENV_PATH="$WEB_ENV_PATH" WEB_ADDR="${WEB_ADDR:-:7288}" $RUNNER ./explo --config "$WEB_ENV_PATH" &
-echo "[setup] Web UI available at http://localhost:${WEB_ADDR##*:}"
 
 echo "[setup] Initializing cron jobs..."
 
@@ -56,8 +54,10 @@ if [ -z "$MULTI_USER_MODE" ] && [ -f "$_cfg" ]; then
 fi
 if [ -n "$MULTI_USER_MODE" ]; then
   echo "[setup] Multi-user mode enabled; tenant schedules are managed by Explo."
-  crond -f -l 2
-  exit $?
+  crond -l 2
+  echo "[setup] Web UI address: $WEB_ADDR"
+  cd /opt/explo
+  exec $RUNNER env WEB_UI=true WEB_ENV_PATH="$WEB_ENV_PATH" WEB_ADDR="$WEB_ADDR" ./explo --config "$WEB_ENV_PATH"
 fi
 if [ -f "$_cfg" ]; then
   while IFS= read -r _line; do
@@ -79,7 +79,6 @@ if [ -n "$CRON_SCHEDULE" ]; then
     echo "$CRON_SCHEDULE cd /opt/explo && $RUNNER ./explo --config \"$_cfg\" >> /proc/1/fd/1 2>&1" >> /etc/crontabs/root
     chmod 600 /etc/crontabs/root
     echo "[setup] Registered single CRON_SCHEDULE job: $CRON_SCHEDULE"
-    crond -f -l 2
 fi
 
 # Loop over all *_SCHEDULE environment variables
@@ -112,4 +111,7 @@ if [ "$EXECUTE_ON_START" = "true" ]; then
     cd /opt/explo && $RUNNER ./explo --config "$_cfg" $START_FLAGS
     
 fi
-crond -f -l 2
+crond -l 2
+echo "[setup] Web UI address: $WEB_ADDR"
+cd /opt/explo
+exec $RUNNER env WEB_UI=true WEB_ENV_PATH="$WEB_ENV_PATH" WEB_ADDR="$WEB_ADDR" ./explo --config "$WEB_ENV_PATH"
