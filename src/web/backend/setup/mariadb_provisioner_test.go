@@ -39,7 +39,10 @@ func TestFilesystemDirectoriesStayUnderTenantRoot(t *testing.T){
 func TestValidateMusicRootRequiresAllowlistedDirectory(t *testing.T){
 	root:=t.TempDir();outside:=t.TempDir()
 	manager:=FilesystemDirectories{AllowedMusicRoots:[]string{root}}
-	if err:=manager.ValidateMusicRoot(t.Context(),root);err!=nil{t.Fatalf("allowed root rejected: %v",err)}
+	if err:=manager.ValidateMusicRoot(t.Context(),root);err==nil{t.Fatal("shared allowed root itself must not be assigned to a tenant")}
+	allowed:=filepath.Join(root,"tenant-a")
+	if err:=os.MkdirAll(allowed,0700);err!=nil{t.Fatal(err)}
+	if err:=manager.ValidateMusicRoot(t.Context(),allowed);err!=nil{t.Fatalf("dedicated subdirectory rejected: %v",err)}
 	if err:=manager.ValidateMusicRoot(t.Context(),outside);err==nil{t.Fatal("outside root accepted")}
 }
 
