@@ -51,6 +51,11 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "music root unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		// The browser's directory picker uses "/" as its initial location.
+		// In tenant mode that means the user's library root, never the host root.
+		if path == string(filepath.Separator) {
+			path = root
+		}
 		resolvedRoot, err := filepath.EvalSymlinks(root)
 		if err != nil || resolvedRoot != root {
 			http.Error(w, "music root is not a safe directory", http.StatusForbidden)
