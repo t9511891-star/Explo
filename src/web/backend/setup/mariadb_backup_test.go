@@ -3,6 +3,7 @@ package setup
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -89,5 +90,31 @@ func TestRewriteDumpDatabaseFailsWhenSourceSelectionMissing(t *testing.T) {
 	}
 	if err := rewriteDumpDatabase(path, "source_db", "verify_db"); err == nil {
 		t.Fatal("expected missing source database selection to fail")
+	}
+}
+
+
+func TestWriteClientDefaultsEscapesOptionInjection(t *testing.T) {
+	path, err := writeClientDefaults("tenant", "secret\nmalicious=1", "127.0.0.1", "3306")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("option file permissions = %o, want 600", info.Mode().Perm())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "\nmalicious=1") {
+		t.Fatalf("credential injected a new option line: %s", data)
+	}
+	if !strings.Contains(string(data), "password=\"secret\\nmalicious=1\"") {
+		t.Fatalf("password was not safely quoted: %s", data)
 	}
 }
