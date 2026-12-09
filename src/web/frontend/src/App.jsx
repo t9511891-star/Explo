@@ -8,8 +8,17 @@ import Settings from './components/Settings'
 
 function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
   const [musicRoot, setMusicRoot] = useState('')
+  const [approvedRoots, setApprovedRoots] = useState([])
+  const [loadingRoots, setLoadingRoots] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetchAllowedMusicRoots()
+      .then(data => setApprovedRoots(data.allowed_roots || []))
+      .catch(err => setError(err.message || 'Could not load approved music locations.'))
+      .finally(() => setLoadingRoots(false))
+  }, [])
 
   async function submit(e) {
     e.preventDefault()
@@ -45,7 +54,12 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
         </div>
         <form onSubmit={submit} className="flex flex-col gap-3">
           <label className="text-[13px] text-muted" htmlFor="music-root">Music library directory</label>
-          <input id="music-root" className="w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[15px] outline-none focus:border-accent" value={musicRoot} onChange={e => setMusicRoot(e.target.value)} placeholder="/music/library" required />
+          {loadingRoots ? <p className="text-[11px] text-muted">Loading approved locations…</p> : (
+            <div className="flex flex-col gap-1">
+              {approvedRoots.map(root => <button key={root} type="button" onClick={() => setMusicRoot(root)} className="text-left text-[11px] text-muted hover:text-white break-all">{root}</button>)}
+            </div>
+          )}
+          <input id="music-root" className="w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[15px] outline-none focus:border-accent" value={musicRoot} onChange={e => setMusicRoot(e.target.value)} placeholder={approvedRoots.length ? approvedRoots[0].replace(/\\/$/, '') + '/your-library' : '/music/library'} required />
           {error && <div className="text-danger text-[13px]">{error}</div>}
           <div className="pt-2"><button type="submit" disabled={loading || !musicRoot.trim()} className="rounded-full bg-accent text-black px-8 py-3 text-[13px] font-bold tracking-[2px] uppercase disabled:opacity-45">{loading ? 'Preparing server…' : 'Initialize server'}</button></div>
         </form>
@@ -67,7 +81,7 @@ function MusicRootSetup({ onComplete, onLogout }) {
       .then(data => {
         const allowed = data.allowed_roots || []
         setRoots(allowed)
-        if (allowed.length) setMusicRoot(allowed[0].replace(/\/$/, '') + '/your-library')
+        
       })
       .catch(err => setError(err.message || 'Could not load approved music locations.'))
       .finally(() => setLoadingRoots(false))
