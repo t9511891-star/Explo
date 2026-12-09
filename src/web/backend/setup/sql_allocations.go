@@ -37,14 +37,14 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 		return errors.New("cannot provision a disabled account")
 	}
 
-	rows, err := tx.QueryContext(ctx, "SELECT user_id, music_root, provisioning_state FROM tenant_allocations FOR UPDATE")
+	rows, err := tx.QueryContext(ctx, "SELECT user_id, music_root, data_root, database_name, provisioning_state FROM tenant_allocations FOR UPDATE")
 	if err != nil {
 		return fmt.Errorf("check existing music allocations: %w", err)
 	}
 	existingForUser := false
 	for rows.Next() {
-		var existingUser, existingRoot, existingState string
-		if err := rows.Scan(&existingUser, &existingRoot, &existingState); err != nil {
+		var existingUser, existingRoot, existingDataRoot, existingDatabaseName, existingState string
+		if err := rows.Scan(&existingUser, &existingRoot, &existingDataRoot, &existingDatabaseName, &existingState); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -61,6 +61,20 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 			if existingRoot != a.MusicRoot {
 				_ = rows.Close()
 				return errors.New("a tenant's music root cannot be changed after allocation")
+			}
+			existingDataRoot, err = canonicalOrAbsolute(existingDataRoot)
+			if err != nil {
+				_ = rows.Close()
+				return err
+			}
+			requestedDataRoot, err := canonicalOrAbsolute(a.DataRoot)
+			if err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if existingDataRoot != requestedDataRoot || existingDatabaseName != a.DatabaseName {
+				_ = rows.Close()
+				return errors.New("a tenant's database and data root cannot change after allocation")
 			}
 			existingForUser = true
 			continue
