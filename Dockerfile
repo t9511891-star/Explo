@@ -31,7 +31,8 @@ RUN apk add --no-cache \
     ffmpeg \
     tzdata \
     shadow \
-    su-exec
+    su-exec \
+    mariadb-client
 
 # Install ytmusicapi in the container
 RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9
