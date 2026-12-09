@@ -73,6 +73,12 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	secondMusic := t.TempDir()
 	firstData := filepath.Join(t.TempDir(), "first")
 	secondData := filepath.Join(t.TempDir(), "second")
+	if err := os.MkdirAll(firstData, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(secondData, 0700); err != nil {
+		t.Fatal(err)
+	}
 	allocations := SQLAllocationStore{DB: controlDB}
 	firstDB, _, _, err := tenantIdentifiers(first.ID)
 	if err != nil {
