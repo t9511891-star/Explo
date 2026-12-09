@@ -84,7 +84,6 @@ func NewServer(cfg config.ServerConfig) *Server {
 		customPlaylist: playlist,
 	}
 
-	s.registerRoutes()
 	if cfg.ControlDBDSN != "" {
 		db, err := control.Open(context.Background(), cfg.ControlDBDSN)
 		if err != nil {
@@ -103,6 +102,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 	} else {
 		s.server.Handler = sessionManager.Handle(mux)
 	}
+	s.registerRoutes()
 	return s
 }
 
