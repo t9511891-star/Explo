@@ -98,7 +98,7 @@ Persistent sessions must contain the immutable user ID. Rotate the session ident
 
 Backups are tenant-scoped and use the tenant's least-privilege backup/export mechanism or a dedicated backup credential scoped to that tenant. The wizard verifies the configured backup directory is inside the tenant's allocated data root, writable, and has sufficient free space.
 
-Initial setup must perform an actual export and verify that it can be read before marking the tenant ready. A successful export is not a restore test; automated restore verification must run against a temporary isolated database before production rollout.
+Initial setup performs an actual export and restores it into a temporary isolated database before marking the tenant ready. A failed export or restore leaves the tenant recoverable and never replaces the last known-good backup.
 
 Keep a last-known-good backup. Replace the rolling backup only after a new export completes and passes integrity checks. Create dated snapshots separately; prune old snapshots only after a new snapshot is verified. A failed backup must never remove or overwrite the last known-good copy.
 
