@@ -53,6 +53,7 @@ type ServerConfig struct {
 	WebDataDir  string `env:"WEB_DATA_PATH" env-default:"/opt/explo/config/"`
 	WebEnvPath  string `env:"WEB_ENV_PATH" env-default:"/opt/explo/.env"`
 	CacheSizeMB int64  `env:"WEB_CACHE_MB" env-default:"500"`
+	BackupRetentionDays int `env:"BACKUP_RETENTION_DAYS" env-default:"30"`
 	ControlDBDSN string `env:"CONTROL_DB_DSN"`
 	ProvisionerDSN string `env:"DB_PROVISIONER_DSN"`
 	StorageRoot string `env:"EXPLO_STORAGE_ROOT" env-default:"/opt/explo/data"`
