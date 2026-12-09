@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -45,7 +46,7 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	readDefaults,err:=writeClientDefaults(read.Username,read.Password,read.Host,read.Port);if err!=nil{return err};defer os.Remove(readDefaults)
 	tmp,err:=os.CreateTemp(backupDir,"initial-*.sql.tmp");if err!=nil{return err}
 	tmpPath:=tmp.Name();defer os.Remove(tmpPath)
-	cmd:=exec.CommandContext(ctx,dumpBin,"--defaults-extra-file="+readDefaults,"--single-transaction","--skip-lock-tables","--no-tablespaces","--skip-triggers","--skip-events",dbName)
+	cmd:=exec.CommandContext(ctx,dumpBin,"--defaults-extra-file="+readDefaults,"--single-transaction","--skip-lock-tables","--no-tablespaces","--skip-triggers","--skip-events","--no-create-db",dbName)
 	var stderr bytes.Buffer
 	cmd.Stdout=tmp;cmd.Stderr=&stderr
 	if err:=cmd.Run();err!=nil{_ = tmp.Close();return fmt.Errorf("export tenant database: %w: %s",err,strings.TrimSpace(stderr.String()))}
@@ -55,6 +56,12 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 
 	verifyName:="explo_verify_"+strings.ReplaceAll(fmt.Sprintf("%d",time.Now().UnixNano()),"-","")
 	if _,err:=b.AdminDB.ExecContext(ctx,"CREATE DATABASE "+quoteIdentifier(verifyName)+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");err!=nil{return fmt.Errorf("create temporary restore database: %w",err)}
+	// A single-database dump contains a USE statement for its source database.
+	// Rewrite that statement so restore verification cannot touch the live
+	// tenant database, even though the client is also passed verifyName.
+	if err := rewriteDumpDatabase(tmpPath, dbName, verifyName); err != nil {
+		return fmt.Errorf("prepare isolated restore verification: %w", err)
+	}
 	defer func(){_,_=b.AdminDB.ExecContext(context.Background(),"DROP DATABASE IF EXISTS "+quoteIdentifier(verifyName))}()
 	// Restore runs using the deployment-only provisioning credential. The
 	// defaults file is expected to be configured by the service at startup.
@@ -84,6 +91,73 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 		slog.Warn("tenant backup retention cleanup failed", "directory", backupDir, "err", err)
 	}
 	return nil
+}
+
+// rewriteDumpDatabase changes only a standalone USE statement in a single-database
+// dump. It refuses to proceed if the expected source selection is absent.
+func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
+	input, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+
+	output, err := os.CreateTemp(filepath.Dir(path), "restore-verify-*.sql.tmp")
+	if err != nil {
+		return err
+	}
+	temporary := output.Name()
+	defer os.Remove(temporary)
+
+	sourceStatements := []string{
+		"USE " + quoteIdentifier(sourceDatabase) + ";",
+		"USE " + sourceDatabase + ";",
+	}
+	targetStatement := "USE " + quoteIdentifier(targetDatabase) + ";"
+	reader := bufio.NewReader(input)
+	writer := bufio.NewWriter(output)
+	found := false
+	for {
+		line, readErr := reader.ReadString('\n')
+		trimmed := strings.TrimSpace(line)
+		for _, statement := range sourceStatements {
+			if trimmed == statement {
+				line = strings.Replace(line, statement, targetStatement, 1)
+				found = true
+				break
+			}
+		}
+		if _, err := writer.WriteString(line); err != nil {
+			_ = output.Close()
+			return err
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			_ = output.Close()
+			return readErr
+		}
+	}
+	if !found {
+		_ = output.Close()
+		return errors.New("dump does not contain the expected source database USE statement")
+	}
+	if err := writer.Flush(); err != nil {
+		_ = output.Close()
+		return err
+	}
+	if err := output.Sync(); err != nil {
+		_ = output.Close()
+		return err
+	}
+	if err := output.Close(); err != nil {
+		return err
+	}
+	if err := input.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temporary, path)
 }
 
 func writeClientDefaults(username,password,host,port string)(string,error){
