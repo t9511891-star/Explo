@@ -132,7 +132,8 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := os.WriteFile(envPath, []byte(env), 0600); err != nil {
 			t.Fatal(err)
 		}
-		coverPath := filepath.Join(storageRoot, "users", user.ID, "cache", "covers", "private.jpg")
+		coverName := "private-" + user.Username + ".jpg"
+		coverPath := filepath.Join(storageRoot, "users", user.ID, "cache", "covers", coverName)
 		if err := os.WriteFile(coverPath, []byte("private-cover-"+user.Username), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -208,10 +209,10 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/browse?path="+url.QueryEscape(secondMusic), "").Code; got != http.StatusForbidden {
 		t.Fatalf("first user browsed second user's music directory: %d", got)
 	}
-	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private.jpg", "").Code; got != http.StatusNotFound {
+	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private-"+first.Username+".jpg", "").Code; got != http.StatusNotFound {
 		t.Fatalf("second user accessed first user's artwork: %d", got)
 	}
-	ownCover := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private.jpg", "")
+	ownCover := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private-"+second.Username+".jpg", "")
 	if ownCover.Code != http.StatusOK || !strings.Contains(ownCover.Body.String(), "private-cover-"+second.Username) {
 		t.Fatalf("second user's own artwork was unavailable: %d", ownCover.Code)
 	}
@@ -254,5 +255,9 @@ func serveTenantRequest(s *Server, token, csrf, method, path, body string) *http
 }
 
 func setupTenantIdentifiers(userID string) (databaseName, writeUser, readUser string, err error) {
-	return setup.TenantIdentifiersForTest(userID)
+	compact := strings.ReplaceAll(strings.ToLower(userID), "-", "")
+	if len(compact) != 32 {
+		return "", "", "", fmt.Errorf("invalid tenant ID")
+	}
+	return "explo_t_" + compact, "explo_w_" + compact[:22], "explo_r_" + compact[:22], nil
 }
