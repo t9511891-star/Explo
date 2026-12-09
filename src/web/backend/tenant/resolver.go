@@ -62,7 +62,7 @@ func (r *Resolver) Resolve(ctx context.Context, userID, username string) (Enviro
 
 	var allocation Allocation
 	err := r.ControlDB.QueryRowContext(ctx, `
-		SELECT database_name, music_root, data_root, provisioning_state, db_write_secret, db_read_secret
+		SELECT database_name, COALESCE(music_root, ''), data_root, provisioning_state, db_write_secret, db_read_secret
 		FROM tenant_allocations
 		WHERE user_id = ?
 		LIMIT 1
