@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, initializeServerSetup } from './lib/api'
+import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, initializeServerSetup, changePassword } from './lib/api'
 import Login from './components/Login'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
@@ -42,6 +42,54 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
   )
 }
 
+
+function PasswordChange({ onComplete }) {
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(e) {
+    e.preventDefault()
+    if (password !== confirm) {
+      setError('The passwords do not match.')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      await changePassword(password)
+      onComplete()
+    } catch (err) {
+      setError(err.message || 'Could not change password.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-bg flex items-center justify-center px-6">
+      <form onSubmit={submit} className="w-full max-w-[420px] rounded-xl border border-ui-border bg-surface p-6 flex flex-col gap-4">
+        <div className="text-[11px] tracking-[3px] uppercase text-muted font-semibold">Explo · account security</div>
+        <h1 className="text-[28px] font-bold text-white">Choose a new password<span className="text-accent">.</span></h1>
+        <p className="text-[13px] text-muted">Your administrator supplied a temporary password. Change it before continuing.</p>
+        <label className="text-[12px] text-muted flex flex-col gap-1.5">
+          New password
+          <input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={password} onChange={e => setPassword(e.target.value)} className="w-full bg-bg border border-ui-border text-white rounded-[6px] px-3 py-2.5 outline-none focus:border-accent" />
+        </label>
+        <label className="text-[12px] text-muted flex flex-col gap-1.5">
+          Confirm new password
+          <input type="password" autoComplete="new-password" minLength={12} maxLength={72} required value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full bg-bg border border-ui-border text-white rounded-[6px] px-3 py-2.5 outline-none focus:border-accent" />
+        </label>
+        {error && <p className="text-[12px] text-danger">{error}</p>}
+        <button type="submit" disabled={loading || password.length < 12 || password !== confirm} className="rounded-full bg-accent text-black px-6 py-3 text-[12px] font-bold uppercase tracking-wider disabled:opacity-40">
+          {loading ? 'Updating…' : 'Update password'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
 export default function App() {
   const [view, setView] = useState(null)
   const [config, setConfig] = useState({})
@@ -62,6 +110,8 @@ export default function App() {
       setIsAdmin(auth.role === 'admin')
       if (!auth.authenticated) {
         setView('login')
+      } else if (auth.mustChangePassword) {
+        setView('passwordChange')
       } else if (auth.provisioningState !== 'ready') {
         setView('serverSetup')
       } else {
@@ -87,6 +137,10 @@ export default function App() {
   async function handleLoginSuccess() {
     const auth = await checkAuth()
     setIsAdmin(auth.role === 'admin')
+    if (auth.mustChangePassword) {
+      setView('passwordChange')
+      return
+    }
     if (auth.provisioningState !== 'ready') {
       setView('serverSetup')
       return
@@ -101,6 +155,10 @@ export default function App() {
       <Login isFirstTime={isFirstTime} firstAdminRequired={firstAdminRequired} bgUrl={bgUrl} bgLoaded={bgLoaded}
         onBgLoad={() => setBgLoaded(true)} onSuccess={handleLoginSuccess} />
     </div>
+  }
+
+  if (view === 'passwordChange') {
+    return <PasswordChange onComplete={() => setView('login')} />
   }
 
   if (view === 'serverSetup') {
