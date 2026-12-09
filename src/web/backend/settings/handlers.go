@@ -51,6 +51,11 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 	} else {
 		fileValues = s.ParseEnvText(string(web.SampleEnv))
 	}
+	if tenant.IsRequestScoped(r.Context()) {
+		for key := range tenantReservedConfigKeys {
+			delete(fileValues, key)
+		}
+	}
 
 	configKeys := defs.AllConfigKeys
 	values := make(map[string]string, len(configKeys))
@@ -76,6 +81,9 @@ func (s *Settings) HandleGetConfigRaw(w http.ResponseWriter, r *http.Request) {
 	data, err := os.ReadFile(s.envPath(r))
 	if err != nil {
 		data = web.SampleEnv
+	}
+	if tenant.IsRequestScoped(r.Context()) {
+		data = stripTenantReservedConfigKeys(data)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	if _, err := w.Write(data); err != nil {
