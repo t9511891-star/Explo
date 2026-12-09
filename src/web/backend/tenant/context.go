@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 )
 
 var ErrMissingContext = errors.New("tenant context is missing")
@@ -25,6 +26,9 @@ type Environment struct {
 
 func (e Environment) Validate() error {
 	if e.UserID == "" || e.Username == "" || e.DatabaseName == "" || e.MusicRoot == "" || e.DataRoot == "" {
+		return ErrInvalidContext
+	}
+	if !filepath.IsAbs(e.MusicRoot) || !filepath.IsAbs(e.DataRoot) {
 		return ErrInvalidContext
 	}
 	if e.WriteDB == nil || e.ReadOnlyDB == nil {
