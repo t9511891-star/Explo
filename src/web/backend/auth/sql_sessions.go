@@ -17,8 +17,10 @@ type SQLSessionRepository struct {
 }
 
 type PersistentSession struct {
-	UserID    string
-	CSRFToken string
+	UserID string
+	Username string
+	Role string
+	ProvisioningState string
 	ExpiresAt time.Time
 }
 
@@ -50,18 +52,16 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 	}
 	tokenHash := sha256.Sum256([]byte(token))
 	var session PersistentSession
-	var csrfHash []byte
 	err := r.DB.QueryRowContext(ctx, `
-		SELECT s.user_id, u.username, u.role, s.expires_at
+		SELECT s.user_id, u.username, u.role, COALESCE(t.provisioning_state, 'uninitialized'), s.expires_at
 		FROM sessions AS s
 		INNER JOIN users AS u ON u.id = s.user_id
-		INNER JOIN tenant_allocations AS t ON t.user_id = u.id
+		LEFT JOIN tenant_allocations AS t ON t.user_id = u.id
 		WHERE s.token_hash = ?
 		  AND s.expires_at > UTC_TIMESTAMP(3)
 		  AND u.enabled = 1
-		  AND t.provisioning_state = 'ready'
-		LIMIT 1
-	`, tokenHash[:]).Scan(&session.UserID, &session.Username, &session.Role, &session.ExpiresAt)
+		  		LIMIT 1
+	`, tokenHash[:]).Scan(&session.UserID, &session.Username, &session.Role, &session.ProvisioningState, &session.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PersistentSession{}, errors.New("session is invalid or tenant is not ready")
 	}
@@ -70,8 +70,6 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 	}
 	// The CSRF secret itself is not recoverable from its digest. Callers should
 	// use ValidateCSRF with the presented token rather than returning a token.
-	session.CSRFToken = ""
-	_ = csrfHash
 	return session, nil
 }
 
