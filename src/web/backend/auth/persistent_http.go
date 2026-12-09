@@ -97,7 +97,7 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 		}
 		session, err := a.Sessions.Load(r.Context(),cookie.Value)
 		if err != nil { next.ServeHTTP(w,r); return }
-		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role}
+		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role, ProvisioningState:session.ProvisioningState}
 		ctx := WithIdentity(r.Context(),identity)
 		r = r.WithContext(ctx)
 		if r.Method==http.MethodPost || r.Method==http.MethodPut || r.Method==http.MethodPatch || r.Method==http.MethodDelete {
@@ -124,4 +124,22 @@ func (a *PersistentAuth) StatusHandler(w http.ResponseWriter,r *http.Request) {
 	w.Header().Set("Content-Type","application/json")
 	if !ok { w.WriteHeader(http.StatusUnauthorized); _=json.NewEncoder(w).Encode(map[string]bool{"authenticated":false,"auth_disabled":false}); return }
 	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"auth_disabled":false,"username":identity.Username,"role":identity.Role})
+}
+
+ 
+// RequireReadyTenant protects catalogue/application routes from incomplete or
+// disabled tenants. Setup routes should use RequireIdentity instead.
+func (a *PersistentAuth) RequireReadyTenant(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := IdentityFromContext(r.Context())
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if identity.ProvisioningState != "ready" {
+			http.Error(w, "tenant setup is not complete", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
