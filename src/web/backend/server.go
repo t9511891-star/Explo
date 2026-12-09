@@ -158,7 +158,7 @@ func (s *Server) Start() error {
 			s.setupHandler == nil || s.setupHandler.Service == nil ||
 			s.setupHandler.Service.Allocations == nil || s.setupHandler.Service.Directories == nil ||
 			s.setupHandler.Service.Provisioner == nil || s.setupHandler.Service.Backups == nil ||
-			strings.TrimSpace(s.cfg.AllowedMusicRoots) == "" {
+			!filepath.IsAbs(strings.TrimSpace(s.cfg.StorageRoot)) || len(s.setupHandler.Service.AllowedMusicRoots()) == 0 {
 			return fmt.Errorf("multi-user mode is configured incompletely; verify CONTROL_DB_DSN, DB_PROVISIONER_DSN, EXPLO_TENANT_MASTER_KEY, EXPLO_STORAGE_ROOT and EXPLO_ALLOWED_MUSIC_ROOTS")
 		}
 	} else {
