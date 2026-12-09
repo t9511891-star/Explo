@@ -163,9 +163,19 @@ func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
 func writeClientDefaults(username,password,host,port string)(string,error){
 	file,err:=os.CreateTemp("","explo-mariadb-*.cnf");if err!=nil{return "",err}
 	if err:=file.Chmod(0600);err!=nil{_ = file.Close();_ = os.Remove(file.Name());return "",err}
-	_,err=fmt.Fprintf(file,"[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n",username,password,host,port)
+	_,err=fmt.Fprintf(file,"[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n",optionFileValue(username),optionFileValue(password),optionFileValue(host),optionFileValue(port))
 	if err==nil{err=file.Sync()};closeErr:=file.Close();if err!=nil{_ = os.Remove(file.Name());return "",err};if closeErr!=nil{_ = os.Remove(file.Name());return "",closeErr}
 	return file.Name(),nil
+}
+
+// optionFileValue quotes and escapes values for MariaDB client option files.
+// In particular, credentials must not be able to inject additional options.
+func optionFileValue(value string) string {
+	value = strings.ReplaceAll(value, "\\", "\\\\")
+	value = strings.ReplaceAll(value, "\"", "\\\"")
+	value = strings.ReplaceAll(value, "\n", "\\n")
+	value = strings.ReplaceAll(value, "\r", "\\r")
+	return "\"" + value + "\""
 }
 
 func (b *MariaDBBackupVerifier) adminDefaultsFile()(string,error){
