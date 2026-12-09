@@ -31,8 +31,21 @@ var tenantDirectories = []string{
 }
 
 func (d FilesystemDirectories) ListAllowedMusicRoots() []string {
-	roots := make([]string, len(d.AllowedMusicRoots))
-	copy(roots, d.AllowedMusicRoots)
+	roots := make([]string, 0, len(d.AllowedMusicRoots))
+	for _, configured := range d.AllowedMusicRoots {
+		absolute, err := filepath.Abs(configured)
+		if err != nil {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err == nil && info.IsDir() {
+			roots = append(roots, resolved)
+		}
+	}
 	return roots
 }
 
