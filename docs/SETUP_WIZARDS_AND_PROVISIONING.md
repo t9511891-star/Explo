@@ -8,17 +8,24 @@ Explo has two distinct setup wizards. They are available during first run and ca
 
 ### Initial setup wizard
 
-The initial wizard is deliberately short and establishes only the resources required for a safe tenant:
+The initial wizard is deliberately short and establishes only the resources required for a safe tenant. The storage base and allowed music roots are deployment settings; they are not arbitrary browser inputs.
 
 1. Create the first administrator account (username and password; password is hashed server-side).
-2. Choose the configured Explo-managed storage base directory, or accept the deployment default.
-3. Choose the user's music-library root.
-4. Preview the exact directories Explo will create and validate that the service account can create, read, write and remove a temporary test file.
-5. Create the per-user data layout (configuration, cache, artwork, logs, playlists, jobs, backups and temporary/quarantine areas).
-6. Provision the user's catalogue database and restricted database accounts through the server-side provisioner.
-7. Apply the tenant catalogue migrations and verify both write and read-only connections.
-8. Create and verify the first backup, then mark the tenant ready.
-9. Show a completion summary and direct the user to the advanced setup wizard.
+2. Choose the administrator's own music-library root from the server-approved locations.
+3. Show the private directory layout Explo will prepare and validate that the service account can create, read, write and remove a temporary test file in the selected music root.
+4. Create the administrator's private data layout (configuration, cache, artwork, logs, playlists, jobs, backups and temporary/quarantine areas).
+5. Provision the administrator's catalogue database and restricted database accounts through the server-side provisioner.
+6. Verify both write and read-only database connections.
+7. Create and restore-verify the first tenant backup, then mark the administrator's tenant ready.
+8. Show a completion summary and direct the administrator to their personal advanced setup wizard.
+
+### Managed-user provisioning and personal folder selection
+
+The administrator creates an account and provisions its private data directories, database, restricted credentials and initial verified backup. This stage does not ask the administrator to choose the other user's music folder.
+
+The new account enters the "awaiting_music_root" state. On first login (after changing any temporary password), the user sees a separate personal folder-selection screen. It lists the server-approved music roots, and the user selects their own existing library directory within one of them. The server validates writability and rejects any directory that overlaps another tenant's music or data allocation. Only then does the tenant become "ready" and the advanced integration wizard become available.
+
+A user can assign their music root only once through this setup flow. Changing it later requires a separate, deliberate migration workflow; it is not an ordinary settings field.
 
 Provisioning is a recoverable state machine. A user/tenant is unavailable until every required step has completed and verification succeeds. Re-running the wizard resumes or repairs an incomplete setup; it must not overwrite an existing library or database.
 
@@ -101,6 +108,7 @@ The control-plane database is not part of an individual tenant backup. The deplo
 
 Suggested states:
 - `uninitialized`
+- `awaiting_music_root`
 - `admin_created`
 - `folders_ready`
 - `database_provisioning`
