@@ -2,8 +2,8 @@ package backend
 
 import (
 	"context"
-\t"database/sql"
-\t"encoding/json"
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -21,7 +21,7 @@ import (
 	"explo/src/web/backend/jobs"
 	"explo/src/web/backend/settings"
 	"explo/src/web/backend/auth"
-\t"explo/src/web/backend/control"
+	"explo/src/web/backend/control"
 )
 
 // ConfigResponse is returned by GET /api/config.
@@ -39,6 +39,9 @@ type Server struct {
 	cronJobs       *jobs.Jobs
 	manualRun      *run.ManualRun
 	customPlaylist *playlist.Playlist
+	controlDB *sql.DB
+	persistentAuth *auth.PersistentAuth
+	startupErr error
 }
 
 func NewServer(cfg config.ServerConfig) *Server {
@@ -72,7 +75,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 		mux: mux,
 		server: &http.Server{
 			Addr:    cfg.Port,
-			Handler: sessionManager.Handle(mux),
+			Handler: mux,
 		},
 		authStore:      authStore,
 		settings:       settings,
@@ -82,10 +85,29 @@ func NewServer(cfg config.ServerConfig) *Server {
 	}
 
 	s.registerRoutes()
+	if cfg.ControlDBDSN != "" {
+		db, err := control.Open(context.Background(), cfg.ControlDBDSN)
+		if err != nil {
+			s.startupErr = err
+			s.server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "control-plane database unavailable", http.StatusServiceUnavailable)
+			})
+		} else {
+			s.controlDB = db
+			s.persistentAuth = &auth.PersistentAuth{
+				Accounts: auth.SQLAccountStore{DB: db},
+				Sessions: auth.SQLSessionRepository{DB: db},
+			}
+			s.server.Handler = s.persistentAuth.Middleware(mux)
+		}
+	} else {
+		s.server.Handler = sessionManager.Handle(mux)
+	}
 	return s
 }
 
 func (s *Server) Start() error {
+	if s.startupErr != nil { return s.startupErr }
 	s.manualRun.InitServerLog()
 	s.startJobs()
 	coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
