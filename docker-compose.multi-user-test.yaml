@@ -1,0 +1,57 @@
+services:
+  mariadb:
+    image: mariadb:11.4
+    container_name: explo-multi-user-test-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in the test env file}
+      CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?set CONTROL_DB_PASSWORD in the test env file}
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?set PROVISIONER_DB_PASSWORD in the test env file}
+    volumes:
+      - explo_multi_user_test_db:/var/lib/mysql
+      - ./docker/multi-user-test-init.sh:/docker-entrypoint-initdb.d/10-explo-multi-user.sh:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - explo-multi-user-test
+
+  explo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: explo-multi-user-test:multi-user
+    container_name: explo-multi-user-test
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    ports:
+      - "7291:7288"
+    environment:
+      WEB_UI: "true"
+      WEB_ADDR: ":7288"
+      WEB_ENV_PATH: /opt/explo/config/.env
+      WEB_DATA_PATH: /opt/explo/config/
+      EXECUTE_ON_START: "false"
+      TZ: Europe/Amsterdam
+      CONTROL_DB_DSN: "explo_control:${CONTROL_DB_PASSWORD}@tcp(mariadb:3306)/explo_control?parseTime=true"
+      DB_PROVISIONER_DSN: "explo_provisioner:${PROVISIONER_DB_PASSWORD}@tcp(mariadb:3306)/mysql?parseTime=true"
+      EXPLO_STORAGE_ROOT: /opt/explo/data
+      EXPLO_ALLOWED_MUSIC_ROOTS: /music
+      EXPLO_TENANT_MASTER_KEY: ${EXPLO_TENANT_MASTER_KEY:?set EXPLO_TENANT_MASTER_KEY in the test env file}
+    volumes:
+      - ./.test-runtime/config:/opt/explo/config
+      - ./.test-runtime/data:/opt/explo/data
+      - ./.test-runtime/music:/music
+    networks:
+      - explo-multi-user-test
+
+volumes:
+  explo_multi_user_test_db:
+
+networks:
+  explo-multi-user-test:
+    name: explo-multi-user-test
