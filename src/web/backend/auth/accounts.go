@@ -8,6 +8,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+var dummyPasswordHash, _ = bcrypt.GenerateFromPassword([]byte("not-a-real-user-password"), bcrypt.DefaultCost)
+
 var (
 	ErrInvalidCredentials = errors.New("invalid username or password")
 	ErrAccountDisabled    = errors.New("account is disabled")
@@ -91,13 +93,12 @@ func HashPassword(password string) (string, error) {
 // the session only after this succeeds. The dummy hash keeps unknown usernames
 // from taking a much cheaper path than known usernames.
 func Authenticate(ctx context.Context, store AccountStore, username, password string) (Identity, error) {
-	const dummyHash = "$2a$10$7EqJtq98hPqEX7fNZaFWoO5u6R0R2Yt6x2e3bY6Z7G8s4q7n0j8eK"
 	if store == nil {
 		return Identity{}, errors.New("account store is not configured")
 	}
 	normalized := NormalizeUsername(username)
 	if normalized == "" || password == "" {
-		_ = bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(password))
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
 		return Identity{}, ErrInvalidCredentials
 	}
 
