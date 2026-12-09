@@ -23,7 +23,7 @@ The initial wizard is deliberately short and establishes only the resources requ
 
 The administrator creates an account and provisions its private data directories, database, restricted credentials and initial verified backup. This stage does not ask the administrator to choose the other user's music folder.
 
-The new account enters the "awaiting_music_root" state. On first login (after changing any temporary password), the user sees a separate personal folder-selection screen. It lists the server-approved music roots, and the user selects their own existing library directory within one of them. The server validates writability and rejects any directory that overlaps another tenant's music or data allocation. Only then does the tenant become "ready" and the advanced integration wizard become available.
+The new account enters the "awaiting_music_root" state. On first login (after changing any temporary password), the user sees a separate personal folder-selection screen. It lists the server-approved music roots, and the user selects their own existing library directory as a dedicated subdirectory within one of them, never the shared root itself. The server validates writability and rejects any directory that overlaps another tenant's music or data allocation. Only then does the tenant become "ready" and the advanced integration wizard become available.
 
 A user can assign their music root only once through this setup flow. Changing it later requires a separate, deliberate migration workflow; it is not an ordinary settings field.
 
