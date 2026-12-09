@@ -11,6 +11,7 @@ type FixedWindowRateLimiter struct {
 	mu sync.Mutex
 	window time.Duration
 	limit int
+	maxKeys int
 	now func() time.Time
 	attempts map[string]attemptWindow
 }
@@ -23,7 +24,7 @@ type attemptWindow struct {
 func NewFixedWindowRateLimiter(limit int, window time.Duration) *FixedWindowRateLimiter {
 	if limit < 1 { limit = 5 }
 	if window <= 0 { window = 15 * time.Minute }
-	return &FixedWindowRateLimiter{limit: limit, window: window, now: time.Now, attempts: make(map[string]attemptWindow)}
+	return &FixedWindowRateLimiter{limit: limit, maxKeys: 10000, window: window, now: time.Now, attempts: make(map[string]attemptWindow)}
 }
 
 func (l *FixedWindowRateLimiter) Allow(key string) bool {
@@ -32,7 +33,25 @@ func (l *FixedWindowRateLimiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry, ok := l.attempts[key]
-	if !ok || now.Sub(entry.start) >= l.window || now.Before(entry.start) {
+	if !ok {
+		maxKeys := l.maxKeys
+		if maxKeys < 1 {
+			maxKeys = 10000
+		}
+		if len(l.attempts) >= maxKeys {
+			for existingKey, existing := range l.attempts {
+				if now.Sub(existing.start) >= l.window || now.Before(existing.start) {
+					delete(l.attempts, existingKey)
+				}
+			}
+			if len(l.attempts) >= maxKeys {
+				// Fail closed rather than allowing attacker-controlled unique
+				// keys to grow the in-memory limiter without bound.
+				return false
+			}
+		}
+		entry = attemptWindow{start: now}
+	} else if now.Sub(entry.start) >= l.window || now.Before(entry.start) {
 		entry = attemptWindow{start: now}
 	}
 	if entry.count >= l.limit {
@@ -41,11 +60,5 @@ func (l *FixedWindowRateLimiter) Allow(key string) bool {
 	}
 	entry.count++
 	l.attempts[key] = entry
-	// Bound memory use if many distinct usernames or addresses are submitted.
-	if len(l.attempts) > 10000 {
-		for k, v := range l.attempts {
-			if now.Sub(v.start) >= l.window { delete(l.attempts, k) }
-		}
-	}
 	return true
 }
