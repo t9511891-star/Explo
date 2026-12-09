@@ -1,13 +1,13 @@
 package auth
 
 import (
-	"context",
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 
