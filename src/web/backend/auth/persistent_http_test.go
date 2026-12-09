@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"explo/src/web/backend/tenant"
 )
 
 type testAccounts struct { user User; err error }
@@ -66,6 +68,42 @@ func TestPersistentMiddlewareRequiresValidCSRFForMutation(t *testing.T){
 	req.AddCookie(&http.Cookie{Name:DefaultSessionCookie,Value:"opaque-token"})
 	rec=httptest.NewRecorder();protected.ServeHTTP(rec,req)
 	if rec.Code!=http.StatusForbidden{t.Fatalf("missing CSRF status %d",rec.Code)}
+}
+
+type rejectingTenantResolver struct { calls int }
+
+func (r *rejectingTenantResolver) Resolve(context.Context, string, string) (tenant.Environment, string, error) {
+	r.calls++
+	return tenant.Environment{}, "", errors.New("administrator must not be resolved as a tenant")
+}
+
+func TestPersistentMiddlewareSkipsTenantResolutionForAdmin(t *testing.T) {
+	sessions := newTestSessions()
+	if err := sessions.Create(context.Background(), "admin-session", "admin-csrf", "admin-id", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	resolver := &rejectingTenantResolver{}
+	a := &PersistentAuth{Sessions: sessions, TenantResolver: resolver}
+	handler := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := IdentityFromContext(r.Context())
+		if !ok || identity.Role != "admin" || identity.ProvisioningState != "admin" {
+			t.Fatalf("unexpected administrator identity: %#v, %v", identity, ok)
+		}
+		if _, err := tenant.FromContext(r.Context()); err == nil {
+			t.Fatal("administrator unexpectedly received a tenant context")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	request := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	request.AddCookie(&http.Cookie{Name: DefaultSessionCookie, Value: "admin-session"})
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("administrator request status %d: %s", response.Code, response.Body.String())
+	}
+	if resolver.calls != 0 {
+		t.Fatalf("tenant resolver was called %d times for administrator", resolver.calls)
+	}
 }
 
 func TestPersistentMiddlewareRejectsMissingIdentity(t *testing.T){
