@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"explo/src/util"
@@ -69,6 +70,17 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	if err := validateEnvText(string(data)); err != nil {
 		http.Error(w, "invalid .env content: "+err.Error(), http.StatusBadRequest)
 		return
+	}
+	if tenant.IsRequestScoped(r.Context()) {
+		values := s.ParseEnvText(string(data))
+		for _, key := range []string{"DOWNLOAD_DIR", "PLAYLIST_DIR"} {
+			if value := values[key]; value != "" {
+				if err := s.validateTenantPath(r, value); err != nil {
+					http.Error(w, key+" must be inside your allocated music library", http.StatusBadRequest)
+					return
+				}
+			}
+		}
 	}
 	if err := os.WriteFile(s.envPath(r), data, 0600); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -321,6 +333,12 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "system is required", http.StatusBadRequest)
 		return
 	}
+	if tenant.IsRequestScoped(r.Context()) && body.PlaylistDir != "" {
+		if err := s.validateTenantPath(r, body.PlaylistDir); err != nil {
+			http.Error(w, "playlist directory must be inside your allocated music library", http.StatusBadRequest)
+			return
+		}
+	}
 
 	publicPlaylist := ""
 	if body.PublicPlaylist {
@@ -370,6 +388,20 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "at least one download service is required", http.StatusBadRequest)
 		return
 	}
+	if tenant.IsRequestScoped(r.Context()) {
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if body.DownloadDir == "" {
+			body.DownloadDir = env.MusicRoot
+		}
+		if err := s.validateTenantPath(r, body.DownloadDir); err != nil {
+			http.Error(w, "download directory must be inside your allocated music library", http.StatusBadRequest)
+			return
+		}
+	}
 	joined := strings.Join(body.DownloadServices, ",")
 
 	updates := map[string]string{
@@ -405,3 +437,37 @@ func (s *Settings) HandleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+
+
+// validateTenantPath confines user-configured filesystem paths to the
+// authenticated tenant's music root and rejects symlink escapes.
+func (s *Settings) validateTenantPath(r *http.Request, requested string) error {
+	env, err := tenant.FromContext(r.Context())
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(requested) {
+		return fmt.Errorf("path must be absolute")
+	}
+	root, err := filepath.Abs(env.MusicRoot)
+	if err != nil {
+		return err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil || resolvedRoot != root {
+		return fmt.Errorf("music root is not a canonical directory")
+	}
+	candidate, err := filepath.Abs(filepath.Clean(requested))
+	if err != nil {
+		return err
+	}
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("path escapes tenant music root")
+	}
+	if relative == "." {
+		return nil
+	}
+	_, err = tenant.ResolveWithinRoot(root, relative)
+	return err
+}
