@@ -21,7 +21,7 @@ import (
 // so checking os.LookupEnv first would misclassify all file keys as "env".
 // Only keys present in the OS environment but absent from the file are marked "env".
 func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
-	data, err := os.ReadFile(s.cfg.WebEnvPath)
+	data, err := os.ReadFile(s.envPath(r))
 	var fileValues map[string]string
 	if err == nil {
 		fileValues = s.ParseEnvText(string(data))
@@ -50,7 +50,7 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 
 // handleGetConfigRaw returns the raw .env file contents as plain text.
 func (s *Settings) HandleGetConfigRaw(w http.ResponseWriter, r *http.Request) {
-	data, err := os.ReadFile(s.cfg.WebEnvPath)
+	data, err := os.ReadFile(s.envPath(r))
 	if err != nil {
 		data = web.SampleEnv
 	}
@@ -71,7 +71,7 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid .env content: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := os.WriteFile(s.cfg.WebEnvPath, data, 0600); err != nil {
+	if err := os.WriteFile(s.envPath(r), data, 0600); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -80,7 +80,7 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 
 // handleResetConfig resets all settings and restarts the container.
 func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
-	if err := os.WriteFile(s.cfg.WebEnvPath, web.SampleEnv, 0600); err != nil {
+	if err := os.WriteFile(s.envPath(r), web.SampleEnv, 0600); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -123,7 +123,7 @@ func (s *Settings) HandleSaveSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var currentFlags string
-	if data, err := os.ReadFile(s.cfg.WebEnvPath); err == nil {
+	if data, err := os.ReadFile(s.envPath(r)); err == nil {
 		currentFlags = s.ParseEnvText(string(data))[envPrefix+"_FLAGS"]
 	}
 	mergeFlags := func(base string) string {
@@ -221,7 +221,7 @@ func (s *Settings) HandleSaveReplacePlaylist(w http.ResponseWriter, r *http.Requ
 	flagsKey := envPrefix + "_FLAGS"
 	const replaceFlag = "--replace-playlist=false"
 
-	data, err := os.ReadFile(s.cfg.WebEnvPath)
+	data, err := os.ReadFile(s.envPath(r))
 	if err != nil && !os.IsNotExist(err) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -409,7 +409,7 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 // handleSetupStatus returns {"wizard_complete": bool} for first time setups. Public — no auth required.
 func (s *Settings) HandleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	wizardComplete := false
-	if data, err := os.ReadFile(s.cfg.WebEnvPath); err == nil {
+	if data, err := os.ReadFile(s.envPath(r)); err == nil {
 		wizardComplete = s.ParseEnvText(string(data))["WIZARD_COMPLETE"] == "true"
 	}
 	w.Header().Set("Content-Type", "application/json")
