@@ -18,9 +18,7 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 		INSERT INTO tenant_allocations
 			(user_id,database_name,music_root,data_root,provisioning_state)
 		VALUES (?,?,?,?, 'admin_created')
-		ON DUPLICATE KEY UPDATE
-			music_root=VALUES(music_root),
-			data_root=VALUES(data_root)
+		ON DUPLICATE KEY UPDATE user_id=VALUES(user_id)
 	`,a.UserID,a.DatabaseName,a.MusicRoot,a.DataRoot)
 	if err!=nil{return fmt.Errorf("save tenant allocation: %w",err)}
 	return nil
