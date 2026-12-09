@@ -143,7 +143,7 @@ const SYSTEMS = [
   { value: "jellyfin", name: "Jellyfin" },
   { value: "emby", name: "Emby" },
   { value: "plex", name: "Plex" },
-  { value: "subsonic", name: "Subsonic" },
+  { value: "subsonic", name: "Navidrome / Subsonic" },
   { value: "mpd", name: "MPD" },
 ];
 
