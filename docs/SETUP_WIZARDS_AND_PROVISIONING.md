@@ -122,6 +122,8 @@ All transitions are server-side, idempotent where possible, auditable and bound 
 
 ## Security and tests
 
+- Tenant .env files cannot override server-only database, storage, authentication, web-server or executable-path settings. The raw editor and reset flow omit those keys.
+- Tenant run processes receive a minimal environment rather than inheriting other users' credentials or control-plane secrets from the web-server process.
 - The first account is created only while the control plane has no users; subsequent account creation requires explicit authenticated administrator authority.
 - Username normalization and uniqueness are enforced in the database.
 - Password policy and rate limiting protect login and setup endpoints.
