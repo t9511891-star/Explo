@@ -30,7 +30,7 @@ export async function checkAuth() {
   const res = await fetch('/api/ui/auth/status', { credentials: 'include' })
   // Older builds return an empty body, so tolerate a failed parse.
   const data = await res.json().catch(() => ({}))
-  return { authenticated: res.ok, authDisabled: !!data.auth_disabled, role: data.role || '', provisioningState: data.provisioning_state || '' }
+  return { authenticated: res.ok, authDisabled: !!data.auth_disabled, role: data.role || '', provisioningState: data.provisioning_state || '', mustChangePassword: !!data.must_change_password }
 }
 
 export async function createFirstAdmin(username, password) {
@@ -316,4 +316,14 @@ export async function fetchBackgroundArt() {
   } catch {
     return null
   }
+}
+
+
+export async function changePassword(password) {
+  const res = await apiFetch('/api/ui/account/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  })
+  if (!res.ok) throw new Error(await res.text())
 }
