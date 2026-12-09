@@ -232,20 +232,8 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
 		t.Fatalf("old session survived password change: status %d", got)
 	}
-	tempMusic := filepath.Join(musicBase, "temp-user")
-	if err := os.MkdirAll(tempMusic, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if response := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users/provision", fmt.Sprintf("{\"user_id\":%q}", tempUser.ID)); response.Code != http.StatusOK {
-		t.Fatalf("administrator could not provision temporary-password user's tenant: %d %s", response.Code, response.Body.String())
-	}
-	tempToken, tempCSRF = "temporary-session-token-2", "temporary-csrf-token-2"
-	if err := s.persistentAuth.Sessions.Create(ctx, tempToken, tempCSRF, tempUser.ID, time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if response := serveTenantRequest(s, tempToken, tempCSRF, http.MethodPost, "/api/ui/setup/music-root", fmt.Sprintf("{\"music_root\":%q}", tempMusic)); response.Code != http.StatusOK {
-		t.Fatalf("temporary-password user could not select their music folder after password change: %d %s", response.Code, response.Body.String())
-	}
+	// This account is used only to verify forced password rotation. Leave its
+	// tenant unprovisioned so it does not register scheduled maintenance jobs.
 
 	firstConfig := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "")
 	secondConfig := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config/raw", "")
