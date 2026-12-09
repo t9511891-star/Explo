@@ -88,7 +88,7 @@ func (mr *ManualRun) startRun(args []string) error {
 			}
 		}
 		env = append(env,
-			"WEB_DATA_PATH="+filepath.Join(mr.cfg.WebDataDir, "config"),
+			"WEB_DATA_PATH="+mr.cfg.WebDataDir,
 			"WEB_ENV_PATH="+mr.cfg.WebEnvPath,
 		)
 		defaults := []struct {
