@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, initializeServerSetup, changePassword, resetCSRFToken, fetchAllowedMusicRoots, setPersonalMusicRoot } from './lib/api'
 import { clearActivity } from './lib/activity'
 import { clearPlaylistCache } from './lib/listenbrainz'
@@ -204,6 +204,7 @@ function PasswordChange({ onComplete }) {
 }
 
 export default function App() {
+  const sessionGeneration = useRef(0)
   const [view, setView] = useState(null)
   const [config, setConfig] = useState({})
   const [envSources, setEnvSources] = useState({})
@@ -217,7 +218,7 @@ export default function App() {
 
   useEffect(() => {
     Promise.all([checkAuth(), fetchSetupStatus()]).then(([auth, status]) => {
-      setIsFirstTime(status ? !status.initial_setup_done : false)
+      setIsFirstTime(status ? (!!status.first_admin_required || (auth.authenticated && !status.initial_setup_done)) : false)
       setFirstAdminRequired(!!status?.first_admin_required)
       setAuthDisabled(auth.authDisabled)
       setIsAdmin(auth.role === 'admin')
@@ -230,32 +231,49 @@ export default function App() {
       } else if (auth.provisioningState !== 'ready') {
         setView(auth.role === 'admin' ? 'serverSetup' : 'pendingSetup')
       } else {
-        loadPersonalConfig(false)
+        loadPersonalConfig(false, sessionGeneration.current)
       }
     })
-    fetchBackgroundArt().then((artUrl) => { if (artUrl) setBgUrl(artUrl) })
   }, [])
 
-  async function loadPersonalConfig(animate = false) {
+  async function loadPersonalConfig(animate = false, generation = sessionGeneration.current) {
     const { values, sources } = await fetchConfig()
+    if (generation !== sessionGeneration.current) return
     setConfig(values)
     setEnvSources(sources || {})
+    fetchBackgroundArt().then(artUrl => {
+      if (generation === sessionGeneration.current) {
+        setBgUrl(artUrl || null)
+        setBgLoaded(false)
+      }
+    }).catch(() => {})
     const nextView = values.WIZARD_COMPLETE === 'true' ? 'settings' : 'wizard'
     if (animate && nextView === 'wizard') {
       setFadingOut(true)
-      setTimeout(() => { setView('wizard'); setFadingOut(false) }, 350)
+      setTimeout(() => {
+        if (generation === sessionGeneration.current) {
+          setView('wizard')
+          setFadingOut(false)
+        }
+      }, 350)
     } else {
       setView(nextView)
     }
   }
 
   async function handleLoginSuccess() {
-    // Module-level frontend caches belong to the authenticated account, not the
-    // browser tab. Clear them whenever a different account signs in.
+    // Account-specific state must never survive a browser-tab account switch.
+    sessionGeneration.current += 1
+    const generation = sessionGeneration.current
     resetCSRFToken()
     clearActivity()
     clearPlaylistCache()
-    const auth = await checkAuth()
+    setBgUrl(null)
+    setBgLoaded(false)
+    const [auth, status] = await Promise.all([checkAuth(), fetchSetupStatus()])
+    if (generation !== sessionGeneration.current) return
+    setIsFirstTime(status ? (!!status.first_admin_required || !status.initial_setup_done) : false)
+    setFirstAdminRequired(!!status?.first_admin_required)
     setIsAdmin(auth.role === 'admin')
     if (auth.mustChangePassword) {
       setView('passwordChange')
@@ -269,17 +287,24 @@ export default function App() {
       setView(auth.role === 'admin' ? 'serverSetup' : 'pendingSetup')
       return
     }
-    await loadPersonalConfig(true)
+    await loadPersonalConfig(true, generation)
   }
 
   async function handleLogout() {
     await logout()
+    sessionGeneration.current += 1
     resetCSRFToken()
     clearActivity()
     clearPlaylistCache()
     setConfig({})
     setEnvSources({})
     setIsAdmin(false)
+    setBgUrl(null)
+    setBgLoaded(false)
+    setFadingOut(false)
+    setIsFirstTime(false)
+    const status = await fetchSetupStatus().catch(() => null)
+    setFirstAdminRequired(!!status?.first_admin_required)
     setView('login')
   }
 
