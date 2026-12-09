@@ -57,6 +57,7 @@ type Server struct {
 	tenantJobs map[string]bool
 	stopJobsOnce sync.Once
 	stopRunsOnce sync.Once
+	shuttingDown bool
 	cleanupOnce sync.Once
 }
 
@@ -211,9 +212,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
+	s.tenantJobsMu.Lock()
+	s.shuttingDown = true
+	s.tenantJobsMu.Unlock()
 	s.stopJobsOnce.Do(func() {
 		if s.cronJobs != nil && s.cronJobs.Scheduler != nil {
-			if err := s.cronJobs.Scheduler.Shutdown(); err != nil {
+			if err := s.cronJobs.Scheduler.ShutdownWithContext(ctx); err != nil {
 				slog.Warn("scheduler shutdown failed", "err", err)
 			}
 		}
