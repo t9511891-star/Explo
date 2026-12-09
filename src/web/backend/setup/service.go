@@ -75,7 +75,9 @@ func (s Service) InitializeTenant(ctx context.Context, userID string, input Inpu
 	if err := s.Directories.ValidateMusicRoot(ctx, input.MusicRoot); err != nil {
 		return fmt.Errorf("validate music root: %w", err)
 	}
-	allocation := Allocation{UserID: userID, MusicRoot: input.MusicRoot, DataRoot: dataRoot}
+	databaseName, _, _, err := tenantIdentifiers(userID)
+\tif err != nil { return err }
+\tallocation := Allocation{UserID: userID, DatabaseName: databaseName, MusicRoot: input.MusicRoot, DataRoot: dataRoot}
 	if err := s.Allocations.CreatePending(ctx, allocation); err != nil {
 		return fmt.Errorf("save pending tenant allocation: %w", err)
 	}
