@@ -13,7 +13,7 @@ sed -i "s#^CONTROL_DB_PASSWORD=.*#CONTROL_DB_PASSWORD=$(openssl rand -hex 32)#" 
 sed -i "s#^PROVISIONER_DB_PASSWORD=.*#PROVISIONER_DB_PASSWORD=$(openssl rand -hex 32)#" .env.multi-user-test
 ```
 
-The previous command replaces all three hexadecimal password placeholders with fresh values. Generate the master key separately:
+The three password commands generate distinct hexadecimal passwords. Generate the master key separately:
 
 ```sh
 sed -i "s#replace_with_openssl_rand_base64_32#$(openssl rand -base64 32 | tr -d '\n')#" .env.multi-user-test
@@ -39,11 +39,12 @@ The web UI is available at `http://<test-host>:7291`. The test music root visibl
 2. Create the first administrator and complete the initial server setup, selecting the existing `/music/admin-library` directory (the approved root itself is not a valid tenant music directory).
 3. Verify that setup creates the administrator's private data directories, tenant database, scoped write/read accounts and a non-empty verified backup.
 4. Create an ordinary user through administrator account management and provision that user.
-5. Sign in as the first ordinary user, select `/music/user-a-library`, and complete personal setup. Select `/music/user-b-library` for the second ordinary user.
-6. Verify that the user cannot browse the administrator's music/data roots or access administrator-only account management.
-7. Create a second ordinary user and verify that neither ordinary user can access the other's files, database, settings, credentials or job state.
-8. Restart the stack and verify that accounts, tenant allocations and sessions persist and that each tenant's scheduled jobs are restored.
-9. Deactivate one ordinary user and verify that their sessions and new job starts are rejected while the other tenant remains available.
+5. Sign in as the first ordinary user, select `/music/user-a-library`, and complete personal setup.
+6. Create a second ordinary user, provision it, then sign in as that user and select `/music/user-b-library`.
+7. Verify that ordinary users cannot browse the administrator's or each other's music/data roots, or access administrator-only account management.
+8. Verify that neither ordinary user can access the other's files, database, settings, credentials or job state.
+9. Restart the stack and verify that accounts, tenant allocations and sessions persist and that each tenant's scheduled jobs are restored.
+10. Deactivate one ordinary user and verify that their sessions and new job starts are rejected while the other tenant remains available.
 
 Record any failed step and relevant redacted application logs before resetting the environment.
 
