@@ -42,6 +42,9 @@ func (p *Playlist) RegisterCustomPlaylistRefresh(j *jobs.Jobs) error {
 		_, err := j.Scheduler.NewJob(
 			gocron.CronJob(schedule, false),
 			gocron.NewTask(func() {
+				if p.IsActive != nil && !p.IsActive() {
+					return
+				}
 				if time.Since(plist.LastFetched) < time.Duration(plist.RefreshDays)*24*time.Hour {
 					return
 				}
