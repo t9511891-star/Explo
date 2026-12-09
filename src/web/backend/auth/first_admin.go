@@ -13,7 +13,7 @@ func (a *PersistentAuth) FirstAdminHandler(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	store, ok := a.Accounts.(SQLAccountStore)
+	if a.Sessions == nil {\n\t\thttp.Error(w, "session storage is unavailable", http.StatusServiceUnavailable)\n\t\treturn\n\t}\n\tstore, ok := a.Accounts.(SQLAccountStore)
 	if !ok {
 		http.Error(w, "initial account creation is unavailable", http.StatusServiceUnavailable)
 		return
