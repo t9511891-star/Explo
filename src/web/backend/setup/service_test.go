@@ -55,7 +55,7 @@ func TestInitializeTenantRunsInOrderAndMarksReady(t *testing.T) {
 		Backups: fakeBackups{&calls},
 		StorageRoot: t.TempDir(),
 	}
-	err := service.InitializeTenant(context.Background(), "tenant-1", Input{MusicRoot: t.TempDir()})
+	err := service.InitializeTenant(context.Background(), "00000000-0000-4000-8000-000000000001", Input{MusicRoot: t.TempDir()})
 	if err != nil { t.Fatal(err) }
 	if !reflect.DeepEqual(calls, []string{"validate_music", "folders", "provision", "verify_db", "backup"}) {
 		t.Fatalf("unexpected setup order: %#v", calls)
@@ -75,7 +75,7 @@ func TestInitializeTenantFailsClosedOnProvisioningError(t *testing.T) {
 		Backups: fakeBackups{&calls},
 		StorageRoot: t.TempDir(),
 	}
-	err := service.InitializeTenant(context.Background(), "tenant-1", Input{MusicRoot: t.TempDir()})
+	err := service.InitializeTenant(context.Background(), "00000000-0000-4000-8000-000000000001", Input{MusicRoot: t.TempDir()})
 	if err == nil { t.Fatal("expected provisioning failure") }
 	if !reflect.DeepEqual(calls, []string{"validate_music", "folders", "provision"}) {
 		t.Fatalf("later steps ran after provisioning failure: %#v", calls)
