@@ -66,10 +66,14 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	if err := os.Chmod(backupDir, 0700); err != nil {
 		return fmt.Errorf("secure tenant backup directory: %w", err)
 	}
-	readDefaults,err:=writeClientDefaults(read.Username,read.Password,read.Host,read.Port);if err!=nil{return err};defer os.Remove(readDefaults)
+	readDefaults,err:=writeClientDefaults(read.Username,read.Password,read.Host,read.Port,b.UseTLS);if err!=nil{return err};defer os.Remove(readDefaults)
 	tmp,err:=os.CreateTemp(backupDir,"initial-*.sql.tmp");if err!=nil{return err}
 	tmpPath:=tmp.Name();defer os.Remove(tmpPath)
-	cmd:=exec.CommandContext(ctx,dumpBin,"--defaults-extra-file="+readDefaults,"--single-transaction","--skip-lock-tables","--no-tablespaces","--skip-triggers","--skip-events","--no-create-db",dbName)
+	tlsOption := "--skip-ssl"
+	if b.UseTLS {
+		tlsOption = "--ssl"
+	}
+	cmd:=exec.CommandContext(ctx,dumpBin,"--defaults-extra-file="+readDefaults,tlsOption,"--single-transaction","--skip-lock-tables","--no-tablespaces","--skip-triggers","--skip-events","--no-create-db",dbName)
 	var stderr bytes.Buffer
 	cmd.Stdout=tmp;cmd.Stderr=&stderr
 	if err:=cmd.Run();err!=nil{_ = tmp.Close();return fmt.Errorf("export tenant database: %w: %s",err,strings.TrimSpace(stderr.String()))}
@@ -90,7 +94,7 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	// defaults file is expected to be configured by the service at startup.
 	adminDefaults,err:=b.adminDefaultsFile();if err!=nil{return err};defer os.Remove(adminDefaults)
 	dumpFile,err:=os.Open(tmpPath);if err!=nil{return err};defer dumpFile.Close()
-	restore:=exec.CommandContext(ctx,restoreBin,"--defaults-extra-file="+adminDefaults,verifyName)
+	restore:=exec.CommandContext(ctx,restoreBin,"--defaults-extra-file="+adminDefaults,tlsOption,verifyName)
 	restore.Stdin=dumpFile
 	stderr.Reset();restore.Stderr=&stderr
 	if err:=restore.Run();err!=nil{return fmt.Errorf("restore verification failed: %w: %s",err,strings.TrimSpace(stderr.String()))}
