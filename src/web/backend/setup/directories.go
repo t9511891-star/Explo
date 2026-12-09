@@ -30,6 +30,12 @@ var tenantDirectories = []string{
 	"quarantine",
 }
 
+func (d FilesystemDirectories) ListAllowedMusicRoots() []string {
+	roots := make([]string, len(d.AllowedMusicRoots))
+	copy(roots, d.AllowedMusicRoots)
+	return roots
+}
+
 func (d FilesystemDirectories) ValidateMusicRoot(_ context.Context, musicRoot string) error {
 	if !filepath.IsAbs(musicRoot) {
 		return errors.New("music root must be an absolute path")
