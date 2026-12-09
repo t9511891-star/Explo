@@ -45,6 +45,7 @@ WORKDIR /opt/explo/
 
 # Copy entrypoint, binary, python helper
 COPY ./docker/start.sh /start.sh
+RUN sh -n /start.sh
 COPY --from=builder /app/explo .
 COPY src/downloader/youtube_music/search_ytmusic.py .
 COPY src/discovery/recommendations_ytmusic.py .
