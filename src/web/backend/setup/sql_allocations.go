@@ -31,6 +31,10 @@ func (s SQLAllocationStore) SetState(ctx context.Context,userID,state string)err
 	result,err:=s.DB.ExecContext(ctx,"UPDATE tenant_allocations SET provisioning_state=? WHERE user_id=?",state,userID)
 	if err!=nil{return fmt.Errorf("update tenant provisioning state: %w",err)}
 	rows,err:=result.RowsAffected();if err!=nil{return err}
-	if rows==0{return errors.New("tenant allocation does not exist")}
+	if rows==0 {
+		var exists int
+		if err:=s.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM tenant_allocations WHERE user_id=?",userID).Scan(&exists);err!=nil{return err}
+		if exists==0{return errors.New("tenant allocation does not exist")}
+	}
 	return nil
 }
