@@ -77,22 +77,28 @@ func TestRewriteDumpDatabaseTargetsOnlyDatabaseSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := "-- Current Database: `source_db`\nUSE `verify_db`;\nINSERT INTO settings VALUES ('USE `source_db`;');\n"
+	expected := "USE \x60verify_db\x60;\n-- Current Database: \x60source_db\x60\nUSE \x60verify_db\x60;\nINSERT INTO settings VALUES ('USE \x60source_db\x60;');\n"
 	if string(got) != expected {
 		t.Fatalf("rewritten dump mismatch:\n%s", got)
 	}
 }
 
-func TestRewriteDumpDatabaseFailsWhenSourceSelectionMissing(t *testing.T) {
+func TestRewriteDumpDatabaseAddsTargetWhenSourceSelectionMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tenant.sql")
 	if err := os.WriteFile(path, []byte("CREATE TABLE example (id INT);\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := rewriteDumpDatabase(path, "source_db", "verify_db"); err == nil {
-		t.Fatal("expected missing source database selection to fail")
+	if err := rewriteDumpDatabase(path, "source_db", "verify_db"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(got), "USE \x60verify_db\x60;\n") {
+		t.Fatalf("target database selection was not prepended: %s", got)
 	}
 }
-
 
 func TestWriteClientDefaultsEscapesOptionInjection(t *testing.T) {
 	path, err := writeClientDefaults("tenant", "secret\nmalicious=1", "127.0.0.1", "3306")
