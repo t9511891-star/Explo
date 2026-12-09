@@ -53,6 +53,10 @@ type ServerConfig struct {
 	WebDataDir  string `env:"WEB_DATA_PATH" env-default:"/opt/explo/config/"`
 	WebEnvPath  string `env:"WEB_ENV_PATH" env-default:"/opt/explo/.env"`
 	CacheSizeMB int64  `env:"WEB_CACHE_MB" env-default:"500"`
+\tControlDBDSN string `env:"CONTROL_DB_DSN"`
+\tProvisionerDSN string `env:"DB_PROVISIONER_DSN"`
+\tStorageRoot string `env:"EXPLO_STORAGE_ROOT" env-default:"/opt/explo/data"`
+\tAllowedMusicRoots string `env:"EXPLO_ALLOWED_MUSIC_ROOTS"`
 	ExploPath   string
 }
 
