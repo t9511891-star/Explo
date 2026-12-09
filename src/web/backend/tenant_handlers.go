@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"explo/src/web/backend/app"
+	"explo/src/web/backend/defs"
 	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/run"
 	"explo/src/web/backend/settings"
@@ -68,13 +70,17 @@ func (s *Server) manualRunFor(r *http.Request) (*run.ManualRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.manualRunForTenant(env), nil
+}
+
+func (s *Server) manualRunForTenant(env tenant.Environment) *run.ManualRun {
 	s.tenantRunMu.Lock()
 	defer s.tenantRunMu.Unlock()
 	if s.tenantRuns == nil {
 		s.tenantRuns = make(map[string]*run.ManualRun)
 	}
 	if current := s.tenantRuns[env.UserID]; current != nil {
-		return current, nil
+		return current
 	}
 	cfg := app.Config{
 		WebEnvPath: filepath.Join(env.DataRoot, "config", ".env"),
@@ -84,7 +90,7 @@ func (s *Server) manualRunFor(r *http.Request) (*run.ManualRun, error) {
 	}
 	controller := run.NewManualRun(cfg)
 	s.tenantRuns[env.UserID] = controller
-	return controller, nil
+	return controller
 }
 
 func (s *Server) runHandler(handler func(*run.ManualRun) http.HandlerFunc) http.HandlerFunc {
@@ -172,7 +178,49 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 		}
 		return enabled
 	}
-	if err := service.RegisterCustomPlaylistRefresh(s.cronJobs); err != nil {
+	controller := s.manualRunForTenant(env)
+
+	// Standard playlist schedules come from this tenant's .env only. The
+	// legacy Docker-wide cron is disabled in multi-user mode.
+	envValues := map[string]string{}
+	if data, readErr := os.ReadFile(cfg.WebEnvPath); readErr == nil {
+		envValues = settings.NewSettings(cfg).ParseEnvText(string(data))
+	} else if !os.IsNotExist(readErr) {
+		slog.Warn("tenant playlist schedules could not be read", "user_id", userID, "err", readErr)
+	}
+	for playlistID, definition := range defs.PlaylistDefs {
+		playlistID := playlistID
+		schedule := strings.TrimSpace(envValues[definition.EnvPrefix+"_SCHEDULE"])
+		if schedule == "" {
+			continue
+		}
+		flags := envValues[definition.EnvPrefix+"_FLAGS"]
+		if flags == "" {
+			flags = definition.DefaultFlags
+		}
+		replacePlaylist := !strings.Contains(flags, "--replace-playlist=false")
+		_, jobErr := s.cronJobs.Scheduler.NewJob(
+			gocron.CronJob(schedule, false),
+			gocron.NewTask(func() {
+				if !service.IsActive() {
+					return
+				}
+				if err := controller.StartScheduled(playlistID, replacePlaylist); err != nil {
+					slog.Warn("tenant scheduled playlist run could not start", "user_id", userID, "playlist", playlistID, "err", err)
+				}
+			}),
+		)
+		if jobErr != nil {
+			slog.Warn("tenant playlist schedule could not be registered", "user_id", userID, "playlist", playlistID, "err", jobErr)
+		}
+	}
+
+	if err := service.RegisterCustomPlaylistRefresh(s.cronJobs, func(playlistID string, replacePlaylist bool) error {
+		if !service.IsActive() {
+			return nil
+		}
+		return controller.StartScheduled(playlistID, replacePlaylist)
+	}); err != nil {
 		slog.Warn("tenant custom playlist refresh jobs were not fully registered", "user_id", userID, "err", err)
 	}
 	if s.setupHandler != nil && s.setupHandler.Service != nil && s.setupHandler.Service.Backups != nil {
