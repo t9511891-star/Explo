@@ -33,11 +33,18 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	defer func() { _ = tx.Rollback() }()
 
 	var enabled bool
-	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM users WHERE id = ?", a.UserID).Scan(&enabled); err != nil {
+	var role string
+	if err := tx.QueryRowContext(ctx, "SELECT enabled, role FROM users WHERE id = ?", a.UserID).Scan(&enabled, &role); err != nil {
 		return fmt.Errorf("load tenant account: %w", err)
 	}
 	if !enabled {
 		return errors.New("cannot provision a disabled account")
+	}
+	// Managed-user provisioning deliberately starts without a music root.
+	// Only ordinary user accounts may enter that flow; administrator setup
+	// uses InitializeTenant with an explicitly selected root instead.
+	if a.MusicRoot == "" && role != "user" {
+		return errors.New("only ordinary user accounts can use managed-user provisioning")
 	}
 
 	rows, err := tx.QueryContext(ctx, "SELECT user_id, COALESCE(music_root, ''), data_root, database_name, provisioning_state FROM tenant_allocations FOR UPDATE")
