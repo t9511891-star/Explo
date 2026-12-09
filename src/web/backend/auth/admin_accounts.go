@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-type AdminAccountsHandler struct { Accounts SQLAccountStore; OnDisabled func(context.Context, string); OnEnabled func(context.Context, string) }
+type AdminAccountsHandler struct { Accounts SQLAccountStore; OnDisabled func(string); OnEnabled func(context.Context, string) }
 
 func (h AdminAccountsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	identity, ok := IdentityFromContext(r.Context())
@@ -31,7 +31,7 @@ func (h AdminAccountsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024)).Decode(&input); err!=nil { http.Error(w,"invalid account request",http.StatusBadRequest); return }
 		if err:=h.Accounts.SetUserEnabled(r.Context(),id,input.Enabled); err!=nil { http.Error(w,"account update failed",http.StatusUnprocessableEntity); return }
 		if !input.Enabled && h.OnDisabled != nil {
-			h.OnDisabled(r.Context(), id)
+			h.OnDisabled(id)
 		}
 		if input.Enabled && h.OnEnabled != nil {
 			if err := h.OnEnabled(r.Context(), id); err != nil {
