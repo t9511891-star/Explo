@@ -55,6 +55,16 @@ export async function initializeServerSetup(musicRoot) {
   return res.json()
 }
 
+export async function provisionUserTenant(userId, musicRoot) {
+  const res = await apiFetch('/api/ui/admin/users/provision', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: userId, music_root: musicRoot }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function login(username, password) {
   const form = new URLSearchParams()
   form.append('username', username)
