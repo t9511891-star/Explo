@@ -97,7 +97,16 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tenant configuration is unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if err := os.WriteFile(path, web.SampleEnv, 0600); err != nil {
+	data := web.SampleEnv
+	if tenant.IsRequestScoped(r.Context()) {
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		data = []byte(replaceEnvValue(string(data), "DOWNLOAD_DIR", env.MusicRoot))
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
 		http.Error(w, "could not reset tenant configuration", http.StatusInternalServerError)
 		return
 	}
@@ -470,4 +479,21 @@ func (s *Settings) validateTenantPath(r *http.Request, requested string) error {
 	}
 	_, err = tenant.ResolveWithinRoot(root, relative)
 	return err
+}
+
+
+func replaceEnvValue(source, key, value string) string {
+	lines := strings.Split(source, "\n")
+	found := false
+	for i, line := range lines {
+		name, _, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if ok && strings.TrimSpace(name) == key {
+			lines[i] = key + "=" + formatEnvValue(value)
+			found = true
+		}
+	}
+	if !found {
+		lines = append(lines, key+"="+formatEnvValue(value))
+	}
+	return strings.Join(lines, "\n")
 }
