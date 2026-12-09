@@ -8,8 +8,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"sync"
+	"fmt"\n\t"time"\n\n\tmysql "github.com/go-sql-driver/mysql"
+	"sync"\n\t"strconv"\n\t"net"
 
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -84,7 +84,7 @@ func openTenantDB(ctx context.Context,c tenantCredentials)(*sql.DB,error){
 	dsn:=fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=true&loc=UTC&timeout=5s&readTimeout=10s&writeTimeout=10s",c.Username,c.Password,c.Host,c.Port,c.Database)
 	db,err:=sql.Open("mysql",dsn);if err!=nil{return nil,err}
 	db.SetMaxOpenConns(10);db.SetMaxIdleConns(5)
-	pingCtx,cancel:=context.WithTimeout(ctx,5_000_000_000);defer cancel()
+	pingCtx,cancel:=context.WithTimeout(ctx,5*time.Second);defer cancel()
 	if err:=db.PingContext(pingCtx);err!=nil{_ = db.Close();return nil,fmt.Errorf("connect tenant database: %w",err)}
 	return db,nil
 }
