@@ -95,3 +95,43 @@ func newAccountID() (string, error) {
 	encoded := hex.EncodeToString(raw[:])
 	return encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:], nil
 }
+
+ 
+// ManagedAccount is the safe account-management projection. It never includes
+// password hashes, sessions, or tenant credentials.
+type ManagedAccount struct {
+	ID string `json:"id"`
+	Username string `json:"username"`
+	Role string `json:"role"`
+	Enabled bool `json:"enabled"`
+	ProvisioningState string `json:"provisioning_state"`
+}
+
+func (s SQLAccountStore) CreateUser(ctx context.Context, username, temporaryPassword string) (ManagedAccount, error) {
+	if s.DB == nil { return ManagedAccount{}, errors.New("control-plane database is not configured") }
+	if err := ValidateNewAccount(username, temporaryPassword); err != nil { return ManagedAccount{}, err }
+	hash, err := HashPassword(temporaryPassword); if err != nil { return ManagedAccount{}, err }
+	id, err := newAccountID(); if err != nil { return ManagedAccount{}, err }
+	_, err = s.DB.ExecContext(ctx, "INSERT INTO users (id,username,password_hash,role,enabled) VALUES (?,?,?,'user',1)", id, NormalizeUsername(username), hash)
+	if err != nil { return ManagedAccount{}, fmt.Errorf("create account: %w", err) }
+	return ManagedAccount{ID:id, Username:NormalizeUsername(username), Role:"user", Enabled:true, ProvisioningState:"uninitialized"}, nil
+}
+
+func (s SQLAccountStore) ListManagedUsers(ctx context.Context) ([]ManagedAccount, error) {
+	if s.DB == nil { return nil, errors.New("control-plane database is not configured") }
+	rows, err := s.DB.QueryContext(ctx, `SELECT u.id,u.username,u.role,u.enabled,COALESCE(t.provisioning_state,'uninitialized') FROM users u LEFT JOIN tenant_allocations t ON t.user_id=u.id ORDER BY u.created_at,u.username`)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	users := []ManagedAccount{}
+	for rows.Next() { var u ManagedAccount; if err:=rows.Scan(&u.ID,&u.Username,&u.Role,&u.Enabled,&u.ProvisioningState); err!=nil{return nil,err}; users=append(users,u) }
+	return users, rows.Err()
+}
+
+func (s SQLAccountStore) SetUserEnabled(ctx context.Context, id string, enabled bool) error {
+	if s.DB == nil { return errors.New("control-plane database is not configured") }
+	tx, err := s.DB.BeginTx(ctx,nil); if err!=nil{return err}; defer func(){_ = tx.Rollback()}()
+	res,err:=tx.ExecContext(ctx,"UPDATE users SET enabled=? WHERE id=? AND role <> 'admin'",enabled,id); if err!=nil{return err}
+	n,err:=res.RowsAffected(); if err!=nil{return err}; if n==0{return errors.New("user not found or administrator accounts cannot be disabled here")}
+	if !enabled { if _,err=tx.ExecContext(ctx,"DELETE FROM sessions WHERE user_id=?",id); err!=nil{return err} }
+	return tx.Commit()
+}
