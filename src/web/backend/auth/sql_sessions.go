@@ -21,6 +21,7 @@ type PersistentSession struct {
 	Username string
 	Role string
 	ProvisioningState string
+	MustChangePassword bool
 	ExpiresAt time.Time
 }
 
@@ -53,7 +54,7 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 	tokenHash := sha256.Sum256([]byte(token))
 	var session PersistentSession
 	err := r.DB.QueryRowContext(ctx, `
-		SELECT s.user_id, u.username, u.role, COALESCE(t.provisioning_state, 'uninitialized'), s.expires_at
+		SELECT s.user_id, u.username, u.role, COALESCE(t.provisioning_state, 'uninitialized'), u.must_change_password, s.expires_at
 		FROM sessions AS s
 		INNER JOIN users AS u ON u.id = s.user_id
 		LEFT JOIN tenant_allocations AS t ON t.user_id = u.id
@@ -61,7 +62,7 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 		  AND s.expires_at > UTC_TIMESTAMP(3)
 		  AND u.enabled = 1
 		LIMIT 1
-	`, tokenHash[:]).Scan(&session.UserID, &session.Username, &session.Role, &session.ProvisioningState, &session.ExpiresAt)
+	`, tokenHash[:]).Scan(&session.UserID, &session.Username, &session.Role, &session.ProvisioningState, &session.MustChangePassword, &session.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PersistentSession{}, errors.New("session is invalid or tenant is not ready")
 	}
