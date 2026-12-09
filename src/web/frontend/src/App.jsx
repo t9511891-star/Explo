@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
-import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, initializeServerSetup, changePassword } from './lib/api'
+import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, initializeServerSetup, changePassword, resetCSRFToken } from './lib/api'
+import { clearActivity } from './lib/activity'
+import { clearPlaylistCache } from './lib/listenbrainz'
 import Login from './components/Login'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
@@ -158,6 +160,11 @@ export default function App() {
   }
 
   async function handleLoginSuccess() {
+    // Module-level frontend caches belong to the authenticated account, not the
+    // browser tab. Clear them whenever a different account signs in.
+    resetCSRFToken()
+    clearActivity()
+    clearPlaylistCache()
     const auth = await checkAuth()
     setIsAdmin(auth.role === 'admin')
     if (auth.mustChangePassword) {
@@ -169,6 +176,17 @@ export default function App() {
       return
     }
     await loadPersonalConfig(true)
+  }
+
+  async function handleLogout() {
+    await logout()
+    resetCSRFToken()
+    clearActivity()
+    clearPlaylistCache()
+    setConfig({})
+    setEnvSources({})
+    setIsAdmin(false)
+    setView('login')
   }
 
   if (view === null) return <div className="min-h-screen bg-bg" />
@@ -200,5 +218,5 @@ export default function App() {
   }
 
   return <Settings authDisabled={authDisabled} isAdmin={isAdmin} onWizard={() => setView('wizard')}
-    onLogout={() => logout().then(() => setView('login'))} />
+    onLogout={handleLogout} />
 }

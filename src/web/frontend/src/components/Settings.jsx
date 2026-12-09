@@ -763,22 +763,17 @@ function LogsSection() {
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
-// Module-level cache so the picked cover survives component remounts.
-let _bgCoverCache = null
-
 export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) {
   const [activeTab, setActiveTab] = useState('run')
-  const [bgCover, setBgCover] = useState(_bgCoverCache)
+  const [bgCover, setBgCover] = useState(null)
 
   useEffect(() => {
-    if (_bgCoverCache) return
     Promise.all(['weekly-exploration', 'weekly-jams', 'daily-jams', 'on-repeat', 'fresh-releases'].map(
       t => fetchPlaylistTracks(t).catch(() => ({ tracks: [] }))
     )).then(results => {
       const covers = results.flatMap(r => (r.tracks ?? []).map(t => t.coverUrl).filter(Boolean))
       if (covers.length) {
-        _bgCoverCache = covers[Math.floor(Math.random() * covers.length)]
-        setBgCover(_bgCoverCache)
+        setBgCover(covers[Math.floor(Math.random() * covers.length)])
       }
     })
   }, [])

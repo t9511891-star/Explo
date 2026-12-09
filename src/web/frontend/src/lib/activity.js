@@ -20,3 +20,8 @@ export function subscribeActivity(listener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+
+// Clear account-specific activity when the authenticated browser session changes.
+export function clearActivity() {
+  entries = []
+}

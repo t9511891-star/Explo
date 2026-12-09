@@ -328,4 +328,11 @@ func (s *Server) stopTenant(userID string) {
 	if controller != nil {
 		controller.Stop()
 	}
+	if s.persistentAuth != nil {
+		if resolver, ok := s.persistentAuth.TenantResolver.(interface{ CloseTenant(string) error }); ok {
+			if err := resolver.CloseTenant(userID); err != nil {
+				slog.Warn("tenant database connections could not be closed after deactivation", "user_id", userID, "err", err)
+			}
+		}
+	}
 }

@@ -270,3 +270,34 @@ func (r *Resolver) Close() error {
 	}
 	return firstErr
 }
+
+
+// CloseTenant releases the cached database pools for a single tenant when an
+// administrator deactivates the account. A later reactivation resolves fresh
+// connections from the encrypted credentials in the control plane.
+func (r *Resolver) CloseTenant(userID string) error {
+	if r == nil || userID == "" {
+		return nil
+	}
+	r.mu.Lock()
+	connections, ok := r.cache[userID]
+	if ok {
+		delete(r.cache, userID)
+	}
+	r.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	var firstErr error
+	if connections.write != nil {
+		if err := connections.write.Close(); err != nil {
+			firstErr = err
+		}
+	}
+	if connections.read != nil {
+		if err := connections.read.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}

@@ -1,5 +1,11 @@
 let csrfToken = null
 
+// A CSRF token is bound to one authenticated session and must not survive
+// logout/login when the same browser tab switches accounts.
+export function resetCSRFToken() {
+  csrfToken = null
+}
+
 async function ensureCSRF() {
   if (csrfToken) return csrfToken
 
