@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,7 +81,7 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	if err := pruneBackupSnapshots(backupDir, time.Now().UTC().Add(-time.Duration(retentionDays)*24*time.Hour)); err != nil {
 		// The verified current backup remains valid even if old snapshot cleanup
 		// fails. Report the cleanup issue without invalidating the backup.
-		return fmt.Errorf("backup verified but retention cleanup failed: %w", err)
+		slog.Warn("tenant backup retention cleanup failed", "directory", backupDir, "err", err)
 	}
 	return nil
 }
