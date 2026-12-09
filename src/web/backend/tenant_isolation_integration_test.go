@@ -123,6 +123,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err != nil {
 			t.Fatalf("assign personal music root for %s: %v", user.Username, err)
 		}
+		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err == nil {
+			t.Fatalf("user %s was allowed to replace an already assigned music root", user.Username)
+		}
 		// Provisioning and personal folder selection happen before the user
 		// completes the advanced integration wizard.
 		if err := s.registerTenantJobsForUser(ctx, user.ID); err != nil {
