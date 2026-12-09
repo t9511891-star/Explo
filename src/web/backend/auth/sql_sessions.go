@@ -52,7 +52,7 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 	var session PersistentSession
 	var csrfHash []byte
 	err := r.DB.QueryRowContext(ctx, `
-		SELECT s.user_id, s.csrf_hash, s.expires_at
+		SELECT s.user_id, u.username, u.role, s.expires_at
 		FROM sessions AS s
 		INNER JOIN users AS u ON u.id = s.user_id
 		INNER JOIN tenant_allocations AS t ON t.user_id = u.id
@@ -61,7 +61,7 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 		  AND u.enabled = 1
 		  AND t.provisioning_state = 'ready'
 		LIMIT 1
-	`, tokenHash[:]).Scan(&session.UserID, &csrfHash, &session.ExpiresAt)
+	`, tokenHash[:]).Scan(&session.UserID, &session.Username, &session.Role, &session.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PersistentSession{}, errors.New("session is invalid or tenant is not ready")
 	}
