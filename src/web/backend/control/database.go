@@ -47,36 +47,55 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 	if db == nil {
 		return errors.New("control-plane database is not configured")
 	}
-	raw, err := migrationFiles.ReadFile("migrations/000001_control_plane.sql")
-	if err != nil {
-		return fmt.Errorf("read control-plane migration: %w", err)
+	if err := applyMigration(ctx, db, 1, "migrations/000001_control_plane.sql", false); err != nil {
+		return err
 	}
-	statements := strings.Split(string(raw), ";")
-	for _, statement := range statements {
-		statement = strings.TrimSpace(statement)
-		if statement == "" || strings.HasPrefix(statement, "--") {
-			// A comment-only fragment is harmless. Statements in this migration
-			// begin with SQL keywords after the header comments.
-			if statement == "" { continue }
-			lines := strings.Split(statement, "\n")
-			var kept []string
-			for _, line := range lines {
-				if !strings.HasPrefix(strings.TrimSpace(line), "--") { kept = append(kept, line) }
-			}
-			statement = strings.TrimSpace(strings.Join(kept, "\n"))
-			if statement == "" { continue }
-		}
-		if _, err := db.ExecContext(ctx, statement); err != nil {
-			return fmt.Errorf("apply control-plane schema statement: %w", err)
-		}
-	}
-	_, err = db.ExecContext(ctx, "INSERT IGNORE INTO control_schema_migrations (version) VALUES (1)")
-	if err != nil {
-		return fmt.Errorf("record control-plane migration: %w", err)
+	if err := applyMigration(ctx, db, 2, "migrations/000002_temporary_passwords.sql", true); err != nil {
+		return err
 	}
 	return nil
 }
 
+func applyMigration(ctx context.Context, db *sql.DB, version uint64, name string, checkApplied bool) error {
+	if checkApplied {
+		var applied int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM control_schema_migrations WHERE version = ?", version).Scan(&applied); err != nil {
+			return fmt.Errorf("check control-plane migration %d: %w", version, err)
+		}
+		if applied > 0 {
+			return nil
+		}
+	}
+	raw, err := migrationFiles.ReadFile(name)
+	if err != nil {
+		return fmt.Errorf("read control-plane migration %d: %w", version, err)
+	}
+	statements := strings.Split(string(raw), ";")
+	for _, statement := range statements {
+		statement = strings.TrimSpace(statement)
+		if statement == "" {
+			continue
+		}
+		lines := strings.Split(statement, "\n")
+		var kept []string
+		for _, line := range lines {
+			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+				kept = append(kept, line)
+			}
+		}
+		statement = strings.TrimSpace(strings.Join(kept, "\n"))
+		if statement == "" {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("apply control-plane migration %d: %w", version, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, "INSERT IGNORE INTO control_schema_migrations (version) VALUES (?)", version); err != nil {
+		return fmt.Errorf("record control-plane migration %d: %w", version, err)
+	}
+	return nil
+}
  
 // OpenProvisioner opens the deployment-only MariaDB account used to create
 // tenant databases and accounts. Callers must never expose this DB to requests.
