@@ -203,6 +203,28 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Fatalf("second tenant received incorrect configuration: %s", secondConfig.Body.String())
 	}
 
+	for _, item := range []struct {
+		user auth.ManagedAccount
+		id string
+	}{
+		{first, "custom-usera"},
+		{second, "custom-userb"},
+	} {
+		dataRoot := filepath.Join(storageRoot, "users", item.user.ID)
+		custom := fmt.Sprintf("[{\"id\":%q,\"name\":%q,\"source\":\"listenbrainz\",\"lb_mbid\":\"12345678-1234-1234-1234-123456789abc\",\"refresh_days\":0}]", item.id, "Private "+item.user.Username)
+		if err := os.WriteFile(filepath.Join(dataRoot, "custom-playlists.json"), []byte(custom), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	firstPlaylists := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/custom-playlists", "")
+	secondPlaylists := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/custom-playlists", "")
+	if firstPlaylists.Code != http.StatusOK || !strings.Contains(firstPlaylists.Body.String(), "Private "+first.Username) || strings.Contains(firstPlaylists.Body.String(), "Private "+second.Username) {
+		t.Fatalf("first tenant received another user's custom playlists: %s", firstPlaylists.Body.String())
+	}
+	if secondPlaylists.Code != http.StatusOK || !strings.Contains(secondPlaylists.Body.String(), "Private "+second.Username) || strings.Contains(secondPlaylists.Body.String(), "Private "+first.Username) {
+		t.Fatalf("second tenant received another user's custom playlists: %s", secondPlaylists.Body.String())
+	}
+
 	adminUsers := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/admin/users", "")
 	if adminUsers.Code != http.StatusOK || strings.Contains(adminUsers.Body.String(), "private-token-") {
 		t.Fatalf("administrator account listing exposed personal credentials: %s", adminUsers.Body.String())
