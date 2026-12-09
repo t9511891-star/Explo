@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-type AdminAccountsHandler struct { Accounts SQLAccountStore; OnDisabled func(string); OnEnabled func(context.Context, string) }
+type AdminAccountsHandler struct { Accounts SQLAccountStore; OnDisabled func(string); OnEnabled func(context.Context, string) error }
 
 func (h AdminAccountsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	identity, ok := IdentityFromContext(r.Context())
