@@ -105,7 +105,7 @@ func Authenticate(ctx context.Context, store AccountStore, username, password st
 	user, err := store.FindByUsername(ctx, normalized)
 	if err != nil {
 		if errors.Is(err, ErrAccountNotFound) {
-			_ = bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(password))
+			_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(password))
 			return Identity{}, ErrInvalidCredentials
 		}
 		return Identity{}, err
