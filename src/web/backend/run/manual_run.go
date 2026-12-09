@@ -77,6 +77,25 @@ func (mr *ManualRun) Stop() {
 }
 
 func (mr *ManualRun) startRun(args []string) error {
+	if mr.cfg.MusicRoot != "" {
+		if !tenantPathWithin(mr.cfg.MusicRoot, mr.cfg.MusicRoot) {
+			return errors.New("tenant music root is no longer a safe canonical directory")
+		}
+		if !tenantPathWithin(mr.cfg.WebDataDir, mr.cfg.WebDataDir) {
+			return errors.New("tenant data root is no longer a safe canonical directory")
+		}
+		if !tenantPathWithin(mr.cfg.WebDataDir, mr.cfg.WebEnvPath) {
+			return errors.New("tenant configuration file is outside the private data root")
+		}
+		relative, err := filepath.Rel(mr.cfg.MusicRoot, mr.cfg.WebDataDir)
+		if err != nil || relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			return errors.New("tenant music and data roots must not overlap")
+		}
+		relative, err = filepath.Rel(mr.cfg.WebDataDir, mr.cfg.MusicRoot)
+		if err != nil || relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			return errors.New("tenant music and data roots must not overlap")
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, mr.cfg.ExploPath, args...)
 	var env []string
