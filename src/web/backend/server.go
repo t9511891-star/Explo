@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"explo/src/config"
@@ -49,6 +50,8 @@ type Server struct {
 	startupErr error
 	setupHandler *setup.HTTPHandler
 	adminDB *sql.DB
+	tenantRunMu sync.Mutex
+	tenantRuns map[string]*run.ManualRun
 }
 
 func NewServer(cfg config.ServerConfig) *Server {
