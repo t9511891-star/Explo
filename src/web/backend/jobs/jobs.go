@@ -3,6 +3,7 @@ package jobs
 // Jobs running on a schedule go here i.e cache cleanups
 
 import (
+	"errors"
 	"path/filepath"
 	"log/slog"
 	"os"
@@ -33,10 +34,15 @@ func NewJobs() (*Jobs) {
 }
 
 func (j *Jobs) Start() {
-	j.Scheduler.Start()
+	if j != nil && j.Scheduler != nil {
+		j.Scheduler.Start()
+	}
 }
 
 func (j *Jobs) RegisterCoverCleanup(schedule, coversDir string, maxBytes int64) error {
+	if j == nil || j.Scheduler == nil {
+		return errors.New("scheduler is unavailable")
+	}
 	_, err := j.Scheduler.NewJob(
 		gocron.CronJob(schedule, false),
 		gocron.NewTask(func() {
