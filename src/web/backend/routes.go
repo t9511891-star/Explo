@@ -56,6 +56,13 @@ func (s *Server) registerAuthRoutes() {
 			s.mux.Handle("GET /api/ui/admin/users", s.identityAuth(auth.AdminAccountsHandler{Accounts: auth.SQLAccountStore{DB:s.controlDB}}))
 			s.mux.Handle("POST /api/ui/admin/users", s.identityAuth(auth.AdminAccountsHandler{Accounts: auth.SQLAccountStore{DB:s.controlDB}}))
 			s.mux.Handle("PATCH /api/ui/admin/users/{id}/enabled", s.identityAuth(auth.AdminAccountsHandler{Accounts: auth.SQLAccountStore{DB:s.controlDB}}))
+			s.mux.Handle("POST /api/ui/admin/users/provision", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
+				if s.setupHandler == nil {
+					http.Error(w, "database provisioning is not configured", http.StatusServiceUnavailable)
+					return
+				}
+				s.setupHandler.ProvisionUser(w, r)
+			}))
 			return
 		}
 		s.mux.HandleFunc("GET /api/ui/auth/status", func(w http.ResponseWriter, r *http.Request) {
