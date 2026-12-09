@@ -8,7 +8,7 @@ export default function App() {
   const [view, setView] = useState(null)
   const [config, setConfig] = useState({})
   const [envSources, setEnvSources] = useState({})
-  const [isFirstTime, setIsFirstTime] = useState(false)
+  const [isFirstTime, setIsFirstTime] = useState(false)\n  const [firstAdminRequired, setFirstAdminRequired] = useState(false)
   const [bgUrl, setBgUrl] = useState(null)
   const [bgLoaded, setBgLoaded] = useState(false)
   const [fadingOut, setFadingOut] = useState(false)
@@ -19,7 +19,7 @@ export default function App() {
       checkAuth(),
       fetchSetupStatus(),
     ]).then(([{ authenticated, authDisabled }, status]) => {
-      setIsFirstTime(status ? !status.wizard_complete : false)
+      setIsFirstTime(status ? !status.wizard_complete : false)\n      setFirstAdminRequired(!!status?.first_admin_required)
       setAuthDisabled(authDisabled)
       if (authenticated) {
         handleLoginSuccess({ fromLogin: false })
