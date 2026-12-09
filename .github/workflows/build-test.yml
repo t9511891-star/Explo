@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/ytmusic-discovery
+      - feature/multi-user-isolation
   pull_request:
     branches:
       - dev
@@ -11,11 +12,23 @@ on:
   workflow_dispatch:
 
 jobs:
+  go-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run Go tests
+        run: go test ./...
+
   docker-build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
       - name: Build application image
         run: docker build --tag explo:ci .
