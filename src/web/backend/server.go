@@ -132,6 +132,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 
 func (s *Server) Start() error {
 	if s.startupErr != nil { return s.startupErr }
+	if s.persistentAuth != nil { return fmt.Errorf("multi-user mode is not ready: existing application services still use shared configuration and storage") }
 	s.manualRun.InitServerLog()
 	s.startJobs()
 	coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
