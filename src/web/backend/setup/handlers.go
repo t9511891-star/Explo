@@ -20,7 +20,7 @@ func (h HTTPHandler) Initialize(w http.ResponseWriter,r *http.Request){
 		http.Error(w,"invalid setup request",http.StatusBadRequest);return
 	}
 	if err:=h.Service.InitializeTenant(r.Context(),identity.UserID,input);err!=nil{
-		http.Error(w,"initial setup failed: "+err.Error(),http.StatusUnprocessableEntity);return
+		http.Error(w,"initial setup failed; check the server logs and retry after correcting the setup issue",http.StatusUnprocessableEntity);return
 	}
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ready":true,"next":"advanced_setup"})
