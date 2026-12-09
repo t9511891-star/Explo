@@ -72,18 +72,18 @@ func (s SQLAccountStore) CreateFirstAdmin(ctx context.Context, username, passwor
 		return Identity{}, errors.New("initial administrator has already been created")
 	}
 
-	displayUsername := strings.TrimSpace(username)
+	normalizedUsername := NormalizeUsername(username)
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO users (id, username, password_hash, role, enabled)
 		VALUES (?, ?, ?, 'admin', 1)
-	`, id, displayUsername, hash)
+	`, id, normalizedUsername, hash)
 	if err != nil {
 		return Identity{}, fmt.Errorf("create initial administrator: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return Identity{}, fmt.Errorf("commit initial administrator: %w", err)
 	}
-	return Identity{UserID: id, Username: displayUsername, Role: "admin"}, nil
+	return Identity{UserID: id, Username: normalizedUsername, Role: "admin"}, nil
 }
 
 func newAccountID() (string, error) {
