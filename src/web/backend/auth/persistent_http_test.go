@@ -58,7 +58,7 @@ func TestPersistentMiddlewareRequiresValidCSRFForMutation(t *testing.T){
 	})))
 	req:=httptest.NewRequest(http.MethodPost,"/protected",nil)
 	req.AddCookie(&http.Cookie{Name:DefaultSessionCookie,Value:"opaque-token"})
-	req.AddCookie(&http.Cookie{Name:"explo_csrf",Value:"csrf-value"})
+	req.Header.Set("X-CSRF-Token", "csrf-value")
 	rec:=httptest.NewRecorder();protected.ServeHTTP(rec,req)
 	if rec.Code!=http.StatusNoContent{t.Fatalf("valid request status %d",rec.Code)}
 
