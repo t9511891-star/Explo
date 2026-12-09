@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"explo/src/web/backend/tenant"
 )
 
 const (
@@ -30,6 +32,7 @@ type PersistentAuth struct {
 	SessionTTL time.Duration
 	SecureCookie bool
 	LoginRateLimiter interface{ Allow(string) bool }
+	TenantResolver interface { Resolve(context.Context, string, string) (tenant.Environment, string, error) }
 }
 
 func (a *PersistentAuth) cookieName() string {
@@ -99,6 +102,23 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 		if err != nil { next.ServeHTTP(w,r); return }
 		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role, ProvisioningState:session.ProvisioningState}
 		ctx := WithIdentity(r.Context(),identity)
+		if a.TenantResolver != nil {
+			env, state, resolveErr := a.TenantResolver.Resolve(ctx, session.UserID, session.Username)
+			if resolveErr != nil {
+				http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			identity.ProvisioningState = state
+			ctx = WithIdentity(ctx, identity)
+			if state == "ready" {
+				var contextErr error
+				ctx, contextErr = tenant.WithContext(ctx, env)
+				if contextErr != nil {
+					http.Error(w, "tenant environment invalid", http.StatusServiceUnavailable)
+					return
+				}
+			}
+		}
 		r = r.WithContext(ctx)
 		if r.Method==http.MethodPost || r.Method==http.MethodPut || r.Method==http.MethodPatch || r.Method==http.MethodDelete {
 			if r.URL.Path!="/api/ui/login" && r.URL.Path!="/api/ui/setup/first-admin" {
