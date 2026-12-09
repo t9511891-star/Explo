@@ -273,6 +273,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if adminUsers.Code != http.StatusOK || strings.Contains(adminUsers.Body.String(), "private-token-") {
 		t.Fatalf("administrator account listing exposed personal credentials: %s", adminUsers.Body.String())
 	}
+	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+admin.UserID+"/enabled", `{"enabled":false}`).Code; got != http.StatusUnprocessableEntity {
+		t.Fatalf("administrator account was disabled through managed-user controls: %d", got)
+	}
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/music-root", `{"music_root":"`+firstMusic+`"}`).Code; got != http.StatusForbidden {
 		t.Fatalf("administrator accessed the personal music-folder setup endpoint: %d", got)
 	}
