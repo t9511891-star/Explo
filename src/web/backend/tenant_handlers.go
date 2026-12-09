@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -100,8 +101,54 @@ func (s *Server) runHandler(handler func(*run.ManualRun) http.HandlerFunc) http.
 			http.Error(w, "tenant run environment unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if s.persistentAuth != nil && r.Method == http.MethodPost &&
+			(r.URL.Path == "/api/ui/run" || r.URL.Path == "/api/ui/run/selected") {
+			// Serialize the final enabled-account check and process start with
+			// administrator deactivation. If deactivation commits first, no new
+			// process can start; if this request wins, stopTenant waits and then
+			// cancels the process before returning.
+			env, envErr := tenant.FromContext(r.Context())
+			if envErr != nil {
+				http.Error(w, "tenant run environment unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			s.tenantJobsMu.Lock()
+			defer s.tenantJobsMu.Unlock()
+			if s.shuttingDown {
+				http.Error(w, "server is shutting down", http.StatusServiceUnavailable)
+				return
+			}
+			var enabled bool
+			if err := s.controlDB.QueryRowContext(r.Context(), "SELECT enabled FROM users WHERE id = ?", env.UserID).Scan(&enabled); err != nil || !enabled {
+				http.Error(w, "account is disabled", http.StatusForbidden)
+				return
+			}
+			controller = s.manualRunForTenant(env)
+		}
 		handler(controller)(w, r)
 	}
+}
+
+// startScheduledTenantRun uses the same lifecycle lock as account
+// deactivation, preventing a scheduled process from starting after the
+// administrator has disabled its account.
+func (s *Server) startScheduledTenantRun(userID string, controller *run.ManualRun, playlistID string, replacePlaylist bool) error {
+	if s.persistentAuth == nil {
+		return controller.StartScheduled(playlistID, replacePlaylist)
+	}
+	s.tenantJobsMu.Lock()
+	defer s.tenantJobsMu.Unlock()
+	if s.shuttingDown {
+		return errors.New("server is shutting down")
+	}
+	var enabled bool
+	if err := s.controlDB.QueryRowContext(context.Background(), "SELECT enabled FROM users WHERE id = ?", userID).Scan(&enabled); err != nil {
+		return err
+	}
+	if !enabled {
+		return errors.New("tenant account is disabled")
+	}
+	return controller.StartScheduled(playlistID, replacePlaylist)
 }
 
 // handleTenantCover serves artwork only from the current user's cover cache.
@@ -209,7 +256,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 				if !service.IsActive() {
 					return
 				}
-				if err := controller.StartScheduled(playlistID, replacePlaylist); err != nil {
+				if err := s.startScheduledTenantRun(userID, controller, playlistID, replacePlaylist); err != nil {
 					slog.Warn("tenant scheduled playlist run could not start", "user_id", userID, "playlist", playlistID, "err", err)
 				}
 			}),
@@ -224,7 +271,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 		if !service.IsActive() {
 			return nil
 		}
-		return controller.StartScheduled(playlistID, replacePlaylist)
+		return s.startScheduledTenantRun(userID, controller, playlistID, replacePlaylist)
 	}); err != nil {
 		slog.Warn("tenant custom playlist refresh jobs were not fully registered", "user_id", userID, "err", err)
 	}
