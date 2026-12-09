@@ -1,0 +1,122 @@
+package auth
+
+import (
+	"context"\n\t"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+)
+
+const (
+	DefaultSessionCookie = "explo_session"
+	DefaultSessionTTL    = 7 * 24 * time.Hour
+)
+
+type SessionRepository interface {
+	Create(ctx context.Context, token, csrfToken, userID string, expiresAt time.Time) error
+	Load(ctx context.Context, token string) (PersistentSession, error)
+	ValidateCSRF(ctx context.Context, token, csrfToken string) (string, error)
+	Revoke(ctx context.Context, token string) error
+}
+
+type PersistentAuth struct {
+	Accounts AccountStore
+	Sessions SessionRepository
+	CookieName string
+	SessionTTL time.Duration
+	SecureCookie bool
+	LoginRateLimiter interface{ Allow(string) bool }
+}
+
+func (a *PersistentAuth) cookieName() string {
+	if a.CookieName == "" { return DefaultSessionCookie }
+	return a.CookieName
+}
+func (a *PersistentAuth) ttl() time.Duration {
+	if a.SessionTTL <= 0 { return DefaultSessionTTL }
+	return a.SessionTTL
+}
+func randomToken() (string, error) {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil { return "", err }
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+// LoginHandler verifies an account against the control plane and creates a
+// new opaque persistent session. The session identifier is never reused from
+// an anonymous pre-login session.
+func (a *PersistentAuth) LoginHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+	if a.Sessions == nil || a.Accounts == nil { http.Error(w, "authentication is not configured", http.StatusServiceUnavailable); return }
+	if err := r.ParseForm(); err != nil { http.Error(w, "invalid request", http.StatusBadRequest); return }
+	username, password := r.FormValue("username"), r.FormValue("password")
+	if a.LoginRateLimiter != nil && !a.LoginRateLimiter.Allow(strings.ToLower(strings.TrimSpace(username))) {
+		http.Error(w, "too many login attempts", http.StatusTooManyRequests); return
+	}
+	identity, err := Authenticate(r.Context(), a.Accounts, username, password)
+	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrAccountDisabled) {
+			http.Error(w, "invalid credentials", http.StatusUnauthorized); return
+		}
+		http.Error(w, "authentication unavailable", http.StatusServiceUnavailable); return
+	}
+	token, err := randomToken()
+	if err != nil { http.Error(w, "session creation failed", http.StatusInternalServerError); return }
+	csrf, err := randomToken()
+	if err != nil { http.Error(w, "session creation failed", http.StatusInternalServerError); return }
+	expires := time.Now().Add(a.ttl()).UTC()
+	if err := a.Sessions.Create(r.Context(), token, csrf, identity.UserID, expires); err != nil {
+		http.Error(w, "session creation failed", http.StatusInternalServerError); return
+	}
+	http.SetCookie(w, &http.Cookie{Name:a.cookieName(), Value:token, Path:"/", HttpOnly:true, Secure:a.SecureCookie || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"),"https"), SameSite:http.SameSiteLaxMode, Expires:expires, MaxAge:int(a.ttl().Seconds())})
+	w.Header().Set("Content-Type","application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"csrf_token":csrf,"username":identity.Username,"role":identity.Role})
+}
+
+func (a *PersistentAuth) LogoutHandler(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(a.cookieName()); err == nil && a.Sessions != nil { _ = a.Sessions.Revoke(r.Context(), c.Value) }
+	http.SetCookie(w, &http.Cookie{Name:a.cookieName(),Value:"",Path:"/",HttpOnly:true,Secure:a.SecureCookie || r.TLS != nil,SameSite:http.SameSiteLaxMode,MaxAge:-1,Expires:time.Unix(1,0)})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Middleware resolves identity only from the opaque session cookie and the
+// control-plane database. It never accepts a user/tenant ID from request data.
+func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+		cookie, err := r.Cookie(a.cookieName())
+		if err != nil || a.Sessions == nil {
+			next.ServeHTTP(w,r); return
+		}
+		session, err := a.Sessions.Load(r.Context(),cookie.Value)
+		if err != nil { next.ServeHTTP(w,r); return }
+		identity := Identity{UserID:session.UserID}
+		ctx := WithIdentity(r.Context(),identity)
+		r = r.WithContext(ctx)
+		if r.Method==http.MethodPost || r.Method==http.MethodPut || r.Method==http.MethodPatch || r.Method==http.MethodDelete {
+			if r.URL.Path!="/api/ui/login" && r.URL.Path!="/api/ui/setup/first-admin" {
+				csrf:=r.Header.Get("X-CSRF-Token")
+				if csrf=="" { _=r.ParseForm(); csrf=r.FormValue("csrf_token") }
+				userID, verifyErr:=a.Sessions.ValidateCSRF(r.Context(),cookie.Value,csrf)
+				if verifyErr!=nil || userID!=session.UserID { http.Error(w,"CSRF token mismatch",http.StatusForbidden); return }
+			}
+		}
+		next.ServeHTTP(w,r)
+	})
+}
+
+func (a *PersistentAuth) RequireIdentity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+		if _,ok:=IdentityFromContext(r.Context()); !ok { http.Error(w,"unauthorized",http.StatusUnauthorized); return }
+		next.ServeHTTP(w,r)
+	})
+}
+
+func (a *PersistentAuth) StatusHandler(w http.ResponseWriter,r *http.Request) {
+	identity,ok:=IdentityFromContext(r.Context())
+	w.Header().Set("Content-Type","application/json")
+	if !ok { w.WriteHeader(http.StatusUnauthorized); _=json.NewEncoder(w).Encode(map[string]bool{"authenticated":false,"auth_disabled":false}); return }
+	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"auth_disabled":false,"username":identity.Username,"role":identity.Role})
+}
