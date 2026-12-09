@@ -1,0 +1,258 @@
+package backend
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"explo/src/config"
+	"explo/src/web/backend/auth"
+	"explo/src/web/backend/setup"
+)
+
+type integrationBackupVerifier struct{}
+
+func (integrationBackupVerifier) CreateAndVerifyInitialBackup(context.Context, string) error {
+	return nil
+}
+
+func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MARIADB_DSN is not configured")
+	}
+
+	root := t.TempDir()
+	storageRoot := filepath.Join(root, "storage")
+	musicBase := filepath.Join(root, "music")
+	if err := os.MkdirAll(storageRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(musicBase, 0700); err != nil {
+		t.Fatal(err)
+	}
+	fakeExplo := filepath.Join(root, "fake-explo")
+	if err := os.WriteFile(fakeExplo, []byte("#!/bin/sh\necho tenant-run-marker\nsleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	var masterKey [32]byte
+	for i := range masterKey {
+		masterKey[i] = byte(255 - i)
+	}
+	cfg := config.ServerConfig{
+		Enabled: true,
+		Port: ":0",
+		WebDataDir: filepath.Join(root, "global-config"),
+		WebEnvPath: filepath.Join(root, "global.env"),
+		ControlDBDSN: dsn,
+		ProvisionerDSN: dsn,
+		StorageRoot: storageRoot,
+		AllowedMusicRoots: musicBase,
+		TenantMasterKey: base64.StdEncoding.EncodeToString(masterKey[:]),
+		BackupRetentionDays: 30,
+		CacheSizeMB: 50,
+		ExploPath: fakeExplo,
+	}
+	s := NewServer(cfg)
+	if s.startupErr != nil {
+		t.Fatalf("server initialization failed: %v", s.startupErr)
+	}
+	if s.persistentAuth == nil || s.setupHandler == nil || s.adminDB == nil {
+		t.Fatal("persistent authentication and tenant provisioning were not initialized")
+	}
+	s.setupHandler.Service.Backups = integrationBackupVerifier{}
+
+	ctx := context.Background()
+	accounts := auth.SQLAccountStore{DB: s.controlDB}
+	admin, err := accounts.CreateFirstAdmin(ctx, "isolation_admin", "administrator-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := accounts.CreateUser(ctx, "isolation_user_a", "temporary-password-user-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := accounts.CreateUser(ctx, "isolation_user_b", "temporary-password-user-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.ChangePassword(ctx, first.ID, "permanent-password-user-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.ChangePassword(ctx, second.ID, "permanent-password-user-b"); err != nil {
+		t.Fatal(err)
+	}
+
+	createdUsers := []string{first.ID, second.ID}
+	t.Cleanup(func() {
+		s.tenantRunMu.Lock()
+		for _, controller := range s.tenantRuns {
+			controller.Stop()
+		}
+		s.tenantRunMu.Unlock()
+		if resolver, ok := s.persistentAuth.TenantResolver.(interface{ Close() error }); ok {
+			_ = resolver.Close()
+		}
+		for _, userID := range createdUsers {
+			database, writeUser, readUser, idErr := setupTenantIdentifiers(userID)
+			if idErr != nil {
+				continue
+			}
+			_, _ = s.adminDB.Exec("DROP DATABASE IF EXISTS " + database)
+			_, _ = s.adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'")
+			_, _ = s.adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'")
+			_, _ = s.controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID)
+			_, _ = s.controlDB.Exec("DELETE FROM users WHERE id = ?", userID)
+		}
+		_ = s.adminDB.Close()
+		_ = s.controlDB.Close()
+	})
+
+	for index, user := range []auth.User{first, second} {
+		musicRoot := filepath.Join(musicBase, fmt.Sprintf("user-%d", index+1))
+		if err := os.MkdirAll(musicRoot, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.setupHandler.Service.InitializeTenant(ctx, user.ID, setup.Input{MusicRoot: musicRoot}); err != nil {
+			t.Fatalf("provision %s: %v", user.Username, err)
+		}
+		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
+		token := "private-token-" + user.Username
+		env := "LISTENBRAINZ_USER_TOKEN=" + token + "\nDOWNLOAD_DIR=" + musicRoot + "\n"
+		if err := os.WriteFile(envPath, []byte(env), 0600); err != nil {
+			t.Fatal(err)
+		}
+		coverPath := filepath.Join(storageRoot, "users", user.ID, "cache", "covers", "private.jpg")
+		if err := os.WriteFile(coverPath, []byte("private-cover-"+user.Username), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	adminToken, adminCSRF := "admin-session-token", "admin-csrf-token"
+	firstToken, firstCSRF := "user-a-session-token", "user-a-csrf-token"
+	secondToken, secondCSRF := "user-b-session-token", "user-b-csrf-token"
+	for _, session := range []struct{ token, csrf, userID string }{
+		{adminToken, adminCSRF, admin.UserID},
+		{firstToken, firstCSRF, first.ID},
+		{secondToken, secondCSRF, second.ID},
+	} {
+		if err := s.persistentAuth.Sessions.Create(ctx, session.token, session.csrf, session.userID, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Temporary passwords cannot be used to reach tenant APIs until rotated.
+	tempUser, err := accounts.CreateUser(ctx, "isolation_temp", "temporary-password-temp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdUsers = append(createdUsers, tempUser.ID)
+	tempToken, tempCSRF := "temporary-session-token", "temporary-csrf-token"
+	if err := s.persistentAuth.Sessions.Create(ctx, tempToken, tempCSRF, tempUser.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusForbidden {
+		t.Fatalf("temporary-password user reached tenant API: status %d", got)
+	}
+	change := serveTenantRequest(s, tempToken, tempCSRF, http.MethodPost, "/api/ui/account/password", `{"password":"permanent-password-temp"}`)
+	if change.Code != http.StatusNoContent {
+		t.Fatalf("forced password change failed: %d %s", change.Code, change.Body.String())
+	}
+	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
+		t.Fatalf("old session survived password change: status %d", got)
+	}
+	tempMusic := filepath.Join(musicBase, "temp-user")
+	if err := os.MkdirAll(tempMusic, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setupHandler.Service.InitializeTenant(ctx, tempUser.ID, setup.Input{MusicRoot: tempMusic}); err != nil {
+		t.Fatal(err)
+	}
+	tempToken, tempCSRF = "temporary-session-token-2", "temporary-csrf-token-2"
+	if err := s.persistentAuth.Sessions.Create(ctx, tempToken, tempCSRF, tempUser.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	firstConfig := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "")
+	secondConfig := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config/raw", "")
+	if firstConfig.Code != http.StatusOK || !strings.Contains(firstConfig.Body.String(), "private-token-"+first.Username) || strings.Contains(firstConfig.Body.String(), "private-token-"+second.Username) {
+		t.Fatalf("first tenant received incorrect configuration: %s", firstConfig.Body.String())
+	}
+	if secondConfig.Code != http.StatusOK || !strings.Contains(secondConfig.Body.String(), "private-token-"+second.Username) || strings.Contains(secondConfig.Body.String(), "private-token-"+first.Username) {
+		t.Fatalf("second tenant received incorrect configuration: %s", secondConfig.Body.String())
+	}
+
+	adminUsers := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/admin/users", "")
+	if adminUsers.Code != http.StatusOK || strings.Contains(adminUsers.Body.String(), "private-token-") {
+		t.Fatalf("administrator account listing exposed personal credentials: %s", adminUsers.Body.String())
+	}
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/admin/users", "").Code; got != http.StatusForbidden {
+		t.Fatalf("ordinary user accessed administrator account management: %d", got)
+	}
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodPost, "/api/ui/setup/initialize", `{"music_root":"`+musicBase+`"}`).Code; got != http.StatusForbidden {
+		t.Fatalf("ordinary user accessed server provisioning: %d", got)
+	}
+
+	firstMusic := filepath.Join(musicBase, "user-1")
+	secondMusic := filepath.Join(musicBase, "user-2")
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/browse?path="+url.QueryEscape(secondMusic), "").Code; got != http.StatusForbidden {
+		t.Fatalf("first user browsed second user's music directory: %d", got)
+	}
+	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private.jpg", "").Code; got != http.StatusNotFound {
+		t.Fatalf("second user accessed first user's artwork: %d", got)
+	}
+	ownCover := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private.jpg", "")
+	if ownCover.Code != http.StatusOK || !strings.Contains(ownCover.Body.String(), "private-cover-"+second.Username) {
+		t.Fatalf("second user's own artwork was unavailable: %d", ownCover.Code)
+	}
+
+	started := serveTenantRequest(s, firstToken, firstCSRF, http.MethodPost, "/api/ui/run", "")
+	if started.Code != http.StatusAccepted {
+		t.Fatalf("first tenant run did not start: %d %s", started.Code, started.Body.String())
+	}
+	var secondStatus struct { Running bool `json:"running"` }
+	statusResponse := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/run/status", "")
+	if err := json.Unmarshal(statusResponse.Body.Bytes(), &secondStatus); err != nil {
+		t.Fatal(err)
+	}
+	if secondStatus.Running {
+		t.Fatal("second tenant observed first tenant's running process")
+	}
+	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodPost, "/api/ui/run/stop", "").Code; got != http.StatusConflict {
+		t.Fatalf("second tenant was able to stop first tenant's process: %d", got)
+	}
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodPost, "/api/ui/run/stop", "").Code; got != http.StatusAccepted {
+		t.Fatalf("first tenant could not stop its own process: %d", got)
+	}
+	time.Sleep(150 * time.Millisecond)
+	firstLog := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/logs", "")
+	secondLog := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/logs", "")
+	if !strings.Contains(firstLog.Body.String(), "tenant-run-marker") || strings.Contains(secondLog.Body.String(), "tenant-run-marker") {
+		t.Fatal("run logs were not isolated by tenant")
+	}
+}
+
+func serveTenantRequest(s *Server, token, csrf, method, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.AddCookie(&http.Cookie{Name: auth.DefaultSessionCookie, Value: token})
+	if csrf != "" {
+		request.Header.Set("X-CSRF-Token", csrf)
+	}
+	response := httptest.NewRecorder()
+	s.server.Handler.ServeHTTP(response, request)
+	return response
+}
+
+func setupTenantIdentifiers(userID string) (databaseName, writeUser, readUser string, err error) {
+	return setup.TenantIdentifiersForTest(userID)
+}
