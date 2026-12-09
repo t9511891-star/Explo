@@ -20,14 +20,14 @@ func (s SQLAccountStore) FindByUsername(ctx context.Context, normalizedUsername 
 		return User{}, errors.New("control-plane database is not configured")
 	}
 	var user User
-	var enabled bool
+	var enabled, mustChangePassword bool
 	err := s.DB.QueryRowContext(ctx, `
-		SELECT id, username, password_hash, role, enabled
+		SELECT id, username, password_hash, role, enabled, must_change_password
 		FROM users
 		WHERE username = ?
 		LIMIT 1
 	`, NormalizeUsername(normalizedUsername)).Scan(
-		&user.ID, &user.Username, &user.PasswordHash, &user.Role, &enabled,
+		&user.ID, &user.Username, &user.PasswordHash, &user.Role, &enabled, &mustChangePassword,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrAccountNotFound
@@ -36,6 +36,7 @@ func (s SQLAccountStore) FindByUsername(ctx context.Context, normalizedUsername 
 		return User{}, fmt.Errorf("load control-plane account: %w", err)
 	}
 	user.Enabled = enabled
+	user.MustChangePassword = mustChangePassword
 	return user, nil
 }
 
@@ -112,7 +113,7 @@ func (s SQLAccountStore) CreateUser(ctx context.Context, username, temporaryPass
 	if err := ValidateNewAccount(username, temporaryPassword); err != nil { return ManagedAccount{}, err }
 	hash, err := HashPassword(temporaryPassword); if err != nil { return ManagedAccount{}, err }
 	id, err := newAccountID(); if err != nil { return ManagedAccount{}, err }
-	_, err = s.DB.ExecContext(ctx, "INSERT INTO users (id,username,password_hash,role,enabled) VALUES (?,?,?,'user',1)", id, NormalizeUsername(username), hash)
+	_, err = s.DB.ExecContext(ctx, "INSERT INTO users (id,username,password_hash,role,enabled,must_change_password) VALUES (?,?,?,'user',1,1)", id, NormalizeUsername(username), hash)
 	if err != nil { return ManagedAccount{}, fmt.Errorf("create account: %w", err) }
 	return ManagedAccount{ID:id, Username:NormalizeUsername(username), Role:"user", Enabled:true, ProvisioningState:"uninitialized"}, nil
 }
@@ -133,5 +134,41 @@ func (s SQLAccountStore) SetUserEnabled(ctx context.Context, id string, enabled 
 	res,err:=tx.ExecContext(ctx,"UPDATE users SET enabled=? WHERE id=? AND role <> 'admin'",enabled,id); if err!=nil{return err}
 	n,err:=res.RowsAffected(); if err!=nil{return err}; if n==0{return errors.New("user not found or administrator accounts cannot be disabled here")}
 	if !enabled { if _,err=tx.ExecContext(ctx,"DELETE FROM sessions WHERE user_id=?",id); err!=nil{return err} }
+	return tx.Commit()
+}
+
+
+// ChangePassword updates only the authenticated account and invalidates every
+// existing session so the new credential is used on the next sign-in.
+func (s SQLAccountStore) ChangePassword(ctx context.Context, userID, password string) error {
+	if s.DB == nil {
+		return errors.New("control-plane database is not configured")
+	}
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ? AND enabled = 1", hash, userID)
+	if err != nil {
+		return fmt.Errorf("update account password: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return ErrAccountNotFound
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
+		return fmt.Errorf("invalidate sessions after password change: %w", err)
+	}
 	return tx.Commit()
 }
