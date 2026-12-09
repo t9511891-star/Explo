@@ -122,7 +122,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 						if parsed, parseErr := mysql.ParseDSN(cfg.ProvisionerDSN); parseErr == nil {
 							host, port, splitErr := net.SplitHostPort(parsed.Addr)
 							if splitErr == nil {
-								provisioner := &setup.MariaDBProvisioner{AdminDB:adminDB, ControlDB:db, MasterKey:masterKey, Host:host, Port:port}
+								provisioner := &setup.MariaDBProvisioner{AdminDB:adminDB, ControlDB:db, MasterKey:masterKey, Host:host, Port:port, TLSConfig:parsed.TLSConfig}
 								retentionDays := cfg.BackupRetentionDays
 								if retentionDays < 1 { retentionDays = 30 }
 								if retentionDays > 3650 { retentionDays = 3650 }
