@@ -1,13 +1,15 @@
 package setup
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"explo/src/web/backend/auth"
 )
 
-type HTTPHandler struct { Service *Service }
+type HTTPHandler struct { Service *Service; OnReady func(context.Context, string) error }
 
 func (h HTTPHandler) Initialize(w http.ResponseWriter,r *http.Request){
 	if r.Method!=http.MethodPost{http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return}
@@ -21,6 +23,11 @@ func (h HTTPHandler) Initialize(w http.ResponseWriter,r *http.Request){
 	}
 	if err:=h.Service.InitializeTenant(r.Context(),identity.UserID,input);err!=nil{
 		http.Error(w,"initial setup failed; check the server logs and retry after correcting the setup issue",http.StatusUnprocessableEntity);return
+	}
+	if h.OnReady != nil {
+		if err := h.OnReady(r.Context(), identity.UserID); err != nil {
+			slog.Warn("tenant is ready but scheduled jobs could not be registered", "user_id", identity.UserID, "err", err)
+		}
 	}
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ready":true,"next":"advanced_setup"})
@@ -46,6 +53,11 @@ func (h HTTPHandler) ProvisionUser(w http.ResponseWriter, r *http.Request) {
 	if input.UserID == identity.UserID { http.Error(w,"use initial server setup for the administrator account",http.StatusConflict); return }
 	if err:=h.Service.InitializeTenant(r.Context(),input.UserID,Input{MusicRoot:input.MusicRoot}); err!=nil {
 		http.Error(w,"user provisioning failed; check server logs",http.StatusUnprocessableEntity); return
+	}
+	if h.OnReady != nil {
+		if err := h.OnReady(r.Context(), input.UserID); err != nil {
+			slog.Warn("tenant is ready but scheduled jobs could not be registered", "user_id", input.UserID, "err", err)
+		}
 	}
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ready":true,"user_id":input.UserID})
