@@ -10,6 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"strconv"
 	"sync"
 	"time"
@@ -80,6 +83,9 @@ func (r *Resolver) Resolve(ctx context.Context, userID, username string) (Enviro
 	if allocation.State != "ready" {
 		return Environment{}, allocation.State, nil
 	}
+	if err := validateTenantRoots(allocation.MusicRoot, allocation.DataRoot); err != nil {
+		return Environment{}, allocation.State, fmt.Errorf("tenant filesystem roots are unsafe: %w", err)
+	}
 
 	fingerprint := sha256.Sum256(append(append([]byte{}, allocation.WriteCipher...), allocation.ReadCipher...))
 	connections, err := r.connections(ctx, userID, fingerprint, allocation.WriteCipher, allocation.ReadCipher)
@@ -139,6 +145,47 @@ func (r *Resolver) connections(ctx context.Context, userID string, fingerprint [
 	current := cachedConnections{fingerprint: fingerprint, write: writeDB, read: readDB}
 	r.cache[userID] = current
 	return current, nil
+}
+
+func validateTenantRoots(musicRoot, dataRoot string) error {
+	roots := []string{musicRoot, dataRoot}
+	canonical := make([]string, len(roots))
+	for i, root := range roots {
+		if !filepath.IsAbs(root) {
+			return errors.New("tenant root must be an absolute path")
+		}
+		absolute, err := filepath.Abs(root)
+		if err != nil {
+			return err
+		}
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if err != nil {
+			return fmt.Errorf("resolve tenant root %q: %w", root, err)
+		}
+		if resolved != absolute {
+			return fmt.Errorf("tenant root %q contains symlink components", root)
+		}
+		info, err := os.Stat(absolute)
+		if err != nil {
+			return fmt.Errorf("inspect tenant root %q: %w", root, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("tenant root %q is not a directory", root)
+		}
+		canonical[i] = absolute
+	}
+	if pathWithin(canonical[0], canonical[1]) || pathWithin(canonical[1], canonical[0]) {
+		return errors.New("tenant music and data roots must not overlap")
+	}
+	return nil
+}
+
+func pathWithin(root, candidate string) bool {
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil {
+		return false
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
 }
 
 func openTenantDB(ctx context.Context, credentials tenantCredentials) (*sql.DB, error) {
