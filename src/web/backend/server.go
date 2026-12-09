@@ -121,7 +121,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 								retentionDays := cfg.BackupRetentionDays
 								if retentionDays < 1 { retentionDays = 30 }
 								if retentionDays > 3650 { retentionDays = 3650 }
-								backup := &setup.MariaDBBackupVerifier{ControlDB:db, AdminDB:adminDB, Provisioner:provisioner, AdminUsername:parsed.User, AdminPassword:parsed.Passwd, AdminHost:host, AdminPort:port, RetentionDays: retentionDays}
+								backup := &setup.MariaDBBackupVerifier{ControlDB:db, AdminDB:adminDB, Provisioner:provisioner, AdminUsername:parsed.User, AdminPassword:parsed.Passwd, AdminHost:host, AdminPort:port, UseTLS: parsed.TLSConfig != "" && parsed.TLSConfig != "false", RetentionDays: retentionDays}
 								allowedRoots := strings.Split(cfg.AllowedMusicRoots, ",")
 								for i := range allowedRoots { allowedRoots[i] = strings.TrimSpace(allowedRoots[i]) }
 								service := &setup.Service{Allocations:setup.SQLAllocationStore{DB:db}, Directories:setup.FilesystemDirectories{AllowedMusicRoots:allowedRoots}, Provisioner:provisioner, Backups:backup, StorageRoot:cfg.StorageRoot}
