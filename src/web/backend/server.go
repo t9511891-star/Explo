@@ -46,6 +46,8 @@ type Server struct {
 	controlDB *sql.DB
 	persistentAuth *auth.PersistentAuth
 	startupErr error
+	setupHandler *setup.HTTPHandler
+	adminDB *sql.DB
 }
 
 func NewServer(cfg config.ServerConfig) *Server {
