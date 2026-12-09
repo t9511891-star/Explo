@@ -93,7 +93,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	createdUsers := []string{first.ID, second.ID}
+	createdUsers := []string{admin.UserID, first.ID, second.ID}
 	t.Cleanup(func() {
 		s.tenantRunMu.Lock()
 		for _, controller := range s.tenantRuns {
