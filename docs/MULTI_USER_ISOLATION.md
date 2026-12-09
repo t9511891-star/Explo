@@ -4,11 +4,11 @@ Status: implementation contract for the multi-user isolation milestone.
 
 ## Product model
 
-Explo is one hosted application process serving multiple independent user environments. It is not a shared music catalogue. Each user has a private environment and must not be able to read, modify, enumerate, or infer another user's music data.
+Explo is one hosted application process serving multiple independent ordinary-user environments. The first account is a management-only administrator in the control plane; it has no tenant, catalogue database, music directory, personal settings, integrations or scheduled jobs. Each ordinary user has a private environment and must not be able to read, modify, enumerate, or infer another user's music data.
 
 ## Isolation boundaries
 
-Each user environment owns:
+Each ordinary-user environment owns:
 - one MariaDB catalogue database;
 - one database write account restricted to that database;
 - one database read-only account restricted to that database, used only by the custom SELECT interface;
@@ -18,6 +18,8 @@ Each user environment owns:
 - independent backup and restore lifecycle.
 
 A separate control database stores only account/authentication data and the mapping from an immutable internal user ID to that user's database and storage allocation. It must not contain tracks, artists, releases, playlists or other catalogue records.
+
+The administrator has a control-plane user record but no tenant allocation. Requests authenticated as an administrator bypass tenant resolution and can reach only identity-authenticated management endpoints. Personal application endpoints remain tenant-protected and reject administrator identities.
 
 ## Request identity and tenant resolution
 

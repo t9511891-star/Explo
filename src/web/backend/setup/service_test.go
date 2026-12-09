@@ -50,47 +50,6 @@ func (f fakeBackups) CreateAndVerifyInitialBackup(context.Context, string) error
 	return nil
 }
 
-func TestInitializeTenantRunsInOrderAndMarksReady(t *testing.T) {
-	var calls []string
-	allocations := &fakeAllocations{}
-	service := Service{
-		Allocations: allocations,
-		Directories: fakeDirectories{&calls},
-		Provisioner: fakeProvisioner{calls: &calls},
-		Backups: fakeBackups{&calls},
-		StorageRoot: t.TempDir(),
-	}
-	err := service.InitializeTenant(context.Background(), "00000000-0000-4000-8000-000000000001", Input{MusicRoot: t.TempDir()})
-	if err != nil { t.Fatal(err) }
-	if !reflect.DeepEqual(calls, []string{"validate_music", "folders", "provision", "verify_db", "backup"}) {
-		t.Fatalf("unexpected setup order: %#v", calls)
-	}
-	if len(allocations.states) == 0 || allocations.states[len(allocations.states)-1] != "ready" {
-		t.Fatalf("tenant did not reach ready state: %#v", allocations.states)
-	}
-}
-
-func TestInitializeTenantFailsClosedOnProvisioningError(t *testing.T) {
-	var calls []string
-	allocations := &fakeAllocations{}
-	service := Service{
-		Allocations: allocations,
-		Directories: fakeDirectories{&calls},
-		Provisioner: fakeProvisioner{calls: &calls, fail: true},
-		Backups: fakeBackups{&calls},
-		StorageRoot: t.TempDir(),
-	}
-	err := service.InitializeTenant(context.Background(), "00000000-0000-4000-8000-000000000001", Input{MusicRoot: t.TempDir()})
-	if err == nil { t.Fatal("expected provisioning failure") }
-	if !reflect.DeepEqual(calls, []string{"validate_music", "folders", "provision"}) {
-		t.Fatalf("later steps ran after provisioning failure: %#v", calls)
-	}
-	if allocations.states[len(allocations.states)-1] != "failed_recoverable" {
-		t.Fatalf("tenant was not marked recoverable failure: %#v", allocations.states)
-	}
-}
-
-
 func TestInitializeTenantForUserDefersMusicRootSelection(t *testing.T) {
 	var calls []string
 	allocations := &fakeAllocations{}

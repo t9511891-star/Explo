@@ -31,13 +31,13 @@ mkdir -p .test-runtime/config .test-runtime/data \
 docker compose --env-file .env.multi-user-test -f docker-compose.multi-user-test.yaml up -d --build
 ```
 
-The web UI is available at `http://<test-host>:7291`. The test music root visible inside the container is `/music`. The application data root is `/opt/explo/data`. No existing music directory is mounted.
+The web UI is available at `http://<test-host>:7291`. The approved test music root visible inside the container is `/music`. Only ordinary users choose dedicated subdirectories such as `/music/user-a-library` and `/music/user-b-library`; the admin does not choose a music folder. Account passwords must contain at least 6 characters. The application data root is `/opt/explo/data`. No existing music directory is mounted.
 
 ## First-run checks
 
 1. Confirm the UI offers first-administrator creation; no account should exist.
-2. Create the first administrator and complete the initial server setup, selecting the existing `/music/admin-library` directory (the approved root itself is not a valid tenant music directory).
-3. Verify that setup creates the administrator's private data directories, tenant database, scoped write/read accounts and a non-empty verified backup.
+2. Create the first administrator. The administrator should go directly to the management dashboard; no music folder, tenant database, ListenBrainz token or personal wizard is requested.
+3. Verify that the administrator has no tenant allocation, private music directory, tenant database, scoped tenant credentials or personal scheduled jobs.
 4. Create an ordinary user through administrator account management and provision that user.
 5. Sign in as the first ordinary user, select `/music/user-a-library`, and complete personal setup.
 6. Create a second ordinary user, provision it, then sign in as that user and select `/music/user-b-library`.

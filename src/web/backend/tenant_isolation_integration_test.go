@@ -16,7 +16,6 @@ import (
 
 	"explo/src/config"
 	"explo/src/web/backend/auth"
-	"explo/src/web/backend/setup"
 )
 
 type integrationBackupVerifier struct{}
@@ -78,8 +77,15 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setupHandler.Service.InitializeTenantForUser(ctx, admin.UserID); err == nil {
-		t.Fatal("administrator account was accepted by managed-user provisioning")
+	var adminAllocations int
+	if err := s.controlDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM tenant_allocations WHERE user_id = ?", admin.UserID).Scan(&adminAllocations); err != nil {
+		t.Fatal(err)
+	}
+	if adminAllocations != 0 {
+		t.Fatalf("administrator received %d tenant allocations; administrator must remain control-plane-only", adminAllocations)
+	}
+	if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, admin.UserID, admin.Username); err != nil || state != "uninitialized" {
+		t.Fatalf("administrator unexpectedly resolved a tenant: state=%q err=%v", state, err)
 	}
 	first, err := accounts.CreateUser(ctx, "isolation_user_a", "temporary-password-user-a")
 	if err != nil {
@@ -230,12 +236,15 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if err := os.MkdirAll(tempMusic, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setupHandler.Service.InitializeTenant(ctx, tempUser.ID, setup.Input{MusicRoot: tempMusic}); err != nil {
-		t.Fatal(err)
+	if response := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users/provision", fmt.Sprintf("{\"user_id\":%q}", tempUser.ID)); response.Code != http.StatusOK {
+		t.Fatalf("administrator could not provision temporary-password user's tenant: %d %s", response.Code, response.Body.String())
 	}
 	tempToken, tempCSRF = "temporary-session-token-2", "temporary-csrf-token-2"
 	if err := s.persistentAuth.Sessions.Create(ctx, tempToken, tempCSRF, tempUser.ID, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
+	}
+	if response := serveTenantRequest(s, tempToken, tempCSRF, http.MethodPost, "/api/ui/setup/music-root", fmt.Sprintf("{\"music_root\":%q}", tempMusic)); response.Code != http.StatusOK {
+		t.Fatalf("temporary-password user could not select their music folder after password change: %d %s", response.Code, response.Body.String())
 	}
 
 	firstConfig := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "")
@@ -278,6 +287,16 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	}
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/music-root", `{"music_root":"`+firstMusic+`"}`).Code; got != http.StatusForbidden {
 		t.Fatalf("administrator accessed the personal music-folder setup endpoint: %d", got)
+	}
+	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusForbidden {
+		t.Fatalf("administrator accessed a personal tenant API: %d", got)
+	}
+	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/initialize", `{}`).Code; got != http.StatusNotFound {
+		t.Fatalf("administrator personal-tenant initialization endpoint remains exposed: %d", got)
+	}
+	adminSetupStatus := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/setup-status", "")
+	if adminSetupStatus.Code != http.StatusOK || !strings.Contains(adminSetupStatus.Body.String(), `"tenant_state":"admin"`) || !strings.Contains(adminSetupStatus.Body.String(), `"initial_setup_done":true`) {
+		t.Fatalf("administrator did not receive management-only setup state: %d %s", adminSetupStatus.Code, adminSetupStatus.Body.String())
 	}
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/admin/users", "").Code; got != http.StatusForbidden {
 		t.Fatalf("ordinary user accessed administrator account management: %d", got)

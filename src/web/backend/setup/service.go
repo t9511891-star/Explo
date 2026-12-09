@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"explo/src/web/backend/tenant"
@@ -128,9 +127,6 @@ func (s *Service) initializeTenant(ctx context.Context, userID string) error {
 		}
 	}
 	finalState := "awaiting_music_root"
-	if requireMusicRoot {
-		finalState = "ready"
-	}
 	if err := s.Allocations.SetState(ctx, userID, finalState); err != nil {
 		_ = s.Allocations.SetState(ctx, userID, "failed_recoverable")
 		return fmt.Errorf("mark tenant %s: %w", finalState, err)

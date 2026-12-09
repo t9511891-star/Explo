@@ -93,11 +93,11 @@ func TestIdentityContext(t *testing.T) {
 
 
 func TestValidatePassword(t *testing.T) {
-	if err := ValidatePassword("a-valid-long-password"); err != nil {
-		t.Fatalf("valid password rejected: %v", err)
+	if err := ValidatePassword("123456"); err != nil {
+		t.Fatalf("six-character password rejected: %v", err)
 	}
-	if err := ValidatePassword("short"); err == nil {
-		t.Fatal("short password accepted")
+	if err := ValidatePassword("12345"); err == nil {
+		t.Fatal("password shorter than six characters accepted")
 	}
 	if err := ValidatePassword(string(make([]byte, 73))); err == nil {
 		t.Fatal("password longer than bcrypt's byte limit accepted")
