@@ -108,6 +108,10 @@ func (h HTTPHandler) SetMusicRoot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if identity.Role != "user" {
+		http.Error(w, "personal music-folder setup is only available to ordinary user accounts", http.StatusForbidden)
+		return
+	}
 	if h.Service == nil {
 		http.Error(w, "personal setup is not configured", http.StatusServiceUnavailable)
 		return
