@@ -29,7 +29,9 @@ func NewSettings(Config app.Config) *Settings {
 
 func normalizedEnvKey(key string) string {
 	key = strings.TrimSpace(key)
-	key = strings.TrimPrefix(key, "export ")
+	if len(key) > len("export") && strings.HasPrefix(key, "export") && (key[len("export")] == ' ' || key[len("export")] == '\t') {
+		key = strings.TrimSpace(key[len("export"):])
+	}
 	return strings.TrimSpace(key)
 }
 
