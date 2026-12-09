@@ -120,6 +120,11 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username); err != nil || state != "awaiting_music_root" {
 			t.Fatalf("tenant should wait for its own folder selection: state=%q err=%v", state, err)
 		}
+		if user.ID == second.ID {
+			if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, firstMusic); err == nil {
+				t.Fatal("second tenant was allowed to claim the first tenant's music directory")
+			}
+		}
 		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err != nil {
 			t.Fatalf("assign personal music root for %s: %v", user.Username, err)
 		}
