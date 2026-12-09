@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net"
 	"database/sql"
 	"encoding/json"
@@ -54,6 +55,8 @@ type Server struct {
 	tenantRuns map[string]*run.ManualRun
 	tenantJobsMu sync.Mutex
 	tenantJobs map[string]bool
+	stopJobsOnce sync.Once
+	cleanupOnce sync.Once
 }
 
 func NewServer(cfg config.ServerConfig) *Server {
@@ -171,7 +174,64 @@ func (s *Server) Start() error {
 	}
 	slog.Info("Explo web UI started", "addr", s.server.Addr)
 	go checkForUpdate()
-	return s.server.ListenAndServe()
+	err := s.server.ListenAndServe()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.Shutdown(cleanupCtx)
+	}
+	return err
+}
+
+// Shutdown stops tenant schedulers and child processes, gracefully drains HTTP
+// requests, then releases the control-plane and tenant database connections.
+func (s *Server) Shutdown(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	s.stopJobsOnce.Do(func() {
+		if s.cronJobs != nil && s.cronJobs.Scheduler != nil {
+			if err := s.cronJobs.Scheduler.Shutdown(); err != nil {
+				slog.Warn("scheduler shutdown failed", "err", err)
+			}
+		}
+	})
+	if s.server != nil {
+		if err := s.server.Shutdown(ctx); err != nil {
+			return err
+		}
+	}
+	s.cleanupOnce.Do(func() {
+		s.tenantRunMu.Lock()
+		controllers := make([]*run.ManualRun, 0, len(s.tenantRuns))
+		for _, controller := range s.tenantRuns {
+			controllers = append(controllers, controller)
+		}
+		s.tenantRuns = nil
+		s.tenantRunMu.Unlock()
+		for _, controller := range controllers {
+			controller.Stop()
+		}
+		if s.manualRun != nil {
+			s.manualRun.Stop()
+		}
+		if resolver, ok := s.persistentAuth.TenantResolver.(interface{ Close() error }); ok {
+			if err := resolver.Close(); err != nil {
+				slog.Warn("tenant database connections did not close cleanly", "err", err)
+			}
+		}
+		if s.adminDB != nil {
+			if err := s.adminDB.Close(); err != nil {
+				slog.Warn("provisioner database connection did not close cleanly", "err", err)
+			}
+		}
+		if s.controlDB != nil {
+			if err := s.controlDB.Close(); err != nil {
+				slog.Warn("control-plane database connection did not close cleanly", "err", err)
+			}
+		}
+	})
+	return nil
 }
 
 func checkForUpdate() {
