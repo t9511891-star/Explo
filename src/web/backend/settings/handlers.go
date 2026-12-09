@@ -73,6 +73,18 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if tenant.IsRequestScoped(r.Context()) {
 		values := s.ParseEnvText(string(data))
+		reserved := map[string]bool{
+			"WEB_UI": true, "WEB_ADDR": true, "WEB_DATA_PATH": true, "WEB_ENV_PATH": true,
+			"WEB_CACHE_MB": true, "UI_USERNAME": true, "UI_PASSWORD": true,
+			"CONTROL_DB_DSN": true, "DB_PROVISIONER_DSN": true, "EXPLO_STORAGE_ROOT": true,
+			"EXPLO_ALLOWED_MUSIC_ROOTS": true, "EXPLO_TENANT_MASTER_KEY": true,
+		}
+		for key := range values {
+			if reserved[key] {
+				http.Error(w, key+" is controlled by the server administrator", http.StatusForbidden)
+				return
+			}
+		}
 		for _, key := range []string{"DOWNLOAD_DIR", "PLAYLIST_DIR"} {
 			if value := values[key]; value != "" {
 				if err := s.validateTenantPath(r, value); err != nil {
