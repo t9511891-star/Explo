@@ -9,6 +9,9 @@ import (
 	"context"
 	"sync"
 	"path/filepath"
+	"strings"
+
+	"explo/src/web/backend/tenant"
 
 	"explo/src/web/backend/app"
 )
@@ -68,6 +71,35 @@ func (mr *ManualRun) startRun(args []string) error {
 		"WEB_DATA_PATH="+filepath.Join(mr.cfg.WebDataDir, "config"),
 		"WEB_ENV_PATH="+mr.cfg.WebEnvPath,
 	)
+	if mr.cfg.MusicRoot != "" {
+		defaults := []struct {
+			key string
+			path string
+			roots []string
+		}{
+			{"DOWNLOAD_DIR", mr.cfg.MusicRoot, []string{mr.cfg.MusicRoot}},
+			{"PLAYLIST_DIR", mr.cfg.MusicRoot, []string{mr.cfg.MusicRoot}},
+			{"YTMUSIC_AUTH_FILE", filepath.Join(mr.cfg.WebDataDir, "config", "browser.json"), []string{mr.cfg.WebDataDir}},
+			{"COOKIES_PATH", filepath.Join(mr.cfg.WebDataDir, "config", "cookies.txt"), []string{mr.cfg.WebDataDir}},
+			{"SLSKD_DIR", filepath.Join(mr.cfg.WebDataDir, "tmp", "slskd"), []string{mr.cfg.WebDataDir}},
+			{"LIDARR_DIR", filepath.Join(mr.cfg.WebDataDir, "tmp", "lidarr"), []string{mr.cfg.WebDataDir}},
+		}
+		for _, item := range defaults {
+			value, exists := readEnvValue(mr.cfg.WebEnvPath, item.key)
+			valid := false
+			if exists {
+				for _, root := range item.roots {
+					if tenantPathWithin(root, value) {
+						valid = true
+						break
+					}
+				}
+			}
+			if !valid {
+				env = append(env, item.key+"="+item.path)
+			}
+		}
+	}
 	cmd.Env = env
 
 	pr, pw, err := os.Pipe()
@@ -182,4 +214,50 @@ func buildArgs(playlist, downloadMode, WebEnvPath string, replacePlaylist bool) 
 		args = append(args, "--replace-playlist=false")
 	}
 	return args
+}
+
+func readEnvValue(path, key string) (string, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, value, ok := strings.Cut(line, "=")
+		if ok && strings.TrimSpace(name) == key {
+			value = strings.Trim(strings.TrimSpace(value), "\"'")
+			return value, value != ""
+		}
+	}
+	return "", false
+}
+
+func tenantPathWithin(root, candidate string) bool {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(candidate) {
+		return false
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil || resolvedRoot != rootAbs {
+		return false
+	}
+	candidateAbs, err := filepath.Abs(filepath.Clean(candidate))
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(rootAbs, candidateAbs)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return false
+	}
+	if relative == "." {
+		return true
+	}
+	_, err = tenant.ResolveWithinRoot(rootAbs, relative)
+	return err == nil
 }
