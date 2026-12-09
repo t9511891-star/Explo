@@ -41,6 +41,7 @@ type PlaylistTrack struct {
 type Playlist struct {
 	settings *settings.Settings
 	cfg app.Config
+	IsActive func() bool
 }
 
 // validPlaylistTypes is derived from playlistDefs — no manual sync needed.
