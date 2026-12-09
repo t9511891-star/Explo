@@ -78,6 +78,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.setupHandler.Service.InitializeTenantForUser(ctx, admin.UserID); err == nil {
+		t.Fatal("administrator account was accepted by managed-user provisioning")
+	}
 	first, err := accounts.CreateUser(ctx, "isolation_user_a", "temporary-password-user-a")
 	if err != nil {
 		t.Fatal(err)
