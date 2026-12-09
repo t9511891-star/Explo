@@ -1,7 +1,8 @@
 package auth
 
 import (
-	"context"\n\t"crypto/rand"
+	"context",
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
