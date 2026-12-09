@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -98,6 +99,45 @@ func (s Service) InitializeTenant(ctx context.Context, userID string, input Inpu
 		return fmt.Errorf("resolve canonical music root: %w", err)
 	}
 	input.MusicRoot = resolvedMusicRoot
+
+	// The music library and Explo-managed tenant storage must be disjoint.
+	// Otherwise a tenant could reach another user's configuration, cache or
+	// backups through a library path that contains the shared storage root.
+	if isWithin(storageRoot, resolvedMusicRoot) || isWithin(resolvedMusicRoot, storageRoot) {
+		return errors.New("music library and Explo storage roots must not overlap")
+	}
+
+	// Verify the service account can create, write, read and remove files in
+	// the selected library before allocating it to this tenant.
+	probe, err := os.CreateTemp(resolvedMusicRoot, ".explo-setup-check-*")
+	if err != nil {
+		return fmt.Errorf("music root is not writable: %w", err)
+	}
+	probePath := probe.Name()
+	defer func() { _ = os.Remove(probePath) }()
+	probeData := []byte("explo music-root permission check")
+	if _, err := probe.Write(probeData); err != nil {
+		_ = probe.Close()
+		return fmt.Errorf("write test in music root: %w", err)
+	}
+	if err := probe.Sync(); err != nil {
+		_ = probe.Close()
+		return fmt.Errorf("sync test file in music root: %w", err)
+	}
+	if err := probe.Close(); err != nil {
+		return fmt.Errorf("close test file in music root: %w", err)
+	}
+	readBack, err := os.ReadFile(probePath)
+	if err != nil {
+		return fmt.Errorf("read test file in music root: %w", err)
+	}
+	if !bytes.Equal(readBack, probeData) {
+		return errors.New("music root write verification returned unexpected data")
+	}
+	if err := os.Remove(probePath); err != nil {
+		return fmt.Errorf("remove test file from music root: %w", err)
+	}
+
 	databaseName, _, _, err := tenantIdentifiers(userID)
 	if err != nil { return err }
 	allocation := Allocation{UserID: userID, DatabaseName: databaseName, MusicRoot: input.MusicRoot, DataRoot: dataRoot}
