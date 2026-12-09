@@ -1,15 +1,18 @@
 package backend
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"explo/src/web/backend/auth"
 	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/run"
+	"explo/src/web/backend/tenant"
 )
 
 func (s *Server) registerRoutes() {
@@ -86,19 +89,19 @@ func (s *Server) registerAuthRoutes() {
 
 func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("GET /api/ui/config", s.auth(s.settings.HandleGetConfig))
-	s.mux.Handle("POST /api/ui/config", s.auth(s.settings.HandleSaveConfig))
+	s.mux.Handle("POST /api/ui/config", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveConfig)))
 
 	s.mux.Handle("GET /api/ui/config/raw", s.auth(s.settings.HandleGetConfigRaw))
-	s.mux.Handle("POST /api/ui/config/reset", s.auth(s.settings.HandleResetConfig))
-	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.settings.HandleSaveSchedule))
-	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.settings.HandleSaveDiscoveryService))
-	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.settings.HandleSaveReplacePlaylist))
+	s.mux.Handle("POST /api/ui/config/reset", s.auth(s.refreshTenantJobsAfter(s.settings.HandleResetConfig)))
+	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveSchedule)))
+	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveDiscoveryService)))
+	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveReplacePlaylist)))
 
 
 	// Wizard steps (POST) — require auth
-	s.mux.Handle("POST /api/ui/wizard/step1", s.auth(s.settings.HandleWizardStep1))
-	s.mux.Handle("POST /api/ui/wizard/step2", s.auth(s.settings.HandleWizardStep2))
-	s.mux.Handle("POST /api/ui/wizard/step3", s.auth(s.settings.HandleWizardStep3))
+	s.mux.Handle("POST /api/ui/wizard/step1", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep1)))
+	s.mux.Handle("POST /api/ui/wizard/step2", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep2)))
+	s.mux.Handle("POST /api/ui/wizard/step3", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep3)))
 
 	// Public
 	if s.cfg.ControlDBDSN == "" { s.mux.HandleFunc("GET /api/ui/setup-status", s.settings.HandleSetupStatus) }
@@ -112,11 +115,11 @@ func (s *Server) registerPlaylistRoutes() {
 
 	// custom playlists: GET list, POST import (same path); per-ID actions under prefix
 	s.mux.Handle("GET /api/ui/custom-playlists", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleGetCustomPlaylists })))
-	s.mux.Handle("POST /api/ui/custom-playlists", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleImportCustomPlaylist })))
+	s.mux.Handle("POST /api/ui/custom-playlists", s.auth(s.refreshTenantJobsAfter(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleImportCustomPlaylist }))))
 
 	// ID-specific routes: DELETE /api/ui/custom-playlists/{id} and POST .../{id}/refresh
 	s.mux.Handle("POST /api/ui/custom-playlists/{id}/refresh", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleRefreshCustomPlaylist })))
-	s.mux.Handle("DELETE /api/ui/custom-playlists/{id}", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleDeleteCustomPlaylist })))
+	s.mux.Handle("DELETE /api/ui/custom-playlists/{id}", s.auth(s.refreshTenantJobsAfter(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleDeleteCustomPlaylist }))))
 
 	s.mux.Handle("GET /api/ui/background-art", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleBackgroundArt })))
 }
@@ -138,6 +141,26 @@ func (s *Server) registerMiscRoutes() {
 		s.mux.Handle("GET /api/covers/", http.StripPrefix("/api/covers/", http.FileServer(http.Dir(coversDir))))
 	} else {
 		s.mux.Handle("GET /api/covers/{name}", s.auth(s.handleTenantCover))
+	}
+}
+
+// refreshTenantJobsAfter rebuilds only the authenticated user's scheduled jobs
+// after a settings or custom-playlist mutation.
+func (s *Server) refreshTenantJobsAfter(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r)
+		if s.persistentAuth == nil {
+			return
+		}
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := s.refreshTenantJobsForUser(ctx, env.UserID); err != nil {
+			slog.Warn("tenant scheduled jobs could not be refreshed after settings change", "user_id", env.UserID, "err", err)
+		}
 	}
 }
 
