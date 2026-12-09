@@ -30,7 +30,7 @@ func stripTenantReservedConfigKeys(data []byte) []byte {
 	for _, line := range lines {
 		key, _, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if ok {
-			if _, reserved := tenantReservedConfigKeys[strings.TrimSpace(key)]; reserved {
+			if _, reserved := tenantReservedConfigKeys[normalizedEnvKey(key)]; reserved {
 				continue
 			}
 		}
@@ -538,7 +538,7 @@ func replaceEnvValue(source, key, value string) string {
 	found := false
 	for i, line := range lines {
 		name, _, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if ok && strings.TrimSpace(name) == key {
+		if ok && normalizedEnvKey(name) == key {
 			lines[i] = key + "=" + formatEnvValue(value)
 			found = true
 		}
