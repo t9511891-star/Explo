@@ -12,7 +12,6 @@ export default function AdminUsers() {
   const [users, setUsers] = useState([])
   const [username, setUsername] = useState('')
   const [temporaryPassword, setTemporaryPassword] = useState('')
-  const [musicRoots, setMusicRoots] = useState({})
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -41,7 +40,7 @@ export default function AdminUsers() {
       await createManagedUser(username.trim(), temporaryPassword)
       setUsername('')
       setTemporaryPassword('')
-      setNotice('Account created. Enter an approved music directory below to provision its private environment.')
+      setNotice('Account created. Provision its private environment; the user will choose their own approved music folder when they sign in.')
       await refresh()
     } catch (err) {
       setError(err.message || 'Could not create account')
@@ -51,17 +50,12 @@ export default function AdminUsers() {
   }
 
   async function handleProvision(user) {
-    const musicRoot = (musicRoots[user.id] || '').trim()
-    if (!musicRoot) {
-      setError('Enter the music directory for ' + user.username + ' first.')
-      return
-    }
     setBusy(user.id)
     setError('')
     setNotice('')
     try {
-      await provisionUserTenant(user.id, musicRoot)
-      setNotice('Private environment provisioned for ' + user.username + '.')
+      await provisionUserTenant(user.id)
+      setNotice('Private database and folders provisioned for ' + user.username + '. They can now choose their own music folder when signing in.')
       await refresh()
     } catch (err) {
       setError(err.message || 'Could not provision user environment')
@@ -135,14 +129,14 @@ export default function AdminUsers() {
                     </button>
                   )}
                 </div>
-                {user.role !== 'admin' && user.enabled && user.provisioning_state !== 'ready' && (
-                  <div className="mt-4 flex flex-col sm:flex-row gap-2">
-                    <input className={inputClass} value={musicRoots[user.id] || ''} onChange={e => setMusicRoots(prev => ({ ...prev, [user.id]: e.target.value }))} placeholder="Approved music directory, e.g. /music/alice" />
-                    <button onClick={() => handleProvision(user)} disabled={busy !== '' || !(musicRoots[user.id] || '').trim()} className="shrink-0 rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-40">
-                      {busy === user.id ? 'Provisioning…' : 'Provision'}
+                {user.role !== 'admin' && user.enabled && (!user.provisioning_state || user.provisioning_state === 'uninitialized' || user.provisioning_state === 'failed_recoverable') && (
+                  <div className="mt-4">
+                    <button onClick={() => handleProvision(user)} disabled={busy !== ''} className="rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-40">
+                      {busy === user.id ? 'Provisioning…' : 'Provision private environment'}
                     </button>
                   </div>
                 )}
+                {user.provisioning_state === 'awaiting_music_root' && <p className="text-[11px] text-muted mt-3">Private environment is ready. Waiting for the user to select their own approved music folder.</p>}
                 {user.provisioning_state === 'ready' && <p className="text-[11px] text-accent mt-3">Private environment ready. The user can now complete their advanced setup.</p>}
               </article>
             ))}
