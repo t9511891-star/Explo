@@ -5,6 +5,7 @@ import (
 	"explo/src/web/backend/jobs"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-co-op/gocron/v2"
@@ -12,7 +13,10 @@ import (
 
 // RegisterCustomPlaylistRefresh registers a cache-refresh job for each custom playlist
 // using its stored schedule. Falls back to daily at 4 AM if no schedule is set.
-func (p *Playlist) RegisterCustomPlaylistRefresh(j *jobs.Jobs) error {
+// RegisterCustomPlaylistRefresh registers tenant-owned custom playlist refreshes.
+// When an explicit schedule is configured, afterSchedule starts the normal
+// tenant run after the refresh decision has completed.
+func (p *Playlist) RegisterCustomPlaylistRefresh(j *jobs.Jobs, afterSchedule ...func(string, bool) error) error {
 	playlists := loadCustomPlaylists(p.cfg.WebDataDir)
 	if len(playlists) == 0 {
 		return nil
@@ -33,37 +37,54 @@ func (p *Playlist) RegisterCustomPlaylistRefresh(j *jobs.Jobs) error {
 			continue // disabled
 		}
 		schedule := envValues[prefix+"_SCHEDULE"]
-		if plist.RefreshDays <= 0 && schedule == "" {
+		scheduledRun := schedule != ""
+		if plist.RefreshDays <= 0 && !scheduledRun {
 			continue
 		}
 		if schedule == "" {
 			schedule = "0 4 * * *"
 		}
+		replacePlaylist := !strings.Contains(flags, "--replace-playlist=false")
 		_, err := j.Scheduler.NewJob(
 			gocron.CronJob(schedule, false),
 			gocron.NewTask(func() {
 				if p.IsActive != nil && !p.IsActive() {
 					return
 				}
-				if time.Since(plist.LastFetched) < time.Duration(plist.RefreshDays)*24*time.Hour {
-					return
-				}
-				slog.Info("custom-playlists: refreshing", "id", plist.ID, "name", plist.Name, "source", plist.Source)
-				result, err := fetchCustomPlaylistTracks(plist)
-				if err != nil {
-					slog.Warn("custom-playlists: refresh fetch failed", "id", plist.ID, "err", err)
-					return
-				}
-				writePrefetchCache(p.cfg.WebDataDir, plist.ID, result.Tracks)
-				playlists := loadCustomPlaylists(p.cfg.WebDataDir)
-				for i, pl := range playlists {
-					if pl.ID == plist.ID {
-						playlists[i].LastFetched = time.Now().UTC()
+
+				// Read the latest timestamp rather than the copy captured when
+				// the scheduler was registered, so refresh intervals persist.
+				current := plist
+				for _, stored := range loadCustomPlaylists(p.cfg.WebDataDir) {
+					if stored.ID == plist.ID {
+						current = stored
 						break
 					}
 				}
-				if err := saveCustomPlaylists(p.cfg.WebDataDir, playlists); err != nil {
-					slog.Error("custom-playlists: failed to save after refresh", "err", err)
+				if current.RefreshDays <= 0 || time.Since(current.LastFetched) >= time.Duration(current.RefreshDays)*24*time.Hour {
+					slog.Info("custom-playlists: refreshing", "id", current.ID, "name", current.Name, "source", current.Source)
+					result, fetchErr := fetchCustomPlaylistTracks(current)
+					if fetchErr != nil {
+						slog.Warn("custom-playlists: refresh fetch failed", "id", current.ID, "err", fetchErr)
+					} else {
+						writePrefetchCache(p.cfg.WebDataDir, current.ID, result.Tracks)
+						storedPlaylists := loadCustomPlaylists(p.cfg.WebDataDir)
+						for i, stored := range storedPlaylists {
+							if stored.ID == current.ID {
+								storedPlaylists[i].LastFetched = time.Now().UTC()
+								break
+							}
+						}
+						if saveErr := saveCustomPlaylists(p.cfg.WebDataDir, storedPlaylists); saveErr != nil {
+							slog.Error("custom-playlists: failed to save after refresh", "id", current.ID, "err", saveErr)
+						}
+					}
+				}
+
+				if scheduledRun && len(afterSchedule) > 0 && afterSchedule[0] != nil {
+					if runErr := afterSchedule[0](plist.ID, replacePlaylist); runErr != nil {
+						slog.Warn("custom-playlists: scheduled run could not start", "id", plist.ID, "err", runErr)
+					}
 				}
 			}),
 		)
