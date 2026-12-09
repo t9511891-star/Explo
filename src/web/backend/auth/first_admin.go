@@ -17,34 +17,43 @@ func (a *PersistentAuth) FirstAdminHandler(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "session storage is unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if a.LoginRateLimiter != nil && !a.LoginRateLimiter.Allow("first-admin:"+clientIP(r)) {
+		http.Error(w, "too many setup attempts", http.StatusTooManyRequests)
+		return
+	}
 	store, ok := a.Accounts.(SQLAccountStore)
 	if !ok {
 		http.Error(w, "initial account creation is unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4*1024)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 	username, password := r.FormValue("username"), r.FormValue("password")
+	if err := ValidateNewAccount(username, password); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	identity, err := store.CreateFirstAdmin(r.Context(), username, password)
 	if err != nil {
-		http.Error(w, "initial administrator could not be created", http.StatusConflict)
+		http.Error(w, "initial administrator could not be created; an administrator may already exist", http.StatusConflict)
 		return
 	}
 	token, err := randomToken()
 	if err != nil {
-		http.Error(w, "session creation failed", http.StatusInternalServerError)
+		http.Error(w, "administrator created; sign in to continue", http.StatusInternalServerError)
 		return
 	}
 	csrf, err := randomToken()
 	if err != nil {
-		http.Error(w, "session creation failed", http.StatusInternalServerError)
+		http.Error(w, "administrator created; sign in to continue", http.StatusInternalServerError)
 		return
 	}
 	expires := time.Now().Add(a.ttl()).UTC()
 	if err := a.Sessions.Create(r.Context(), token, csrf, identity.UserID, expires); err != nil {
-		http.Error(w, "session creation failed", http.StatusInternalServerError)
+		http.Error(w, "administrator created; sign in to continue", http.StatusInternalServerError)
 		return
 	}
 	secure := a.SecureCookie || r.TLS != nil
