@@ -124,7 +124,13 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		data = []byte(replaceEnvValue(string(data), "DOWNLOAD_DIR", env.MusicRoot))
+		resetData := string(data)
+		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", env.MusicRoot)
+		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
+		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
+		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
+		resetData = replaceEnvValue(resetData, "LIDARR_DIR", filepath.Join(env.DataRoot, "tmp", "lidarr"))
+		data = []byte(resetData)
 	}
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		http.Error(w, "could not reset tenant configuration", http.StatusInternalServerError)
