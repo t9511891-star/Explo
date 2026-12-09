@@ -52,9 +52,7 @@ _cfg="${WEB_ENV_PATH:-/opt/explo/.env}"
 # EXECUTE_ON_START against a shared process-wide configuration.
 MULTI_USER_MODE="${CONTROL_DB_DSN:-}"
 if [ -z "$MULTI_USER_MODE" ] && [ -f "$_cfg" ]; then
-  if grep -Eq "^[[:space:]]*CONTROL_DB_DSN[[:space:]]*=[[:space:]]*[\x27\x22]?[^[:space:]\x27\x22]" "$_cfg"; then
-    MULTI_USER_MODE="true"
-  fi
+  MULTI_USER_MODE=$(sed -n 's/^[[:space:]]*CONTROL_DB_DSN[[:space:]]*=[[:space:]]*//p' "$_cfg" | tail -n 1 | tr -d "\"'" | sed 's/[[:space:]]*$//')
 fi
 if [ -n "$MULTI_USER_MODE" ]; then
   echo "[setup] Multi-user mode enabled; tenant schedules are managed by Explo."
