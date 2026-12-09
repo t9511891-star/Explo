@@ -73,12 +73,20 @@ func (s Service) InitializeTenant(ctx context.Context, userID string, input Inpu
 	if err := os.MkdirAll(s.StorageRoot, 0700); err != nil {
 		return fmt.Errorf("create deployment storage root: %w", err)
 	}
-	rootInfo, err := os.Lstat(s.StorageRoot)
+	storageRoot, err := filepath.Abs(s.StorageRoot)
+	if err != nil {
+		return err
+	}
+	rootInfo, err := os.Lstat(storageRoot)
 	if err != nil { return err }
 	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
 		return errors.New("deployment storage root must be a real directory, not a symlink")
 	}
-	dataRoot, err := tenant.ResolveWithinRoot(s.StorageRoot, filepath.Join("users", userID))
+	resolvedStorageRoot, err := filepath.EvalSymlinks(storageRoot)
+	if err != nil || resolvedStorageRoot != storageRoot {
+		return errors.New("deployment storage root must not contain symlink components")
+	}
+	dataRoot, err := tenant.ResolveWithinRoot(storageRoot, filepath.Join("users", userID))
 	if err != nil {
 		return fmt.Errorf("resolve tenant data root: %w", err)
 	}
