@@ -215,9 +215,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		if s.manualRun != nil {
 			s.manualRun.Stop()
 		}
-		if resolver, ok := s.persistentAuth.TenantResolver.(interface{ Close() error }); ok {
-			if err := resolver.Close(); err != nil {
-				slog.Warn("tenant database connections did not close cleanly", "err", err)
+		if s.persistentAuth != nil {
+			if resolver, ok := s.persistentAuth.TenantResolver.(interface{ Close() error }); ok {
+				if err := resolver.Close(); err != nil {
+					slog.Warn("tenant database connections did not close cleanly", "err", err)
+				}
 			}
 		}
 		if s.adminDB != nil {
