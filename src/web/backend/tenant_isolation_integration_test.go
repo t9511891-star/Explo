@@ -331,6 +331,12 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := len(s.cronJobs.Scheduler.Jobs()); got != 3 {
 		t.Fatalf("deactivating one tenant left %d scheduled jobs, want 3 for the other tenant", got)
 	}
+	if err := s.startScheduledTenantRun(first.ID, firstScheduledRun, "daily-jams", true); err == nil {
+		t.Fatal("a scheduled run started after the tenant account was deactivated")
+	}
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodPost, "/api/ui/run", "").Code; got != http.StatusUnauthorized {
+		t.Fatalf("deactivated tenant started a manual run: %d", got)
+	}
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
 		t.Fatalf("deactivated tenant retained API access: %d", got)
 	}
