@@ -25,6 +25,7 @@ import { Button, SectionLabel, Panel, LogRow } from './ui/common'
 import { PlaylistCard, TracklistDropdown } from './ui/PlaylistCard'
 import { ImportModal } from './ui/ImportModal'
 import { UpdateNotification } from './ui/UpdateNotification'
+import AdminUsers from './AdminUsers'
 import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
 
 const tabBtnCls = active =>
@@ -765,7 +766,7 @@ function LogsSection() {
 // Module-level cache so the picked cover survives component remounts.
 let _bgCoverCache = null
 
-export default function Settings({ authDisabled, onWizard, onLogout }) {
+export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) {
   const [activeTab, setActiveTab] = useState('run')
   const [bgCover, setBgCover] = useState(_bgCoverCache)
 
@@ -819,6 +820,7 @@ export default function Settings({ authDisabled, onWizard, onLogout }) {
               <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Home</button>
               <button className={tabBtnCls(activeTab === 'config')} onClick={() => setActiveTab('config')}>Settings</button>
               <button className={tabBtnCls(activeTab === 'logs')} onClick={() => setActiveTab('logs')}>Logs</button>
+              {isAdmin && <button className={tabBtnCls(activeTab === 'admin')} onClick={() => setActiveTab('admin')}>Users</button>}
             </nav>
             {authDisabled ? (
               <span
@@ -840,6 +842,7 @@ export default function Settings({ authDisabled, onWizard, onLogout }) {
           {activeTab === 'run' && <HomeSection />}
           {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
           {activeTab === 'logs' && <LogsSection />}
+          {activeTab === 'admin' && isAdmin && <AdminUsers />}
         </div>
       </div>
     </div>
