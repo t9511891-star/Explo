@@ -103,6 +103,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 			s.persistentAuth = &auth.PersistentAuth{
 				Accounts: auth.SQLAccountStore{DB: db},
 				Sessions: auth.SQLSessionRepository{DB: db},
+				LoginRateLimiter: auth.NewFixedWindowRateLimiter(5, 15*time.Minute),
 			}
 			if cfg.ProvisionerDSN != "" && cfg.TenantMasterKey != "" && cfg.StorageRoot != "" {
 				if adminDB, adminErr := control.OpenProvisioner(context.Background(), cfg.ProvisionerDSN); adminErr == nil {
