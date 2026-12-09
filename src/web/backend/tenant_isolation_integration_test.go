@@ -128,7 +128,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		}
 		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
 		token := "private-token-" + user.Username
-		env := "LISTENBRAINZ_USER_TOKEN=" + token + "\nDOWNLOAD_DIR=" + musicRoot + "\n"
+		env := "LISTENBRAINZ_USER_TOKEN=" + token + "\nDOWNLOAD_DIR=" + musicRoot + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
 		if err := os.WriteFile(envPath, []byte(env), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -137,6 +137,16 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := os.WriteFile(coverPath, []byte("private-cover-"+user.Username), 0600); err != nil {
 			t.Fatal(err)
 		}
+		if err := s.registerTenantJobsForUser(ctx, user.ID); err != nil {
+			t.Fatalf("register scheduled jobs for %s: %v", user.Username, err)
+		}
+	}
+	s.tenantRunMu.Lock()
+	firstScheduledRun := s.tenantRuns[first.ID]
+	secondScheduledRun := s.tenantRuns[second.ID]
+	s.tenantRunMu.Unlock()
+	if firstScheduledRun == nil || secondScheduledRun == nil || firstScheduledRun == secondScheduledRun {
+		t.Fatal("scheduled playlist runs were not isolated by tenant")
 	}
 
 	adminToken, adminCSRF := "admin-session-token", "admin-csrf-token"
