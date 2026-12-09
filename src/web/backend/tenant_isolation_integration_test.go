@@ -109,7 +109,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		_ = s.Shutdown(context.Background())
 	})
 
-		adminToken, adminCSRF := "admin-session-token", "admin-csrf-token"
+	adminToken, adminCSRF := "admin-session-token", "admin-csrf-token"
 	firstToken, firstCSRF := "user-a-session-token", "user-a-csrf-token"
 	secondToken, secondCSRF := "user-b-session-token", "user-b-csrf-token"
 	for _, session := range []struct{ token, csrf, userID string }{
@@ -123,7 +123,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	}
 	firstMusic := filepath.Join(musicBase, "user-1")
 
-for index, user := range []auth.ManagedAccount{first, second} {
+	for index, user := range []auth.ManagedAccount{first, second} {
 		musicRoot := filepath.Join(musicBase, fmt.Sprintf("user-%d", index+1))
 		sessionToken, sessionCSRF := firstToken, firstCSRF
 		if user.ID == second.ID {
