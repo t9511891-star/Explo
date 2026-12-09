@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,7 @@ import (
 	"explo/src/web/backend/control"
 	"explo/src/web/backend/tenant"
 
-	_ "github.com/go-sql-driver/mysql"
+	mysql "github.com/go-sql-driver/mysql"
 )
 
 func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
@@ -113,6 +114,24 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 		Host: "127.0.0.1",
 		Port: "3306",
 	}
+	parsedDSN, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminHost, adminPort, err := net.SplitHostPort(parsedDSN.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupVerifier := &MariaDBBackupVerifier{
+		ControlDB: controlDB,
+		AdminDB: adminDB,
+		Provisioner: provisioner,
+		AdminUsername: parsedDSN.User,
+		AdminPassword: parsedDSN.Passwd,
+		AdminHost: adminHost,
+		AdminPort: adminPort,
+		RetentionDays: 30,
+	}
 	for _, userID := range []string{first.ID, second.ID} {
 		if err := provisioner.ProvisionTenant(ctx, userID); err != nil {
 			t.Fatal(err)
@@ -122,6 +141,16 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 		}
 		if err := allocations.SetState(ctx, userID, "ready"); err != nil {
 			t.Fatal(err)
+		}
+		if err := backupVerifier.CreateAndVerifyInitialBackup(ctx, userID); err != nil {
+			t.Fatalf("create and restore-verify backup for %s: %v", userID, err)
+		}
+		var dataRoot string
+		if err := controlDB.QueryRowContext(ctx, "SELECT data_root FROM tenant_allocations WHERE user_id = ?", userID).Scan(&dataRoot); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(filepath.Join(dataRoot, "backups", "current.sql")); err != nil || info.Size() == 0 {
+			t.Fatalf("verified backup snapshot is missing or empty: info=%v err=%v", info, err)
 		}
 	}
 
