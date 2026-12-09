@@ -44,6 +44,13 @@ func (s *Server) registerAuthRoutes() {
 			s.mux.HandleFunc("GET /api/ui/csrf", s.persistentAuth.CSRFHandler)
 			s.mux.HandleFunc("POST /api/ui/login", s.persistentAuth.LoginHandler)
 			s.mux.HandleFunc("POST /api/ui/setup/first-admin", s.persistentAuth.FirstAdminHandler)
+			s.mux.Handle("POST /api/ui/setup/initialize", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
+				if s.setupHandler == nil {
+					http.Error(w, "database provisioning is not configured; ask the deployment administrator to configure it", http.StatusServiceUnavailable)
+					return
+				}
+				s.setupHandler.Initialize(w, r)
+			}))
 			s.mux.HandleFunc("GET /api/ui/auth/status", s.persistentAuth.StatusHandler)
 			s.mux.HandleFunc("GET /api/ui/setup-status", (auth.SQLAccountStore{DB:s.controlDB}).SetupStatusHandler)
 			return
