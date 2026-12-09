@@ -90,8 +90,11 @@ func (p *MariaDBProvisioner) VerifyTenantConnections(ctx context.Context, userID
 
 func createScopedAccount(ctx context.Context, db *sql.DB, username,password,database,privileges string)error{
 	if !safeIdentifier.MatchString(username)||!safeIdentifier.MatchString(database){return errors.New("unsafe generated database identifier")}
-	if _,err:=db.ExecContext(ctx,"CREATE USER IF NOT EXISTS '"+username+"'@'%' IDENTIFIED BY ?",password);err!=nil{
+	if _,err:=db.ExecContext(ctx,"CREATE USER IF NOT EXISTS '"+username+"'@'%'");err!=nil{
 		return fmt.Errorf("create tenant database account: %w",err)
+	}
+	if _,err:=db.ExecContext(ctx,"ALTER USER '"+username+"'@'%' IDENTIFIED BY ?",password);err!=nil{
+		return fmt.Errorf("set tenant database account password: %w",err)
 	}
 	_,err:=db.ExecContext(ctx,"GRANT "+privileges+" ON "+quoteIdentifier(database)+".* TO '"+username+"'@'%'")
 	if err!=nil{return fmt.Errorf("grant tenant database privileges: %w",err)}
