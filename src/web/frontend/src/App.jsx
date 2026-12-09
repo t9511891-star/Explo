@@ -30,7 +30,17 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
       <div className="relative z-10 w-full px-6 sm:px-0 sm:ml-[8%] sm:max-w-[460px]">
         <div className="text-[11px] tracking-[3px] uppercase text-muted mb-8 font-semibold">explo · server setup</div>
         <h1 className="text-[32px] sm:text-[40px] font-bold leading-tight text-white mb-2">Set up your server<span className="text-accent">.</span></h1>
-        <p className="text-muted text-[14px] mb-7">Choose the music library directory for this administrator account. It must be inside a music root allowed by the server administrator.</p>
+        <p className="text-muted text-[14px] mb-4">Choose the music library directory for this administrator account. It must be inside a music root allowed by the server administrator.</p>
+        <div className="rounded-lg border border-ui-border bg-surface/70 p-4 mb-6">
+          <div className="text-[12px] font-semibold text-white mb-2">Explo will prepare this account automatically</div>
+          <ul className="text-[12px] text-muted space-y-1.5 list-disc pl-4">
+            <li>Private configuration, cache, artwork and log folders</li>
+            <li>Private temporary and quarantine folders</li>
+            <li>A separate MariaDB database and restricted credentials</li>
+            <li>An initial database backup, including a restore verification</li>
+          </ul>
+          <p className="text-[11px] text-muted mt-3">Your existing music files are left where they are. Explo does not move or rewrite them during setup.</p>
+        </div>
         <form onSubmit={submit} className="flex flex-col gap-3">
           <label className="text-[13px] text-muted" htmlFor="music-root">Music library directory</label>
           <input id="music-root" className="w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[15px] outline-none focus:border-accent" value={musicRoot} onChange={e => setMusicRoot(e.target.value)} placeholder="/music/library" required />
