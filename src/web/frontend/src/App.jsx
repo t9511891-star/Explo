@@ -67,7 +67,7 @@ function MusicRootSetup({ onComplete, onLogout }) {
       .then(data => {
         const allowed = data.allowed_roots || []
         setRoots(allowed)
-        if (allowed.length) setMusicRoot(allowed[0])
+        if (allowed.length) setMusicRoot(allowed[0].replace(/\/$/, '') + '/your-library')
       })
       .catch(err => setError(err.message || 'Could not load approved music locations.'))
       .finally(() => setLoadingRoots(false))
@@ -100,7 +100,7 @@ function MusicRootSetup({ onComplete, onLogout }) {
           ) : roots.length ? (
             <div className="flex flex-col gap-2">
               {roots.map(root => (
-                <button key={root} type="button" onClick={() => setMusicRoot(root)}
+                <button key={root} type="button" onClick={() => setMusicRoot(root.replace(/\/$/, '') + '/your-library')}
                   className="text-left text-[12px] text-muted hover:text-white break-all">
                   {root}
                 </button>
@@ -128,7 +128,7 @@ function MusicRootSetup({ onComplete, onLogout }) {
   )
 }
 
-function PendingSetup() {
+function PendingSetup({ onLogout }) {
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center px-6">
       <div className="w-full max-w-[440px] rounded-xl border border-ui-border bg-surface p-6">
@@ -136,6 +136,7 @@ function PendingSetup() {
         <h1 className="text-[28px] font-bold text-white mt-3">Your workspace is being prepared<span className="text-accent">.</span></h1>
         <p className="text-[13px] text-muted mt-3">Your administrator still needs to provision your private database and data folders. Once that is complete, you will choose your own music folder and configure your personal integrations.</p>
         <p className="text-[12px] text-muted mt-5">Please contact your Explo administrator. You can sign out and return later.</p>
+        <button type="button" onClick={onLogout} className="mt-4 text-[12px] text-muted hover:text-white">Sign out</button>
       </div>
     </div>
   )
@@ -282,7 +283,7 @@ export default function App() {
   }
 
   if (view === 'pendingSetup') {
-    return <PendingSetup />
+    return <PendingSetup onLogout={handleLogout} />
   }
 
   if (view === 'musicRootSetup') {

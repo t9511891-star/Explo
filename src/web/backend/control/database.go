@@ -53,6 +53,9 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 	if err := applyMigration(ctx, db, 2, "migrations/000002_temporary_passwords.sql", true); err != nil {
 		return err
 	}
+	if err := applyMigration(ctx, db, 3, "migrations/000003_nullable_music_root.sql", true); err != nil {
+		return err
+	}
 	return nil
 }
 
