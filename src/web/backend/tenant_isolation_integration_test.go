@@ -117,6 +117,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := s.setupHandler.Service.InitializeTenantForUser(ctx, user.ID); err != nil {
 			t.Fatalf("provision private environment for %s: %v", user.Username, err)
 		}
+		if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username); err != nil || state != "awaiting_music_root" {
+			t.Fatalf("tenant should wait for its own folder selection: state=%q err=%v", state, err)
+		}
 		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err != nil {
 			t.Fatalf("assign personal music root for %s: %v", user.Username, err)
 		}
