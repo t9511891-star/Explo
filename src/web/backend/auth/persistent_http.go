@@ -162,6 +162,10 @@ func (a *PersistentAuth) RequireReadyTenant(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if identity.MustChangePassword {
+			http.Error(w, "password change required", http.StatusForbidden)
+			return
+		}
 		if identity.ProvisioningState != "ready" {
 			http.Error(w, "tenant setup is not complete", http.StatusForbidden)
 			return
