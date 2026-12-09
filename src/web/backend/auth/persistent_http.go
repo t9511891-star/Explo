@@ -80,7 +80,7 @@ func (a *PersistentAuth) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name:a.cookieName(), Value:token, Path:"/", HttpOnly:true, Secure:secure, SameSite:http.SameSiteLaxMode, Expires:expires, MaxAge:int(a.ttl().Seconds())})
 	http.SetCookie(w, &http.Cookie{Name:"explo_csrf", Value:csrf, Path:"/", HttpOnly:false, Secure:secure, SameSite:http.SameSiteLaxMode, Expires:expires, MaxAge:int(a.ttl().Seconds())})
 	w.Header().Set("Content-Type","application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"csrf_token":csrf,"username":identity.Username,"role":identity.Role,"provisioning_state":identity.ProvisioningState})
+	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"csrf_token":csrf,"username":identity.Username,"role":identity.Role,"provisioning_state":identity.ProvisioningState,"must_change_password":identity.MustChangePassword})
 }
 
 func (a *PersistentAuth) LogoutHandler(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +101,7 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 		}
 		session, err := a.Sessions.Load(r.Context(),cookie.Value)
 		if err != nil { next.ServeHTTP(w,r); return }
-		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role, ProvisioningState:session.ProvisioningState}
+		identity := Identity{UserID:session.UserID, Username:session.Username, Role:session.Role, ProvisioningState:session.ProvisioningState, MustChangePassword:session.MustChangePassword}
 		ctx := tenant.WithRequestScope(WithIdentity(r.Context(),identity))
 		if a.TenantResolver != nil {
 			env, state, resolveErr := a.TenantResolver.Resolve(ctx, session.UserID, session.Username)
@@ -144,7 +144,7 @@ func (a *PersistentAuth) StatusHandler(w http.ResponseWriter,r *http.Request) {
 	identity,ok:=IdentityFromContext(r.Context())
 	w.Header().Set("Content-Type","application/json")
 	if !ok { w.WriteHeader(http.StatusUnauthorized); _=json.NewEncoder(w).Encode(map[string]bool{"authenticated":false,"auth_disabled":false}); return }
-	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"auth_disabled":false,"username":identity.Username,"role":identity.Role,"provisioning_state":identity.ProvisioningState})
+	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"auth_disabled":false,"username":identity.Username,"role":identity.Role,"provisioning_state":identity.ProvisioningState,"must_change_password":identity.MustChangePassword})
 }
 
  
