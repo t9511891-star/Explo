@@ -55,6 +55,17 @@ func newManualRunState() manualRunState {
 	return manualRunState{subscribers: make(map[chan runEvent]struct{})}
 }
 
+// Stop cancels the active run for this controller without affecting any
+// other tenant's process or event stream.
+func (mr *ManualRun) Stop() {
+	mr.state.mu.Lock()
+	cancel := mr.state.cancel
+	mr.state.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 func (mr *ManualRun) startRun(args []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, mr.cfg.ExploPath, args...)
