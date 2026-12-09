@@ -3,6 +3,10 @@ package settings
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"net/http"
+
+	"explo/src/web/backend/tenant"
 	"strings"
 
 	"explo/src/web/backend/app"
@@ -139,3 +143,18 @@ func formatEnvValue(v string) string {
 
 	return v
 }
+
+ 
+// EnvPath resolves the current request's configuration file. Multi-user
+// requests must never fall back to the process-wide .env file.
+func (s *Settings) EnvPath(r *http.Request) (string, error) {
+	if env, err := tenant.FromContext(r.Context()); err == nil {
+		return filepath.Join(env.DataRoot, "config", ".env"), nil
+	}
+	if r.Context().Value(tenantContextMarker{}) != nil {
+		return "", tenant.ErrMissingContext
+	}
+	return s.cfg.WebEnvPath, nil
+}
+
+type tenantContextMarker struct{}
