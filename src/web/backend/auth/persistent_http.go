@@ -135,7 +135,12 @@ func (a *PersistentAuth) Middleware(next http.Handler) http.Handler {
 
 func (a *PersistentAuth) RequireIdentity(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
-		if _,ok:=IdentityFromContext(r.Context()); !ok { http.Error(w,"unauthorized",http.StatusUnauthorized); return }
+		identity, ok := IdentityFromContext(r.Context())
+		if !ok { http.Error(w,"unauthorized",http.StatusUnauthorized); return }
+		if identity.MustChangePassword && r.URL.Path != "/api/ui/account/password" {
+			http.Error(w, "password change required", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w,r)
 	})
 }
@@ -177,4 +182,40 @@ func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil { return host }
 	return r.RemoteAddr
+}
+
+
+// ChangePasswordHandler is the only authenticated endpoint available to an
+// account that must rotate its temporary password. The update invalidates all
+// sessions, so the user must sign in again with the new password.
+func (a *PersistentAuth) ChangePasswordHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	identity, ok := IdentityFromContext(r.Context())
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	store, ok := a.Accounts.(SQLAccountStore)
+	if !ok {
+		http.Error(w, "password changes are unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var input struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024)).Decode(&input); err != nil {
+		http.Error(w, "invalid password request", http.StatusBadRequest)
+		return
+	}
+	if err := store.ChangePassword(r.Context(), identity.UserID, input.Password); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	secure := a.SecureCookie || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{Name: a.cookieName(), Value: "", Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: -1, Expires: time.Unix(1, 0)})
+	http.SetCookie(w, &http.Cookie{Name: "explo_csrf", Value: "", Path: "/", Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: -1, Expires: time.Unix(1, 0)})
+	w.WriteHeader(http.StatusNoContent)
 }
