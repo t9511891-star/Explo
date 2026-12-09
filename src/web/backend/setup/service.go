@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"explo/src/web/backend/tenant"
 )
@@ -56,6 +57,8 @@ type BackupVerifier interface {
 // Each operation must be idempotent. The caller must pass a user ID obtained
 // from the authenticated server-side identity, never from request JSON.
 type Service struct {
+	mu          sync.Mutex
+	inProgress  map[string]struct{}
 	Allocations AllocationStore
 	Directories DirectoryManager
 	Provisioner Provisioner
@@ -63,7 +66,25 @@ type Service struct {
 	StorageRoot string
 }
 
-func (s Service) InitializeTenant(ctx context.Context, userID string, input Input) error {
+func (s *Service) InitializeTenant(ctx context.Context, userID string, input Input) error {
+	if s == nil {
+		return ErrProvisioningUnavailable
+	}
+	s.mu.Lock()
+	if s.inProgress == nil {
+		s.inProgress = make(map[string]struct{})
+	}
+	if _, exists := s.inProgress[userID]; exists {
+		s.mu.Unlock()
+		return errors.New("tenant provisioning is already in progress")
+	}
+	s.inProgress[userID] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.inProgress, userID)
+		s.mu.Unlock()
+	}()
 	if userID == "" || s.Allocations == nil || s.Directories == nil || s.Provisioner == nil || s.Backups == nil {
 		return ErrProvisioningUnavailable
 	}
