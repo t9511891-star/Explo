@@ -144,6 +144,14 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if rootsResponse.Code != http.StatusOK || !strings.Contains(rootsResponse.Body.String(), musicBase) {
 			t.Fatalf("user could not retrieve approved music roots: %d %s", rootsResponse.Code, rootsResponse.Body.String())
 		}
+		if user.ID == first.ID {
+			outsideRoot := t.TempDir()
+			outsideBody := fmt.Sprintf("{\"music_root\":%q}", outsideRoot)
+			outsideResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", outsideBody)
+			if outsideResponse.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("user selected a music folder outside the approved roots: %d %s", outsideResponse.Code, outsideResponse.Body.String())
+			}
+		}
 		if user.ID == second.ID {
 			overlapBody := fmt.Sprintf("{\"music_root\":%q}", firstMusic)
 			overlapResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", overlapBody)
