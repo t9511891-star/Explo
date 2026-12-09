@@ -122,6 +122,9 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 
 // rewriteDumpDatabase changes only a standalone USE statement in a single-database
 // dump. It refuses to proceed if the expected source selection is absent.
+// rewriteDumpDatabase ensures the dump is restored only into the supplied
+// temporary database. It rewrites source USE statements and prepends an
+// explicit target selection for empty dumps that contain no USE statement.
 func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
 	input, err := os.Open(path)
 	if err != nil {
@@ -141,18 +144,27 @@ func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
 		"USE " + sourceDatabase + ";",
 	}
 	targetStatement := "USE " + quoteIdentifier(targetDatabase) + ";"
-	reader := bufio.NewReader(input)
 	writer := bufio.NewWriter(output)
-	found := false
+	if _, err := writer.WriteString(targetStatement + "\n"); err != nil {
+		_ = output.Close()
+		return err
+	}
+
+	reader := bufio.NewReader(input)
 	for {
 		line, readErr := reader.ReadString('\n')
 		trimmed := strings.TrimSpace(line)
+		replaced := false
 		for _, statement := range sourceStatements {
 			if trimmed == statement {
 				line = strings.Replace(line, statement, targetStatement, 1)
-				found = true
+				replaced = true
 				break
 			}
+		}
+		if strings.HasPrefix(strings.ToUpper(trimmed), "USE ") && !replaced && trimmed != targetStatement {
+			_ = output.Close()
+			return errors.New("dump contains an unexpected database selection")
 		}
 		if _, err := writer.WriteString(line); err != nil {
 			_ = output.Close()
@@ -165,10 +177,6 @@ func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
 			_ = output.Close()
 			return readErr
 		}
-	}
-	if !found {
-		_ = output.Close()
-		return errors.New("dump does not contain the expected source database USE statement")
 	}
 	if err := writer.Flush(); err != nil {
 		_ = output.Close()
