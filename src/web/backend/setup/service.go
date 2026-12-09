@@ -164,6 +164,16 @@ func (s *Service) initializeTenant(ctx context.Context, userID string, input Inp
 	return nil
 }
 
+func (s *Service) AllowedMusicRoots() []string {
+	if s == nil || s.Directories == nil {
+		return nil
+	}
+	if provider, ok := s.Directories.(interface{ ListAllowedMusicRoots() []string }); ok {
+		return provider.ListAllowedMusicRoots()
+	}
+	return nil
+}
+
 func (s *Service) SetMusicRoot(ctx context.Context, userID, musicRoot string) error {
 	if s == nil || userID == "" || s.Allocations == nil || s.Directories == nil || !filepath.IsAbs(musicRoot) {
 		return ErrInvalidSetupInput
