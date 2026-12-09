@@ -14,10 +14,10 @@ CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_D
 ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
 
 -- The provisioner can create/drop tenant databases and create tenant accounts.
-GRANT CREATE, DROP, CREATE USER ON *.* TO 'explo_provisioner'@'%';
+GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
 
--- It can grant tenant-scoped rights and restore-verify temporary Explo backups,
--- but receives no grants on the control database or unrelated schemas.
+-- DROP and tenant-scoped grants are limited to Explo tenant and restore-verification
+-- schemas. The provisioner cannot drop the control database or unrelated schemas.
 GRANT ALL PRIVILEGES ON `explo_t_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
 GRANT ALL PRIVILEGES ON `explo_verify_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
 
