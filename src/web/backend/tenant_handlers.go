@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"explo/src/web/backend/app"
 	"explo/src/web/backend/playlist"
@@ -160,6 +161,15 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 		slog.Warn("tenant cover cleanup job was not registered", "user_id", userID, "err", err)
 	}
 	service := playlist.NewPlaylist(cfg, settings.NewSettings(cfg))
+	service.IsActive = func() bool {
+		checkCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		var enabled bool
+		if err := s.controlDB.QueryRowContext(checkCtx, "SELECT enabled FROM users WHERE id = ?", userID).Scan(&enabled); err != nil {
+			return false
+		}
+		return enabled
+	}
 	if err := service.RegisterCustomPlaylistRefresh(s.cronJobs); err != nil {
 		slog.Warn("tenant custom playlist refresh jobs were not fully registered", "user_id", userID, "err", err)
 	}
@@ -203,4 +213,16 @@ func (s *Server) registerReadyTenantJobs(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+
+// stopTenant stops any active manual run when an administrator deactivates
+// the account. Tenant files and databases are deliberately retained.
+func (s *Server) stopTenant(userID string) {
+	s.tenantRunMu.Lock()
+	controller := s.tenantRuns[userID]
+	s.tenantRunMu.Unlock()
+	if controller != nil {
+		controller.Stop()
+	}
 }
