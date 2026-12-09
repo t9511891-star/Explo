@@ -18,7 +18,7 @@ export default function Login({ isFirstTime, firstAdminRequired, bgUrl, bgLoaded
     try {
       if (firstAdminRequired) {
         if (password !== confirmPassword) throw new Error('Passwords do not match')
-        if (password.length < 12) throw new Error('Use a password with at least 12 characters')
+        if (password.length < 6) throw new Error('Use a password with at least 6 characters')
         await createFirstAdmin(username, password)
       } else {
         await login(username, password)
@@ -55,10 +55,10 @@ export default function Login({ isFirstTime, firstAdminRequired, bgUrl, bgLoaded
             onChange={(e) => setUsername(e.target.value)} autoComplete="username" required minLength={3} maxLength={64} />
           <input className={inputCls} type="password" placeholder="Password" value={password}
             onChange={(e) => setPassword(e.target.value)} autoComplete={creatingAdmin ? 'new-password' : 'current-password'}
-            required minLength={creatingAdmin ? 12 : undefined} />
+            required minLength={creatingAdmin ? 6 : undefined} />
           {creatingAdmin && (
             <input className={inputCls} type="password" placeholder="Confirm password" value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required minLength={12} />
+              onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" required minLength={6} />
           )}
           {error && <div className="text-danger text-[13px]">{error}</div>}
           <div className="pt-2">

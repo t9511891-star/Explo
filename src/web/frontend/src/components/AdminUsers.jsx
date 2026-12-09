@@ -93,10 +93,10 @@ export default function AdminUsers() {
             <input className={inputClass} value={username} onChange={e => setUsername(e.target.value)} minLength={3} maxLength={64} autoComplete="off" required />
           </label>
           <label className="text-[12px] text-muted flex flex-col gap-1.5">
-            Temporary password (12+ characters)
-            <input className={inputClass} type="password" value={temporaryPassword} onChange={e => setTemporaryPassword(e.target.value)} minLength={12} autoComplete="new-password" required />
+            Temporary password (6+ characters)
+            <input className={inputClass} type="password" value={temporaryPassword} onChange={e => setTemporaryPassword(e.target.value)} minLength={6} autoComplete="new-password" required />
           </label>
-          <button type="submit" disabled={busy !== '' || !username.trim() || temporaryPassword.length < 12} className="rounded-full bg-accent text-black px-5 py-2.5 text-[12px] font-bold uppercase tracking-wider disabled:opacity-40">
+          <button type="submit" disabled={busy !== '' || !username.trim() || temporaryPassword.length < 6} className="rounded-full bg-accent text-black px-5 py-2.5 text-[12px] font-bold uppercase tracking-wider disabled:opacity-40">
             {busy === 'create' ? 'Creating…' : 'Create account'}
           </button>
         </form>
