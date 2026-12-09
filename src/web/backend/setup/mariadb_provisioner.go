@@ -93,7 +93,11 @@ func createScopedAccount(ctx context.Context, db *sql.DB, username,password,data
 	if _,err:=db.ExecContext(ctx,"CREATE USER IF NOT EXISTS '"+username+"'@'%'");err!=nil{
 		return fmt.Errorf("create tenant database account: %w",err)
 	}
-	if _,err:=db.ExecContext(ctx,"ALTER USER '"+username+"'@'%' IDENTIFIED BY ?",password);err!=nil{
+	// Passwords are generated server-side from URL-safe base64, but still
+	// escape SQL string delimiters explicitly because MariaDB does not accept
+	// parameter markers in ALTER USER statements.
+	escapedPassword := strings.ReplaceAll(password, "'", "''")
+	if _,err:=db.ExecContext(ctx,"ALTER USER '"+username+"'@'%' IDENTIFIED BY '"+escapedPassword+"'");err!=nil{
 		return fmt.Errorf("set tenant database account password: %w",err)
 	}
 	_,err:=db.ExecContext(ctx,"GRANT "+privileges+" ON "+quoteIdentifier(database)+".* TO '"+username+"'@'%'")
