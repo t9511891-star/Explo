@@ -20,7 +20,7 @@ var (
 // storage base. Database names, account names and credentials are generated
 // server-side and are never accepted from the browser.
 type Input struct {
-	MusicRoot string
+	MusicRoot string `json:"music_root"`
 }
 
 // Allocation is created by the control plane after the first administrator
