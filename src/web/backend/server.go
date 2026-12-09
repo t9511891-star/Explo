@@ -140,12 +140,15 @@ func NewServer(cfg config.ServerConfig) *Server {
 
 func (s *Server) Start() error {
 	if s.startupErr != nil { return s.startupErr }
-	if s.persistentAuth != nil { return fmt.Errorf("multi-user mode is not ready: existing application services still use shared configuration and storage") }
-	s.manualRun.InitServerLog()
+	if s.persistentAuth == nil {
+		s.manualRun.InitServerLog()
+	}
 	s.startJobs()
-	coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
-	if _, err := os.Stat(coversDir); os.IsNotExist(err) {
-		s.customPlaylist.PrefetchCovers()
+	if s.persistentAuth == nil {
+		coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
+		if _, err := os.Stat(coversDir); os.IsNotExist(err) {
+			s.customPlaylist.PrefetchCovers()
+		}
 	}
 	if s.persistentAuth == nil && s.authStore.Disabled {
 		slog.Warn("web UI authentication is DISABLED - UI_USERNAME and UI_PASSWORD are not set; anyone who can reach this address has full control over Explo")
@@ -203,6 +206,13 @@ func parseVer(v string) [3]int {
 
 // Jobs to register on startup
 func (s *Server) startJobs() {
+	if s.persistentAuth != nil {
+		if err := s.registerReadyTenantJobs(context.Background()); err != nil {
+			slog.Warn("failed to restore tenant scheduled jobs", "err", err)
+		}
+		s.cronJobs.Start()
+		return
+	}
 
 	coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
 	if err := s.cronJobs.RegisterCoverCleanup(
