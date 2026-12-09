@@ -39,17 +39,21 @@ func (j *Jobs) Start() {
 	}
 }
 
-func (j *Jobs) RegisterCoverCleanup(schedule, coversDir string, maxBytes int64) error {
+func (j *Jobs) RegisterCoverCleanup(schedule, coversDir string, maxBytes int64, tags ...string) error {
 	if j == nil || j.Scheduler == nil {
 		return errors.New("scheduler is unavailable")
+	}
+	options := []gocron.JobOption{}
+	if len(tags) > 0 {
+		options = append(options, gocron.WithTags(tags...))
 	}
 	_, err := j.Scheduler.NewJob(
 		gocron.CronJob(schedule, false),
 		gocron.NewTask(func() {
 			slog.Info("running cache cleanup")
-
 			trimCacheDir(coversDir, maxBytes)
 		}),
+		options...,
 	)
 
 	return err
