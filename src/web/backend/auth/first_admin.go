@@ -60,7 +60,7 @@ func (a *PersistentAuth) FirstAdminHandler(w http.ResponseWriter, r *http.Reques
 	http.SetCookie(w, &http.Cookie{Name: a.cookieName(), Value: token, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(a.ttl().Seconds())})
 	http.SetCookie(w, &http.Cookie{Name: "explo_csrf", Value: csrf, Path: "/", Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: int(a.ttl().Seconds())})
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated": true, "csrf_token": csrf, "username": identity.Username, "role": identity.Role})
+	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated": true, "csrf_token": csrf, "username": identity.Username, "role": identity.Role, "must_change_password": false})
 }
 
 // CSRFHandler exposes only the per-session CSRF token stored in its
