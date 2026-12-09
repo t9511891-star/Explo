@@ -95,14 +95,6 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 
 	createdUsers := []string{admin.UserID, first.ID, second.ID}
 	t.Cleanup(func() {
-		s.tenantRunMu.Lock()
-		for _, controller := range s.tenantRuns {
-			controller.Stop()
-		}
-		s.tenantRunMu.Unlock()
-		if resolver, ok := s.persistentAuth.TenantResolver.(interface{ Close() error }); ok {
-			_ = resolver.Close()
-		}
 		for _, userID := range createdUsers {
 			database, writeUser, readUser, idErr := setupTenantIdentifiers(userID)
 			if idErr != nil {
@@ -114,8 +106,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 			_, _ = s.controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID)
 			_, _ = s.controlDB.Exec("DELETE FROM users WHERE id = ?", userID)
 		}
-		_ = s.adminDB.Close()
-		_ = s.controlDB.Close()
+		_ = s.Shutdown(context.Background())
 	})
 
 	for index, user := range []auth.ManagedAccount{first, second} {
