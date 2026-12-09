@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"explo/src/web/backend/tenant"
 )
 
 type MariaDBBackupVerifier struct {
@@ -41,8 +43,28 @@ func (b *MariaDBBackupVerifier) CreateAndVerifyInitialBackup(ctx context.Context
 }
 
 func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,restoreBin,dbName,dataRoot string,read tenantDBCredentials)error{
-	backupDir:=filepath.Join(dataRoot,"backups")
-	if err:=os.MkdirAll(backupDir,0700);err!=nil{return fmt.Errorf("create backup directory: %w",err)}
+	absoluteRoot, err := filepath.Abs(dataRoot)
+	if err != nil {
+		return fmt.Errorf("resolve tenant backup root: %w", err)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(absoluteRoot)
+	if err != nil || resolvedRoot != absoluteRoot {
+		return errors.New("tenant backup root must not contain symlink components")
+	}
+	backupDir, err := tenant.ResolveWithinRoot(absoluteRoot, "backups")
+	if err != nil {
+		return fmt.Errorf("resolve tenant backup directory: %w", err)
+	}
+	if err := os.MkdirAll(backupDir, 0700); err != nil {
+		return fmt.Errorf("create backup directory: %w", err)
+	}
+	backupInfo, err := os.Lstat(backupDir)
+	if err != nil || !backupInfo.IsDir() || backupInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("tenant backup directory is not a real directory")
+	}
+	if err := os.Chmod(backupDir, 0700); err != nil {
+		return fmt.Errorf("secure tenant backup directory: %w", err)
+	}
 	readDefaults,err:=writeClientDefaults(read.Username,read.Password,read.Host,read.Port);if err!=nil{return err};defer os.Remove(readDefaults)
 	tmp,err:=os.CreateTemp(backupDir,"initial-*.sql.tmp");if err!=nil{return err}
 	tmpPath:=tmp.Name();defer os.Remove(tmpPath)
