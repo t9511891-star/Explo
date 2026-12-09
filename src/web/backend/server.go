@@ -56,6 +56,7 @@ type Server struct {
 	tenantJobsMu sync.Mutex
 	tenantJobs map[string]bool
 	stopJobsOnce sync.Once
+	stopRunsOnce sync.Once
 	cleanupOnce sync.Once
 }
 
@@ -183,6 +184,27 @@ func (s *Server) Start() error {
 	return err
 }
 
+func (s *Server) stopTenantRuns() {
+	if s == nil {
+		return
+	}
+	s.stopRunsOnce.Do(func() {
+		s.tenantRunMu.Lock()
+		controllers := make([]*run.ManualRun, 0, len(s.tenantRuns))
+		for _, controller := range s.tenantRuns {
+			controllers = append(controllers, controller)
+		}
+		s.tenantRuns = nil
+		s.tenantRunMu.Unlock()
+		for _, controller := range controllers {
+			controller.Stop()
+		}
+		if s.manualRun != nil {
+			s.manualRun.Stop()
+		}
+	})
+}
+
 // Shutdown stops tenant schedulers and child processes, gracefully drains HTTP
 // requests, then releases the control-plane and tenant database connections.
 func (s *Server) Shutdown(ctx context.Context) error {
@@ -197,24 +219,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}
 	})
 	if s.server != nil {
+		// Stop active child processes as soon as the HTTP server begins
+		// shutting down so their SSE streams can close instead of delaying
+		// graceful shutdown until the deadline.
+		s.server.RegisterOnShutdown(s.stopTenantRuns)
 		if err := s.server.Shutdown(ctx); err != nil {
 			return err
 		}
 	}
+	s.stopTenantRuns()
 	s.cleanupOnce.Do(func() {
-		s.tenantRunMu.Lock()
-		controllers := make([]*run.ManualRun, 0, len(s.tenantRuns))
-		for _, controller := range s.tenantRuns {
-			controllers = append(controllers, controller)
-		}
-		s.tenantRuns = nil
-		s.tenantRunMu.Unlock()
-		for _, controller := range controllers {
-			controller.Stop()
-		}
-		if s.manualRun != nil {
-			s.manualRun.Stop()
-		}
 		if s.persistentAuth != nil {
 			if resolver, ok := s.persistentAuth.TenantResolver.(interface{ Close() error }); ok {
 				if err := resolver.Close(); err != nil {
