@@ -18,13 +18,6 @@ var (
 	ErrInvalidSetupInput       = errors.New("invalid initial setup input")
 )
 
-// Input contains only user-selected library location and a server-approved
-// storage base. Database names, account names and credentials are generated
-// server-side and are never accepted from the browser.
-type Input struct {
-	MusicRoot string `json:"music_root"`
-}
-
 // Allocation is created by the control plane after the first administrator
 // identity has been authenticated.
 type Allocation struct {
@@ -67,17 +60,13 @@ type Service struct {
 	StorageRoot string
 }
 
-func (s *Service) InitializeTenant(ctx context.Context, userID string, input Input) error {
-	return s.initializeTenant(ctx, userID, input, true)
-}
-
-// InitializeTenantForUser provisions a managed user's private data and
-// database first. The user selects their own approved music directory later.
+// InitializeTenantForUser provisions an ordinary user's private data and
+// database. The user selects their own approved music directory after login.
 func (s *Service) InitializeTenantForUser(ctx context.Context, userID string) error {
-	return s.initializeTenant(ctx, userID, Input{}, false)
+	return s.initializeTenant(ctx, userID)
 }
 
-func (s *Service) initializeTenant(ctx context.Context, userID string, input Input, requireMusicRoot bool) error {
+func (s *Service) initializeTenant(ctx context.Context, userID string) error {
 	if s == nil {
 		return ErrProvisioningUnavailable
 	}
@@ -92,13 +81,6 @@ func (s *Service) initializeTenant(ctx context.Context, userID string, input Inp
 	if !filepath.IsAbs(s.StorageRoot) {
 		return ErrInvalidSetupInput
 	}
-	if requireMusicRoot && (strings.TrimSpace(input.MusicRoot) == "" || !filepath.IsAbs(input.MusicRoot)) {
-		return ErrInvalidSetupInput
-	}
-	if !requireMusicRoot && strings.TrimSpace(input.MusicRoot) != "" {
-		return ErrInvalidSetupInput
-	}
-
 	if err := os.MkdirAll(s.StorageRoot, 0700); err != nil {
 		return fmt.Errorf("create deployment storage root: %w", err)
 	}
@@ -119,17 +101,9 @@ func (s *Service) initializeTenant(ctx context.Context, userID string, input Inp
 	if err != nil {
 		return fmt.Errorf("resolve tenant data root: %w", err)
 	}
-	if requireMusicRoot {
-		resolvedMusicRoot, err := s.validateAndProbeMusicRoot(ctx, storageRoot, input.MusicRoot)
-		if err != nil {
-			return err
-		}
-		input.MusicRoot = resolvedMusicRoot
-	}
-
 	databaseName, _, _, err := tenantIdentifiers(userID)
 	if err != nil { return err }
-	allocation := Allocation{UserID: userID, DatabaseName: databaseName, MusicRoot: input.MusicRoot, DataRoot: dataRoot}
+	allocation := Allocation{UserID: userID, DatabaseName: databaseName, DataRoot: dataRoot}
 	if err := s.Allocations.CreatePending(ctx, allocation); err != nil {
 		return fmt.Errorf("save pending tenant allocation: %w", err)
 	}

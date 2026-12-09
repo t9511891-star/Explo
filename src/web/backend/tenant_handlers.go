@@ -199,7 +199,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 	}
 
 	var username string
-	if err := s.controlDB.QueryRowContext(ctx, "SELECT username FROM users WHERE id = ? AND enabled = 1", userID).Scan(&username); err != nil {
+	if err := s.controlDB.QueryRowContext(ctx, "SELECT username FROM users WHERE id = ? AND enabled = 1 AND role = 'user'", userID).Scan(&username); err != nil {
 		return err
 	}
 	env, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, userID, username)
@@ -330,7 +330,7 @@ func (s *Server) registerReadyTenantJobs(ctx context.Context) error {
 		SELECT t.user_id
 		FROM tenant_allocations t
 		INNER JOIN users u ON u.id = t.user_id
-		WHERE t.provisioning_state = 'ready' AND u.enabled = 1
+		WHERE t.provisioning_state = 'ready' AND u.enabled = 1 AND u.role = 'user'
 		ORDER BY t.user_id
 	`)
 	if err != nil {
