@@ -14,11 +14,14 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	if s.DB == nil {
 		return errors.New("control-plane database is not configured")
 	}
-	if a.UserID == "" || a.DatabaseName == "" || a.MusicRoot == "" || a.DataRoot == "" {
+	if a.UserID == "" || a.DatabaseName == "" || a.DataRoot == "" {
 		return errors.New("tenant allocation is incomplete")
 	}
-	if !filepath.IsAbs(a.MusicRoot) {
+	if a.MusicRoot != "" && !filepath.IsAbs(a.MusicRoot) {
 		return errors.New("tenant music root must be absolute")
+	}
+	if !filepath.IsAbs(a.DataRoot) {
+		return errors.New("tenant data root must be absolute")
 	}
 
 	// Serialize allocation checks so two concurrent setup requests cannot
@@ -37,7 +40,7 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 		return errors.New("cannot provision a disabled account")
 	}
 
-	rows, err := tx.QueryContext(ctx, "SELECT user_id, music_root, data_root, database_name, provisioning_state FROM tenant_allocations FOR UPDATE")
+	rows, err := tx.QueryContext(ctx, "SELECT user_id, COALESCE(music_root, ''), data_root, database_name, provisioning_state FROM tenant_allocations FOR UPDATE")
 	if err != nil {
 		return fmt.Errorf("check existing music allocations: %w", err)
 	}
@@ -48,10 +51,12 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 			_ = rows.Close()
 			return err
 		}
-		existingRoot, err = canonicalOrAbsolute(existingRoot)
-		if err != nil {
-			_ = rows.Close()
-			return err
+		if existingRoot != "" {
+			existingRoot, err = canonicalOrAbsolute(existingRoot)
+			if err != nil {
+				_ = rows.Close()
+				return err
+			}
 		}
 		if existingUser == a.UserID {
 			if existingState == "ready" {
@@ -79,7 +84,7 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 			existingForUser = true
 			continue
 		}
-		if isWithin(existingRoot, a.MusicRoot) || isWithin(a.MusicRoot, existingRoot) {
+		if existingRoot != "" && a.MusicRoot != "" && (isWithin(existingRoot, a.MusicRoot) || isWithin(a.MusicRoot, existingRoot)) {
 			_ = rows.Close()
 			return errors.New("music directory overlaps another tenant's allocated storage")
 		}
@@ -93,11 +98,15 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	if existingForUser {
 		return tx.Commit()
 	}
+	var musicRootValue any
+	if a.MusicRoot != "" {
+		musicRootValue = a.MusicRoot
+	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO tenant_allocations
 			(user_id, database_name, music_root, data_root, provisioning_state)
 		VALUES (?, ?, ?, ?, 'admin_created')
-	`, a.UserID, a.DatabaseName, a.MusicRoot, a.DataRoot)
+	`, a.UserID, a.DatabaseName, musicRootValue, a.DataRoot)
 	if err != nil {
 		return fmt.Errorf("save tenant allocation: %w", err)
 	}
@@ -113,6 +122,75 @@ func canonicalOrAbsolute(path string) (string, error) {
 		return resolved, nil
 	}
 	return absolute, nil
+}
+
+func (s SQLAllocationStore) SetMusicRoot(ctx context.Context, userID, musicRoot string) error {
+	if s.DB == nil || userID == "" || !filepath.IsAbs(musicRoot) {
+		return errors.New("invalid tenant music root allocation")
+	}
+	canonicalRoot, err := canonicalOrAbsolute(musicRoot)
+	if err != nil {
+		return err
+	}
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM users WHERE id = ? FOR UPDATE", userID).Scan(&enabled); err != nil {
+		return err
+	}
+	if !enabled {
+		return errors.New("disabled users cannot assign a music root")
+	}
+	var state, existingRoot string
+	if err := tx.QueryRowContext(ctx, "SELECT provisioning_state, COALESCE(music_root, '') FROM tenant_allocations WHERE user_id = ? FOR UPDATE", userID).Scan(&state, &existingRoot); err != nil {
+		return err
+	}
+	if state != "awaiting_music_root" || existingRoot != "" {
+		return errors.New("music root can only be selected once during personal setup")
+	}
+
+	rows, err := tx.QueryContext(ctx, "SELECT COALESCE(music_root, '') FROM tenant_allocations WHERE user_id <> ? AND music_root IS NOT NULL AND music_root <> '' FOR UPDATE", userID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var otherRoot string
+		if err := rows.Scan(&otherRoot); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		otherRoot, err = canonicalOrAbsolute(otherRoot)
+		if err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if isWithin(otherRoot, canonicalRoot) || isWithin(canonicalRoot, otherRoot) {
+			_ = rows.Close()
+			return errors.New("music directory overlaps another tenant's allocated storage")
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+
+	result, err := tx.ExecContext(ctx, "UPDATE tenant_allocations SET music_root = ?, provisioning_state = 'ready' WHERE user_id = ? AND provisioning_state = 'awaiting_music_root' AND (music_root IS NULL OR music_root = '')", canonicalRoot, userID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return errors.New("tenant music root assignment changed concurrently")
+	}
+	return tx.Commit()
 }
 
 func (s SQLAllocationStore) SetState(ctx context.Context, userID, state string) error {
