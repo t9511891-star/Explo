@@ -77,6 +77,7 @@ func (mr *ManualRun) Stop() {
 }
 
 func buildRunEnv(cfg app.Config) []string {
+	var env []string
 	if cfg.MusicRoot == "" {
 		// Preserve legacy single-user behavior.
 		env = make([]string, 0, len(os.Environ()))
@@ -106,41 +107,12 @@ func buildRunEnv(cfg app.Config) []string {
 			{"DOWNLOAD_DIR", cfg.MusicRoot, []string{cfg.MusicRoot}},
 			{"PLAYLIST_DIR", cfg.MusicRoot, []string{cfg.MusicRoot}},
 			{"YTMUSIC_AUTH_FILE", filepath.Join(cfg.WebDataDir, "config", "browser.json"), []string{cfg.WebDataDir}},
-			{"COOKIES_PATH", filepath.Join(cfg.WebDataDi	cmd.Env = buildRunEnv(mr.cfg) mr.cfg.MusicRoot == "" {
-		// Preserve legacy single-user behavior.
-		env = make([]string, 0, len(os.Environ()))
-		for _, entry := range os.Environ() {
-			if !strings.HasPrefix(entry, "WEB_UI=") {
-				env = append(env, entry)
-			}
-		}
-	} else {
-		// In tenant mode do not inherit the web server's environment: it may
-		// contain another user's credentials or global filesystem paths.
-		env = make([]string, 0, 20)
-		for _, key := range []string{"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
-			if value, ok := os.LookupEnv(key); ok {
-				env = append(env, key+"="+value)
-			}
-		}
-		env = append(env,
-			"WEB_DATA_PATH="+mr.cfg.WebDataDir,
-			"WEB_ENV_PATH="+mr.cfg.WebEnvPath,
-		)
-		defaults := []struct {
-			key   string
-			path  string
-			roots []string
-		}{
-			{"DOWNLOAD_DIR", mr.cfg.MusicRoot, []string{mr.cfg.MusicRoot}},
-			{"PLAYLIST_DIR", mr.cfg.MusicRoot, []string{mr.cfg.MusicRoot}},
-			{"YTMUSIC_AUTH_FILE", filepath.Join(mr.cfg.WebDataDir, "config", "browser.json"), []string{mr.cfg.WebDataDir}},
-			{"COOKIES_PATH", filepath.Join(mr.cfg.WebDataDir, "config", "cookies.txt"), []string{mr.cfg.WebDataDir}},
-			{"SLSKD_DIR", filepath.Join(mr.cfg.WebDataDir, "tmp", "slskd"), []string{mr.cfg.WebDataDir}},
-			{"LIDARR_DIR", filepath.Join(mr.cfg.WebDataDir, "tmp", "lidarr"), []string{mr.cfg.WebDataDir}},
+			{"COOKIES_PATH", filepath.Join(cfg.WebDataDir, "config", "cookies.txt"), []string{cfg.WebDataDir}},
+			{"SLSKD_DIR", filepath.Join(cfg.WebDataDir, "tmp", "slskd"), []string{cfg.WebDataDir}},
+			{"LIDARR_DIR", filepath.Join(cfg.WebDataDir, "tmp", "lidarr"), []string{cfg.WebDataDir}},
 		}
 		for _, item := range defaults {
-			value, exists := readEnvValue(mr.cfg.WebEnvPath, item.key)
+			value, exists := readEnvValue(cfg.WebEnvPath, item.key)
 			valid := false
 			if exists {
 				for _, root := range item.roots {
@@ -155,7 +127,32 @@ func buildRunEnv(cfg app.Config) []string {
 			}
 		}
 	}
-	cmd.Env = env
+	return env
+}
+
+func (mr *ManualRun) startRun(args []string) error {
+	if mr.cfg.MusicRoot != "" {
+		if !tenantPathWithin(mr.cfg.MusicRoot, mr.cfg.MusicRoot) {
+			return errors.New("tenant music root is no longer a safe canonical directory")
+		}
+		if !tenantPathWithin(mr.cfg.WebDataDir, mr.cfg.WebDataDir) {
+			return errors.New("tenant data root is no longer a safe canonical directory")
+		}
+		if !tenantPathWithin(mr.cfg.WebDataDir, mr.cfg.WebEnvPath) {
+			return errors.New("tenant configuration file is outside the private data root")
+		}
+		relative, err := filepath.Rel(mr.cfg.MusicRoot, mr.cfg.WebDataDir)
+		if err != nil || relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			return errors.New("tenant music and data roots must not overlap")
+		}
+		relative, err = filepath.Rel(mr.cfg.WebDataDir, mr.cfg.MusicRoot)
+		if err != nil || relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+			return errors.New("tenant music and data roots must not overlap")
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, mr.cfg.ExploPath, args...)
+	cmd.Env = buildRunEnv(mr.cfg)
 
 	pr, pw, err := os.Pipe()
 	if err != nil {
