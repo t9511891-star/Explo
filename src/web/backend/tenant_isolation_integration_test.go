@@ -114,8 +114,10 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := os.MkdirAll(musicRoot, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.setupHandler.Service.InitializeTenantForUser(ctx, user.ID); err != nil {
-			t.Fatalf("provision private environment for %s: %v", user.Username, err)
+		provisionBody := fmt.Sprintf("{\"user_id\":%q}", user.ID)
+		provisionResponse := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users/provision", provisionBody)
+		if provisionResponse.Code != http.StatusOK || !strings.Contains(provisionResponse.Body.String(), "awaiting_music_root") {
+			t.Fatalf("administrator could not provision private environment for %s: %d %s", user.Username, provisionResponse.Code, provisionResponse.Body.String())
 		}
 		if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username); err != nil || state != "awaiting_music_root" {
 			t.Fatalf("tenant should wait for its own folder selection: state=%q err=%v", state, err)
