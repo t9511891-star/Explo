@@ -43,6 +43,7 @@ func (s *Server) registerAuthRoutes() {
 	if s.cfg.ControlDBDSN != "" {
 		if s.persistentAuth != nil {
 			s.mux.Handle("POST /api/ui/logout", s.identityAuth(s.persistentAuth.LogoutHandler))
+			s.mux.Handle("POST /api/ui/account/password", s.identityAuth(s.persistentAuth.ChangePasswordHandler))
 			s.mux.HandleFunc("GET /api/ui/csrf", s.persistentAuth.CSRFHandler)
 			s.mux.HandleFunc("POST /api/ui/login", s.persistentAuth.LoginHandler)
 			s.mux.HandleFunc("POST /api/ui/setup/first-admin", s.persistentAuth.FirstAdminHandler)
