@@ -71,14 +71,18 @@ func (a *PersistentAuth) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	if err := a.Sessions.Create(r.Context(), token, csrf, identity.UserID, expires); err != nil {
 		http.Error(w, "session creation failed", http.StatusInternalServerError); return
 	}
-	http.SetCookie(w, &http.Cookie{Name:a.cookieName(), Value:token, Path:"/", HttpOnly:true, Secure:a.SecureCookie || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"),"https"), SameSite:http.SameSiteLaxMode, Expires:expires, MaxAge:int(a.ttl().Seconds())})
+	secure := a.SecureCookie || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"),"https")
+	http.SetCookie(w, &http.Cookie{Name:a.cookieName(), Value:token, Path:"/", HttpOnly:true, Secure:secure, SameSite:http.SameSiteLaxMode, Expires:expires, MaxAge:int(a.ttl().Seconds())})
+	http.SetCookie(w, &http.Cookie{Name:"explo_csrf", Value:csrf, Path:"/", HttpOnly:false, Secure:secure, SameSite:http.SameSiteLaxMode, Expires:expires, MaxAge:int(a.ttl().Seconds())})
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"csrf_token":csrf,"username":identity.Username,"role":identity.Role})
 }
 
 func (a *PersistentAuth) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(a.cookieName()); err == nil && a.Sessions != nil { _ = a.Sessions.Revoke(r.Context(), c.Value) }
-	http.SetCookie(w, &http.Cookie{Name:a.cookieName(),Value:"",Path:"/",HttpOnly:true,Secure:a.SecureCookie || r.TLS != nil,SameSite:http.SameSiteLaxMode,MaxAge:-1,Expires:time.Unix(1,0)})
+	secure:=a.SecureCookie || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"),"https")
+	http.SetCookie(w, &http.Cookie{Name:a.cookieName(),Value:"",Path:"/",HttpOnly:true,Secure:secure,SameSite:http.SameSiteLaxMode,MaxAge:-1,Expires:time.Unix(1,0)})
+	http.SetCookie(w, &http.Cookie{Name:"explo_csrf",Value:"",Path:"/",Secure:secure,SameSite:http.SameSiteLaxMode,MaxAge:-1,Expires:time.Unix(1,0)})
 	w.WriteHeader(http.StatusNoContent)
 }
 
