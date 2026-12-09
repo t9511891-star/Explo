@@ -141,6 +141,9 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 	}
 	s.tenantJobsMu.Lock()
 	defer s.tenantJobsMu.Unlock()
+	if s.shuttingDown {
+		return nil
+	}
 	if s.tenantJobs == nil {
 		s.tenantJobs = make(map[string]bool)
 	}
@@ -260,6 +263,10 @@ func (s *Server) refreshTenantJobsForUser(ctx context.Context, userID string) er
 		return nil
 	}
 	s.tenantJobsMu.Lock()
+	if s.shuttingDown {
+		s.tenantJobsMu.Unlock()
+		return nil
+	}
 	s.cronJobs.Scheduler.RemoveByTags(tenantJobTag(userID))
 	delete(s.tenantJobs, userID)
 	s.tenantJobsMu.Unlock()
@@ -309,7 +316,7 @@ func (s *Server) registerReadyTenantJobs(ctx context.Context) error {
 // the account. Tenant files and databases are deliberately retained.
 func (s *Server) stopTenant(userID string) {
 	s.tenantJobsMu.Lock()
-	if s.cronJobs != nil && s.cronJobs.Scheduler != nil {
+	if !s.shuttingDown && s.cronJobs != nil && s.cronJobs.Scheduler != nil {
 		s.cronJobs.Scheduler.RemoveByTags(tenantJobTag(userID))
 	}
 	delete(s.tenantJobs, userID)
