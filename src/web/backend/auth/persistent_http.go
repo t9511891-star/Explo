@@ -144,7 +144,7 @@ func (a *PersistentAuth) StatusHandler(w http.ResponseWriter,r *http.Request) {
 	identity,ok:=IdentityFromContext(r.Context())
 	w.Header().Set("Content-Type","application/json")
 	if !ok { w.WriteHeader(http.StatusUnauthorized); _=json.NewEncoder(w).Encode(map[string]bool{"authenticated":false,"auth_disabled":false}); return }
-	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"auth_disabled":false,"username":identity.Username,"role":identity.Role})
+	_ = json.NewEncoder(w).Encode(map[string]any{"authenticated":true,"auth_disabled":false,"username":identity.Username,"role":identity.Role,"provisioning_state":identity.ProvisioningState})
 }
 
  
