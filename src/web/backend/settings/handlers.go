@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"syscall"
-	"time"
 
 	"explo/src/util"
 	"explo/src/web"
@@ -78,20 +76,19 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleResetConfig resets all settings and restarts the container.
+// HandleResetConfig resets only the current tenant's configuration.
+// A tenant reset must never restart or signal the shared server process.
 func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
-	if err := os.WriteFile(s.envPath(r), web.SampleEnv, 0600); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	path := s.envPath(r)
+	if path == "" {
+		http.Error(w, "tenant configuration is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if err := os.WriteFile(path, web.SampleEnv, 0600); err != nil {
+		http.Error(w, "could not reset tenant configuration", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		if err := syscall.Kill(1, syscall.SIGTERM); err != nil {
-			slog.Warn("failed to kill process", "msg", err.Error())
-		}
-
-	}()
 }
 
 // handleSaveSchedule updates a single playlist's schedule in the .env file.
