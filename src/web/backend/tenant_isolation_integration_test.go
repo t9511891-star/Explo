@@ -284,6 +284,10 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/browse?path="+url.QueryEscape(secondMusic), "").Code; got != http.StatusForbidden {
 		t.Fatalf("first user browsed second user's music directory: %d", got)
 	}
+	ownBrowse := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/browse?path="+url.QueryEscape("/"), "")
+	if ownBrowse.Code != http.StatusOK || strings.Contains(ownBrowse.Body.String(), secondMusic) {
+		t.Fatalf("tenant directory picker did not resolve its initial path to the user's own library: %d %s", ownBrowse.Code, ownBrowse.Body.String())
+	}
 	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/covers/private-"+first.Username+".jpg", "").Code; got != http.StatusNotFound {
 		t.Fatalf("second user accessed first user's artwork: %d", got)
 	}
