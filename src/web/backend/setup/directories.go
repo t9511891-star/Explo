@@ -70,6 +70,13 @@ func (d FilesystemDirectories) ValidateMusicRoot(_ context.Context, musicRoot st
 			continue
 		}
 		if isWithin(allowedResolved, resolved) {
+			relative, err := filepath.Rel(allowedResolved, resolved)
+			if err != nil {
+				continue
+			}
+			if relative == "." {
+				return errors.New("music directory must be a dedicated subdirectory of an approved root")
+			}
 			return nil
 		}
 	}
