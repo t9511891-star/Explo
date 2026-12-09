@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"explo/src/web/backend/auth"
+	"explo/src/web/backend/playlist"
+	"explo/src/web/backend/run"
 )
 
 func (s *Server) registerRoutes() {
@@ -98,27 +100,27 @@ func (s *Server) registerSettingRoutes() {
 }
 
 func (s *Server) registerPlaylistRoutes() {
-	s.mux.Handle("GET /api/ui/playlists", s.auth(s.customPlaylist.HandleGetPlaylist))
-	s.mux.Handle("POST /api/ui/playlists/save", s.auth(s.customPlaylist.HandleSaveJam))
-	s.mux.Handle("POST /api/ui/playlists/prefetch", s.auth(s.customPlaylist.HandlePrefetchCovers))
+	s.mux.Handle("GET /api/ui/playlists", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleGetPlaylist })))
+	s.mux.Handle("POST /api/ui/playlists/save", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleSaveJam })))
+	s.mux.Handle("POST /api/ui/playlists/prefetch", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandlePrefetchCovers })))
 
 	// custom playlists: GET list, POST import (same path); per-ID actions under prefix
-	s.mux.Handle("GET /api/ui/custom-playlists", s.auth(s.customPlaylist.HandleGetCustomPlaylists))
-	s.mux.Handle("POST /api/ui/custom-playlists", s.auth(s.customPlaylist.HandleImportCustomPlaylist))
+	s.mux.Handle("GET /api/ui/custom-playlists", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleGetCustomPlaylists })))
+	s.mux.Handle("POST /api/ui/custom-playlists", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleImportCustomPlaylist })))
 
 	// ID-specific routes: DELETE /api/ui/custom-playlists/{id} and POST .../{id}/refresh
-	s.mux.Handle("POST /api/ui/custom-playlists/{id}/refresh", s.auth(s.customPlaylist.HandleRefreshCustomPlaylist))
-	s.mux.Handle("DELETE /api/ui/custom-playlists/{id}", s.auth(s.customPlaylist.HandleDeleteCustomPlaylist))
+	s.mux.Handle("POST /api/ui/custom-playlists/{id}/refresh", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleRefreshCustomPlaylist })))
+	s.mux.Handle("DELETE /api/ui/custom-playlists/{id}", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleDeleteCustomPlaylist })))
 
-	s.mux.Handle("GET /api/ui/background-art", s.auth(s.customPlaylist.HandleBackgroundArt))
+	s.mux.Handle("GET /api/ui/background-art", s.auth(s.playlistHandler(func(p *playlist.Playlist) http.HandlerFunc { return p.HandleBackgroundArt })))
 }
 
 func (s *Server) registerRunRoutes() {
-	s.mux.Handle("POST /api/ui/run", s.auth(s.manualRun.HandleRun))
-	s.mux.Handle("POST /api/ui/run/selected", s.auth(s.manualRun.HandleRunSelected))
-	s.mux.Handle("GET /api/ui/run/events", s.auth(s.manualRun.HandleRunEvents))
-	s.mux.Handle("POST /api/ui/run/stop", s.auth(s.manualRun.HandleStopRun))
-	s.mux.Handle("GET /api/ui/run/status", s.auth(s.manualRun.HandleRunStatus))
+	s.mux.Handle("POST /api/ui/run", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleRun })))
+	s.mux.Handle("POST /api/ui/run/selected", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleRunSelected })))
+	s.mux.Handle("GET /api/ui/run/events", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleRunEvents })))
+	s.mux.Handle("POST /api/ui/run/stop", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleStopRun })))
+	s.mux.Handle("GET /api/ui/run/status", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleRunStatus })))
 }
 
 func (s *Server) registerMiscRoutes() {
@@ -128,6 +130,8 @@ func (s *Server) registerMiscRoutes() {
 	if s.persistentAuth == nil {
 		coversDir := filepath.Join(s.cfg.WebDataDir, "cache", "covers")
 		s.mux.Handle("GET /api/covers/", http.StripPrefix("/api/covers/", http.FileServer(http.Dir(coversDir))))
+	} else {
+		s.mux.Handle("GET /api/covers/{name}", s.auth(s.handleTenantCover))
 	}
 }
 
