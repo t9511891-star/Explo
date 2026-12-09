@@ -126,6 +126,11 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := s.setupHandler.Service.InitializeTenant(ctx, user.ID, setup.Input{MusicRoot: musicRoot}); err != nil {
 			t.Fatalf("provision %s: %v", user.Username, err)
 		}
+		// Provisioning happens before the user completes personal setup, so
+		// maintenance jobs are registered first with no personal schedules.
+		if err := s.registerTenantJobsForUser(ctx, user.ID); err != nil {
+			t.Fatalf("register initial jobs for %s: %v", user.Username, err)
+		}
 		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
 		token := "private-token-" + user.Username
 		env := "LISTENBRAINZ_USER_TOKEN=" + token + "\nDOWNLOAD_DIR=" + musicRoot + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
@@ -137,9 +142,12 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := os.WriteFile(coverPath, []byte("private-cover-"+user.Username), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.registerTenantJobsForUser(ctx, user.ID); err != nil {
-			t.Fatalf("register scheduled jobs for %s: %v", user.Username, err)
+		if err := s.refreshTenantJobsForUser(ctx, user.ID); err != nil {
+			t.Fatalf("refresh scheduled jobs for %s after personal setup: %v", user.Username, err)
 		}
+	}
+	if got := len(s.cronJobs.Scheduler.Jobs()); got != 6 {
+		t.Fatalf("registered %d tenant jobs after personal setup, want 6 (3 per tenant)", got)
 	}
 	s.tenantRunMu.Lock()
 	firstScheduledRun := s.tenantRuns[first.ID]
