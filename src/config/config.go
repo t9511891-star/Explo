@@ -57,6 +57,7 @@ type ServerConfig struct {
 \tProvisionerDSN string `env:"DB_PROVISIONER_DSN"`
 \tStorageRoot string `env:"EXPLO_STORAGE_ROOT" env-default:"/opt/explo/data"`
 \tAllowedMusicRoots string `env:"EXPLO_ALLOWED_MUSIC_ROOTS"`
+	TenantMasterKey string `env:"EXPLO_TENANT_MASTER_KEY"`
 	ExploPath   string
 }
 
