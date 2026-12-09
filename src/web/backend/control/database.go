@@ -76,3 +76,23 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 	}
 	return nil
 }
+
+ 
+// OpenProvisioner opens the deployment-only MariaDB account used to create
+// tenant databases and accounts. Callers must never expose this DB to requests.
+func OpenProvisioner(ctx context.Context, dsn string) (*sql.DB, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, errors.New("DB_PROVISIONER_DSN is required")
+	}
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open database provisioner connection: %w", err)
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(pingCtx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connect database provisioner: %w", err)
+	}
+	return db, nil
+}
