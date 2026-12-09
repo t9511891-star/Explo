@@ -1,0 +1,78 @@
+package control
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+)
+
+//go:embed migrations/*.sql
+var migrationFiles embed.FS
+
+// Open connects using the restricted control-plane application DSN and applies
+// idempotent control-plane migrations. It never uses the tenant provisioner DSN.
+func Open(ctx context.Context, dsn string) (*sql.DB, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, errors.New("CONTROL_DB_DSN is required")
+	}
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open control-plane database: %w", err)
+	}
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(pingCtx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connect to control-plane database: %w", err)
+	}
+	if err := ApplyMigrations(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// ApplyMigrations applies the embedded control schema only. Catalogue migrations
+// are deliberately tenant-specific and are not run by this package.
+func ApplyMigrations(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return errors.New("control-plane database is not configured")
+	}
+	raw, err := migrationFiles.ReadFile("migrations/000001_control_plane.sql")
+	if err != nil {
+		return fmt.Errorf("read control-plane migration: %w", err)
+	}
+	statements := strings.Split(string(raw), ";")
+	for _, statement := range statements {
+		statement = strings.TrimSpace(statement)
+		if statement == "" || strings.HasPrefix(statement, "--") {
+			// A comment-only fragment is harmless. Statements in this migration
+			// begin with SQL keywords after the header comments.
+			if statement == "" { continue }
+			lines := strings.Split(statement, "\n")
+			var kept []string
+			for _, line := range lines {
+				if !strings.HasPrefix(strings.TrimSpace(line), "--") { kept = append(kept, line) }
+			}
+			statement = strings.TrimSpace(strings.Join(kept, "\n"))
+			if statement == "" { continue }
+		}
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("apply control-plane schema statement: %w", err)
+		}
+	}
+	_, err = db.ExecContext(ctx, "INSERT IGNORE INTO control_schema_migrations (version) VALUES (1)")
+	if err != nil {
+		return fmt.Errorf("record control-plane migration: %w", err)
+	}
+	return nil
+}
