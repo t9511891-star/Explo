@@ -175,7 +175,7 @@ func (s *Service) AllowedMusicRoots() []string {
 }
 
 func (s *Service) SetMusicRoot(ctx context.Context, userID, musicRoot string) error {
-	if s == nil || userID == "" || s.Allocations == nil || s.Directories == nil || !filepath.IsAbs(musicRoot) {
+	if s == nil || userID == "" || s.Allocations == nil || s.Directories == nil || !filepath.IsAbs(s.StorageRoot) || !filepath.IsAbs(musicRoot) {
 		return ErrInvalidSetupInput
 	}
 	release, err := s.beginProvisioning(userID)
