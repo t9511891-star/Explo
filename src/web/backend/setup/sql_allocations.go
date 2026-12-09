@@ -29,6 +29,14 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM users WHERE id = ?", a.UserID).Scan(&enabled); err != nil {
+		return fmt.Errorf("load tenant account: %w", err)
+	}
+	if !enabled {
+		return errors.New("cannot provision a disabled account")
+	}
+
 	rows, err := tx.QueryContext(ctx, "SELECT user_id, music_root FROM tenant_allocations FOR UPDATE")
 	if err != nil {
 		return fmt.Errorf("check existing music allocations: %w", err)
