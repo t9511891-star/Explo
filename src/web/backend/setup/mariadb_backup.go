@@ -26,6 +26,7 @@ type MariaDBBackupVerifier struct {
 	AdminPassword string
 	AdminHost string
 	AdminPort string
+	UseTLS bool
 	RetentionDays int
 }
 
@@ -182,10 +183,14 @@ func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
 	return os.Rename(temporary, path)
 }
 
-func writeClientDefaults(username,password,host,port string)(string,error){
+func writeClientDefaults(username,password,host,port string, useTLS ...bool)(string,error){
 	file,err:=os.CreateTemp("","explo-mariadb-*.cnf");if err!=nil{return "",err}
 	if err:=file.Chmod(0600);err!=nil{_ = file.Close();_ = os.Remove(file.Name());return "",err}
-	_,err=fmt.Fprintf(file,"[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n",optionFileValue(username),optionFileValue(password),optionFileValue(host),optionFileValue(port))
+	sslOption := "skip-ssl=1\n"
+	if len(useTLS) > 0 && useTLS[0] {
+		sslOption = "ssl=1\n"
+	}
+	_,err=fmt.Fprintf(file,"[client]\n%suser=%s\npassword=%s\nhost=%s\nport=%s\n",sslOption,optionFileValue(username),optionFileValue(password),optionFileValue(host),optionFileValue(port))
 	if err==nil{err=file.Sync()};closeErr:=file.Close();if err!=nil{_ = os.Remove(file.Name());return "",err};if closeErr!=nil{_ = os.Remove(file.Name());return "",closeErr}
 	return file.Name(),nil
 }
@@ -201,7 +206,7 @@ func optionFileValue(value string) string {
 }
 
 func (b *MariaDBBackupVerifier) adminDefaultsFile()(string,error){
-	return writeClientDefaults(b.AdminUsername,b.AdminPassword,b.AdminHost,b.AdminPort)
+	return writeClientDefaults(b.AdminUsername,b.AdminPassword,b.AdminHost,b.AdminPort,b.UseTLS)
 }
 
 
