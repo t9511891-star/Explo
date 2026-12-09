@@ -97,13 +97,29 @@ func (r *Resolver) connections(ctx context.Context,userID string,fingerprint [32
 	return current,nil
 }
 
-func openTenantDB(ctx context.Context,c tenantCredentials)(*sql.DB,error){
-	dsn:=fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=true&loc=UTC&timeout=5s&readTimeout=10s&writeTimeout=10s",c.Username,c.Password,c.Host,c.Port,c.Database)
-	db,err:=sql.Open("mysql",dsn);if err!=nil{return nil,err}
-	db.SetMaxOpenConns(10);db.SetMaxIdleConns(5)
-	pingCtx,cancel:=context.WithTimeout(ctx,5*time.Second);defer cancel()
-	if err:=db.PingContext(pingCtx);err!=nil{_ = db.Close();return nil,fmt.Errorf("connect tenant database: %w",err)}
-	return db,nil
+func openTenantDB(ctx context.Context, c tenantCredentials) (*sql.DB, error) {
+	port, err := strconv.Atoi(c.Port)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, errors.New("invalid tenant database port")
+	}
+	cfg := mysql.Config{
+		User: c.Username, Passwd: c.Password, Net: "tcp",
+		Addr: net.JoinHostPort(c.Host, c.Port), DBName: c.Database,
+		Params: map[string]string{"charset": "utf8mb4"},
+		ParseTime: true, Loc: time.UTC,
+		Timeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
+	}
+	db, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil { return nil, err }
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := db.PingContext(pingCtx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("connect tenant database: %w", err)
+	}
+	return db, nil
 }
 
 func (r *Resolver) decrypt(ciphertext []byte)(tenantCredentials,error){
