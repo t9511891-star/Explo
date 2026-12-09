@@ -1,7 +1,9 @@
 package backend
 
 import (
-	"encoding/json"
+	"context"
+\t"database/sql"
+\t"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -19,6 +21,7 @@ import (
 	"explo/src/web/backend/jobs"
 	"explo/src/web/backend/settings"
 	"explo/src/web/backend/auth"
+\t"explo/src/web/backend/control"
 )
 
 // ConfigResponse is returned by GET /api/config.
@@ -46,11 +49,28 @@ func NewServer(cfg config.ServerConfig) *Server {
 		"session",
 	)
 
-	authStore := auth.NewAuthStore(
-		cfg.Username,
-		cfg.Password,
-		sessionManager,
-	)
+	authStore := auth.NewAuthStore(cfg.Username, cfg.Password, sessionManager)
+	var controlDB *sql.DB
+	var persistentAuth *auth.PersistentAuth
+	var startupErr error
+	handler := sessionManager.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "server is not initialized", http.StatusServiceUnavailable)
+	}))
+	if cfg.ControlDBDSN != "" {
+		controlDB, startupErr = control.Open(context.Background(), cfg.ControlDBDSN)
+		if startupErr == nil {
+			accounts := auth.SQLAccountStore{DB: controlDB}
+			sessions := auth.SQLSessionRepository{DB: controlDB}
+			persistentAuth = &auth.PersistentAuth{Accounts: accounts, Sessions: sessions}
+			handler = persistentAuth.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "routes are not initialized", http.StatusServiceUnavailable)
+			}))
+		}
+	} else {
+		handler = sessionManager.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "routes are not initialized", http.StatusServiceUnavailable)
+		}))
+	}
 	webCfg := app.Config{
 		WebEnvPath: cfg.WebEnvPath,
 		WebDataDir: cfg.WebDataDir,
@@ -69,7 +89,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 		mux: mux,
 		server: &http.Server{
 			Addr:    cfg.Port,
-			Handler: sessionManager.Handle(mux),
+			Handler: handler,
 		},
 		authStore:      authStore,
 		settings:       settings,
