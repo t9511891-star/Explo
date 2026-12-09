@@ -109,7 +109,19 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		_ = s.Shutdown(context.Background())
 	})
 
-		firstMusic := filepath.Join(musicBase, "user-1")
+		adminToken, adminCSRF := "admin-session-token", "admin-csrf-token"
+	firstToken, firstCSRF := "user-a-session-token", "user-a-csrf-token"
+	secondToken, secondCSRF := "user-b-session-token", "user-b-csrf-token"
+	for _, session := range []struct{ token, csrf, userID string }{
+		{adminToken, adminCSRF, admin.UserID},
+		{firstToken, firstCSRF, first.ID},
+		{secondToken, secondCSRF, second.ID},
+	} {
+		if err := s.persistentAuth.Sessions.Create(ctx, session.token, session.csrf, session.userID, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	firstMusic := filepath.Join(musicBase, "user-1")
 
 for index, user := range []auth.ManagedAccount{first, second} {
 		musicRoot := filepath.Join(musicBase, fmt.Sprintf("user-%d", index+1))
@@ -144,7 +156,7 @@ for index, user := range []auth.ManagedAccount{first, second} {
 		if musicRootResponse.Code != http.StatusOK {
 			t.Fatalf("assign personal music root for %s: %d %s", user.Username, musicRootResponse.Code, musicRootResponse.Body.String())
 		}
-		reassignmentResponse := serveTenantRequest(s, token, csrf, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
+		reassignmentResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
 		if reassignmentResponse.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("user %s was allowed to replace an already assigned music root: %d %s", user.Username, reassignmentResponse.Code, reassignmentResponse.Body.String())
 		}
@@ -177,18 +189,6 @@ for index, user := range []auth.ManagedAccount{first, second} {
 		t.Fatal("scheduled playlist runs were not isolated by tenant")
 	}
 
-	adminToken, adminCSRF := "admin-session-token", "admin-csrf-token"
-	firstToken, firstCSRF := "user-a-session-token", "user-a-csrf-token"
-	secondToken, secondCSRF := "user-b-session-token", "user-b-csrf-token"
-	for _, session := range []struct{ token, csrf, userID string }{
-		{adminToken, adminCSRF, admin.UserID},
-		{firstToken, firstCSRF, first.ID},
-		{secondToken, secondCSRF, second.ID},
-	} {
-		if err := s.persistentAuth.Sessions.Create(ctx, session.token, session.csrf, session.userID, time.Now().Add(time.Hour)); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	// Temporary passwords cannot be used to reach tenant APIs until rotated.
 	tempUser, err := accounts.CreateUser(ctx, "isolation_temp", "temporary-password-temp")
