@@ -114,11 +114,14 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := os.MkdirAll(musicRoot, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.setupHandler.Service.InitializeTenant(ctx, user.ID, setup.Input{MusicRoot: musicRoot}); err != nil {
-			t.Fatalf("provision %s: %v", user.Username, err)
+		if err := s.setupHandler.Service.InitializeTenantForUser(ctx, user.ID); err != nil {
+			t.Fatalf("provision private environment for %s: %v", user.Username, err)
 		}
-		// Provisioning happens before the user completes personal setup, so
-		// maintenance jobs are registered first with no personal schedules.
+		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err != nil {
+			t.Fatalf("assign personal music root for %s: %v", user.Username, err)
+		}
+		// Provisioning and personal folder selection happen before the user
+		// completes the advanced integration wizard.
 		if err := s.registerTenantJobsForUser(ctx, user.ID); err != nil {
 			t.Fatalf("register initial jobs for %s: %v", user.Username, err)
 		}
