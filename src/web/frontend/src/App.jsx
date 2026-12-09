@@ -59,7 +59,7 @@ function ServerSetup({ onComplete, bgUrl, bgLoaded, onBgLoad }) {
               {approvedRoots.map(root => <button key={root} type="button" onClick={() => setMusicRoot(root)} className="text-left text-[11px] text-muted hover:text-white break-all">{root}</button>)}
             </div>
           )}
-          <input id="music-root" className="w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[15px] outline-none focus:border-accent" value={musicRoot} onChange={e => setMusicRoot(e.target.value)} placeholder={approvedRoots.length ? approvedRoots[0].replace(/\/$/, '') + '/your-library' : '/music/library'} required />
+          <input id="music-root" className="w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[15px] outline-none focus:border-accent" value={musicRoot} onChange={e => setMusicRoot(e.target.value)} placeholder={approvedRoots.length ? (approvedRoots[0].endsWith('/') ? approvedRoots[0].slice(0, -1) : approvedRoots[0]) + '/your-library' : '/music/library'} required />
           {error && <div className="text-danger text-[13px]">{error}</div>}
           <div className="pt-2"><button type="submit" disabled={loading || !musicRoot.trim()} className="rounded-full bg-accent text-black px-8 py-3 text-[13px] font-bold tracking-[2px] uppercase disabled:opacity-45">{loading ? 'Preparing server…' : 'Initialize server'}</button></div>
         </form>
