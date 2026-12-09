@@ -65,6 +65,32 @@ export async function provisionUserTenant(userId, musicRoot) {
   return res.json()
 }
 
+export async function fetchManagedUsers() {
+  const res = await apiFetch('/api/ui/admin/users')
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function createManagedUser(username, temporaryPassword) {
+  const res = await apiFetch('/api/ui/admin/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, temporary_password: temporaryPassword }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function setManagedUserEnabled(userId, enabled) {
+  const res = await apiFetch('/api/ui/admin/users/' + encodeURIComponent(userId) + '/enabled', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function login(username, password) {
   const form = new URLSearchParams()
   form.append('username', username)
