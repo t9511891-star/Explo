@@ -1,6 +1,12 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
 	"encoding/json"
 	"explo/src/logging"
 	"explo/src/models"
@@ -168,7 +174,24 @@ func main() {
 
 		cfg.ServerCfg.ExploPath = exploPath
 		srv := backend.NewServer(cfg.ServerCfg)
-		log.Fatal(srv.Start())
+		signalCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		shutdownDone := make(chan struct{})
+		go func() {
+			defer close(shutdownDone)
+			<-signalCtx.Done()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				slog.Error("graceful server shutdown failed", "err", err)
+			}
+		}()
+		startErr := srv.Start()
+		stopSignals()
+		<-shutdownDone
+		if startErr != nil && !errors.Is(startErr, http.ErrServerClosed) {
+			log.Fatal(startErr)
+		}
+		return
 	}
 
 	slog.Info("Pulling playlist", "playlist", cfg.Flags.Playlist)
