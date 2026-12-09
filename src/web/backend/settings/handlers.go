@@ -20,7 +20,7 @@ var tenantReservedConfigKeys = map[string]struct{}{
 	"WEB_UI": {}, "WEB_ADDR": {}, "WEB_DATA_PATH": {}, "WEB_ENV_PATH": {},
 	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
 	"CONTROL_DB_DSN": {}, "DB_PROVISIONER_DSN": {}, "EXPLO_STORAGE_ROOT": {},
-	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {},
+	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {},
 	"YTDLP_PATH": {}, "FFMPEG_PATH": {},
 }
 

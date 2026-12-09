@@ -59,6 +59,7 @@ type ServerConfig struct {
 	StorageRoot string `env:"EXPLO_STORAGE_ROOT" env-default:"/opt/explo/data"`
 	AllowedMusicRoots string `env:"EXPLO_ALLOWED_MUSIC_ROOTS"`
 	TenantMasterKey string `env:"EXPLO_TENANT_MASTER_KEY"`
+	TenantMode bool `env:"EXPLO_TENANT_MODE" env-default:"false"`
 	ExploPath   string
 }
 
@@ -265,7 +266,12 @@ func (cfg *Config) ReadEnv() {
 
 func (cfg *Config) CommonFixes() {
 	cfg.DownloadCfg.Youtube.FileExtension = strings.TrimPrefix(cfg.DownloadCfg.Youtube.FileExtension, ".")
-	cfg.DownloadCfg.Youtube.CoversDir = filepath.Join(filepath.Dir(cfg.ServerCfg.WebDataDir), "cache", "covers")
+	if cfg.ServerCfg.TenantMode {
+		cfg.DownloadCfg.Youtube.CoversDir = filepath.Join(cfg.ServerCfg.WebDataDir, "cache", "covers")
+	} else {
+		// Preserve the historical single-user directory layout.
+		cfg.DownloadCfg.Youtube.CoversDir = filepath.Join(filepath.Dir(cfg.ServerCfg.WebDataDir), "cache", "covers")
+	}
 	cfg.ClientCfg.URL = fixBaseURL(cfg.ClientCfg.URL)
 	cfg.DownloadCfg.Slskd.URL = fixBaseURL(cfg.DownloadCfg.Slskd.URL)
 	cfg.DownloadCfg.Lidarr.URL = fixBaseURL(cfg.DownloadCfg.Lidarr.URL)

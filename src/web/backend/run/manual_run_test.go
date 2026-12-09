@@ -73,6 +73,7 @@ func TestBuildRunEnvDoesNotInheritServerSecretsForTenant(t *testing.T) {
 	t.Setenv("DB_PROVISIONER_DSN", "provisioner-secret")
 	t.Setenv("EXPLO_TENANT_MASTER_KEY", "master-secret")
 	t.Setenv("WEB_UI", "true")
+	t.Setenv("EXPLO_TENANT_MODE", "false")
 
 	musicRoot := t.TempDir()
 	dataRoot := t.TempDir()
@@ -100,7 +101,7 @@ func TestBuildRunEnvDoesNotInheritServerSecretsForTenant(t *testing.T) {
 			}
 		}
 	}
-	if !containsEnvEntry(env, "WEB_DATA_PATH", dataRoot) || !containsEnvEntry(env, "WEB_ENV_PATH", envPath) {
+	if !containsEnvEntry(env, "WEB_DATA_PATH", dataRoot) || !containsEnvEntry(env, "WEB_ENV_PATH", envPath) || !containsEnvEntry(env, "EXPLO_TENANT_MODE", "true") {
 		t.Fatalf("tenant child environment does not point at its private paths: %#v", env)
 	}
 }

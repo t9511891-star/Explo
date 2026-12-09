@@ -98,6 +98,7 @@ func buildRunEnv(cfg app.Config) []string {
 		env = append(env,
 			"WEB_DATA_PATH="+cfg.WebDataDir,
 			"WEB_ENV_PATH="+cfg.WebEnvPath,
+			"EXPLO_TENANT_MODE=true",
 		)
 		defaults := []struct {
 			key   string

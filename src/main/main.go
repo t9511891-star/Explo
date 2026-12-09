@@ -161,8 +161,12 @@ func main() {
 
 	slog.Info("Starting Explo...")
 
-	if err := os.MkdirAll(cfg.DownloadCfg.Youtube.CoversDir, 0755); err != nil {
-		slog.Error("failed making directory", "msg", err.Error())
+	// In multi-user web-server mode, every tenant owns a separate covers
+	// directory. The web server must not create the legacy shared directory.
+	if !cfg.ServerCfg.Enabled || cfg.Flags.PlaylistSet {
+		if err := os.MkdirAll(cfg.DownloadCfg.Youtube.CoversDir, 0755); err != nil {
+			slog.Error("failed making directory", "msg", err.Error())
+		}
 	}
 
 	if cfg.ServerCfg.Enabled && !cfg.Flags.PlaylistSet {
