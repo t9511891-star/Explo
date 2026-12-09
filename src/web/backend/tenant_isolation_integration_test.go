@@ -120,22 +120,29 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username); err != nil || state != "awaiting_music_root" {
 			t.Fatalf("tenant should wait for its own folder selection: state=%q err=%v", state, err)
 		}
+		rootsResponse := serveTenantRequest(s, token, csrf, http.MethodGet, "/api/ui/setup/music-roots", "")
+		if rootsResponse.Code != http.StatusOK || !strings.Contains(rootsResponse.Body.String(), musicBase) {
+			t.Fatalf("user could not retrieve approved music roots: %d %s", rootsResponse.Code, rootsResponse.Body.String())
+		}
 		if user.ID == second.ID {
-			if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, firstMusic); err == nil {
-				t.Fatal("second tenant was allowed to claim the first tenant's music directory")
+			overlapBody := fmt.Sprintf("{\"music_root\":%q}", firstMusic)
+			overlapResponse := serveTenantRequest(s, token, csrf, http.MethodPost, "/api/ui/setup/music-root", overlapBody)
+			if overlapResponse.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("second tenant was allowed to claim the first tenant's music directory: %d %s", overlapResponse.Code, overlapResponse.Body.String())
 			}
 		}
-		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err != nil {
-			t.Fatalf("assign personal music root for %s: %v", user.Username, err)
+		musicRootBody := fmt.Sprintf("{\"music_root\":%q}", musicRoot)
+		musicRootResponse := serveTenantRequest(s, token, csrf, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
+		if musicRootResponse.Code != http.StatusOK {
+			t.Fatalf("assign personal music root for %s: %d %s", user.Username, musicRootResponse.Code, musicRootResponse.Body.String())
 		}
-		if err := s.setupHandler.Service.SetMusicRoot(ctx, user.ID, musicRoot); err == nil {
-			t.Fatalf("user %s was allowed to replace an already assigned music root", user.Username)
+		reassignmentResponse := serveTenantRequest(s, token, csrf, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
+		if reassignmentResponse.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("user %s was allowed to replace an already assigned music root: %d %s", user.Username, reassignmentResponse.Code, reassignmentResponse.Body.String())
 		}
 		// Provisioning and personal folder selection happen before the user
-		// completes the advanced integration wizard.
-		if err := s.registerTenantJobsForUser(ctx, user.ID); err != nil {
-			t.Fatalf("register initial jobs for %s: %v", user.Username, err)
-		}
+		// completes the advanced integration wizard. The endpoint registers
+		// this tenant's maintenance jobs at this point.
 		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
 		token := "private-token-" + user.Username
 		env := "LISTENBRAINZ_USER_TOKEN=" + token + "\nDOWNLOAD_DIR=" + musicRoot + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
