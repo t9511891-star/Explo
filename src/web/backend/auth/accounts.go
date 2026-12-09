@@ -24,6 +24,7 @@ type User struct {
 	PasswordHash string
 	Role         string
 	Enabled      bool
+	MustChangePassword bool
 }
 
 // AccountStore is implemented by the control-plane repository. Implementations
@@ -37,6 +38,7 @@ type Identity struct {
 	Username string
 	Role string
 	ProvisioningState string
+	MustChangePassword bool
 }
 
 type identityContextKey struct{}
@@ -70,6 +72,10 @@ func ValidateNewAccount(username, password string) error {
 	if strings.ContainsAny(normalized, "/\\\\\x00") {
 		return errors.New("username contains invalid characters")
 	}
+	return ValidatePassword(password)
+}
+
+func ValidatePassword(password string) error {
 	if len(password) < 12 {
 		return errors.New("password must be at least 12 characters")
 	}
@@ -121,5 +127,5 @@ func Authenticate(ctx context.Context, store AccountStore, username, password st
 	if user.ID == "" {
 		return Identity{}, errors.New("control-plane account has no immutable ID")
 	}
-	return Identity{UserID: user.ID, Username: user.Username, Role: user.Role}, nil
+	return Identity{UserID: user.ID, Username: user.Username, Role: user.Role, MustChangePassword: user.MustChangePassword}, nil
 }
