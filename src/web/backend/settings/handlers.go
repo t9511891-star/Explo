@@ -12,6 +12,7 @@ import (
 	"explo/src/util"
 	"explo/src/web"
 	"explo/src/web/backend/defs"
+	"explo/src/web/backend/tenant"
 )
 
 // handleGetConfig returns resolved config as JSON: { values, sources }.
@@ -34,10 +35,10 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 		if v, ok := fileValues[key]; ok && v != "" {
 			values[key] = v
 			sources[key] = "file"
-		} else if v, ok := os.LookupEnv(key); ok && v != "" {
+		} else if !tenant.IsRequestScoped(r.Context()) { if v, ok := os.LookupEnv(key); ok && v != "" {
 			values[key] = v
 			sources[key] = "env"
-		}
+		} }
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -289,17 +290,6 @@ func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for k, v := range updates {
-		if v == "" {
-			if err := os.Unsetenv(k); err != nil {
-				slog.Warn("failed to unset env variable", "key", k, "err", err)
-			}
-		} else {
-			if err := os.Setenv(k, v); err != nil {
-				slog.Warn("failed to set env variable", "key", k, "err", err)
-			}
-		}
-	}
 
 	w.WriteHeader(http.StatusOK)
 }
