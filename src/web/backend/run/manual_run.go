@@ -51,6 +51,16 @@ func NewManualRun(cfg app.Config) *ManualRun {
 	}
 }
 
+ 
+// StartScheduled runs one of the known playlist jobs using this tenant's
+// private configuration and run controller.
+func (mr *ManualRun) StartScheduled(playlist string, replacePlaylist bool) error {
+	if !isValidSelectedPlaylistID(playlist) {
+		return errors.New("invalid scheduled playlist")
+	}
+	return mr.startRun(buildArgs(playlist, "", mr.cfg.WebEnvPath, replacePlaylist))
+}
+
 func newManualRunState() manualRunState {
 	return manualRunState{subscribers: make(map[chan runEvent]struct{})}
 }
