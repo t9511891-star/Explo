@@ -87,7 +87,6 @@ func (r SQLSessionRepository) ValidateCSRF(ctx context.Context, token, csrfToken
 		SELECT s.user_id
 		FROM sessions AS s
 		INNER JOIN users AS u ON u.id = s.user_id
-		INNER JOIN tenant_allocations AS t ON t.user_id = u.id
 		WHERE s.token_hash = ?
 		  AND s.csrf_hash = ?
 		  AND s.expires_at > UTC_TIMESTAMP(3)
