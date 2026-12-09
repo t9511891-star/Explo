@@ -60,3 +60,15 @@ func MustFromContext(ctx context.Context) Environment {
 	}
 	return env
 }
+type requestScopeKey struct{}
+
+// WithRequestScope marks requests authenticated by the persistent control plane,
+// including users whose tenant has not yet been provisioned.
+func WithRequestScope(ctx context.Context) context.Context {
+	return context.WithValue(ctx, requestScopeKey{}, true)
+}
+
+func IsRequestScoped(ctx context.Context) bool {
+	scoped, _ := ctx.Value(requestScopeKey{}).(bool)
+	return scoped
+}
