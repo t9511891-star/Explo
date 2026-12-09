@@ -160,6 +160,10 @@ func (a *PersistentAuth) RequireReadyTenant(next http.Handler) http.Handler {
 			http.Error(w, "tenant setup is not complete", http.StatusForbidden)
 			return
 		}
+		if _, err := tenant.FromContext(r.Context()); err != nil {
+			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
