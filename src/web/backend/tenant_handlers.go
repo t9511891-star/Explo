@@ -13,6 +13,8 @@ import (
 	"explo/src/web/backend/run"
 	"explo/src/web/backend/settings"
 	"explo/src/web/backend/tenant"
+
+	"github.com/go-co-op/gocron/v2"
 )
 
 // tenantConfig derives application paths exclusively from the authenticated
@@ -172,6 +174,25 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 	}
 	if err := service.RegisterCustomPlaylistRefresh(s.cronJobs); err != nil {
 		slog.Warn("tenant custom playlist refresh jobs were not fully registered", "user_id", userID, "err", err)
+	}
+	if s.setupHandler != nil && s.setupHandler.Service != nil && s.setupHandler.Service.Backups != nil {
+		backups := s.setupHandler.Service.Backups
+		_, err := s.cronJobs.Scheduler.NewJob(
+			gocron.CronJob("0 2 * * *", false),
+			gocron.NewTask(func() {
+				if !service.IsActive() {
+					return
+				}
+				backupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+				defer cancel()
+				if err := backups.CreateAndVerifyInitialBackup(backupCtx, userID); err != nil {
+					slog.Error("scheduled tenant database backup failed", "user_id", userID, "err", err)
+				}
+			}),
+		)
+		if err != nil {
+			slog.Warn("tenant database backup job could not be registered", "user_id", userID, "err", err)
+		}
 	}
 	s.tenantJobs[userID] = true
 	return nil
