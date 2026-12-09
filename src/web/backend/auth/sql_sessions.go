@@ -60,7 +60,7 @@ func (r SQLSessionRepository) Load(ctx context.Context, token string) (Persisten
 		WHERE s.token_hash = ?
 		  AND s.expires_at > UTC_TIMESTAMP(3)
 		  AND u.enabled = 1
-		  		LIMIT 1
+		LIMIT 1
 	`, tokenHash[:]).Scan(&session.UserID, &session.Username, &session.Role, &session.ProvisioningState, &session.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PersistentSession{}, errors.New("session is invalid or tenant is not ready")
@@ -91,7 +91,6 @@ func (r SQLSessionRepository) ValidateCSRF(ctx context.Context, token, csrfToken
 		  AND s.csrf_hash = ?
 		  AND s.expires_at > UTC_TIMESTAMP(3)
 		  AND u.enabled = 1
-		  AND t.provisioning_state = 'ready'
 		LIMIT 1
 	`, tokenHash[:], csrfHash[:]).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
