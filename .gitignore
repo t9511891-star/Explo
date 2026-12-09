@@ -11,3 +11,7 @@ src/web/frontend/node_modules/
 /data/
 /.data/
 .zed/
+
+# Disposable multi-user runtime test data and credentials
+.env.multi-user-test
+.test-runtime/
