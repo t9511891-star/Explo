@@ -291,7 +291,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusForbidden {
 		t.Fatalf("administrator accessed a personal tenant API: %d", got)
 	}
-	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/initialize", `{}`).Code; got != http.StatusNotFound {
+	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/initialize", `{}`).Code; got != http.StatusGone {
 		t.Fatalf("administrator personal-tenant initialization endpoint remains exposed: %d", got)
 	}
 	adminSetupStatus := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/setup-status", "")

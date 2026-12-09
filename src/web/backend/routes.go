@@ -50,6 +50,9 @@ func (s *Server) registerAuthRoutes() {
 			s.mux.HandleFunc("GET /api/ui/csrf", s.persistentAuth.CSRFHandler)
 			s.mux.HandleFunc("POST /api/ui/login", s.persistentAuth.LoginHandler)
 			s.mux.HandleFunc("POST /api/ui/setup/first-admin", s.persistentAuth.FirstAdminHandler)
+			s.mux.Handle("POST /api/ui/setup/initialize", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "administrator accounts do not have personal tenant setup", http.StatusGone)
+			}))
 			s.mux.Handle("GET /api/ui/setup/music-roots", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
 				if s.setupHandler == nil {
 					http.Error(w, "personal setup is not configured", http.StatusServiceUnavailable)

@@ -169,7 +169,7 @@ export default function App() {
       } else if (auth.provisioningState === 'awaiting_music_root') {
         setView('musicRootSetup')
       } else if (auth.provisioningState !== 'ready') {
-        setView(auth.role === 'admin' ? 'serverSetup' : 'pendingSetup')
+        setView('pendingSetup')
       } else {
         loadPersonalConfig(false, sessionGeneration.current)
       }
@@ -228,7 +228,7 @@ export default function App() {
       return
     }
     if (auth.provisioningState !== 'ready') {
-      setView(auth.role === 'admin' ? 'serverSetup' : 'pendingSetup')
+      setView('pendingSetup')
       return
     }
     await loadPersonalConfig(true, generation)

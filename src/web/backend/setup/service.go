@@ -17,8 +17,7 @@ var (
 	ErrInvalidSetupInput       = errors.New("invalid initial setup input")
 )
 
-// Allocation is created by the control plane after the first administrator
-// identity has been authenticated.
+// Allocation is created by the control plane for an ordinary user account.
 type Allocation struct {
 	UserID string
 	DatabaseName string
