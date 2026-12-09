@@ -39,6 +39,7 @@ services:
       TZ: Europe/Amsterdam
       CONTROL_DB_DSN: "explo_control:${CONTROL_DB_PASSWORD}@tcp(mariadb:3306)/explo_control?parseTime=true"
       DB_PROVISIONER_DSN: "explo_provisioner:${PROVISIONER_DB_PASSWORD}@tcp(mariadb:3306)/mysql?parseTime=true"
+      EXPLO_TENANT_MODE: "true"
       EXPLO_STORAGE_ROOT: /opt/explo/data
       EXPLO_ALLOWED_MUSIC_ROOTS: /music
       EXPLO_TENANT_MASTER_KEY: ${EXPLO_TENANT_MASTER_KEY:?set EXPLO_TENANT_MASTER_KEY in the test env file}
