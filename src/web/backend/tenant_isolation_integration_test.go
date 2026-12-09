@@ -109,8 +109,14 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		_ = s.Shutdown(context.Background())
 	})
 
-	for index, user := range []auth.ManagedAccount{first, second} {
+		firstMusic := filepath.Join(musicBase, "user-1")
+
+for index, user := range []auth.ManagedAccount{first, second} {
 		musicRoot := filepath.Join(musicBase, fmt.Sprintf("user-%d", index+1))
+		sessionToken, sessionCSRF := firstToken, firstCSRF
+		if user.ID == second.ID {
+			sessionToken, sessionCSRF = secondToken, secondCSRF
+		}
 		if err := os.MkdirAll(musicRoot, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -122,19 +128,19 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username); err != nil || state != "awaiting_music_root" {
 			t.Fatalf("tenant should wait for its own folder selection: state=%q err=%v", state, err)
 		}
-		rootsResponse := serveTenantRequest(s, token, csrf, http.MethodGet, "/api/ui/setup/music-roots", "")
+		rootsResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodGet, "/api/ui/setup/music-roots", "")
 		if rootsResponse.Code != http.StatusOK || !strings.Contains(rootsResponse.Body.String(), musicBase) {
 			t.Fatalf("user could not retrieve approved music roots: %d %s", rootsResponse.Code, rootsResponse.Body.String())
 		}
 		if user.ID == second.ID {
 			overlapBody := fmt.Sprintf("{\"music_root\":%q}", firstMusic)
-			overlapResponse := serveTenantRequest(s, token, csrf, http.MethodPost, "/api/ui/setup/music-root", overlapBody)
+			overlapResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", overlapBody)
 			if overlapResponse.Code != http.StatusUnprocessableEntity {
 				t.Fatalf("second tenant was allowed to claim the first tenant's music directory: %d %s", overlapResponse.Code, overlapResponse.Body.String())
 			}
 		}
 		musicRootBody := fmt.Sprintf("{\"music_root\":%q}", musicRoot)
-		musicRootResponse := serveTenantRequest(s, token, csrf, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
+		musicRootResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
 		if musicRootResponse.Code != http.StatusOK {
 			t.Fatalf("assign personal music root for %s: %d %s", user.Username, musicRootResponse.Code, musicRootResponse.Body.String())
 		}
@@ -146,8 +152,8 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		// completes the advanced integration wizard. The endpoint registers
 		// this tenant's maintenance jobs at this point.
 		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
-		token := "private-token-" + user.Username
-		env := "LISTENBRAINZ_USER_TOKEN=" + token + "\nDOWNLOAD_DIR=" + musicRoot + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
+		listenBrainzToken := "private-token-" + user.Username
+		env := "LISTENBRAINZ_USER_TOKEN=" + listenBrainzToken + "\nDOWNLOAD_DIR=" + musicRoot + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
 		if err := os.WriteFile(envPath, []byte(env), 0600); err != nil {
 			t.Fatal(err)
 		}
