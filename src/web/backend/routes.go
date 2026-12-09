@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+\t"explo/src/web/backend/auth"
 )
 
 func (s *Server) registerRoutes() {
@@ -36,9 +37,22 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) registerAuthRoutes() {
+	if s.cfg.ControlDBDSN != "" {
+		if s.persistentAuth != nil {
+			s.mux.Handle("POST /api/ui/logout", s.identityAuth(s.persistentAuth.LogoutHandler))
+			s.mux.HandleFunc("GET /api/ui/csrf", s.persistentAuth.CSRFHandler)
+			s.mux.HandleFunc("POST /api/ui/login", s.persistentAuth.LoginHandler)
+			s.mux.HandleFunc("POST /api/ui/setup/first-admin", s.persistentAuth.FirstAdminHandler)
+			s.mux.HandleFunc("GET /api/ui/auth/status", s.persistentAuth.StatusHandler)
+			s.mux.HandleFunc("GET /api/ui/setup-status", (auth.SQLAccountStore{DB:s.controlDB}).SetupStatusHandler)
+			return
+		}
+		s.mux.HandleFunc("GET /api/ui/auth/status", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
+		})
+		return
+	}
 	s.mux.Handle("POST /api/ui/logout", s.auth(s.authStore.HandleLogout))
-
-	// Public routes
 	s.mux.HandleFunc("GET /api/ui/csrf", s.authStore.HandleCSRF)
 	s.mux.HandleFunc("POST /api/ui/login", s.authStore.HandleLogin)
 	s.mux.HandleFunc("GET /api/ui/auth/status", s.authStore.HandleAuthStatus)
@@ -61,7 +75,7 @@ func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("POST /api/ui/wizard/step3", s.auth(s.settings.HandleWizardStep3))
 
 	// Public
-	s.mux.HandleFunc("GET /api/ui/setup-status", s.settings.HandleSetupStatus)
+	if s.cfg.ControlDBDSN == "" { s.mux.HandleFunc("GET /api/ui/setup-status", s.settings.HandleSetupStatus) }
 
 }
 
@@ -78,7 +92,7 @@ func (s *Server) registerPlaylistRoutes() {
 	s.mux.Handle("POST /api/ui/custom-playlists/{id}/refresh", s.auth(s.customPlaylist.HandleRefreshCustomPlaylist))
 	s.mux.Handle("DELETE /api/ui/custom-playlists/{id}", s.auth(s.customPlaylist.HandleDeleteCustomPlaylist))
 
-	s.mux.HandleFunc("GET /api/ui/background-art", s.customPlaylist.HandleBackgroundArt)
+	s.mux.Handle("GET /api/ui/background-art", s.auth(s.customPlaylist.HandleBackgroundArt))
 }
 
 func (s *Server) registerRunRoutes() {
