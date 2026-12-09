@@ -46,6 +46,21 @@ echo "[setup] Initializing cron jobs..."
 # Load *_SCHEDULE and *_FLAGS from .env if not already set in the environment.
 # This allows the web UI to configure schedules by writing to the .env file.
 _cfg="${WEB_ENV_PATH:-/opt/explo/.env}"
+
+# In hosted multi-user mode, user schedules are registered by the tenant-aware
+# server scheduler. Never load the deployment's legacy .env schedules or run
+# EXECUTE_ON_START against a shared process-wide configuration.
+MULTI_USER_MODE="${CONTROL_DB_DSN:-}"
+if [ -z "$MULTI_USER_MODE" ] && [ -f "$_cfg" ]; then
+  if grep -Eq '^[[:space:]]*CONTROL_DB_DSN[[:space:]]*=[[:space:]]*[^[:space:]#]' "$_cfg"; then
+    MULTI_USER_MODE="true"
+  fi
+fi
+if [ -n "$MULTI_USER_MODE" ]; then
+  echo "[setup] Multi-user mode enabled; tenant schedules are managed by Explo."
+  crond -f -l 2
+  exit $?
+fi
 if [ -f "$_cfg" ]; then
   while IFS= read -r _line; do
     case "$_line" in \#*|'') continue ;; esac
