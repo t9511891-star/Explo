@@ -52,6 +52,8 @@ type Server struct {
 	adminDB *sql.DB
 	tenantRunMu sync.Mutex
 	tenantRuns map[string]*run.ManualRun
+	tenantJobsMu sync.Mutex
+	tenantJobs map[string]bool
 }
 
 func NewServer(cfg config.ServerConfig) *Server {
