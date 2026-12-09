@@ -272,6 +272,29 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if !strings.Contains(firstLog.Body.String(), "tenant-run-marker") || strings.Contains(secondLog.Body.String(), "tenant-run-marker") {
 		t.Fatal("run logs were not isolated by tenant")
 	}
+
+	disabled := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+first.ID+"/enabled", `{"enabled":false}`)
+	if disabled.Code != http.StatusOK {
+		t.Fatalf("administrator could not deactivate tenant: %d %s", disabled.Code, disabled.Body.String())
+	}
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
+		t.Fatalf("deactivated tenant retained API access: %d", got)
+	}
+	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusOK {
+		t.Fatalf("deactivating one tenant affected another tenant: %d", got)
+	}
+
+	reactivated := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+first.ID+"/enabled", `{"enabled":true}`)
+	if reactivated.Code != http.StatusOK {
+		t.Fatalf("administrator could not reactivate tenant: %d %s", reactivated.Code, reactivated.Body.String())
+	}
+	firstTokenAfterReactivate, firstCSRFAfterReactivate := "user-a-session-token-reactivated", "user-a-csrf-token-reactivated"
+	if err := s.persistentAuth.Sessions.Create(ctx, firstTokenAfterReactivate, firstCSRFAfterReactivate, first.ID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := serveTenantRequest(s, firstTokenAfterReactivate, firstCSRFAfterReactivate, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusOK {
+		t.Fatalf("reactivated tenant could not access its own environment: %d", got)
+	}
 }
 
 func serveTenantRequest(s *Server, token, csrf, method, path, body string) *httptest.ResponseRecorder {
