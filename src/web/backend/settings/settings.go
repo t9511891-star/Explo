@@ -154,14 +154,11 @@ func (s *Settings) EnvPath(r *http.Request) (string, error) {
 	if env, err := tenant.FromContext(r.Context()); err == nil {
 		return filepath.Join(env.DataRoot, "config", ".env"), nil
 	}
-	if r.Context().Value(tenantContextMarker{}) != nil {
+	if tenant.IsRequestScoped(r.Context()) {
 		return "", tenant.ErrMissingContext
 	}
 	return s.cfg.WebEnvPath, nil
 }
-
-type tenantContextMarker struct{}
-
  
 func (s *Settings) envPath(r *http.Request) string {
 	path, err := s.EnvPath(r)
