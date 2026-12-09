@@ -31,6 +31,7 @@ func (s *Server) tenantConfig(r *http.Request) (app.Config, error) {
 	return app.Config{
 		WebEnvPath: filepath.Join(env.DataRoot, "config", ".env"),
 		WebDataDir: env.DataRoot,
+		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
 	}, nil
 }
