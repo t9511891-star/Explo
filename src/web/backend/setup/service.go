@@ -85,6 +85,11 @@ func (s Service) InitializeTenant(ctx context.Context, userID string, input Inpu
 	if err := s.Directories.ValidateMusicRoot(ctx, input.MusicRoot); err != nil {
 		return fmt.Errorf("validate music root: %w", err)
 	}
+	resolvedMusicRoot, err := filepath.EvalSymlinks(input.MusicRoot)
+	if err != nil {
+		return fmt.Errorf("resolve canonical music root: %w", err)
+	}
+	input.MusicRoot = resolvedMusicRoot
 	databaseName, _, _, err := tenantIdentifiers(userID)
 	if err != nil { return err }
 	allocation := Allocation{UserID: userID, DatabaseName: databaseName, MusicRoot: input.MusicRoot, DataRoot: dataRoot}
