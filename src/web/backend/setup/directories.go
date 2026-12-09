@@ -64,9 +64,20 @@ func (d FilesystemDirectories) CreateTenantDirectories(_ context.Context, userID
 	if err := os.MkdirAll(dataRoot, 0700); err != nil {
 		return fmt.Errorf("create tenant data root: %w", err)
 	}
-	root, err := filepath.EvalSymlinks(dataRoot)
+	absoluteRoot, err := filepath.Abs(dataRoot)
 	if err != nil {
 		return fmt.Errorf("resolve tenant data root: %w", err)
+	}
+	root, err := filepath.EvalSymlinks(absoluteRoot)
+	if err != nil || root != absoluteRoot {
+		return errors.New("tenant data root must not contain symlink components")
+	}
+	rootInfo, err := os.Lstat(root)
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("tenant data root is not a real directory")
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		return fmt.Errorf("secure tenant data root permissions: %w", err)
 	}
 	for _, relative := range tenantDirectories {
 		target, err := tenant.ResolveWithinRoot(root, relative)
@@ -82,6 +93,9 @@ func (d FilesystemDirectories) CreateTenantDirectories(_ context.Context, userID
 		}
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("tenant directory %q is not a real directory", relative)
+		}
+		if err := os.Chmod(target, 0700); err != nil {
+			return fmt.Errorf("secure tenant directory %q permissions: %w", relative, err)
 		}
 	}
 	return nil
