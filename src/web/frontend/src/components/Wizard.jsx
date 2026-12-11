@@ -786,7 +786,7 @@ function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyCo
   }
   if (fields.adminCredentials) {
     const adminReady = fields.adminAuthMethod === "apikey"
-      ? (secretConfigured.ADMIN_SYSTEM_APIKEY || !!fields.adminApiKey.trim())
+      ? (secretConfigured.ADMIN_API_KEY || !!fields.adminApiKey.trim())
       : (!!fields.adminSystemUsername.trim() && (secretConfigured.ADMIN_SYSTEM_PASSWORD || !!fields.adminSystemPassword.trim()))
     mediaCredentialsReady = mediaCredentialsReady && adminReady
   }
