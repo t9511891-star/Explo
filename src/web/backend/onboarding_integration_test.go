@@ -2,8 +2,10 @@ package backend
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +16,8 @@ import (
 
 	"explo/src/config"
 	"explo/src/web/backend/auth"
+
+	mysql "github.com/go-sql-driver/mysql"
 )
 
 func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
@@ -21,6 +25,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	if dsn == "" {
 		t.Skip("TEST_MARIADB_DSN is not configured")
 	}
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_onboarding")
 
 	root := t.TempDir()
 	storageRoot := filepath.Join(root, "storage")
@@ -56,7 +61,6 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 		t.Fatal("persistent authentication and tenant provisioning were not initialized")
 	}
 	s.setupHandler.Service.Backups = integrationBackupVerifier{}
-	resetIntegrationControlPlane(t, s)
 
 	var createdUserIDs []string
 	t.Cleanup(func() {
@@ -256,48 +260,38 @@ func onboardingCookies(t *testing.T, response *httptest.ResponseRecorder) (strin
 }
 
 
-func resetIntegrationControlPlane(t *testing.T, s *Server) {
+ 
+func isolatedBackendTestDSN(t *testing.T, baseDSN, databaseName string) string {
 	t.Helper()
-	rows, err := s.controlDB.Query("SELECT user_id FROM tenant_allocations")
+	parsed, err := mysql.ParseDSN(baseDSN)
 	if err != nil {
-		t.Fatalf("list leftover test tenant allocations: %v", err)
+		t.Fatalf("parse test MariaDB DSN: %v", err)
 	}
-	var userIDs []string
-	for rows.Next() {
-		var userID string
-		if err := rows.Scan(&userID); err != nil {
-			_ = rows.Close()
-			t.Fatalf("read leftover test tenant allocation: %v", err)
-		}
-		userIDs = append(userIDs, userID)
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		t.Fatalf("iterate leftover test tenant allocations: %v", err)
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
 	}
-	_ = rows.Close()
-	for _, userID := range userIDs {
-		database, writeUser, readUser, err := setupTenantIdentifiers(userID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.adminDB.Exec("DROP DATABASE IF EXISTS " + database); err != nil {
-			t.Fatalf("drop leftover test database: %v", err)
-		}
-		if _, err := s.adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'"); err != nil {
-			t.Fatalf("drop leftover test write account: %v", err)
-		}
-		if _, err := s.adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'"); err != nil {
-			t.Fatalf("drop leftover test read account: %v", err)
-		}
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS `" + databaseName + "`"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated test database: %v", err)
 	}
-	for _, statement := range []string{
-		"DELETE FROM sessions",
-		"DELETE FROM tenant_allocations",
-		"DELETE FROM users",
-	} {
-		if _, err := s.controlDB.Exec(statement); err != nil {
-			t.Fatalf("reset isolated CI control-plane table: %v", err)
-		}
+	if _, err := adminDB.Exec("CREATE DATABASE `" + databaseName + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated test database: %v", err)
 	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS `" + databaseName + "`"); err != nil {
+			t.Errorf("drop isolated test database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
 }
