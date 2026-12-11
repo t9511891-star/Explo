@@ -221,7 +221,7 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 			return nil, err
 		}
 		c.enrichMissingDurations(tracks)
-		attachYouTubeMusicLinks(tracks)
+		attachYouTubeMusicLinks(tracks, c.cfg.YtMusic.AuthFile)
 		return tracks, nil
 	}
 
