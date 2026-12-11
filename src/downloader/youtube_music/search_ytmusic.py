@@ -13,7 +13,11 @@ def main():
     query = sys.argv[1]
     limit = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 
-    yt = YTMusic()
+    auth_file = sys.argv[3] if len(sys.argv) > 3 else ""
+    if auth_file:
+        yt = YTMusic(auth=auth_file)
+    else:
+        yt = YTMusic()
     results = yt.search(query, limit=limit)
 
     # Print JSON to stdout for Go to parse
