@@ -66,7 +66,7 @@ function Step1({ fields, setField, envSources, tokenConfigured, onNext, saving }
   const isLocked = key => envSources[key] === 'env'
   const valid = user.trim() === ''
     ? true
-    : (userToken.trim() !== '' || tokenConfigured) && (discoveryMode !== 'playlist' || Object.values(checked).some(Boolean))
+    : (userToken.trim() !== '' || tokenConfigured)
 
   return (
     <div>
@@ -537,6 +537,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
 
   const valid = () => {
     if (dlServices.includes("slskd") && (!slskdUrl.trim() || (!slskdApiKey.trim() && !secretConfigured.SLSKD_API_KEY))) return false;
+    if (dlServices.includes("lidarr") && (!lidarrUrl.trim() || (!lidarrApiKey.trim() && !secretConfigured.LIDARR_API_KEY))) return false;
     if (dlServices.includes("youtube") && !youtubeApiKey.trim() && !youtubeApiKeyConfigured && !authConfigured) return false;
     return true;
   };
