@@ -190,7 +190,7 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resetData := string(stripTenantReservedConfigKeys(data))
-		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", env.MusicRoot)
+		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", filepath.Join(env.MusicRoot, "non-curated"))
 		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
 		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
 		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
