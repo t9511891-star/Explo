@@ -41,7 +41,7 @@ export default function AdminUsers() {
       await createManagedUser(username.trim(), temporaryPassword)
       setUsername('')
       setTemporaryPassword('')
-      setNotice('Account created. Provision its private environment; Explo will prepare the user's music folders automatically.')
+      setNotice("Account created. Provision its private environment; Explo will prepare the user's music folders automatically.")
       await refresh()
     } catch (err) {
       setError(err.message || 'Could not create account')
@@ -84,7 +84,7 @@ export default function AdminUsers() {
     <section className="mt-6 flex flex-col gap-6">
       <div>
         <h2 className="text-[20px] font-bold text-white">User management</h2>
-        <p className="text-[13px] text-muted mt-1">Create accounts and provision a separate data directory and catalogue database for each user. Personal service credentials remain private to each account.</p>
+        <p className="text-[13px] text-muted mt-1">Create accounts and provision a separate database, private data directories, and username-based curated and non-curated music folders for each user. Personal service credentials remain private to each account.</p>
       </div>
 
       <div className="rounded-xl border border-ui-border bg-surface/70 p-4">
