@@ -466,6 +466,14 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "media server URL is required", http.StatusBadRequest)
 			return
 		}
+		if (body.System == "emby" || body.System == "plex") && body.AuthMethod != "apikey" && body.AuthMethod != "password" {
+			http.Error(w, "choose a supported media server authentication method", http.StatusBadRequest)
+			return
+		}
+		if body.AdminCredentials && body.AdminAuthMethod != "apikey" && body.AdminAuthMethod != "password" {
+			http.Error(w, "choose a supported administrator authentication method", http.StatusBadRequest)
+			return
+		}
 		switch body.System {
 		case "jellyfin":
 			if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.APIKey) == "" && current["API_KEY"] == "") {
