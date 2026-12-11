@@ -65,7 +65,7 @@ function Step1({ fields, setField, envSources, tokenConfigured, onNext, saving }
   const { user, userToken, discoveryMode, checked } = fields
   const isLocked = key => envSources[key] === 'env'
   const valid = user.trim() === ''
-    ? !Object.values(checked).some(Boolean)
+    ? true
     : (userToken.trim() !== '' || tokenConfigured) && (discoveryMode !== 'playlist' || Object.values(checked).some(Boolean))
 
   return (
@@ -843,7 +843,7 @@ export default function Wizard({
         .filter(([, v]) => v)
         .map(([k]) => k);
       await wizardStep1(fields.user.trim(), fields.userToken.trim(), fields.user.trim() ? playlists : [], fields.discoveryMode);
-      if (playlists.length > 0) {
+      if (fields.user.trim() && playlists.length > 0) {
         prefetchPlaylists(fields.user.trim(), playlists, {
           source: "wizard",
         }).catch(() => {});
