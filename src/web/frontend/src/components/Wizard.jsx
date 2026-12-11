@@ -657,7 +657,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                     <li><strong className="text-white">Chrome / Edge:</strong> select the request and copy the contents under <strong className="text-white">Request Headers</strong> in the Headers panel.</li>
                     <li>Return to Explo, paste the headers into the field, and select <strong className="text-white">Save connection</strong>.</li>
                   </ol>
-                  <p>The copied headers must include <code className="text-white">authorization</code> and <code className="text-white">cookie</code>. Do not share them, send them to anyone, or post them publicly. They grant access to your signed-in session.</p>
+                  <p>The copied headers must include <code className="text-white">authorization</code> and <code className="text-white">cookie</code>. Only paste them into your authenticated Explo instance. Do not share them, send them to anyone, or post them publicly. They grant access to your signed-in session and may need to be refreshed if you sign out or the browser session expires.</p>
                   <p>This is separate from the optional YouTube Data API key above. A Data API key can replace the downloader's search fallback, but it does not authenticate YouTube Music discovery.</p>
                 </SetupGuideModal>
               )}
