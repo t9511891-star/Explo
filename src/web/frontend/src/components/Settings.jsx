@@ -609,7 +609,7 @@ function DiscoveryProviderSection() {
         </select>
         <p className="text-[11px] text-muted">
           Choose where Explo gets music recommendations. This does not change your download services.
-          {service === 'ytmusic' ? ' YouTube Music requires a valid browser authentication file in Explo’s config folder.' : ''}
+          {service === 'ytmusic' ? ' YouTube Music requires browser authentication saved in your private account configuration. If it is not connected, rerun the setup wizard from Settings and use its Setup guide.' : ''}
         </p>
         {status && <p className="text-[11px] text-muted" role="status">{status}</p>}
       </div>
