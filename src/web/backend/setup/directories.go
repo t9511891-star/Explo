@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"explo/src/web/backend/tenant"
 )
@@ -81,6 +82,60 @@ func (d FilesystemDirectories) ValidateMusicRoot(_ context.Context, musicRoot st
 		}
 	}
 	return errors.New("music root is outside the server-approved directories")
+}
+
+// CreateUserMusicDirectories derives a private music root from the account username.
+ // It creates only the user's folder and its two managed subfolders beneath an
+ // administrator-approved base. Existing files are never moved or overwritten.
+func (d FilesystemDirectories) CreateUserMusicDirectories(_ context.Context, username string) (string, error) {
+	slug, err := musicFolderSlug(username)
+	if err != nil { return "", err }
+	for _, configured := range d.AllowedMusicRoots {
+		base, err := filepath.Abs(configured)
+		if err != nil { continue }
+		resolved, err := filepath.EvalSymlinks(base)
+		if err != nil || resolved != base { continue }
+		info, err := os.Stat(base)
+		if err != nil || !info.IsDir() { continue }
+
+		root := filepath.Join(base, slug)
+		if err := os.Mkdir(root, 0755); err != nil && !os.IsExist(err) {
+			return "", fmt.Errorf("create personal music folder: %w", err)
+		}
+		rootInfo, err := os.Lstat(root)
+		if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+			return "", errors.New("personal music folder is not a real directory")
+		}
+		for _, name := range []string{"curated", "non-curated"} {
+			target := filepath.Join(root, name)
+			if err := os.Mkdir(target, 0755); err != nil && !os.IsExist(err) {
+				return "", fmt.Errorf("create %s music folder: %w", name, err)
+			}
+			childInfo, err := os.Lstat(target)
+			if err != nil || !childInfo.IsDir() || childInfo.Mode()&os.ModeSymlink != 0 {
+				return "", fmt.Errorf("personal %s music folder is not a real directory", name)
+			}
+		}
+		return root, nil
+	}
+	return "", errors.New("no available administrator-approved music root")
+}
+
+func musicFolderSlug(username string) (string, error) {
+	username = strings.TrimSpace(strings.ToLower(username))
+	if username == "" { return "", errors.New("account username is empty") }
+	parts := strings.Fields(username)
+	slug := strings.Join(parts, "-")
+	for _, r := range slug {
+		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_') {
+			return "", errors.New("account username cannot be used as a safe music folder name")
+		}
+	}
+	slug = strings.Trim(slug, "-_")
+	if slug == "" || slug == "." || slug == ".." {
+		return "", errors.New("account username cannot be used as a safe music folder name")
+	}
+	return slug, nil
 }
 
 func (d FilesystemDirectories) CreateTenantDirectories(_ context.Context, userID, dataRoot string) error {
