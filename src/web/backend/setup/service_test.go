@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-type fakeAllocations struct{ states []string }
+type fakeAllocations struct { states []string; validateErr error }
 func (f *fakeAllocations) GetUsername(context.Context, string) (string, error) { return "test user", nil }
+func (f *fakeAllocations) ValidateMusicFolderName(context.Context, string, string) error { return f.validateErr }
 func (f *fakeAllocations) CreatePending(_ context.Context, a Allocation) error {
 	if a.UserID == "" || a.DataRoot == "" { return errors.New("incomplete allocation") }
 	f.states = append(f.states, "pending")
@@ -72,3 +73,22 @@ func TestInitializeTenantForUserAutomaticallyCreatesMusicFolders(t *testing.T) {
 	}
 }
 
+
+
+func TestInitializeTenantRejectsFolderCollisionBeforeCreatingDirectories(t *testing.T) {
+	var calls []string
+	allocations := &fakeAllocations{validateErr: errors.New("another account already uses the same music-folder name")}
+	service := Service{
+		Allocations: allocations,
+		Directories: fakeDirectories{calls: &calls, musicRoot: t.TempDir()},
+		Provisioner: fakeProvisioner{calls: &calls},
+		Backups: fakeBackups{&calls},
+		StorageRoot: t.TempDir(),
+	}
+	if err := service.InitializeTenantForUser(context.Background(), "00000000-0000-4000-8000-000000000003"); err == nil {
+		t.Fatal("username folder collision was accepted")
+	}
+	if len(calls) != 0 {
+		t.Fatalf("filesystem was touched before rejecting the username collision: %#v", calls)
+	}
+}
