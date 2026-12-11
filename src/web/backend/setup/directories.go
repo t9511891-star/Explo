@@ -90,13 +90,9 @@ func (d FilesystemDirectories) ValidateMusicRoot(_ context.Context, musicRoot st
 func (d FilesystemDirectories) CreateUserMusicDirectories(_ context.Context, username string) (string, error) {
 	slug, err := musicFolderSlug(username)
 	if err != nil { return "", err }
-	for _, configured := range d.AllowedMusicRoots {
-		base, err := filepath.Abs(configured)
-		if err != nil { continue }
-		resolved, err := filepath.EvalSymlinks(base)
-		if err != nil || resolved != base { continue }
-		info, err := os.Stat(base)
-		if err != nil || !info.IsDir() { continue }
+	for _, base := range d.ListAllowedMusicRoots() {
+		info, err := os.Lstat(base)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { continue }
 
 		root := filepath.Join(base, slug)
 		if err := os.Mkdir(root, 0755); err != nil && !os.IsExist(err) {
