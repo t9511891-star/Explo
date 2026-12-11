@@ -863,6 +863,7 @@ export default function Wizard({
       },
       // Step 2
       system: config.EXPLO_SYSTEM || "",
+      authMethod: config.SYSTEM_AUTH_METHOD || "password",
       systemUrl: config.SYSTEM_URL || "",
       apiKey: config.API_KEY || "",
       libraryName: config.LIBRARY_NAME || "",
@@ -883,7 +884,7 @@ export default function Wizard({
       lidarrApiKey:     config.LIDARR_API_KEY || '',
       lidarrRootFolder: config.LIDARR_ROOT_FOLDER || "",
       extensions: config.EXTENSIONS || "",
-      adminAuthMethod: config.ADMIN_AUTH_METHOD || "password",
+      adminAuthMethod: config.ADMIN_SYSTEM_AUTH_METHOD || "password",
       adminApiKey: "",
       adminSystemUsername: config.ADMIN_SYSTEM_USERNAME || "",
       adminSystemPassword: config.ADMIN_SYSTEM_PASSWORD || "",
