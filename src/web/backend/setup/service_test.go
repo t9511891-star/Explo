@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-type fakeAllocations struct{ states []string; musicRoot string }
+type fakeAllocations struct{ states []string }
 func (f *fakeAllocations) GetUsername(context.Context, string) (string, error) { return "test user", nil }
 func (f *fakeAllocations) CreatePending(_ context.Context, a Allocation) error {
 	if a.UserID == "" || a.DataRoot == "" { return errors.New("incomplete allocation") }
@@ -16,11 +16,6 @@ func (f *fakeAllocations) CreatePending(_ context.Context, a Allocation) error {
 }
 func (f *fakeAllocations) SetState(_ context.Context, _ string, state string) error {
 	f.states = append(f.states, state)
-	return nil
-}
-func (f *fakeAllocations) SetMusicRoot(_ context.Context, _ string, root string) error {
-	f.musicRoot = root
-	f.states = append(f.states, "ready")
 	return nil
 }
 
@@ -77,22 +72,3 @@ func TestInitializeTenantForUserAutomaticallyCreatesMusicFolders(t *testing.T) {
 	}
 }
 
-func TestSetMusicRootValidatesAndAssignsPersonalFolder(t *testing.T) {
-	var calls []string
-	allocations := &fakeAllocations{}
-	service := Service{
-		Allocations: allocations,
-		Directories: fakeDirectories{calls: &calls},
-		StorageRoot: t.TempDir(),
-	}
-	musicRoot := t.TempDir()
-	if err := service.SetMusicRoot(context.Background(), "00000000-0000-4000-8000-000000000003", musicRoot); err != nil {
-		t.Fatal(err)
-	}
-	if allocations.musicRoot != musicRoot {
-		t.Fatalf("assigned music root = %q, want %q", allocations.musicRoot, musicRoot)
-	}
-	if !reflect.DeepEqual(calls, []string{"validate_music"}) {
-		t.Fatalf("unexpected music root validation calls: %#v", calls)
-	}
-}
