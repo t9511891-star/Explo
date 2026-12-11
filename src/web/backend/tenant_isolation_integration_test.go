@@ -316,11 +316,21 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodPost, "/api/ui/run/stop", "").Code; got != http.StatusAccepted {
 		t.Fatalf("first tenant could not stop its own process: %d", got)
 	}
-	time.Sleep(150 * time.Millisecond)
-	firstLog := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/logs", "")
+	// Run output is collected asynchronously after the child process exits.
+	// Wait for the first tenant's marker instead of relying on a fixed sleep,
+	// which can be too short on slower CI runners.
+	deadline := time.Now().Add(3 * time.Second)
+	var firstLog *httptest.ResponseRecorder
+	for time.Now().Before(deadline) {
+		firstLog = serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/logs", "")
+		if strings.Contains(firstLog.Body.String(), "tenant-run-marker") {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 	secondLog := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/logs", "")
-	if !strings.Contains(firstLog.Body.String(), "tenant-run-marker") || strings.Contains(secondLog.Body.String(), "tenant-run-marker") {
-		t.Fatal("run logs were not isolated by tenant")
+	if firstLog == nil || !strings.Contains(firstLog.Body.String(), "tenant-run-marker") || strings.Contains(secondLog.Body.String(), "tenant-run-marker") {
+		t.Fatalf("run logs were not isolated by tenant: first=%q second=%q", firstLog.Body.String(), secondLog.Body.String())
 	}
 
 	disabled := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+first.ID+"/enabled", `{"enabled":false}`)
