@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"explo/src/config"
 	"explo/src/web/backend/auth"
@@ -84,6 +83,11 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 		t.Fatalf("first administrator creation failed: %d %s", firstAdminResponse.Code, firstAdminResponse.Body.String())
 	}
 	adminToken, adminCSRF := onboardingCookies(t, firstAdminResponse)
+	var adminUserID string
+	if err := s.controlDB.QueryRowContext(context.Background(), "SELECT id FROM users WHERE username = ?", "onboarding_admin").Scan(&adminUserID); err != nil {
+		t.Fatal(err)
+	}
+	createdUserIDs = append(createdUserIDs, adminUserID)
 	var adminStatus struct {
 		Role string `json:"role"`
 	}
