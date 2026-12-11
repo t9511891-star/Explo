@@ -191,6 +191,7 @@ type ListenBrainz struct {
 	HttpClient *util.HttpClient
 	Headers    map[string]string
 	cfg        cfg.Listenbrainz
+	ytmusicAuthFile string
 	Separator  string
 }
 
@@ -202,6 +203,7 @@ func NewListenBrainz(cfg cfg.DiscoveryConfig, httpClient *util.HttpClient) *List
 	
 	return &ListenBrainz{
 		cfg:        cfg.Listenbrainz,
+		ytmusicAuthFile: cfg.YtMusic.AuthFile,
 		Headers:    authHeader,
 		HttpClient: httpClient,
 	}
@@ -221,7 +223,7 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 			return nil, err
 		}
 		c.enrichMissingDurations(tracks)
-		attachYouTubeMusicLinks(tracks, c.cfg.YtMusic.AuthFile)
+		attachYouTubeMusicLinks(tracks, c.ytmusicAuthFile)
 		return tracks, nil
 	}
 
@@ -249,7 +251,7 @@ func (c *ListenBrainz) QueryTracks() ([]*models.Track, error) {
 		}
 	}
 	c.enrichMissingDurations(tracks)
-	attachYouTubeMusicLinks(tracks, c.cfg.YtMusic.AuthFile)
+	attachYouTubeMusicLinks(tracks, c.ytmusicAuthFile)
 	return tracks, nil
 }
 
