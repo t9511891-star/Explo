@@ -71,6 +71,12 @@ func (s *Server) registerAuthRoutes() {
 			s.mux.HandleFunc("GET /api/ui/setup-status", (auth.SQLAccountStore{DB:s.controlDB}).SetupStatusHandler)
 			adminAccounts := auth.AdminAccountsHandler{
 				Accounts: auth.SQLAccountStore{DB: s.controlDB},
+				ValidateUsername: func(ctx context.Context, username string) error {
+					if s.setupHandler == nil || s.setupHandler.Service == nil || s.setupHandler.Service.Allocations == nil {
+						return nil
+					}
+					return s.setupHandler.Service.Allocations.ValidateMusicFolderName(ctx, "", username)
+				},
 				OnDisabled: s.stopTenant,
 				OnEnabled: s.registerTenantJobsForUser,
 			}
