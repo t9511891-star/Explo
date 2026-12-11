@@ -1,7 +1,7 @@
 /**
  * Wizard.jsx
  *
- * Three-step setup wizard. Owns all state and calls wizardStep1/2/3 to save
+ * Four-stage setup wizard. Owns all state and calls wizardStep1/2/3 to save
  * each step. Step components (Step1, Step2, Step3) are defined in this file —
  * they receive fields + setField from the Wizard component.
  *
@@ -70,7 +70,7 @@ function Step1({ fields, setField, envSources, tokenConfigured, onNext, saving }
 
   return (
     <div>
-      <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 1 of 3 — Discovery</div>
+      <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 1 of 4 — Discovery</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
         ListenBrainz is optional. Add your username and token to enable its recommendations, or leave the username blank to skip it for now.
       </p>
@@ -224,7 +224,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
 
   return (
     <div>
-      <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 2 of 3 — Media System</div>
+      <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 2 of 4 — Media System</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
         Connect a media server if you want Explo to add tracks and create playlists automatically. You can leave this blank and configure it later in Settings.
       </p>
@@ -571,7 +571,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
 
   return (
     <div>
-      <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 3 of 3 — Downloader</div>
+      <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 3 of 4 — Download providers</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
         Services Explo can use to request tracks. Enable what you have access to, or skip this step and add a provider later in Settings.
       </p>
