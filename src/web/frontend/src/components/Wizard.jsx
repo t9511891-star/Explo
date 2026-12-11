@@ -795,19 +795,21 @@ function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyCo
         <Row title="Media system">
           {fields.system ? <>{fields.system[0].toUpperCase()+fields.system.slice(1)}{fields.systemUrl ? <span className="text-muted"> · {fields.systemUrl}</span> : null}</> : "Skipped — no media system configured"}
         </Row>
+        <Row title="YouTube Music connection">
+          {browserAuthReady ? "Browser headers connected" : "Not configured — optional unless you use YouTube Music discovery or the ytmusicapi search fallback"}
+        </Row>
         <Row title="Download providers">
           {providers.length ? providers.join(", ") : "Skipped — no download provider enabled"}
           {fields.dlServices.includes("youtube") && (
             <div className="text-[11px] text-muted mt-1">
-              YouTube Music browser connection: {browserAuthReady ? "connected" : "not configured"}
-              {" · "}YouTube Data API key: {youtubeApiKeyConfigured || fields.youtubeApiKey.trim() ? "configured" : "not configured"}
+              YouTube Data API key: {youtubeApiKeyConfigured || fields.youtubeApiKey.trim() ? "configured" : "not configured"}
             </div>
           )}
           {fields.dlServices.includes("slskd") && <div className="text-[11px] text-muted mt-1">slskd API key: {secretConfigured.SLSKD_API_KEY || fields.slskdApiKey.trim() ? "configured" : "missing"}</div>}
           {fields.dlServices.includes("lidarr") && <div className="text-[11px] text-muted mt-1">Lidarr API key: {secretConfigured.LIDARR_API_KEY || fields.lidarrApiKey.trim() ? "configured" : "missing"}</div>}
         </Row>
       </div>
-      <p className="text-[12px] text-muted mt-4">Your music folders, download locations, private configuration and database are managed automatically by Explo. You can update integrations later in Settings.</p>
+      <p className="text-[12px] text-muted mt-4">Your music folders, download locations, private configuration and database are managed automatically by Explo. Supported integration settings can be adjusted later in Settings.</p>
       <div className="mt-8 flex">
         <BackBtn onClick={onBack} />
         <NextBtn onClick={onFinish} saving={saving} label="Finish setup" />
@@ -885,6 +887,7 @@ export default function Wizard({
     ADMIN_SYSTEM_PASSWORD: config.ADMIN_SYSTEM_PASSWORD_CONFIGURED === "true",
     ADMIN_SYSTEM_APIKEY: config.ADMIN_SYSTEM_APIKEY_CONFIGURED === "true",
     SLSKD_API_KEY: config.SLSKD_API_KEY_CONFIGURED === "true",
+    LIDARR_API_KEY: config.LIDARR_API_KEY_CONFIGURED === "true",
   };
 
   const lockedKeys = Object.entries(envSources)
