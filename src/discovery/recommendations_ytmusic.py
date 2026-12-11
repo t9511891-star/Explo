@@ -251,7 +251,7 @@ def main():
 
     if not os.path.isfile(auth_file):
         raise FileNotFoundError(
-            "YouTube Music browser authentication is not configured. Complete the Setup guide in your account settings."
+            "YouTube Music browser authentication is not configured. Complete the YouTube Music Setup guide to connect your account."
         )
 
     music = create_client(auth_file)
