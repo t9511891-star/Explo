@@ -101,10 +101,17 @@ func (s *Service) initializeTenant(ctx context.Context, userID string) error {
 	if err != nil {
 		return fmt.Errorf("resolve tenant data root: %w", err)
 	}
+	for _, allowedRoot := range s.AllowedMusicRoots() {
+		if isWithin(storageRoot, allowedRoot) || isWithin(allowedRoot, storageRoot) {
+			return errors.New("music library and Explo private storage roots must not overlap")
+		}
+	}
 	username, err := s.Allocations.GetUsername(ctx, userID)
 	if err != nil { return fmt.Errorf("load account username: %w", err) }
 	musicRoot, err := s.Directories.CreateUserMusicDirectories(ctx, username)
 	if err != nil { return fmt.Errorf("prepare personal music folders: %w", err) }
+	musicRoot, err = s.validateAndProbeMusicRoot(ctx, storageRoot, musicRoot)
+	if err != nil { return fmt.Errorf("validate prepared personal music folder: %w", err) }
 	databaseName, _, _, err := tenantIdentifiers(userID)
 	if err != nil { return err }
 	allocation := Allocation{UserID: userID, DatabaseName: databaseName, MusicRoot: musicRoot, DataRoot: dataRoot}
