@@ -26,9 +26,7 @@ func (integrationBackupVerifier) CreateAndVerifyInitialBackup(context.Context, s
 
 func mustMusicFolderSlug(t *testing.T, username string) string {
 	t.Helper()
-	slug, err := setup.MusicFolderSlugForTest(username)
-	if err != nil { t.Fatal(err) }
-	return slug
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(username))), "-")
 }
 
 func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
@@ -178,9 +176,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 				t.Fatalf("automatic %s music folder is missing: info=%v err=%v", folder, info, err)
 			}
 		}
-		// Provisioning and personal folder selection happen before the user
-		// completes the advanced integration wizard. The endpoint registers
-		// this tenant's maintenance jobs at this point.
+		// Automatic provisioning finishes before the user completes the
+		// advanced integration wizard. The test then adds personal settings
+		// and verifies that the tenant's maintenance jobs remain isolated.
 		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
 		listenBrainzToken := "private-token-" + user.Username
 		env := "LISTENBRAINZ_USER_TOKEN=" + listenBrainzToken + "\nDOWNLOAD_DIR=" + filepath.Join(musicRoot, "non-curated") + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
