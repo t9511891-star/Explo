@@ -758,6 +758,10 @@ func (s *Settings) HandleSaveYouTubeMusicAuth(w http.ResponseWriter, r *http.Req
 		http.Error(w, "could not prepare private authentication storage", http.StatusInternalServerError)
 		return
 	}
+	if err := os.Chmod(configDir, 0700); err != nil {
+		http.Error(w, "could not secure private authentication storage", http.StatusInternalServerError)
+		return
+	}
 	info, err := os.Lstat(configDir)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		http.Error(w, "private authentication storage is unsafe", http.StatusServiceUnavailable)
