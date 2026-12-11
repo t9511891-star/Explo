@@ -34,6 +34,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if dsn == "" {
 		t.Skip("TEST_MARIADB_DSN is not configured")
 	}
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_tenant_isolation")
 
 	root := t.TempDir()
 	storageRoot := filepath.Join(root, "storage")
@@ -75,7 +76,6 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Fatal("persistent authentication and tenant provisioning were not initialized")
 	}
 	s.setupHandler.Service.Backups = integrationBackupVerifier{}
-	resetIntegrationControlPlane(t, s)
 
 	ctx := context.Background()
 	accounts := auth.SQLAccountStore{DB: s.controlDB}
