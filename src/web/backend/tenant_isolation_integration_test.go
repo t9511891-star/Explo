@@ -158,10 +158,6 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 
 	for _, user := range []auth.ManagedAccount{first, second} {
 		musicRoot := filepath.Join(musicBase, mustMusicFolderSlug(t, user.Username))
-		sessionToken, sessionCSRF := firstToken, firstCSRF
-		if user.ID == second.ID {
-			sessionToken, sessionCSRF = secondToken, secondCSRF
-		}
 		provisionBody := fmt.Sprintf("{\"user_id\":%q}", user.ID)
 		provisionResponse := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users/provision", provisionBody)
 		if provisionResponse.Code != http.StatusOK || !strings.Contains(provisionResponse.Body.String(), "\"ready\":true") {
