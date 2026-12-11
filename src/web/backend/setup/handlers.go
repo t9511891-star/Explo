@@ -49,8 +49,13 @@ func (h HTTPHandler) ProvisionUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "user provisioning failed; check server logs", http.StatusUnprocessableEntity)
 		return
 	}
+	if h.OnReady != nil {
+		if err := h.OnReady(r.Context(), input.UserID); err != nil {
+			slog.Warn("tenant is ready but scheduled jobs could not be registered", "user_id", input.UserID, "err", err)
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ready": false, "state": "awaiting_music_root", "user_id": input.UserID})
+	_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "state": "ready", "user_id": input.UserID})
 }
 
 // AllowedMusicRoots returns only the server-approved locations from which the
