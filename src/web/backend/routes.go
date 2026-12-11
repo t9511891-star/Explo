@@ -121,6 +121,7 @@ func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("POST /api/ui/wizard/step1", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep1)))
 	s.mux.Handle("POST /api/ui/wizard/step2", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep2)))
 	s.mux.Handle("POST /api/ui/wizard/step3", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep3)))
+	s.mux.Handle("POST /api/ui/wizard/youtube-music-auth", s.auth(s.settings.HandleSaveYouTubeMusicAuth))
 
 	// Public
 	if s.cfg.ControlDBDSN == "" { s.mux.HandleFunc("GET /api/ui/setup-status", s.settings.HandleSetupStatus) }
