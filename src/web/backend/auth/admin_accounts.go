@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-type AdminAccountsHandler struct { Accounts SQLAccountStore; OnDisabled func(string); OnEnabled func(context.Context, string) error }
+type AdminAccountsHandler struct { Accounts SQLAccountStore; ValidateUsername func(context.Context, string) error; OnDisabled func(string); OnEnabled func(context.Context, string) error }
 
 func (h AdminAccountsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	identity, ok := IdentityFromContext(r.Context())
@@ -22,6 +22,12 @@ func (h AdminAccountsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	case r.Method == http.MethodPost && r.URL.Path == "/api/ui/admin/users":
 		var input struct { Username string `json:"username"`; TemporaryPassword string `json:"temporary_password"` }
 		if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,8*1024)).Decode(&input); err!=nil { http.Error(w,"invalid account request",http.StatusBadRequest); return }
+		if h.ValidateUsername != nil {
+			if err := h.ValidateUsername(r.Context(), input.Username); err != nil {
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				return
+			}
+		}
 		user,err:=h.Accounts.CreateUser(r.Context(),input.Username,input.TemporaryPassword); if err!=nil { http.Error(w,err.Error(),http.StatusUnprocessableEntity); return }
 		w.WriteHeader(http.StatusCreated); _ = json.NewEncoder(w).Encode(user)
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path,"/api/ui/admin/users/") && strings.HasSuffix(r.URL.Path,"/enabled"):
