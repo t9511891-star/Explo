@@ -131,14 +131,13 @@ export default function AdminUsers() {
                     </button>
                   )}
                 </div>
-                {user.role !== 'admin' && user.enabled && (!user.provisioning_state || user.provisioning_state === 'uninitialized' || user.provisioning_state === 'failed_recoverable' || user.provisioning_state === 'awaiting_music_root') && (
+                {user.role !== 'admin' && user.enabled && (!user.provisioning_state || user.provisioning_state === 'uninitialized' || user.provisioning_state === 'failed_recoverable') && (
                   <div className="mt-4">
                     <button onClick={() => setProvisionTarget(user)} disabled={busy !== ''} className="rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-40">
                       {busy === user.id ? 'Provisioning…' : 'Provision private environment'}
                     </button>
                   </div>
                 )}
-                {user.provisioning_state === 'awaiting_music_root' && <p className="text-[11px] text-muted mt-3">Older setup detected. Provision again to create the user's automatic music folders without changing existing music files.</p>}
                 {user.provisioning_state === 'ready' && <p className="text-[11px] text-accent mt-3">Private environment and music folders ready. The user can now configure personal integrations.</p>}
               </article>
             ))}
