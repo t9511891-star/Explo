@@ -83,8 +83,8 @@ function Step1({ fields, setField, envSources, tokenConfigured, onNext, saving }
             disabled={isLocked('LISTENBRAINZ_USER')} />
         </TextField>
 
-        <TextField label={<span className="flex items-center justify-between gap-3"><span>ListenBrainz user token</span><button type="button" onClick={() => setShowGuide(true)} className="text-[11px] text-accent underline underline-offset-2">Setup guide</button></span>} labelFor="lb-user-token"
-          hint="Your username and user token are different. Leave this blank to keep an already-saved token.">
+        <TextField label="ListenBrainz user token" labelFor="lb-user-token"
+          hint={<span className="flex items-center justify-between gap-3"><span>Your username and user token are different. Leave this blank to keep an already-saved token.</span><button type="button" onClick={() => setShowGuide(true)} className="shrink-0 text-[11px] text-accent underline underline-offset-2">Setup guide</button></span>}>
           <input id="lb-user-token" type="password" className={inputCls}
             autoComplete="new-password" spellCheck={false} value={userToken} onChange={e => setField('userToken', e.target.value)}
             placeholder={tokenConfigured ? "Saved token — leave blank to keep it" : "Paste your ListenBrainz user token"}
