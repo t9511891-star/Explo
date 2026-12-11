@@ -440,16 +440,20 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 	updates := map[string]string{
 		"EXPLO_SYSTEM":          body.System,
 		"SYSTEM_URL":            body.URL,
-		"API_KEY":               body.APIKey,
 		"LIBRARY_NAME":          body.LibraryName,
 		"SYSTEM_USERNAME":       body.Username,
-		"SYSTEM_PASSWORD":       body.Password,
 		"PLAYLIST_DIR":          body.PlaylistDir,
 		"SLEEP":                 body.Sleep,
 		"PUBLIC_PLAYLIST":       publicPlaylist,
 		"ADMIN_SYSTEM_USERNAME": body.AdminSystemUsername,
+	}
+	for key, value := range map[string]string{
+		"API_KEY": body.APIKey,
+		"SYSTEM_PASSWORD": body.Password,
 		"ADMIN_SYSTEM_PASSWORD": body.AdminSystemPassword,
-		"ADMIN_SYSTEM_APIKEY":   body.AdminAPIKey,
+		"ADMIN_SYSTEM_APIKEY": body.AdminAPIKey,
+	} {
+		if strings.TrimSpace(value) != "" { updates[key] = value }
 	}
 
 	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
@@ -496,15 +500,19 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 	updates := map[string]string{
 		"DOWNLOAD_DIR":             body.DownloadDir,
 		"DOWNLOAD_SERVICES":        joined,
-		"YOUTUBE_API_KEY":          body.YoutubeAPIKey,
 		"TRACK_EXTENSION":          body.TrackExtension, // yt-dlp
 		"FILTER_LIST":              body.FilterList,
 		"SLSKD_URL":                body.SlskdURL,
-		"SLSKD_API_KEY":            body.SlskdAPIKey,
 		"LIDARR_URL":               body.LidarrURL,
-		"LIDARR_API_KEY":           body.LidarrAPIKey,
 		"EXTENSIONS":               body.Extensions, // slskd
 		"WIZARD_COMPLETE":          "true",
+	}
+	for key, value := range map[string]string{
+		"YOUTUBE_API_KEY": body.YoutubeAPIKey,
+		"SLSKD_API_KEY": body.SlskdAPIKey,
+		"LIDARR_API_KEY": body.LidarrAPIKey,
+	} {
+		if strings.TrimSpace(value) != "" { updates[key] = value }
 	}
 
 	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
