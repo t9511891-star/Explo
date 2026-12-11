@@ -37,12 +37,10 @@ func stripTenantReservedConfigKeys(data []byte) []byte {
 	for _, line := range lines {
 		key, _, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if ok {
-			if _, reserved := tenantReservedConfigKeys[normalizedEnvKey(key)]; reserved {
-				continue
-			}
-		}
-		if _, secret := tenantSecretConfigKeys[normalizedEnvKey(key)]; secret { continue }
-			if normalizedEnvKey(key) == "YTMUSIC_AUTH_FILE" { continue }
+			normalized := normalizedEnvKey(key)
+			if _, reserved := tenantReservedConfigKeys[normalized]; reserved { continue }
+			if _, secret := tenantSecretConfigKeys[normalized]; secret { continue }
+			if normalized == "YTMUSIC_AUTH_FILE" { continue }
 		}
 		filtered = append(filtered, line)
 	}
