@@ -21,6 +21,7 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	if dsn == "" {
 		t.Skip("TEST_MARIADB_DSN is not configured")
 	}
+	dsn = isolatedSetupTestDSN(t, dsn, "explo_test_setup_mariadb")
 	ctx := context.Background()
 	controlDB, err := sql.Open("mysql", dsn)
 	if err != nil {
@@ -206,4 +207,41 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 		t.Fatalf("first tenant observed unexpected value %q", firstValue)
 	}
 
+}
+
+
+func isolatedSetupTestDSN(t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
 }
