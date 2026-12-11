@@ -33,7 +33,7 @@ func TestStripTenantReservedConfigKeys(t *testing.T) {
 func TestWizardStep2PersistsAuthenticationMethodsAndRuntimeAdminAPIKey(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	settings := NewSettings(app.Config{WebEnvPath: envPath})
-	body := `{"system":"emby","url":"http://media.local:8096","auth_method":"apikey","api_key":"media-secret","admin_credentials":true,"admin_auth_method":"apikey","admin_api_key":"admin-secret"}`
+	body := `{"system":"emby","url":"http://media.local:8096","auth_method":"apikey","api_key":"media-secret","admin_credentials":true,"admin_auth_method":"apikey","admin_system_username":"media-admin","admin_api_key":"admin-secret"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
 	response := httptest.NewRecorder()
 
@@ -72,9 +72,10 @@ func TestWizardStep2PersistsAuthenticationMethodsAndRuntimeAdminAPIKey(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stale := range []string{"ADMIN_SYSTEM_USERNAME=onboarding-admin", "ADMIN_API_KEY=admin-secret", "ADMIN_SYSTEM_PASSWORD="} {
-		if strings.Contains(string(cleared), stale) {
-			t.Fatalf("disabled administrator credentials were retained (%q): %s", stale, cleared)
+	clearedValues := settings.ParseEnvText(string(cleared))
+	for _, key := range []string{"ADMIN_SYSTEM_USERNAME", "ADMIN_API_KEY", "ADMIN_SYSTEM_PASSWORD"} {
+		if clearedValues[key] != "" {
+			t.Fatalf("disabled administrator credential %q was retained: %s", key, cleared)
 		}
 	}
 }
