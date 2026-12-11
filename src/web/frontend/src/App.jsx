@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, changePassword, resetCSRFToken, fetchAllowedMusicRoots, setPersonalMusicRoot } from './lib/api'
+import { checkAuth, fetchConfig, fetchSetupStatus, fetchBackgroundArt, logout, changePassword, resetCSRFToken } from './lib/api'
 import { clearActivity } from './lib/activity'
 import { clearPlaylistCache } from './lib/listenbrainz'
 import Login from './components/Login'
@@ -7,86 +7,13 @@ import Wizard from './components/Wizard'
 import Settings from './components/Settings'
 import AdminDashboard from './components/AdminDashboard'
 
-function MusicRootSetup({ onComplete, onLogout }) {
-  const [roots, setRoots] = useState([])
-  const [musicRoot, setMusicRoot] = useState('')
-  const [loadingRoots, setLoadingRoots] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    fetchAllowedMusicRoots()
-      .then(data => {
-        const allowed = data.allowed_roots || []
-        setRoots(allowed)
-        
-      })
-      .catch(err => setError(err.message || 'Could not load approved music locations.'))
-      .finally(() => setLoadingRoots(false))
-  }, [])
-
-  async function submit(e) {
-    e.preventDefault()
-    setSaving(true)
-    setError('')
-    try {
-      await setPersonalMusicRoot(musicRoot.trim())
-      await onComplete()
-    } catch (err) {
-      setError(err.message || 'Could not save your music folder. Check that it exists and is inside an approved location.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="min-h-screen bg-bg flex items-center justify-center px-6 py-10">
-      <div className="w-full max-w-[500px] rounded-xl border border-ui-border bg-surface p-6">
-        <div className="text-[11px] tracking-[3px] uppercase text-muted font-semibold">Explo · personal setup</div>
-        <h1 className="text-[28px] font-bold text-white mt-3">Choose your music folder<span className="text-accent">.</span></h1>
-        <p className="text-[13px] text-muted mt-3">Your administrator has provisioned your private database and data folders. Now choose the existing music directory that belongs to your account.</p>
-        <div className="rounded-lg border border-ui-border bg-bg p-4 mt-5">
-          <div className="text-[11px] font-semibold text-white mb-2">Approved storage locations</div>
-          {loadingRoots ? (
-            <p className="text-[12px] text-muted">Loading approved locations…</p>
-          ) : roots.length ? (
-            <div className="flex flex-col gap-2">
-              {roots.map(root => (
-                <button key={root} type="button" onClick={() => setMusicRoot(root.replace(/\/$/, '') + '/your-library')}
-                  className="text-left text-[12px] text-muted hover:text-white break-all">
-                  {root}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[12px] text-danger">No approved music locations are configured. Contact your administrator.</p>
-          )}
-        </div>
-        <form onSubmit={submit} className="flex flex-col gap-3 mt-5">
-          <label className="text-[12px] text-muted" htmlFor="personal-music-root">Your music directory</label>
-          <input id="personal-music-root" value={musicRoot} onChange={e => setMusicRoot(e.target.value)}
-            placeholder={roots.length ? roots[0] + '/your-library' : '/path/to/your/music'}
-            className="w-full bg-bg border border-ui-border text-white rounded-[6px] px-3 py-2.5 text-[13px] outline-none focus:border-accent" required />
-          <p className="text-[11px] text-muted">Choose an existing personal subfolder inside one of the approved locations, not the shared root itself. Explo will leave your music files where they are and will not rewrite them during setup.</p>
-          {error && <p className="text-[12px] text-danger">{error}</p>}
-          <button type="submit" disabled={saving || loadingRoots || !roots.length || !musicRoot.trim()}
-            className="rounded-full bg-accent text-black px-6 py-3 text-[12px] font-bold uppercase tracking-wider disabled:opacity-40">
-            {saving ? 'Checking folder…' : 'Save music folder'}
-          </button>
-        </form>
-        <button type="button" onClick={onLogout} className="text-[12px] text-muted hover:text-white mt-4">Sign out</button>
-      </div>
-    </div>
-  )
-}
-
 function PendingSetup({ onLogout }) {
   return (
     <div className="min-h-screen bg-bg flex items-center justify-center px-6">
       <div className="w-full max-w-[440px] rounded-xl border border-ui-border bg-surface p-6">
         <div className="text-[11px] tracking-[3px] uppercase text-muted font-semibold">Explo · account setup</div>
         <h1 className="text-[28px] font-bold text-white mt-3">Your workspace is being prepared<span className="text-accent">.</span></h1>
-        <p className="text-[13px] text-muted mt-3">Your administrator still needs to provision your private database and data folders. Once that is complete, you will choose your own music folder and configure your personal integrations.</p>
+        <p className="text-[13px] text-muted mt-3">Your administrator still needs to provision your private workspace. Explo will automatically prepare your personal music folders and database; after that, you can configure your integrations here.</p>
         <p className="text-[12px] text-muted mt-5">Please contact your Explo administrator. You can sign out and return later.</p>
         <button type="button" onClick={onLogout} className="mt-4 text-[12px] text-muted hover:text-white">Sign out</button>
       </div>
@@ -166,8 +93,6 @@ export default function App() {
         setView('passwordChange')
       } else if (auth.role === 'admin') {
         setView('adminDashboard')
-      } else if (auth.provisioningState === 'awaiting_music_root') {
-        setView('musicRootSetup')
       } else if (auth.provisioningState !== 'ready') {
         setView('pendingSetup')
       } else {
@@ -223,10 +148,6 @@ export default function App() {
       setView('adminDashboard')
       return
     }
-    if (auth.provisioningState === 'awaiting_music_root') {
-      setView('musicRootSetup')
-      return
-    }
     if (auth.provisioningState !== 'ready') {
       setView('pendingSetup')
       return
@@ -271,10 +192,6 @@ export default function App() {
 
   if (view === 'pendingSetup') {
     return <PendingSetup onLogout={handleLogout} />
-  }
-
-  if (view === 'musicRootSetup') {
-    return <MusicRootSetup onComplete={() => loadPersonalConfig(true)} onLogout={handleLogout} />
   }
 
 
