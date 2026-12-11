@@ -127,7 +127,7 @@ func musicFolderSlug(username string) (string, error) {
 	parts := strings.Fields(username)
 	slug := strings.Join(parts, "-")
 	for _, r := range slug {
-		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_') {
+		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == '.') {
 			return "", errors.New("account username cannot be used as a safe music folder name")
 		}
 	}
