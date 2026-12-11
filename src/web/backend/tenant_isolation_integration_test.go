@@ -263,7 +263,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+admin.UserID+"/enabled", `{"enabled":false}`).Code; got != http.StatusUnprocessableEntity {
 		t.Fatalf("administrator account was disabled through managed-user controls: %d", got)
 	}
-	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/music-root", `{"music_root":"`+firstMusic+`"}`).Code; got != http.StatusNotFound {
+	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/music-root", `{"music_root":"`+firstMusic+`"}`).Code; got != http.StatusGone {
 		t.Fatalf("administrator accessed the personal music-folder setup endpoint: %d", got)
 	}
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusForbidden {
