@@ -20,7 +20,7 @@ func (s SQLAllocationStore) GetUsername(ctx context.Context, userID string) (str
 }
 
 func (s SQLAllocationStore) ValidateMusicFolderName(ctx context.Context, userID, username string) error {
-	if s.DB == nil || userID == "" {
+	if s.DB == nil {
 		return errors.New("invalid music-folder collision check")
 	}
 	requestedSlug, err := musicFolderSlug(username)
