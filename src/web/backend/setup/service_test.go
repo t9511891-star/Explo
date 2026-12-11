@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 )
@@ -27,7 +28,8 @@ func (f *fakeAllocations) SetMusicRoot(_ context.Context, _ string, root string)
 type fakeDirectories struct{ calls *[]string }
 func (f fakeDirectories) CreateUserMusicDirectories(context.Context, string) (string, error) {
 	*f.calls = append(*f.calls, "music_folders")
-	return "/music/test-user", nil
+	root, err := os.MkdirTemp("", "explo-test-music-")
+	return root, err
 }
 func (f fakeDirectories) ValidateMusicRoot(context.Context, string) error {
 	*f.calls = append(*f.calls, "validate_music")
