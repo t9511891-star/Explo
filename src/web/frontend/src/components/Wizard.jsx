@@ -884,6 +884,7 @@ export default function Wizard({
       lidarrApiKey:     config.LIDARR_API_KEY || '',
       lidarrRootFolder: config.LIDARR_ROOT_FOLDER || "",
       extensions: config.EXTENSIONS || "",
+      adminCredentials: !!config.ADMIN_SYSTEM_USERNAME || config.ADMIN_SYSTEM_PASSWORD_CONFIGURED === "true" || config.ADMIN_SYSTEM_APIKEY_CONFIGURED === "true",
       adminAuthMethod: config.ADMIN_SYSTEM_AUTH_METHOD || "password",
       adminApiKey: "",
       adminSystemUsername: config.ADMIN_SYSTEM_USERNAME || "",
