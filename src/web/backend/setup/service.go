@@ -27,6 +27,7 @@ type Allocation struct {
 
 type AllocationStore interface {
 	GetUsername(context.Context, string) (string, error)
+	ValidateMusicFolderName(context.Context, string, string) error
 	CreatePending(context.Context, Allocation) error
 	SetState(context.Context, string, string) error
 }
@@ -106,7 +107,15 @@ func (s *Service) initializeTenant(ctx context.Context, userID string) error {
 		}
 	}
 	username, err := s.Allocations.GetUsername(ctx, userID)
-	if err != nil { return fmt.Errorf("load account username: %w", err) }
+	if err != nil {
+		return fmt.Errorf("load account username: %w", err)
+	}
+	// Reject normalized username collisions before touching the filesystem.
+	// Otherwise a second account could cause directories to be created inside
+	// the first account's already-existing music folder before allocation fails.
+	if err := s.Allocations.ValidateMusicFolderName(ctx, userID, username); err != nil {
+		return fmt.Errorf("validate personal music folder name: %w", err)
+	}
 	musicRoot, err := s.Directories.CreateUserMusicDirectories(ctx, username)
 	if err != nil { return fmt.Errorf("prepare personal music folders: %w", err) }
 	musicRoot, err = s.validateAndProbeMusicRoot(ctx, storageRoot, musicRoot)
