@@ -8,6 +8,7 @@ import (
 )
 
 type fakeAllocations struct{ states []string; musicRoot string }
+func (f *fakeAllocations) GetUsername(context.Context, string) (string, error) { return "test user", nil }
 func (f *fakeAllocations) CreatePending(_ context.Context, a Allocation) error {
 	if a.UserID == "" || a.DataRoot == "" { return errors.New("incomplete allocation") }
 	f.states = append(f.states, "pending")
@@ -24,6 +25,10 @@ func (f *fakeAllocations) SetMusicRoot(_ context.Context, _ string, root string)
 }
 
 type fakeDirectories struct{ calls *[]string }
+func (f fakeDirectories) CreateUserMusicDirectories(context.Context, string) (string, error) {
+	*f.calls = append(*f.calls, "music_folders")
+	return "/music/test-user", nil
+}
 func (f fakeDirectories) ValidateMusicRoot(context.Context, string) error {
 	*f.calls = append(*f.calls, "validate_music")
 	return nil
@@ -50,7 +55,7 @@ func (f fakeBackups) CreateAndVerifyInitialBackup(context.Context, string) error
 	return nil
 }
 
-func TestInitializeTenantForUserDefersMusicRootSelection(t *testing.T) {
+func TestInitializeTenantForUserAutomaticallyCreatesMusicFolders(t *testing.T) {
 	var calls []string
 	allocations := &fakeAllocations{}
 	service := Service{
@@ -63,11 +68,11 @@ func TestInitializeTenantForUserDefersMusicRootSelection(t *testing.T) {
 	if err := service.InitializeTenantForUser(context.Background(), "00000000-0000-4000-8000-000000000002"); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(calls, []string{"folders", "provision", "verify_db", "backup"}) {
+	if !reflect.DeepEqual(calls, []string{"music_folders", "folders", "provision", "verify_db", "backup"}) {
 		t.Fatalf("unexpected managed-user setup order: %#v", calls)
 	}
-	if len(allocations.states) == 0 || allocations.states[len(allocations.states)-1] != "awaiting_music_root" {
-		t.Fatalf("managed tenant did not wait for personal folder selection: %#v", allocations.states)
+	if len(allocations.states) == 0 || allocations.states[len(allocations.states)-1] != "ready" {
+		t.Fatalf("managed tenant did not finish automatic provisioning: %#v", allocations.states)
 	}
 }
 
