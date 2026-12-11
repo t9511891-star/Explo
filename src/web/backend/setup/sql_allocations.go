@@ -79,7 +79,6 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 		return fmt.Errorf("check existing music allocations: %w", err)
 	}
 	existingForUser := false
-	migrateLegacyMusicRoot := false
 	for rows.Next() {
 		var existingUser, existingRoot, existingDataRoot, existingDatabaseName, existingState string
 		if err := rows.Scan(&existingUser, &existingRoot, &existingDataRoot, &existingDatabaseName, &existingState); err != nil {
@@ -99,12 +98,8 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 				return errors.New("tenant is already provisioned; use personal settings instead")
 			}
 			if existingRoot != a.MusicRoot {
-				if existingRoot == "" && existingState == "awaiting_music_root" && a.MusicRoot != "" {
-					migrateLegacyMusicRoot = true
-				} else {
-					_ = rows.Close()
-					return errors.New("a tenant's music root cannot be changed after allocation")
-				}
+				_ = rows.Close()
+				return errors.New("a tenant's music root cannot be changed after allocation")
 			}
 			existingDataRoot, err = canonicalOrAbsolute(existingDataRoot)
 			if err != nil {
@@ -135,9 +130,6 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	_ = rows.Close()
 
 	if existingForUser {
-		if migrateLegacyMusicRoot {
-			if _, err := tx.ExecContext(ctx, "UPDATE tenant_allocations SET music_root = ?, provisioning_state = 'database_ready' WHERE user_id = ? AND provisioning_state = 'awaiting_music_root' AND (music_root IS NULL OR music_root = '')", a.MusicRoot, a.UserID); err != nil { return fmt.Errorf("migrate existing tenant music folder: %w", err) }
-		}
 		return tx.Commit()
 	}
 	var musicRootValue any
