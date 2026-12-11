@@ -165,6 +165,16 @@ export async function wizardStep3(body) {
   if (!res.ok) throw new Error(await res.text())
 }
 
+export async function saveYoutubeMusicHeaders(headers) {
+  const res = await apiFetch('/api/ui/wizard/youtube-music-auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ headers }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function fetchBrowse(path) {
   const res = await apiFetch('/api/ui/browse?path=' + encodeURIComponent(path || '/'))
   return res.json()
