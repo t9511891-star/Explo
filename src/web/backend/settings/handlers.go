@@ -17,6 +17,12 @@ import (
 	"explo/src/web/backend/tenant"
 )
 
+var tenantSecretConfigKeys = map[string]struct{}{
+	"LISTENBRAINZ_USER_TOKEN": {}, "SYSTEM_PASSWORD": {}, "API_KEY": {},
+	"ADMIN_SYSTEM_PASSWORD": {}, "ADMIN_SYSTEM_APIKEY": {}, "YOUTUBE_API_KEY": {},
+	"SLSKD_API_KEY": {}, "LIDARR_API_KEY": {},
+}
+
 var tenantReservedConfigKeys = map[string]struct{}{
 	"WEB_UI": {}, "WEB_ADDR": {}, "WEB_DATA_PATH": {}, "WEB_ENV_PATH": {},
 	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
@@ -34,6 +40,9 @@ func stripTenantReservedConfigKeys(data []byte) []byte {
 			if _, reserved := tenantReservedConfigKeys[normalizedEnvKey(key)]; reserved {
 				continue
 			}
+		}
+		if _, secret := tenantSecretConfigKeys[normalizedEnvKey(key)]; secret { continue }
+			if normalizedEnvKey(key) == "YTMUSIC_AUTH_FILE" { continue }
 		}
 		filtered = append(filtered, line)
 	}
@@ -53,13 +62,15 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 		fileValues = s.ParseEnvText(string(web.SampleEnv))
 	}
 	tenantMode := tenant.IsRequestScoped(r.Context())
+	configuredSecrets := make(map[string]bool)
 	if tenantMode {
 		for key := range tenantReservedConfigKeys { delete(fileValues, key) }
-		// Secret values are never sent back to the browser. The UI receives only
-		// booleans indicating whether private credentials are already configured.
 		for _, key := range []string{"LISTENBRAINZ_USER_TOKEN", "SYSTEM_PASSWORD", "API_KEY", "ADMIN_SYSTEM_PASSWORD", "ADMIN_SYSTEM_APIKEY", "YOUTUBE_API_KEY", "SLSKD_API_KEY", "LIDARR_API_KEY"} {
+			configuredSecrets[key] = fileValues[key] != ""
 			delete(fileValues, key)
 		}
+		// The tenant auth file path is server-managed and must not be exposed.
+		delete(fileValues, "YTMUSIC_AUTH_FILE")
 	}
 
 	configKeys := defs.AllConfigKeys
@@ -77,7 +88,10 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 
 	if tenantMode {
 		values["TENANT_MODE"] = "true"
-		if fileValues["LISTENBRAINZ_USER_TOKEN"] != "" { values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true" }
+		if configuredSecrets["LISTENBRAINZ_USER_TOKEN"] { values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true" }
+		for key, configured := range configuredSecrets {
+			if configured { values[key+"_CONFIGURED"] = "true" }
+		}
 		if env, err := tenant.FromContext(r.Context()); err == nil {
 			authPath, pathErr := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
 			if pathErr == nil { if info, statErr := os.Stat(authPath); statErr == nil && info.Mode().IsRegular() { values["YTMUSIC_AUTH_CONFIGURED"] = "true" } }
