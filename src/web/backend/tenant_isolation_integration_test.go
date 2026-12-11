@@ -24,6 +24,13 @@ func (integrationBackupVerifier) CreateAndVerifyInitialBackup(context.Context, s
 	return nil
 }
 
+func mustMusicFolderSlug(t *testing.T, username string) string {
+	t.Helper()
+	slug, err := setup.MusicFolderSlugForTest(username)
+	if err != nil { t.Fatal(err) }
+	return slug
+}
+
 func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	dsn := os.Getenv("TEST_MARIADB_DSN")
 	if dsn == "" {
@@ -148,64 +155,35 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	firstMusic := filepath.Join(musicBase, "user-1")
+	firstMusic := filepath.Join(musicBase, mustMusicFolderSlug(t, first.Username))
+	secondMusic := filepath.Join(musicBase, mustMusicFolderSlug(t, second.Username))
 
-	for index, user := range []auth.ManagedAccount{first, second} {
-		musicRoot := filepath.Join(musicBase, fmt.Sprintf("user-%d", index+1))
+	for _, user := range []auth.ManagedAccount{first, second} {
+		musicRoot := filepath.Join(musicBase, mustMusicFolderSlug(t, user.Username))
 		sessionToken, sessionCSRF := firstToken, firstCSRF
 		if user.ID == second.ID {
 			sessionToken, sessionCSRF = secondToken, secondCSRF
 		}
-		if err := os.MkdirAll(musicRoot, 0700); err != nil {
-			t.Fatal(err)
-		}
 		provisionBody := fmt.Sprintf("{\"user_id\":%q}", user.ID)
 		provisionResponse := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users/provision", provisionBody)
-		if provisionResponse.Code != http.StatusOK || !strings.Contains(provisionResponse.Body.String(), "awaiting_music_root") {
+		if provisionResponse.Code != http.StatusOK || !strings.Contains(provisionResponse.Body.String(), "\"ready\":true") {
 			t.Fatalf("administrator could not provision private environment for %s: %d %s", user.Username, provisionResponse.Code, provisionResponse.Body.String())
 		}
-		if _, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username); err != nil || state != "awaiting_music_root" {
-			t.Fatalf("tenant should wait for its own folder selection: state=%q err=%v", state, err)
+		resolvedEnv, state, err := s.persistentAuth.TenantResolver.Resolve(ctx, user.ID, user.Username)
+		if err != nil || state != "ready" || resolvedEnv.MusicRoot != musicRoot {
+			t.Fatalf("tenant music folder was not provisioned automatically: root=%q state=%q err=%v", resolvedEnv.MusicRoot, state, err)
 		}
-		rootsResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodGet, "/api/ui/setup/music-roots", "")
-		if rootsResponse.Code != http.StatusOK || !strings.Contains(rootsResponse.Body.String(), musicBase) {
-			t.Fatalf("user could not retrieve approved music roots: %d %s", rootsResponse.Code, rootsResponse.Body.String())
-		}
-		if user.ID == first.ID {
-			sharedRootBody := fmt.Sprintf("{\"music_root\":%q}", musicBase)
-			sharedRootResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", sharedRootBody)
-			if sharedRootResponse.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("user selected the shared approved root instead of a dedicated subfolder: %d %s", sharedRootResponse.Code, sharedRootResponse.Body.String())
+		for _, folder := range []string{"curated", "non-curated"} {
+			if info, err := os.Stat(filepath.Join(musicRoot, folder)); err != nil || !info.IsDir() {
+				t.Fatalf("automatic %s music folder is missing: info=%v err=%v", folder, info, err)
 			}
-			outsideRoot := t.TempDir()
-			outsideBody := fmt.Sprintf("{\"music_root\":%q}", outsideRoot)
-			outsideResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", outsideBody)
-			if outsideResponse.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("user selected a music folder outside the approved roots: %d %s", outsideResponse.Code, outsideResponse.Body.String())
-			}
-		}
-		if user.ID == second.ID {
-			overlapBody := fmt.Sprintf("{\"music_root\":%q}", firstMusic)
-			overlapResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", overlapBody)
-			if overlapResponse.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("second tenant was allowed to claim the first tenant's music directory: %d %s", overlapResponse.Code, overlapResponse.Body.String())
-			}
-		}
-		musicRootBody := fmt.Sprintf("{\"music_root\":%q}", musicRoot)
-		musicRootResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
-		if musicRootResponse.Code != http.StatusOK {
-			t.Fatalf("assign personal music root for %s: %d %s", user.Username, musicRootResponse.Code, musicRootResponse.Body.String())
-		}
-		reassignmentResponse := serveTenantRequest(s, sessionToken, sessionCSRF, http.MethodPost, "/api/ui/setup/music-root", musicRootBody)
-		if reassignmentResponse.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("user %s was allowed to replace an already assigned music root: %d %s", user.Username, reassignmentResponse.Code, reassignmentResponse.Body.String())
 		}
 		// Provisioning and personal folder selection happen before the user
 		// completes the advanced integration wizard. The endpoint registers
 		// this tenant's maintenance jobs at this point.
 		envPath := filepath.Join(storageRoot, "users", user.ID, "config", ".env")
 		listenBrainzToken := "private-token-" + user.Username
-		env := "LISTENBRAINZ_USER_TOKEN=" + listenBrainzToken + "\nDOWNLOAD_DIR=" + musicRoot + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
+		env := "LISTENBRAINZ_USER_TOKEN=" + listenBrainzToken + "\nDOWNLOAD_DIR=" + filepath.Join(musicRoot, "non-curated") + "\nDAILY_JAMS_SCHEDULE=* * * * *\nDAILY_JAMS_FLAGS=--playlist daily-jams\n"
 		if err := os.WriteFile(envPath, []byte(env), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -255,10 +233,10 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 
 	firstConfig := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "")
 	secondConfig := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config/raw", "")
-	if firstConfig.Code != http.StatusOK || !strings.Contains(firstConfig.Body.String(), "private-token-"+first.Username) || strings.Contains(firstConfig.Body.String(), "private-token-"+second.Username) {
+	if firstConfig.Code != http.StatusOK || strings.Contains(firstConfig.Body.String(), "private-token-") {
 		t.Fatalf("first tenant received incorrect configuration: %s", firstConfig.Body.String())
 	}
-	if secondConfig.Code != http.StatusOK || !strings.Contains(secondConfig.Body.String(), "private-token-"+second.Username) || strings.Contains(secondConfig.Body.String(), "private-token-"+first.Username) {
+	if secondConfig.Code != http.StatusOK || strings.Contains(secondConfig.Body.String(), "private-token-") {
 		t.Fatalf("second tenant received incorrect configuration: %s", secondConfig.Body.String())
 	}
 
@@ -291,7 +269,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPatch, "/api/ui/admin/users/"+admin.UserID+"/enabled", `{"enabled":false}`).Code; got != http.StatusUnprocessableEntity {
 		t.Fatalf("administrator account was disabled through managed-user controls: %d", got)
 	}
-	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/music-root", `{"music_root":"`+firstMusic+`"}`).Code; got != http.StatusForbidden {
+	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/setup/music-root", `{"music_root":"`+firstMusic+`"}`).Code; got != http.StatusNotFound {
 		t.Fatalf("administrator accessed the personal music-folder setup endpoint: %d", got)
 	}
 	if got := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusForbidden {
@@ -311,7 +289,6 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Fatalf("ordinary user accessed server provisioning: %d", got)
 	}
 
-	secondMusic := filepath.Join(musicBase, "user-2")
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/browse?path="+url.QueryEscape(secondMusic), "").Code; got != http.StatusForbidden {
 		t.Fatalf("first user browsed second user's music directory: %d", got)
 	}
