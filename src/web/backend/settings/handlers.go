@@ -19,7 +19,7 @@ import (
 
 var tenantSecretConfigKeys = map[string]struct{}{
 	"LISTENBRAINZ_USER_TOKEN": {}, "SYSTEM_PASSWORD": {}, "API_KEY": {},
-	"ADMIN_SYSTEM_PASSWORD": {}, "ADMIN_SYSTEM_APIKEY": {}, "YOUTUBE_API_KEY": {},
+	"ADMIN_SYSTEM_PASSWORD": {}, "ADMIN_API_KEY": {}, "YOUTUBE_API_KEY": {},
 	"SLSKD_API_KEY": {}, "LIDARR_API_KEY": {},
 }
 
@@ -65,7 +65,7 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 	configuredSecrets := make(map[string]bool)
 	if tenantMode {
 		for key := range tenantReservedConfigKeys { delete(fileValues, key) }
-		for _, key := range []string{"LISTENBRAINZ_USER_TOKEN", "SYSTEM_PASSWORD", "API_KEY", "ADMIN_SYSTEM_PASSWORD", "ADMIN_SYSTEM_APIKEY", "YOUTUBE_API_KEY", "SLSKD_API_KEY", "LIDARR_API_KEY"} {
+		for _, key := range []string{"LISTENBRAINZ_USER_TOKEN", "SYSTEM_PASSWORD", "API_KEY", "ADMIN_SYSTEM_PASSWORD", "ADMIN_API_KEY", "YOUTUBE_API_KEY", "SLSKD_API_KEY", "LIDARR_API_KEY"} {
 			configuredSecrets[key] = fileValues[key] != ""
 			delete(fileValues, key)
 		}
@@ -484,7 +484,7 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.AdminCredentials {
 			if body.AdminAuthMethod == "apikey" {
-				if strings.TrimSpace(body.AdminAPIKey) == "" && current["ADMIN_SYSTEM_APIKEY"] == "" { http.Error(w, "administrator API key is required", http.StatusBadRequest); return }
+				if strings.TrimSpace(body.AdminAPIKey) == "" && current["ADMIN_API_KEY"] == "" { http.Error(w, "administrator API key is required", http.StatusBadRequest); return }
 			} else if strings.TrimSpace(body.AdminSystemUsername) == "" || (strings.TrimSpace(body.AdminSystemPassword) == "" && current["ADMIN_SYSTEM_PASSWORD"] == "") {
 				http.Error(w, "administrator username and password are required", http.StatusBadRequest); return
 			}
@@ -518,13 +518,15 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		"PLAYLIST_DIR":          body.PlaylistDir,
 		"SLEEP":                 body.Sleep,
 		"PUBLIC_PLAYLIST":       publicPlaylist,
+		"SYSTEM_AUTH_METHOD":    body.AuthMethod,
+		"ADMIN_SYSTEM_AUTH_METHOD": body.AdminAuthMethod,
 		"ADMIN_SYSTEM_USERNAME": body.AdminSystemUsername,
 	}
 	for key, value := range map[string]string{
 		"API_KEY": body.APIKey,
 		"SYSTEM_PASSWORD": body.Password,
 		"ADMIN_SYSTEM_PASSWORD": body.AdminSystemPassword,
-		"ADMIN_SYSTEM_APIKEY": body.AdminAPIKey,
+		"ADMIN_API_KEY": body.AdminAPIKey,
 	} {
 		if strings.TrimSpace(value) != "" { updates[key] = value }
 	}
