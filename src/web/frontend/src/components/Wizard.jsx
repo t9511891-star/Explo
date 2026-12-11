@@ -774,6 +774,22 @@ function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyCo
     slskd: "Soulseek / slskd",
     lidarr: "Lidarr",
   }[service] || service))
+  let mediaCredentialsReady = true
+  if (fields.system === "jellyfin") {
+    mediaCredentialsReady = !!fields.systemUsername.trim() && (secretConfigured.API_KEY || !!fields.apiKey.trim())
+  } else if (fields.system === "emby" || fields.system === "plex") {
+    mediaCredentialsReady = fields.authMethod === "apikey"
+      ? (secretConfigured.API_KEY || !!fields.apiKey.trim())
+      : (!!fields.systemUsername.trim() && (secretConfigured.SYSTEM_PASSWORD || !!fields.systemPassword.trim()))
+  } else if (fields.system === "subsonic") {
+    mediaCredentialsReady = !!fields.systemUsername.trim() && (secretConfigured.SYSTEM_PASSWORD || !!fields.systemPassword.trim())
+  }
+  if (fields.adminCredentials) {
+    const adminReady = fields.adminAuthMethod === "apikey"
+      ? (secretConfigured.ADMIN_SYSTEM_APIKEY || !!fields.adminApiKey.trim())
+      : (!!fields.adminSystemUsername.trim() && (secretConfigured.ADMIN_SYSTEM_PASSWORD || !!fields.adminSystemPassword.trim()))
+    mediaCredentialsReady = mediaCredentialsReady && adminReady
+  }
   const Row = ({ title, children }) => (
     <div className="border-b border-ui-border py-3 last:border-0">
       <div className="text-[11px] uppercase tracking-wide text-muted mb-1">{title}</div>
@@ -793,7 +809,7 @@ function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyCo
             : "Skipped — no discovery account configured"}
         </Row>
         <Row title="Media system">
-          {fields.system ? <>{fields.system[0].toUpperCase()+fields.system.slice(1)}{fields.systemUrl ? <span className="text-muted"> · {fields.systemUrl}</span> : null}</> : "Skipped — no media system configured"}
+          {fields.system ? <>{fields.system[0].toUpperCase()+fields.system.slice(1)}{fields.systemUrl ? <span className="text-muted"> · {fields.systemUrl}</span> : null}<div className="text-[11px] text-muted mt-1">Required connection details: {mediaCredentialsReady ? "present" : "incomplete"}</div></> : "Skipped — no media system configured"}
         </Row>
         <Row title="YouTube Music connection">
           {browserAuthReady ? "Browser headers connected" : "Not configured — optional unless you use YouTube Music discovery or the ytmusicapi search fallback"}
@@ -805,8 +821,8 @@ function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyCo
               YouTube Data API key: {youtubeApiKeyConfigured || fields.youtubeApiKey.trim() ? "configured" : "not configured"}
             </div>
           )}
-          {fields.dlServices.includes("slskd") && <div className="text-[11px] text-muted mt-1">slskd API key: {secretConfigured.SLSKD_API_KEY || fields.slskdApiKey.trim() ? "configured" : "missing"}</div>}
-          {fields.dlServices.includes("lidarr") && <div className="text-[11px] text-muted mt-1">Lidarr API key: {secretConfigured.LIDARR_API_KEY || fields.lidarrApiKey.trim() ? "configured" : "missing"}</div>}
+          {fields.dlServices.includes("slskd") && <div className="text-[11px] text-muted mt-1">slskd URL and API key: {fields.slskdUrl.trim() && (secretConfigured.SLSKD_API_KEY || fields.slskdApiKey.trim()) ? "configured" : "incomplete"}</div>}
+          {fields.dlServices.includes("lidarr") && <div className="text-[11px] text-muted mt-1">Lidarr URL and API key: {fields.lidarrUrl.trim() && (secretConfigured.LIDARR_API_KEY || fields.lidarrApiKey.trim()) ? "configured" : "incomplete"}</div>}
         </Row>
       </div>
       <p className="text-[12px] text-muted mt-4">Your music folders, download locations, private configuration and database are managed automatically by Explo. Supported integration settings can be adjusted later in Settings.</p>
