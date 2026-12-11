@@ -606,6 +606,24 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                 <input type="password" className={inputCls} value={youtubeApiKey} onChange={e => setField('youtubeApiKey', e.target.value)}
                   autoComplete="off" spellCheck={false} placeholder={youtubeApiKeyConfigured ? "Saved API key — leave blank to keep it" : "AIza…"} disabled={isLocked('YOUTUBE_API_KEY')} />
               </TextField>
+
+              <TextField label="Track format"
+                hint={<>File format yt-dlp converts to. Default is <strong>mp3</strong></>}>
+                <input type="text" className={inputCls} value={trackExtension} onChange={e => setField('trackExtension', e.target.value)}
+                  placeholder="mp3" autoComplete="off" spellCheck={false} disabled={isLocked('TRACK_EXTENSION')} />
+              </TextField>
+              <TextField label="Exclude keywords"
+                hint="Comma-separated keywords to skip in YouTube results. Leave blank to use the defaults shown.">
+                <input type="text" className={inputCls} value={filterList} onChange={e => setField('filterList', e.target.value)}
+                  placeholder="live,remix,instrumental,extended,clean,acapella" autoComplete="off" spellCheck={false} disabled={isLocked('FILTER_LIST')} />
+              </TextField>
+              {!tenantMode && (<TextField label="Download directory"
+                hint="Custom download directory. Leave blank to use the default (recommended when running in a container).">
+                <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
+                  placeholder="/data/" />
+              </TextField>)}
+</div>
+          </Collapse>
               <div className="rounded-lg border border-ui-border bg-surface p-3 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -643,23 +661,6 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                   <p>This is separate from the optional YouTube Data API key above. You only need one method for YouTube search.</p>
                 </SetupGuideModal>
               )}
-              <TextField label="Track format"
-                hint={<>File format yt-dlp converts to. Default is <strong>mp3</strong></>}>
-                <input type="text" className={inputCls} value={trackExtension} onChange={e => setField('trackExtension', e.target.value)}
-                  placeholder="mp3" autoComplete="off" spellCheck={false} disabled={isLocked('TRACK_EXTENSION')} />
-              </TextField>
-              <TextField label="Exclude keywords"
-                hint="Comma-separated keywords to skip in YouTube results. Leave blank to use the defaults shown.">
-                <input type="text" className={inputCls} value={filterList} onChange={e => setField('filterList', e.target.value)}
-                  placeholder="live,remix,instrumental,extended,clean,acapella" autoComplete="off" spellCheck={false} disabled={isLocked('FILTER_LIST')} />
-              </TextField>
-              {!tenantMode && (<TextField label="Download directory"
-                hint="Custom download directory. Leave blank to use the default (recommended when running in a container).">
-                <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
-                  placeholder="/data/" />
-              </TextField>)}
-</div>
-          </Collapse>
         </div>
 
         {/* Slskd section */}
