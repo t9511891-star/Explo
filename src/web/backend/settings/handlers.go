@@ -495,6 +495,15 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	allowedServices := map[string]bool{"youtube": true, "slskd": true, "lidarr": true}
+	seenServices := make(map[string]bool, len(body.DownloadServices))
+	for _, service := range body.DownloadServices {
+		if !allowedServices[service] || seenServices[service] {
+			http.Error(w, "unsupported or duplicate download service", http.StatusBadRequest)
+			return
+		}
+		seenServices[service] = true
+	}
 	joined := strings.Join(body.DownloadServices, ",")
 
 	updates := map[string]string{
