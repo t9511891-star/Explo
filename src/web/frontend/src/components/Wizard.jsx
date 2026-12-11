@@ -72,7 +72,7 @@ function Step1({ fields, setField, envSources, tokenConfigured, onNext, saving }
     <div>
       <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 1 of 3 — Discovery</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
-        Explo uses your ListenBrainz listening history to find music recommendations.
+        ListenBrainz is optional. Add your username and token to enable its recommendations, or leave the username blank to skip it for now.
       </p>
 
       <div className="flex flex-col gap-5">
@@ -226,8 +226,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     <div>
       <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 2 of 3 — Media System</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
-        Explo will add discovered tracks to your library and create playlists
-        automatically. It needs access to your media server to do this.
+        Connect a media server if you want Explo to add tracks and create playlists automatically. You can leave this blank and configure it later in Settings.
       </p>
 
       <div className="flex flex-col gap-5">
@@ -573,8 +572,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
     <div>
       <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 3 of 3 — Downloader</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
-        Services Explo can use to request tracks. Enable what you have
-        access to.
+        Services Explo can use to request tracks. Enable what you have access to, or skip this step and add a provider later in Settings.
       </p>
     <div className="mb-5">
       {rankedServices.length > 1 && (
@@ -605,7 +603,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                 hint={<>If set, uses the official YouTube Data API. Otherwise falls back to <strong>ytmusicapi</strong>.{' '}
                   <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer" className="text-accent">Get an API key.</a></>}>
                 <input type="text" className={inputCls} value={youtubeApiKey} onChange={e => setField('youtubeApiKey', e.target.value)}
-                  autoComplete="off" spellCheck={false} placeholder="AIza…" disabled={isLocked('YOUTUBE_API_KEY')} />
+                  autoComplete="off" spellCheck={false} placeholder={youtubeApiKeyConfigured ? "Saved API key — leave blank to keep it" : "AIza…"} disabled={isLocked('YOUTUBE_API_KEY')} />
               </TextField>
               <div className="rounded-lg border border-ui-border bg-surface p-3 flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-3">
