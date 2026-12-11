@@ -752,8 +752,25 @@ func (s *Settings) HandleSaveYouTubeMusicAuth(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	tempFile, err := os.CreateTemp(configDir, ".browser-auth-*.json")
+	if err != nil {
+		http.Error(w, "could not prepare private authentication storage", http.StatusInternalServerError)
+		return
+	}
+	tempPath := tempFile.Name()
+	defer func() { _ = os.Remove(tempPath) }()
+	if err := tempFile.Chmod(0600); err != nil {
+		_ = tempFile.Close()
+		http.Error(w, "could not secure temporary authentication storage", http.StatusInternalServerError)
+		return
+	}
+	if err := tempFile.Close(); err != nil {
+		http.Error(w, "could not prepare private authentication storage", http.StatusInternalServerError)
+		return
+	}
+
 	const setupScript = "import sys; from ytmusicapi import setup; setup(filepath=sys.argv[1], headers_raw=sys.stdin.read())"
-	cmd := exec.CommandContext(r.Context(), "python3", "-c", setupScript, authPath)
+	cmd := exec.CommandContext(r.Context(), "python3", "-c", setupScript, tempPath)
 	cmd.Stdin = strings.NewReader(headers)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
@@ -761,13 +778,17 @@ func (s *Settings) HandleSaveYouTubeMusicAuth(w http.ResponseWriter, r *http.Req
 		http.Error(w, "YouTube Music could not validate these headers. Re-copy the POST /browse request headers and try again.", http.StatusUnprocessableEntity)
 		return
 	}
-	authInfo, err := os.Lstat(authPath)
-	if err != nil || !authInfo.Mode().IsRegular() || authInfo.Mode()&os.ModeSymlink != 0 {
+	authInfo, err := os.Lstat(tempPath)
+	if err != nil || !authInfo.Mode().IsRegular() || authInfo.Mode()&os.ModeSymlink != 0 || authInfo.Size() == 0 {
 		http.Error(w, "YouTube Music authentication setup did not create a valid private file", http.StatusUnprocessableEntity)
 		return
 	}
-	if err := os.Chmod(authPath, 0600); err != nil {
+	if err := os.Chmod(tempPath, 0600); err != nil {
 		http.Error(w, "could not secure the YouTube Music authentication file", http.StatusInternalServerError)
+		return
+	}
+	if err := os.Rename(tempPath, authPath); err != nil {
+		http.Error(w, "could not save the private YouTube Music authentication file", http.StatusInternalServerError)
 		return
 	}
 	if err := s.UpdateEnvKeysAt(s.envPath(r), map[string]string{"YTMUSIC_AUTH_FILE": authPath}, web.SampleEnv); err != nil {
