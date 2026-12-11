@@ -215,7 +215,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     if (system === "jellyfin" && (!systemUsername.trim() || (!apiKey.trim() && !secretConfigured.API_KEY))) return false;
     if (system === "subsonic" && (!systemUsername.trim() || (!systemPassword.trim() && !secretConfigured.SYSTEM_PASSWORD))) return false;
     if (adminCredentials) {
-      if (adminAuthMethod == "apikey" && !adminApiKey?.trim() && !secretConfigured.ADMIN_SYSTEM_APIKEY) return false;
+      if (adminAuthMethod == "apikey" && !adminApiKey?.trim() && !secretConfigured.ADMIN_API_KEY) return false;
       if (adminAuthMethod == "password" && (!adminSystemUsername?.trim() || (!adminSystemPassword?.trim() && !secretConfigured.ADMIN_SYSTEM_PASSWORD))) return false;
     }
 
@@ -257,7 +257,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
           <>
             <TextField label="API Key">
               <input
-                type="text"
+                type="password"
                 className={inputCls}
                 value={apiKey}
                 onChange={(e) => setField("apiKey", e.target.value)}
@@ -863,7 +863,7 @@ export default function Wizard({
       },
       // Step 2
       system: config.EXPLO_SYSTEM || "",
-      authMethod: config.SYSTEM_AUTH_METHOD || "password",
+      authMethod: config.SYSTEM_AUTH_METHOD || (config.API_KEY_CONFIGURED === "true" ? "apikey" : "password"),
       systemUrl: config.SYSTEM_URL || "",
       apiKey: config.API_KEY || "",
       libraryName: config.LIBRARY_NAME || "",
@@ -884,8 +884,8 @@ export default function Wizard({
       lidarrApiKey:     config.LIDARR_API_KEY || '',
       lidarrRootFolder: config.LIDARR_ROOT_FOLDER || "",
       extensions: config.EXTENSIONS || "",
-      adminCredentials: !!config.ADMIN_SYSTEM_USERNAME || config.ADMIN_SYSTEM_PASSWORD_CONFIGURED === "true" || config.ADMIN_SYSTEM_APIKEY_CONFIGURED === "true",
-      adminAuthMethod: config.ADMIN_SYSTEM_AUTH_METHOD || "password",
+      adminCredentials: !!config.ADMIN_SYSTEM_USERNAME || config.ADMIN_SYSTEM_PASSWORD_CONFIGURED === "true" || config.ADMIN_API_KEY_CONFIGURED === "true",
+      adminAuthMethod: config.ADMIN_SYSTEM_AUTH_METHOD || (config.ADMIN_API_KEY_CONFIGURED === "true" ? "apikey" : "password"),
       adminApiKey: "",
       adminSystemUsername: config.ADMIN_SYSTEM_USERNAME || "",
       adminSystemPassword: config.ADMIN_SYSTEM_PASSWORD || "",
@@ -903,7 +903,7 @@ export default function Wizard({
     API_KEY: config.API_KEY_CONFIGURED === "true",
     SYSTEM_PASSWORD: config.SYSTEM_PASSWORD_CONFIGURED === "true",
     ADMIN_SYSTEM_PASSWORD: config.ADMIN_SYSTEM_PASSWORD_CONFIGURED === "true",
-    ADMIN_SYSTEM_APIKEY: config.ADMIN_SYSTEM_APIKEY_CONFIGURED === "true",
+    ADMIN_API_KEY: config.ADMIN_API_KEY_CONFIGURED === "true",
     SLSKD_API_KEY: config.SLSKD_API_KEY_CONFIGURED === "true",
     LIDARR_API_KEY: config.LIDARR_API_KEY_CONFIGURED === "true",
   };
