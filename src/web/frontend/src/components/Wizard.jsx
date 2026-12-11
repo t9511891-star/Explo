@@ -514,7 +514,7 @@ const rankDownloaders = (services) =>
     (a, b) => (DL_PRIORITIES[b] ?? -1) - (DL_PRIORITIES[a] ?? -1)
   );
 
-function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured, youtubeApiKeyConfigured, secretConfigured, onBack, onFinish, saving }) {
+function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured, onAuthConfigured, youtubeApiKeyConfigured, secretConfigured, onBack, onFinish, saving }) {
   const [showGuide, setShowGuide] = useState(false)
   const [browserHeaders, setBrowserHeaders] = useState('')
   const [authConfigured, setAuthConfigured] = useState(browserAuthConfigured)
@@ -547,6 +547,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
     try {
       await saveYoutubeMusicHeaders(browserHeaders)
       setAuthConfigured(true)
+      onAuthConfigured?.()
       setBrowserHeaders('')
     } catch (error) {
       setAuthError(error.message || 'Could not configure YouTube Music authentication.')
@@ -818,6 +819,7 @@ export default function Wizard({
   const tenantMode = config.TENANT_MODE === "true";
   const tokenConfigured = config.LISTENBRAINZ_TOKEN_CONFIGURED === "true";
   const browserAuthConfigured = config.YTMUSIC_AUTH_CONFIGURED === "true";
+  const [browserAuthReady, setBrowserAuthReady] = useState(browserAuthConfigured);
   const youtubeApiKeyConfigured = config.YOUTUBE_API_KEY_CONFIGURED === "true";
   const secretConfigured = {
     API_KEY: config.API_KEY_CONFIGURED === "true",
@@ -985,7 +987,8 @@ export default function Wizard({
               setField={setField}
               envSources={envSources}
               tenantMode={tenantMode}
-              browserAuthConfigured={browserAuthConfigured}
+              browserAuthConfigured={browserAuthReady}
+              onAuthConfigured={() => setBrowserAuthReady(true)}
               youtubeApiKeyConfigured={youtubeApiKeyConfigured}
               secretConfigured={secretConfigured}
               onBack={() => setStep(2)}
