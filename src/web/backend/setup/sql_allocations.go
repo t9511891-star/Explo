@@ -19,6 +19,39 @@ func (s SQLAllocationStore) GetUsername(ctx context.Context, userID string) (str
 	return username, nil
 }
 
+func (s SQLAllocationStore) ValidateMusicFolderName(ctx context.Context, userID, username string) error {
+	if s.DB == nil || userID == "" {
+		return errors.New("invalid music-folder collision check")
+	}
+	requestedSlug, err := musicFolderSlug(username)
+	if err != nil {
+		return err
+	}
+	rows, err := s.DB.QueryContext(ctx, "SELECT id, username FROM users WHERE role = 'user'")
+	if err != nil {
+		return fmt.Errorf("check account music-folder names: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var otherID, otherUsername string
+		if err := rows.Scan(&otherID, &otherUsername); err != nil {
+			return err
+		}
+		if otherID == userID {
+			continue
+		}
+		otherSlug, slugErr := musicFolderSlug(otherUsername)
+		if slugErr == nil && strings.EqualFold(otherSlug, requestedSlug) {
+			return errors.New("another account already uses the same music-folder name; choose a different username")
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+
 func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) error {
 	if s.DB == nil {
 		return errors.New("control-plane database is not configured")
