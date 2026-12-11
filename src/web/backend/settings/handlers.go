@@ -416,6 +416,9 @@ func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		System              string `json:"system"`
+		AuthMethod          string `json:"auth_method"`
+		AdminAuthMethod     string `json:"admin_auth_method"`
+		AdminCredentials    bool   `json:"admin_credentials"`
 		URL                 string `json:"url"`
 		APIKey              string `json:"api_key"`
 		LibraryName         string `json:"library_name"`
@@ -435,7 +438,43 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	
+	if body.System != "" {
+		allowedSystems := map[string]bool{"jellyfin": true, "emby": true, "plex": true, "subsonic": true, "mpd": true}
+		if !allowedSystems[body.System] {
+			http.Error(w, "unsupported media system", http.StatusBadRequest)
+			return
+		}
+		current := map[string]string{}
+		if data, err := os.ReadFile(s.envPath(r)); err == nil { current = s.ParseEnvText(string(data)) }
+		if body.System != "mpd" && strings.TrimSpace(body.URL) == "" {
+			http.Error(w, "media server URL is required", http.StatusBadRequest)
+			return
+		}
+		switch body.System {
+		case "jellyfin":
+			if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.APIKey) == "" && current["API_KEY"] == "") {
+				http.Error(w, "Jellyfin requires a username and API key", http.StatusBadRequest); return
+			}
+		case "emby", "plex":
+			if body.AuthMethod == "apikey" {
+				if strings.TrimSpace(body.APIKey) == "" && current["API_KEY"] == "" { http.Error(w, "media server API key is required", http.StatusBadRequest); return }
+			} else if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.Password) == "" && current["SYSTEM_PASSWORD"] == "") {
+				http.Error(w, "media server username and password are required", http.StatusBadRequest); return
+			}
+		case "subsonic":
+			if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.Password) == "" && current["SYSTEM_PASSWORD"] == "") {
+				http.Error(w, "Navidrome / Subsonic username and password are required", http.StatusBadRequest); return
+			}
+		}
+		if body.AdminCredentials {
+			if body.AdminAuthMethod == "apikey" {
+				if strings.TrimSpace(body.AdminAPIKey) == "" && current["ADMIN_SYSTEM_APIKEY"] == "" { http.Error(w, "administrator API key is required", http.StatusBadRequest); return }
+			} else if strings.TrimSpace(body.AdminSystemUsername) == "" || (strings.TrimSpace(body.AdminSystemPassword) == "" && current["ADMIN_SYSTEM_PASSWORD"] == "") {
+				http.Error(w, "administrator username and password are required", http.StatusBadRequest); return
+			}
+		}
+	}
+
 	if tenant.IsRequestScoped(r.Context()) {
 		if env, err := tenant.FromContext(r.Context()); err == nil && body.System == "mpd" {
 			body.PlaylistDir = filepath.Join(env.MusicRoot, "curated")
@@ -518,6 +557,27 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seenServices[service] = true
+	}
+	if tenant.IsRequestScoped(r.Context()) && len(body.DownloadServices) > 0 {
+		current := map[string]string{}
+		if data, err := os.ReadFile(s.envPath(r)); err == nil { current = s.ParseEnvText(string(data)) }
+		services := make(map[string]bool, len(body.DownloadServices))
+		for _, service := range body.DownloadServices { services[service] = true }
+		if services["youtube"] && strings.TrimSpace(body.YoutubeAPIKey) == "" && current["YOUTUBE_API_KEY"] == "" {
+			env, _ := tenant.FromContext(r.Context())
+			authPath, pathErr := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
+			info, statErr := os.Lstat(authPath)
+			if pathErr != nil || statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+				http.Error(w, "YouTube needs either a YouTube Data API key or a saved YouTube Music browser connection", http.StatusBadRequest)
+				return
+			}
+		}
+		if services["slskd"] && (strings.TrimSpace(body.SlskdURL) == "" || (strings.TrimSpace(body.SlskdAPIKey) == "" && current["SLSKD_API_KEY"] == "")) {
+			http.Error(w, "Slskd requires its URL and API key", http.StatusBadRequest); return
+		}
+		if services["lidarr"] && (strings.TrimSpace(body.LidarrURL) == "" || (strings.TrimSpace(body.LidarrAPIKey) == "" && current["LIDARR_API_KEY"] == "")) {
+			http.Error(w, "Lidarr requires its URL and API key", http.StatusBadRequest); return
+		}
 	}
 	joined := strings.Join(body.DownloadServices, ",")
 
