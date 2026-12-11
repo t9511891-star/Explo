@@ -525,18 +525,34 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		"SYSTEM_USERNAME":       body.Username,
 		"PLAYLIST_DIR":          body.PlaylistDir,
 		"SLEEP":                 body.Sleep,
-		"PUBLIC_PLAYLIST":       publicPlaylist,
-		"SYSTEM_AUTH_METHOD":    body.AuthMethod,
+		"PUBLIC_PLAYLIST":          publicPlaylist,
+		"SYSTEM_AUTH_METHOD":       body.AuthMethod,
 		"ADMIN_SYSTEM_AUTH_METHOD": body.AdminAuthMethod,
-		"ADMIN_SYSTEM_USERNAME": body.AdminSystemUsername,
 	}
 	for key, value := range map[string]string{
-		"API_KEY": body.APIKey,
+		"API_KEY":        body.APIKey,
 		"SYSTEM_PASSWORD": body.Password,
-		"ADMIN_SYSTEM_PASSWORD": body.AdminSystemPassword,
-		"ADMIN_API_KEY": body.AdminAPIKey,
 	} {
-		if strings.TrimSpace(value) != "" { updates[key] = value }
+		if strings.TrimSpace(value) != "" {
+			updates[key] = value
+		}
+	}
+	if body.AdminCredentials {
+		updates["ADMIN_SYSTEM_USERNAME"] = body.AdminSystemUsername
+		for key, value := range map[string]string{
+			"ADMIN_SYSTEM_PASSWORD": body.AdminSystemPassword,
+			"ADMIN_API_KEY":         body.AdminAPIKey,
+		} {
+			if strings.TrimSpace(value) != "" {
+				updates[key] = value
+			}
+		}
+	} else {
+		// Unchecking optional administrator credentials must actually disable
+		// them rather than leaving previously saved secrets active.
+		updates["ADMIN_SYSTEM_USERNAME"] = ""
+		updates["ADMIN_SYSTEM_PASSWORD"] = ""
+		updates["ADMIN_API_KEY"] = ""
 	}
 
 	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
