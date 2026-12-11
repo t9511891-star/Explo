@@ -191,6 +191,7 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		resetData := string(stripTenantReservedConfigKeys(data))
 		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", filepath.Join(env.MusicRoot, "non-curated"))
+		resetData = replaceEnvValue(resetData, "PLAYLIST_DIR", filepath.Join(env.MusicRoot, "curated"))
 		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
 		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
 		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
@@ -482,8 +483,11 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if tenant.IsRequestScoped(r.Context()) {
-		if env, err := tenant.FromContext(r.Context()); err == nil && body.System == "mpd" {
-			body.PlaylistDir = filepath.Join(env.MusicRoot, "curated")
+		if env, err := tenant.FromContext(r.Context()); err == nil {
+			body.PlaylistDir = ""
+			if body.System == "mpd" {
+				body.PlaylistDir = filepath.Join(env.MusicRoot, "curated")
+			}
 		}
 	}
 	if tenant.IsRequestScoped(r.Context()) && body.PlaylistDir != "" {
