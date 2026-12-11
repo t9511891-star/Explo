@@ -50,7 +50,12 @@ func (s *Server) registerAuthRoutes() {
 			s.mux.HandleFunc("GET /api/ui/csrf", s.persistentAuth.CSRFHandler)
 			s.mux.HandleFunc("POST /api/ui/login", s.persistentAuth.LoginHandler)
 			s.mux.HandleFunc("POST /api/ui/setup/first-admin", s.persistentAuth.FirstAdminHandler)
-			s.mux.Handle("POST /api/ui/setup/initialize", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
+			legacyMusicRootGone := func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "personal music folders are created automatically during account provisioning", http.StatusGone)
+		}
+		s.mux.Handle("GET /api/ui/setup/music-roots", s.identityAuth(legacyMusicRootGone))
+		s.mux.Handle("POST /api/ui/setup/music-root", s.identityAuth(legacyMusicRootGone))
+		s.mux.Handle("POST /api/ui/setup/initialize", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
 				identity, ok := auth.IdentityFromContext(r.Context())
 				if !ok {
 					http.Error(w, "unauthorized", http.StatusUnauthorized)
