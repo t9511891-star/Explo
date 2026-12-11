@@ -29,7 +29,6 @@ type AllocationStore interface {
 	GetUsername(context.Context, string) (string, error)
 	CreatePending(context.Context, Allocation) error
 	SetState(context.Context, string, string) error
-	SetMusicRoot(context.Context, string, string) error
 }
 
 type Provisioner interface {
@@ -152,34 +151,6 @@ func (s *Service) AllowedMusicRoots() []string {
 	}
 	if provider, ok := s.Directories.(interface{ ListAllowedMusicRoots() []string }); ok {
 		return provider.ListAllowedMusicRoots()
-	}
-	return nil
-}
-
-func (s *Service) SetMusicRoot(ctx context.Context, userID, musicRoot string) error {
-	if s == nil || userID == "" || s.Allocations == nil || s.Directories == nil || !filepath.IsAbs(s.StorageRoot) || !filepath.IsAbs(musicRoot) {
-		return ErrInvalidSetupInput
-	}
-	release, err := s.beginProvisioning(userID)
-	if err != nil {
-		return err
-	}
-	defer release()
-
-	storageRoot, err := filepath.Abs(s.StorageRoot)
-	if err != nil {
-		return err
-	}
-	resolvedStorageRoot, err := filepath.EvalSymlinks(storageRoot)
-	if err != nil || resolvedStorageRoot != storageRoot {
-		return errors.New("deployment storage root must be a canonical directory")
-	}
-	resolvedMusicRoot, err := s.validateAndProbeMusicRoot(ctx, storageRoot, musicRoot)
-	if err != nil {
-		return err
-	}
-	if err := s.Allocations.SetMusicRoot(ctx, userID, resolvedMusicRoot); err != nil {
-		return fmt.Errorf("assign personal music root: %w", err)
 	}
 	return nil
 }
