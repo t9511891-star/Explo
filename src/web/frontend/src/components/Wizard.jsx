@@ -628,7 +628,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-[13px] font-medium text-white">YouTube Music browser connection</div>
-                    <div className="text-[11px] text-muted mt-1">{authConfigured ? 'Browser authentication is saved privately for this account.' : 'Required when you use ytmusicapi instead of a YouTube Data API key.'}</div>
+                    <div className="text-[11px] text-muted mt-1">{authConfigured ? 'Browser authentication is saved privately for this account.' : 'Needed for YouTube Music discovery and for the ytmusicapi search fallback when no Data API key is configured.'}</div>
                   </div>
                   <button type="button" onClick={() => setShowGuide(true)} className="shrink-0 text-[11px] text-accent underline underline-offset-2">Setup guide</button>
                 </div>
@@ -658,7 +658,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                     <li>Return to Explo, paste the headers into the field, and select <strong className="text-white">Save connection</strong>.</li>
                   </ol>
                   <p>The copied headers must include <code className="text-white">authorization</code> and <code className="text-white">cookie</code>. Do not share them, send them to anyone, or post them publicly. They grant access to your signed-in session.</p>
-                  <p>This is separate from the optional YouTube Data API key above. You only need one method for YouTube search.</p>
+                  <p>This is separate from the optional YouTube Data API key above. A Data API key can replace the downloader's search fallback, but it does not authenticate YouTube Music discovery.</p>
                 </SetupGuideModal>
               )}
         </div>
