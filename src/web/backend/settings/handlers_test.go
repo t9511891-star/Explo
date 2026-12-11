@@ -1,8 +1,14 @@
 package settings
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"explo/src/web/backend/app"
 )
 
 func TestStripTenantReservedConfigKeys(t *testing.T) {
@@ -20,5 +26,51 @@ func TestStripTenantReservedConfigKeys(t *testing.T) {
 	}
 	if strings.Contains(got, "private-token") {
 		t.Fatalf("tenant config exposed a saved credential: %s", got)
+	}
+}
+
+
+func TestWizardStep2PersistsAuthenticationMethodsAndRuntimeAdminAPIKey(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+	body := `{"system":"emby","url":"http://media.local:8096","auth_method":"apikey","api_key":"media-secret","admin_credentials":true,"admin_auth_method":"apikey","admin_api_key":"admin-secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
+	response := httptest.NewRecorder()
+
+	settings.HandleWizardStep2(response, req)
+	if response.Code != http.StatusOK {
+		t.Fatalf("wizard step 2 returned %d: %s", response.Code, response.Body.String())
+	}
+
+	data, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := string(data)
+	for _, expected := range []string{
+		"SYSTEM_AUTH_METHOD=apikey",
+		"ADMIN_SYSTEM_AUTH_METHOD=apikey",
+		"API_KEY=media-secret",
+		"ADMIN_API_KEY=admin-secret",
+	} {
+		if !strings.Contains(contents, expected) {
+			t.Errorf("saved wizard configuration is missing %q: %s", expected, contents)
+		}
+	}
+	if strings.Contains(contents, "ADMIN_SYSTEM_APIKEY=") {
+		t.Fatalf("wizard wrote an admin API key under a name the runtime does not read: %s", contents)
+	}
+}
+
+func TestWizardStep2RejectsUnsupportedAuthenticationMethod(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+	body := `{"system":"plex","url":"http://media.local:32400","auth_method":"token"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
+	response := httptest.NewRecorder()
+
+	settings.HandleWizardStep2(response, req)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("unsupported auth method returned %d, want %d", response.Code, http.StatusBadRequest)
 	}
 }
