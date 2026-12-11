@@ -128,6 +128,7 @@ type Filters struct {
 
 type Youtube struct {
 	APIKey        string `env:"YOUTUBE_API_KEY"`
+	AuthFile      string `env:"YTMUSIC_AUTH_FILE"`
 	FfmpegPath    string `env:"FFMPEG_PATH"`
 	YtdlpPath     string `env:"YTDLP_PATH"`
 	FileExtension string `env:"TRACK_EXTENSION" env-default:"mp3"` // yt-dlp
