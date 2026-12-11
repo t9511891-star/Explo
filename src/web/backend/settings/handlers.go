@@ -28,7 +28,8 @@ var tenantReservedConfigKeys = map[string]struct{}{
 	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
 	"CONTROL_DB_DSN": {}, "DB_PROVISIONER_DSN": {}, "EXPLO_STORAGE_ROOT": {},
 	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {},
-	"YTMUSIC_AUTH_FILE": {},
+	"YTMUSIC_AUTH_FILE": {}, "DOWNLOAD_DIR": {}, "PLAYLIST_DIR": {},
+	"COOKIES_PATH": {}, "SLSKD_DIR": {}, "LIDARR_DIR": {},
 	"YTDLP_PATH": {}, "FFMPEG_PATH": {},
 }
 
@@ -157,6 +158,11 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			if existingValues["YTMUSIC_AUTH_FILE"] != "" {
 				data = []byte(replaceEnvValue(string(data), "YTMUSIC_AUTH_FILE", existingValues["YTMUSIC_AUTH_FILE"]))
 			}
+			for _, key := range []string{"DOWNLOAD_DIR", "PLAYLIST_DIR", "COOKIES_PATH", "SLSKD_DIR", "LIDARR_DIR"} {
+				if existingValues[key] != "" {
+					data = []byte(replaceEnvValue(string(data), key, existingValues[key]))
+				}
+			}
 		}
 		for _, key := range []string{"YTMUSIC_AUTH_FILE", "COOKIES_PATH", "SLSKD_DIR", "LIDARR_DIR"} {
 			if value := values[key]; value != "" {
@@ -193,6 +199,9 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", filepath.Join(env.MusicRoot, "non-curated"))
 		resetData = replaceEnvValue(resetData, "PLAYLIST_DIR", filepath.Join(env.MusicRoot, "curated"))
 		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
+		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
+		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
+		resetData = replaceEnvValue(resetData, "LIDARR_DIR", filepath.Join(env.DataRoot, "tmp", "lidarr"))
 		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
 		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
 		resetData = replaceEnvValue(resetData, "LIDARR_DIR", filepath.Join(env.DataRoot, "tmp", "lidarr"))
