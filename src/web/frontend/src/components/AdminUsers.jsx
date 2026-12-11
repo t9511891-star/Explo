@@ -16,6 +16,7 @@ export default function AdminUsers() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [provisionTarget, setProvisionTarget] = useState(null)
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -56,6 +57,7 @@ export default function AdminUsers() {
     try {
       await provisionUserTenant(user.id)
       setNotice('Private database and folders provisioned for ' + user.username + '. They can now choose their own music folder when signing in.')
+      setProvisionTarget(null)
       await refresh()
     } catch (err) {
       setError(err.message || 'Could not provision user environment')
@@ -131,7 +133,7 @@ export default function AdminUsers() {
                 </div>
                 {user.role !== 'admin' && user.enabled && (!user.provisioning_state || user.provisioning_state === 'uninitialized' || user.provisioning_state === 'failed_recoverable') && (
                   <div className="mt-4">
-                    <button onClick={() => handleProvision(user)} disabled={busy !== ''} className="rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-40">
+                    <button onClick={() => setProvisionTarget(user)} disabled={busy !== ''} className="rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-40">
                       {busy === user.id ? 'Provisioning…' : 'Provision private environment'}
                     </button>
                   </div>
@@ -143,6 +145,43 @@ export default function AdminUsers() {
           </div>
         )}
       </div>
+
+      {provisionTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="provision-dialog-title"
+            aria-describedby="provision-dialog-description"
+            className="w-full max-w-md rounded-xl border border-ui-border bg-surface p-5 shadow-2xl"
+          >
+            <h3 id="provision-dialog-title" className="text-[16px] font-semibold text-white">
+              Provision private environment?
+            </h3>
+            <p id="provision-dialog-description" className="mt-2 text-[13px] text-muted">
+              This creates a separate database and private data folders for {provisionTarget.username}. They will choose their own music folder and personal credentials when they sign in.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setProvisionTarget(null)}
+                disabled={busy !== ''}
+                className="rounded-full border border-ui-border px-4 py-2 text-[12px] text-muted hover:text-white disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleProvision(provisionTarget)}
+                disabled={busy !== ''}
+                className="rounded-full bg-accent px-4 py-2 text-[12px] font-bold text-black disabled:opacity-40"
+              >
+                {busy === provisionTarget.id ? 'Provisioning…' : 'Confirm and provision'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
