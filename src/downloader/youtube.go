@@ -112,7 +112,13 @@ func (c *Youtube) queryYTMusic(track *models.Track, query string) error {
 
 	slog.Debug(fmt.Sprintf("Querying YTMusic for track %s", query))
 
-	cmd := exec.Command("python3", "search_ytmusic.py", query, "10", c.Cfg.AuthFile)
+	authFile := ""
+	if c.Cfg.AuthFile != "" {
+		if info, err := os.Lstat(c.Cfg.AuthFile); err == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+			authFile = c.Cfg.AuthFile
+		}
+	}
+	cmd := exec.Command("python3", "search_ytmusic.py", query, "10", authFile)
 
 	out, err := cmd.Output()
 	if err != nil {
