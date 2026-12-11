@@ -783,6 +783,11 @@ func (s *Settings) HandleSaveYouTubeMusicAuth(w http.ResponseWriter, r *http.Req
 
 	const setupScript = "import sys; from ytmusicapi import setup; setup(filepath=sys.argv[1], headers_raw=sys.stdin.read())"
 	cmd := exec.CommandContext(r.Context(), "python3", "-c", setupScript, tempPath)
+	var helperEnv []string
+	for _, key := range []string{"PATH", "HOME", "USER", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
+		if value, ok := os.LookupEnv(key); ok { helperEnv = append(helperEnv, key+"="+value) }
+	}
+	cmd.Env = helperEnv
 	cmd.Stdin = strings.NewReader(headers)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
