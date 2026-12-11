@@ -60,6 +60,23 @@ func TestWizardStep2PersistsAuthenticationMethodsAndRuntimeAdminAPIKey(t *testin
 	if strings.Contains(contents, "ADMIN_SYSTEM_APIKEY=") {
 		t.Fatalf("wizard wrote an admin API key under a name the runtime does not read: %s", contents)
 	}
+
+	disableBody := `{"system":"","admin_credentials":false,"admin_auth_method":"password"}`
+	disableRequest := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(disableBody))
+	disableResponse := httptest.NewRecorder()
+	settings.HandleWizardStep2(disableResponse, disableRequest)
+	if disableResponse.Code != http.StatusOK {
+		t.Fatalf("disabling optional administrator credentials returned %d: %s", disableResponse.Code, disableResponse.Body.String())
+	}
+	cleared, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []string{"ADMIN_SYSTEM_USERNAME=onboarding-admin", "ADMIN_API_KEY=admin-secret", "ADMIN_SYSTEM_PASSWORD="} {
+		if strings.Contains(string(cleared), stale) {
+			t.Fatalf("disabled administrator credentials were retained (%q): %s", stale, cleared)
+		}
+	}
 }
 
 func TestWizardStep2RejectsUnsupportedAuthenticationMethod(t *testing.T) {
