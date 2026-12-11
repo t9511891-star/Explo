@@ -825,7 +825,7 @@ function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyCo
           {fields.dlServices.includes("lidarr") && <div className="text-[11px] text-muted mt-1">Lidarr URL and API key: {fields.lidarrUrl.trim() && (secretConfigured.LIDARR_API_KEY || fields.lidarrApiKey.trim()) ? "configured" : "incomplete"}</div>}
         </Row>
       </div>
-      <p className="text-[12px] text-muted mt-4">Your music folders, download locations, private configuration and database are managed automatically by Explo. Supported integration settings can be adjusted later in Settings.</p>
+      <p className="text-[12px] text-muted mt-4">Explo manages your music folders, download locations, private configuration and database automatically. Your integration credentials are saved privately to this account.</p>
       <div className="mt-8 flex">
         <BackBtn onClick={onBack} />
         <NextBtn onClick={onFinish} saving={saving} label="Finish setup" />
