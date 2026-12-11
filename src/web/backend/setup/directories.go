@@ -119,6 +119,9 @@ func (d FilesystemDirectories) CreateUserMusicDirectories(_ context.Context, use
 
 func musicFolderSlug(username string) (string, error) {
 	username = strings.TrimSpace(strings.ToLower(username))
+	if strings.ContainsAny(username, "/\\\x00") {
+		return "", errors.New("account username contains path separators")
+	}
 	if username == "" {
 		return "", errors.New("account username is empty")
 	}
