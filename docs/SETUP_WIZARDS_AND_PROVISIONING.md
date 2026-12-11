@@ -1,6 +1,6 @@
 # First-run and personal setup design
 
-Status: implementation acceptance criteria for multi-user setup and wizard UX.
+Status: implemented on `feature/multi-user-isolation`. Go tests and Docker build pass in CI; isolated ZimaOS runtime validation remains pending.
 
 ## Product principle
 
