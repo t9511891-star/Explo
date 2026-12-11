@@ -27,8 +27,8 @@ func (f *fakeAllocations) SetMusicRoot(_ context.Context, _ string, root string)
 type fakeDirectories struct{ calls *[]string; musicRoot string }
 func (f fakeDirectories) CreateUserMusicDirectories(context.Context, string) (string, error) {
 	*f.calls = append(*f.calls, "music_folders")
-	if f.musicRoot != "" { return f.musicRoot, nil }
-	return os.MkdirTemp("", "explo-test-music-")
+	if f.musicRoot == "" { return "", errors.New("test music root is not configured") }
+	return f.musicRoot, nil
 }
 func (f fakeDirectories) ValidateMusicRoot(context.Context, string) error {
 	*f.calls = append(*f.calls, "validate_music")
@@ -69,7 +69,7 @@ func TestInitializeTenantForUserAutomaticallyCreatesMusicFolders(t *testing.T) {
 	if err := service.InitializeTenantForUser(context.Background(), "00000000-0000-4000-8000-000000000002"); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(calls, []string{"music_folders", "folders", "provision", "verify_db", "backup"}) {
+	if !reflect.DeepEqual(calls, []string{"music_folders", "validate_music", "folders", "provision", "verify_db", "backup"}) {
 		t.Fatalf("unexpected managed-user setup order: %#v", calls)
 	}
 	if len(allocations.states) == 0 || allocations.states[len(allocations.states)-1] != "ready" {
