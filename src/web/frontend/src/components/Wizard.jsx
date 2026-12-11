@@ -753,10 +753,67 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
 
       <div className="mt-8 flex">
         <BackBtn onClick={onBack} />
-        <NextBtn onClick={onFinish} disabled={!valid()} saving={saving} label="Finish →" />
+        <NextBtn onClick={onFinish} disabled={!valid()} saving={saving} label="Review →" />
       </div>
     </div>
   );
+}
+
+function ReviewStep({ fields, tokenConfigured, browserAuthReady, youtubeApiKeyConfigured, secretConfigured, onBack, onFinish, saving }) {
+  const playlistLabels = {
+    "weekly-exploration": "Weekly Exploration",
+    "weekly-jams": "Weekly Jams",
+    "daily-jams": "Daily Jams",
+    "fresh-releases": "Fresh Releases",
+  }
+  const playlists = fields.discoveryMode === "playlist"
+    ? Object.entries(fields.checked).filter(([, enabled]) => enabled).map(([key]) => playlistLabels[key] || key)
+    : []
+  const providers = fields.dlServices.map(service => ({
+    youtube: "YouTube",
+    slskd: "Soulseek / slskd",
+    lidarr: "Lidarr",
+  }[service] || service))
+  const Row = ({ title, children }) => (
+    <div className="border-b border-ui-border py-3 last:border-0">
+      <div className="text-[11px] uppercase tracking-wide text-muted mb-1">{title}</div>
+      <div className="text-[13px] text-white">{children}</div>
+    </div>
+  )
+
+  return (
+    <div>
+      <div className="text-[11px] text-accent uppercase tracking-[1.5px] mb-3">Step 4 of 4</div>
+      <h1 className="text-[26px] font-bold text-white mb-2">Review and finish</h1>
+      <p className="text-[13px] text-muted mb-5">Check the integrations you enabled. You can go back and change anything before finishing. Secrets are never shown here.</p>
+      <div className="rounded-xl border border-ui-border bg-surface px-4">
+        <Row title="Discovery">
+          {fields.user.trim()
+            ? <>{'ListenBrainz · '}{fields.user}<div className="text-[11px] text-muted mt-1">{fields.discoveryMode === "playlist" ? (playlists.length ? playlists.join(", ") : "No playlists scheduled") : "API recommendations"} · Token {tokenConfigured || fields.userToken.trim() ? "configured" : "missing"}</div></>
+            : "Skipped — no discovery account configured"}
+        </Row>
+        <Row title="Media system">
+          {fields.system ? <>{fields.system[0].toUpperCase()+fields.system.slice(1)}{fields.systemUrl ? <span className="text-muted"> · {fields.systemUrl}</span> : null}</> : "Skipped — no media system configured"}
+        </Row>
+        <Row title="Download providers">
+          {providers.length ? providers.join(", ") : "Skipped — no download provider enabled"}
+          {fields.dlServices.includes("youtube") && (
+            <div className="text-[11px] text-muted mt-1">
+              YouTube Music browser connection: {browserAuthReady ? "connected" : "not configured"}
+              {" · "}YouTube Data API key: {youtubeApiKeyConfigured || fields.youtubeApiKey.trim() ? "configured" : "not configured"}
+            </div>
+          )}
+          {fields.dlServices.includes("slskd") && <div className="text-[11px] text-muted mt-1">slskd API key: {secretConfigured.SLSKD_API_KEY || fields.slskdApiKey.trim() ? "configured" : "missing"}</div>}
+          {fields.dlServices.includes("lidarr") && <div className="text-[11px] text-muted mt-1">Lidarr API key: {secretConfigured.LIDARR_API_KEY || fields.lidarrApiKey.trim() ? "configured" : "missing"}</div>}
+        </Row>
+      </div>
+      <p className="text-[12px] text-muted mt-4">Your music folders, download locations, private configuration and database are managed automatically by Explo. You can update integrations later in Settings.</p>
+      <div className="mt-8 flex">
+        <BackBtn onClick={onBack} />
+        <NextBtn onClick={onFinish} saving={saving} label="Finish setup" />
+      </div>
+    </div>
+  )
 }
 
 // ── Wizard ────────────────────────────────────────────────────────────────────
@@ -993,6 +1050,18 @@ export default function Wizard({
               youtubeApiKeyConfigured={youtubeApiKeyConfigured}
               secretConfigured={secretConfigured}
               onBack={() => setStep(2)}
+              onFinish={() => setStep(4)}
+              saving={saving}
+            />
+          )}
+          {step === 4 && (
+            <ReviewStep
+              fields={fields}
+              tokenConfigured={tokenConfigured}
+              browserAuthReady={browserAuthReady}
+              youtubeApiKeyConfigured={youtubeApiKeyConfigured}
+              secretConfigured={secretConfigured}
+              onBack={() => setStep(3)}
               onFinish={handleStep3}
               saving={saving}
             />
