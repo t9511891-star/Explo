@@ -56,18 +56,32 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 		t.Fatal("persistent authentication and tenant provisioning were not initialized")
 	}
 	s.setupHandler.Service.Backups = integrationBackupVerifier{}
+	resetIntegrationControlPlane(t, s)
 
 	var createdUserIDs []string
 	t.Cleanup(func() {
 		for _, userID := range createdUserIDs {
 			database, writeUser, readUser, err := setupTenantIdentifiers(userID)
 			if err == nil {
-				_, _ = s.adminDB.Exec("DROP DATABASE IF EXISTS " + database)
-				_, _ = s.adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'")
-				_, _ = s.adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'")
+				if _, dropErr := s.adminDB.Exec("DROP DATABASE IF EXISTS " + database); dropErr != nil {
+					t.Errorf("drop test tenant database: %v", dropErr)
+				}
+				if _, dropErr := s.adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'"); dropErr != nil {
+					t.Errorf("drop test tenant write account: %v", dropErr)
+				}
+				if _, dropErr := s.adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'"); dropErr != nil {
+					t.Errorf("drop test tenant read account: %v", dropErr)
+				}
 			}
-			_, _ = s.controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID)
-			_, _ = s.controlDB.Exec("DELETE FROM users WHERE id = ?", userID)
+			if _, deleteErr := s.controlDB.Exec("DELETE FROM sessions WHERE user_id = ?", userID); deleteErr != nil {
+				t.Errorf("delete test user sessions: %v", deleteErr)
+			}
+			if _, deleteErr := s.controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID); deleteErr != nil {
+				t.Errorf("delete test tenant allocation: %v", deleteErr)
+			}
+			if _, deleteErr := s.controlDB.Exec("DELETE FROM users WHERE id = ?", userID); deleteErr != nil {
+				t.Errorf("delete test user account: %v", deleteErr)
+			}
 		}
 		_ = s.Shutdown(context.Background())
 	})
@@ -239,4 +253,51 @@ func onboardingCookies(t *testing.T, response *httptest.ResponseRecorder) (strin
 		t.Fatalf("authentication response did not set session and CSRF cookies: %#v", response.Result().Cookies())
 	}
 	return session, csrf
+}
+
+
+func resetIntegrationControlPlane(t *testing.T, s *Server) {
+	t.Helper()
+	rows, err := s.controlDB.Query("SELECT user_id FROM tenant_allocations")
+	if err != nil {
+		t.Fatalf("list leftover test tenant allocations: %v", err)
+	}
+	var userIDs []string
+	for rows.Next() {
+		var userID string
+		if err := rows.Scan(&userID); err != nil {
+			_ = rows.Close()
+			t.Fatalf("read leftover test tenant allocation: %v", err)
+		}
+		userIDs = append(userIDs, userID)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		t.Fatalf("iterate leftover test tenant allocations: %v", err)
+	}
+	_ = rows.Close()
+	for _, userID := range userIDs {
+		database, writeUser, readUser, err := setupTenantIdentifiers(userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.adminDB.Exec("DROP DATABASE IF EXISTS " + database); err != nil {
+			t.Fatalf("drop leftover test database: %v", err)
+		}
+		if _, err := s.adminDB.Exec("DROP USER IF EXISTS '" + writeUser + "'@'%'"); err != nil {
+			t.Fatalf("drop leftover test write account: %v", err)
+		}
+		if _, err := s.adminDB.Exec("DROP USER IF EXISTS '" + readUser + "'@'%'"); err != nil {
+			t.Fatalf("drop leftover test read account: %v", err)
+		}
+	}
+	for _, statement := range []string{
+		"DELETE FROM sessions",
+		"DELETE FROM tenant_allocations",
+		"DELETE FROM users",
+	} {
+		if _, err := s.controlDB.Exec(statement); err != nil {
+			t.Fatalf("reset isolated CI control-plane table: %v", err)
+		}
+	}
 }
