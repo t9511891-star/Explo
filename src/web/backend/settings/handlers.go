@@ -603,3 +603,73 @@ func (s *Settings) validateTenantStoragePath(r *http.Request, requested string) 
 	}
 	return fmt.Errorf("path is outside tenant storage roots")
 }
+
+
+// HandleSaveYouTubeMusicAuth accepts browser request headers and converts them
+// server-side into a tenant-private ytmusicapi browser.json file. Raw headers
+// are never written to logs, returned to the client, or passed as process args.
+func (s *Settings) HandleSaveYouTubeMusicAuth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	env, err := tenant.FromContext(r.Context())
+	if err != nil {
+		http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var body struct {
+		Headers string `json:"headers"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&body); err != nil {
+		http.Error(w, "invalid request; paste the copied request headers and try again", http.StatusBadRequest)
+		return
+	}
+	headers := strings.TrimSpace(body.Headers)
+	lowerHeaders := strings.ToLower(headers)
+	if headers == "" || !strings.Contains(lowerHeaders, "authorization:") || !strings.Contains(lowerHeaders, "cookie:") {
+		http.Error(w, "the copied headers must include both authorization and cookie", http.StatusBadRequest)
+		return
+	}
+
+	authPath, err := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
+	if err != nil {
+		http.Error(w, "private authentication storage is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	configDir := filepath.Dir(authPath)
+	if err := os.MkdirAll(configDir, 0700); err != nil {
+		http.Error(w, "could not prepare private authentication storage", http.StatusInternalServerError)
+		return
+	}
+	info, err := os.Lstat(configDir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		http.Error(w, "private authentication storage is unsafe", http.StatusServiceUnavailable)
+		return
+	}
+
+	const setupScript = "import sys; from ytmusicapi import setup; setup(filepath=sys.argv[1], headers_raw=sys.stdin.read())"
+	cmd := exec.CommandContext(r.Context(), "python3", "-c", setupScript, authPath)
+	cmd.Stdin = strings.NewReader(headers)
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	if err := cmd.Run(); err != nil {
+		http.Error(w, "YouTube Music could not validate these headers. Re-copy the POST /browse request headers and try again.", http.StatusUnprocessableEntity)
+		return
+	}
+	authInfo, err := os.Lstat(authPath)
+	if err != nil || !authInfo.Mode().IsRegular() || authInfo.Mode()&os.ModeSymlink != 0 {
+		http.Error(w, "YouTube Music authentication setup did not create a valid private file", http.StatusUnprocessableEntity)
+		return
+	}
+	if err := os.Chmod(authPath, 0600); err != nil {
+		http.Error(w, "could not secure the YouTube Music authentication file", http.StatusInternalServerError)
+		return
+	}
+	if err := s.UpdateEnvKeysAt(s.envPath(r), map[string]string{"YTMUSIC_AUTH_FILE": authPath}, web.SampleEnv); err != nil {
+		http.Error(w, "authentication was created but could not be linked to this account; contact the administrator", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]bool{"configured": true})
+}
