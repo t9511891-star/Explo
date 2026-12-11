@@ -120,7 +120,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	}
 
 	// The administrator creates an ordinary account in the management UI.
-	createUserBody := `{"username":"onboarding_user","temporary_password":"temporary-password"}`
+	createUserBody := `{"username":"Jane Doe","temporary_password":"temporary-password"}`
 	createUserResponse := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users", createUserBody)
 	if createUserResponse.Code != http.StatusCreated {
 		t.Fatalf("administrator could not create a user: %d %s", createUserResponse.Code, createUserResponse.Body.String())
@@ -129,17 +129,24 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	if err := json.Unmarshal(createUserResponse.Body.Bytes(), &user); err != nil {
 		t.Fatal(err)
 	}
-	if user.ID == "" || user.Username != "onboarding_user" || user.Role != "user" {
+	if user.ID == "" || user.Username != "jane doe" || user.Role != "user" {
 		t.Fatalf("unexpected managed account response: %#v", user)
 	}
 	createdUserIDs = append(createdUserIDs, user.ID)
+
+	// Names that normalize to the same music-folder slug must be rejected
+	// before the duplicate account can be created.
+	collisionResponse := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users", `{"username":"jane-doe","temporary_password":"temporary-password-two"}`)
+	if collisionResponse.Code != http.StatusUnprocessableEntity || !strings.Contains(collisionResponse.Body.String(), "another account already uses the same music-folder name") {
+		t.Fatalf("administrator was not warned about a colliding music-folder name: %d %s", collisionResponse.Code, collisionResponse.Body.String())
+	}
 
 	// Provision the tenant through the administrator-only endpoint.
 	provisionResponse := serveTenantRequest(s, adminToken, adminCSRF, http.MethodPost, "/api/ui/admin/users/provision", `{"user_id":"`+user.ID+`"}`)
 	if provisionResponse.Code != http.StatusOK || !strings.Contains(provisionResponse.Body.String(), `"state":"ready"`) {
 		t.Fatalf("administrator could not provision the user's private environment: %d %s", provisionResponse.Code, provisionResponse.Body.String())
 	}
-	musicRoot := filepath.Join(musicBase, "onboarding_user")
+	musicRoot := filepath.Join(musicBase, "jane-doe")
 	for _, folder := range []string{"curated", "non-curated"} {
 		info, err := os.Stat(filepath.Join(musicRoot, folder))
 		if err != nil || !info.IsDir() {
@@ -150,7 +157,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	// First login must force the temporary password to be changed before any
 	// personal configuration endpoint can be used.
 	loginForm := url.Values{
-		"username": {"onboarding_user"},
+		"username": {"Jane Doe"},
 		"password": {"temporary-password"},
 	}.Encode()
 	loginResponse := serveOnboardingRequest(s, http.MethodPost, "/api/ui/login", loginForm, "application/x-www-form-urlencoded")
