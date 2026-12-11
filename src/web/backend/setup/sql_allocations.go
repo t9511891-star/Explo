@@ -59,7 +59,7 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	if filepath.Base(filepath.Clean(a.MusicRoot)) != requestedSlug {
 		return errors.New("tenant music folder does not match the account username")
 	}
-	accountRows, err := tx.QueryContext(ctx, "SELECT id, username FROM users WHERE role = 'user' FOR UPDATE")
+	accountRows, err := tx.QueryContext(ctx, "SELECT id, username FROM users WHERE role = 'user'")
 	if err != nil { return fmt.Errorf("check account music-folder names: %w", err) }
 	for accountRows.Next() {
 		var otherID, otherUsername string
