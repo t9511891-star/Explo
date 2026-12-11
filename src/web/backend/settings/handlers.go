@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -51,8 +52,12 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 	} else {
 		fileValues = s.ParseEnvText(string(web.SampleEnv))
 	}
-	if tenant.IsRequestScoped(r.Context()) {
-		for key := range tenantReservedConfigKeys {
+	tenantMode := tenant.IsRequestScoped(r.Context())
+	if tenantMode {
+		for key := range tenantReservedConfigKeys { delete(fileValues, key) }
+		// Secret values are never sent back to the browser. The UI receives only
+		// booleans indicating whether private credentials are already configured.
+		for _, key := range []string{"LISTENBRAINZ_USER_TOKEN", "SYSTEM_PASSWORD", "API_KEY", "ADMIN_SYSTEM_PASSWORD", "ADMIN_SYSTEM_APIKEY", "YOUTUBE_API_KEY", "SLSKD_API_KEY", "LIDARR_API_KEY"} {
 			delete(fileValues, key)
 		}
 	}
@@ -70,6 +75,14 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 		} }
 	}
 
+	if tenantMode {
+		values["TENANT_MODE"] = "true"
+		if fileValues["LISTENBRAINZ_USER_TOKEN"] != "" { values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true" }
+		if env, err := tenant.FromContext(r.Context()); err == nil {
+			authPath, pathErr := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
+			if pathErr == nil { if info, statErr := os.Stat(authPath); statErr == nil && info.Mode().IsRegular() { values["YTMUSIC_AUTH_CONFIGURED"] = "true" } }
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(ConfigResponse{Values: values, Sources: sources}); err != nil {
 		slog.Error("failed encoding config to http", "msg", err.Error())
@@ -332,10 +345,7 @@ func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if body.User == "" {
-		http.Error(w, "user is required", http.StatusBadRequest)
-		return
-	}
+	
 
 	enabled := make(map[string]bool, len(body.Playlists))
 	for _, p := range body.Playlists {
@@ -343,9 +353,18 @@ func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updates := map[string]string{
-		"LISTENBRAINZ_USER":       body.User,
-		"LISTENBRAINZ_USER_TOKEN": body.UserToken,
-		"LISTENBRAINZ_DISCOVERY":  body.DiscoveryMode,
+		"LISTENBRAINZ_USER": body.User,
+		"LISTENBRAINZ_DISCOVERY": body.DiscoveryMode,
+	}
+	if body.User != "" {
+		current := map[string]string{}
+		if data, err := os.ReadFile(s.envPath(r)); err == nil { current = s.ParseEnvText(string(data)) }
+		if strings.TrimSpace(body.UserToken) != "" {
+			updates["LISTENBRAINZ_USER_TOKEN"] = strings.TrimSpace(body.UserToken)
+		} else if current["LISTENBRAINZ_USER_TOKEN"] == "" {
+			http.Error(w, "enter a ListenBrainz token or use the Setup guide to obtain one", http.StatusBadRequest)
+			return
+		}
 	}
 	for name, def := range defs.PlaylistDefs {
 		if enabled[name] {
@@ -389,9 +408,11 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.System == "" {
-		http.Error(w, "system is required", http.StatusBadRequest)
-		return
+	
+	if tenant.IsRequestScoped(r.Context()) {
+		if env, err := tenant.FromContext(r.Context()); err == nil && body.System == "mpd" {
+			body.PlaylistDir = filepath.Join(env.MusicRoot, "curated")
+		}
 	}
 	if tenant.IsRequestScoped(r.Context()) && body.PlaylistDir != "" {
 		if err := s.validateTenantPath(r, body.PlaylistDir); err != nil {
@@ -444,19 +465,15 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if len(body.DownloadServices) == 0 {
-		http.Error(w, "at least one download service is required", http.StatusBadRequest)
-		return
-	}
+	
 	if tenant.IsRequestScoped(r.Context()) {
 		env, err := tenant.FromContext(r.Context())
 		if err != nil {
 			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		if body.DownloadDir == "" {
-			body.DownloadDir = env.MusicRoot
-		}
+		// Tenant downloads are always written to the server-created non-curated folder.
+		body.DownloadDir = filepath.Join(env.MusicRoot, "non-curated")
 		if err := s.validateTenantPath(r, body.DownloadDir); err != nil {
 			http.Error(w, "download directory must be inside your allocated music library", http.StatusBadRequest)
 			return
