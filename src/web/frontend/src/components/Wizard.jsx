@@ -197,7 +197,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     sleepMinutes,
     publicPlaylist,
   } = fields;
-  const isLocked = (key) => envSources[key] === ".env";
+  const isLocked = (key) => envSources[key] === "env";
 
   const urlPlaceholder = () => {
     const ports = { jellyfin: '8096', emby: '8096', plex: '32400', subsonic: '4533' }
@@ -314,7 +314,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
             {authMethod === "apikey" ? (
               <TextField label="API Key">
                 <input
-                  type="text"
+                  type="password"
                   className={inputCls}
                   value={apiKey}
                   onChange={(e) => setField("apiKey", e.target.value)}
@@ -395,7 +395,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
                 {adminAuthMethod === "apikey" ? (
                   <TextField label="Administrator API Key">
                     <input
-                      type="text"
+                      type="password"
                       className={inputCls}
                       value={adminApiKey}
                       onChange={(e) => setField("adminApiKey", e.target.value)}
@@ -603,7 +603,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
               <TextField label={<>YouTube API Key <span className="font-normal opacity-50">(optional)</span></>}
                 hint={<>If set, uses the official YouTube Data API. Otherwise falls back to <strong>ytmusicapi</strong>.{' '}
                   <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer" className="text-accent">Get an API key.</a></>}>
-                <input type="text" className={inputCls} value={youtubeApiKey} onChange={e => setField('youtubeApiKey', e.target.value)}
+                <input type="password" className={inputCls} value={youtubeApiKey} onChange={e => setField('youtubeApiKey', e.target.value)}
                   autoComplete="off" spellCheck={false} placeholder={youtubeApiKeyConfigured ? "Saved API key — leave blank to keep it" : "AIza…"} disabled={isLocked('YOUTUBE_API_KEY')} />
               </TextField>
               <div className="rounded-lg border border-ui-border bg-surface p-3 flex flex-col gap-3">
@@ -631,7 +631,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
               {showGuide && (
                 <SetupGuideModal title="Get YouTube Music browser headers" onClose={() => setShowGuide(false)}>
                   <ol className="list-decimal pl-5 space-y-2">
-                    <li>Open <a className="text-accent underline" href="https://music.youtube.com" target="_blank" rel="noreferrer">music.youtube.com</a> in Firefox, Chrome or Edge and sign in.</li>
+                    <li>Open <a className="text-accent underline" href="https://music.youtube.com" target="_blank" rel="noreferrer">music.youtube.com</a> in Firefox (recommended), Chrome or Edge and sign in.</li>
                     <li>Open Developer Tools (usually F12) and select the <strong className="text-white">Network</strong> tab. Enable recording if it is paused.</li>
                     <li>Filter requests by <code className="text-white">browse</code>. Open your Library or navigate within YouTube Music to trigger a request.</li>
                     <li>Find a successful <strong className="text-white">POST</strong> request to <code className="text-white">music.youtube.com</code> whose path contains <code className="text-white">/browse</code>.</li>
@@ -677,7 +677,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                   placeholder="e.g. http://192.168.1.100:5030" disabled={isLocked('SLSKD_URL')} />
               </TextField>
               <TextField label="Slskd API Key">
-                <input type="text" className={inputCls} value={slskdApiKey} onChange={e => setField('slskdApiKey', e.target.value)}
+                <input type="password" className={inputCls} value={slskdApiKey} onChange={e => setField('slskdApiKey', e.target.value)}
                   autoComplete="off" spellCheck={false} disabled={isLocked('SLSKD_API_KEY')} />
               </TextField>
               <TextField label="File extensions"
@@ -723,7 +723,7 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
                   placeholder="e.g. http://192.168.1.100:8686" disabled={isLocked('LIDARR_URL')} />
               </TextField>
               <TextField label="Lidarr API Key">
-                <input type="text" className={inputCls} value={lidarrApiKey} onChange={e => setField('lidarrApiKey', e.target.value)}
+                <input type="password" className={inputCls} value={lidarrApiKey} onChange={e => setField('lidarrApiKey', e.target.value)}
                   autoComplete="off" spellCheck={false} disabled={isLocked('LIDARR_API_KEY')} />
               </TextField>
               <TextField label="Lidarr Root Folder"
@@ -808,7 +808,7 @@ export default function Wizard({
       lidarrRootFolder: config.LIDARR_ROOT_FOLDER || "",
       extensions: config.EXTENSIONS || "",
       adminAuthMethod: config.ADMIN_AUTH_METHOD || "password",
-      adminApiKey: config.ADMIN_API_KEY || "",
+      adminApiKey: "",
       adminSystemUsername: config.ADMIN_SYSTEM_USERNAME || "",
       adminSystemPassword: config.ADMIN_SYSTEM_PASSWORD || "",
     };
