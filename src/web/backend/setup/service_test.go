@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"errors"
-	"os"
 	"reflect"
 	"testing"
 )
@@ -25,11 +24,11 @@ func (f *fakeAllocations) SetMusicRoot(_ context.Context, _ string, root string)
 	return nil
 }
 
-type fakeDirectories struct{ calls *[]string }
+type fakeDirectories struct{ calls *[]string; musicRoot string }
 func (f fakeDirectories) CreateUserMusicDirectories(context.Context, string) (string, error) {
 	*f.calls = append(*f.calls, "music_folders")
-	root, err := os.MkdirTemp("", "explo-test-music-")
-	return root, err
+	if f.musicRoot != "" { return f.musicRoot, nil }
+	return os.MkdirTemp("", "explo-test-music-")
 }
 func (f fakeDirectories) ValidateMusicRoot(context.Context, string) error {
 	*f.calls = append(*f.calls, "validate_music")
@@ -62,7 +61,7 @@ func TestInitializeTenantForUserAutomaticallyCreatesMusicFolders(t *testing.T) {
 	allocations := &fakeAllocations{}
 	service := Service{
 		Allocations: allocations,
-		Directories: fakeDirectories{&calls},
+		Directories: fakeDirectories{calls: &calls, musicRoot: t.TempDir()},
 		Provisioner: fakeProvisioner{calls: &calls},
 		Backups: fakeBackups{&calls},
 		StorageRoot: t.TempDir(),
@@ -83,7 +82,7 @@ func TestSetMusicRootValidatesAndAssignsPersonalFolder(t *testing.T) {
 	allocations := &fakeAllocations{}
 	service := Service{
 		Allocations: allocations,
-		Directories: fakeDirectories{&calls},
+		Directories: fakeDirectories{calls: &calls},
 		StorageRoot: t.TempDir(),
 	}
 	musicRoot := t.TempDir()
