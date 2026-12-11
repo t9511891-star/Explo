@@ -13,6 +13,7 @@ func TestMusicFolderSlug(t *testing.T) {
 		"Jane Doe": "jane-doe",
 		"  Jane   Doe  ": "jane-doe",
 		"jane-doe": "jane-doe",
+		"Jane+Doe": "jane-doe",
 	}
 	for input, want := range tests {
 		got, err := musicFolderSlug(input)
