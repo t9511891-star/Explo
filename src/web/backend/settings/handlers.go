@@ -28,6 +28,7 @@ var tenantReservedConfigKeys = map[string]struct{}{
 	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
 	"CONTROL_DB_DSN": {}, "DB_PROVISIONER_DSN": {}, "EXPLO_STORAGE_ROOT": {},
 	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {},
+	"YTMUSIC_AUTH_FILE": {},
 	"YTDLP_PATH": {}, "FFMPEG_PATH": {},
 }
 
@@ -140,6 +141,17 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 				if err := s.validateTenantPath(r, value); err != nil {
 					http.Error(w, key+" must be inside your allocated music library", http.StatusBadRequest)
 					return
+				}
+			}
+		}
+		// Hidden credentials are omitted from the raw-config response. If the
+		// editor submits blank or missing values, retain the existing secrets.
+		if existing, readErr := os.ReadFile(s.envPath(r)); readErr == nil {
+			existingValues := s.ParseEnvText(string(existing))
+			postedValues := s.ParseEnvText(string(data))
+			for key := range tenantSecretConfigKeys {
+				if postedValues[key] == "" && existingValues[key] != "" {
+					data = []byte(replaceEnvValue(string(data), key, existingValues[key]))
 				}
 			}
 		}
