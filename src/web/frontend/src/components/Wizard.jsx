@@ -839,9 +839,9 @@ export default function Wizard({
   async function handleStep1() {
     setSaving(true);
     try {
-      const playlists = Object.entries(fields.checked)
-        .filter(([, v]) => v)
-        .map(([k]) => k);
+      const playlists = fields.user.trim() && fields.discoveryMode === "playlist"
+        ? Object.entries(fields.checked).filter(([, v]) => v).map(([k]) => k)
+        : [];
       await wizardStep1(fields.user.trim(), fields.userToken.trim(), fields.user.trim() ? playlists : [], fields.discoveryMode);
       if (fields.user.trim() && playlists.length > 0) {
         prefetchPlaylists(fields.user.trim(), playlists, {
