@@ -9,7 +9,7 @@
  */
 
 import { useState } from 'react'
-import { wizardStep1, wizardStep2, wizardStep3, prefetchPlaylists } from '../lib/api'
+import { wizardStep1, wizardStep2, wizardStep3, prefetchPlaylists, saveYoutubeMusicHeaders } from '../lib/api'
 import { ToggleRow } from './ui/Toggle'
 import { DirInput } from './ui/DirInput'
 import { TextField } from './ui/common'
@@ -35,6 +35,20 @@ const BackBtn = ({ onClick }) => (
   </button>
 );
 
+function SetupGuideModal({ title, onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <section role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[560px] max-h-[85vh] overflow-y-auto rounded-xl border border-ui-border bg-surface p-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-4 mb-4">
+          <h2 className="text-[17px] font-semibold text-white">{title}</h2>
+          <button type="button" onClick={onClose} className="text-[12px] text-muted hover:text-white">Close</button>
+        </div>
+        <div className="text-[13px] text-muted leading-relaxed space-y-3">{children}</div>
+      </section>
+    </div>
+  )
+}
+
 // ── Step 1: Discovery ─────────────────────────────────────────────────────────
 // Collects the ListenBrainz username, discovery mode (playlist vs API), and
 // which playlists the user wants to enable on a schedule.
@@ -46,10 +60,13 @@ const PLAYLISTS = [
   { value: 'fresh-releases',     name: 'Fresh Releases',     desc: 'new albums from artists you listen to · refreshes every Wednesday' },
 ];
 
-function Step1({ fields, setField, envSources, onNext, saving }) {
+function Step1({ fields, setField, envSources, tokenConfigured, onNext, saving }) {
+  const [showGuide, setShowGuide] = useState(false)
   const { user, userToken, discoveryMode, checked } = fields
   const isLocked = key => envSources[key] === 'env'
-  const valid = user.trim() !== '' && userToken.trim() !== '' && (discoveryMode !== 'playlist' || Object.values(checked).some(Boolean))
+  const valid = user.trim() === ''
+    ? !Object.values(checked).some(Boolean)
+    : (userToken.trim() !== '' || tokenConfigured) && (discoveryMode !== 'playlist' || Object.values(checked).some(Boolean))
 
   return (
     <div>
@@ -66,12 +83,24 @@ function Step1({ fields, setField, envSources, onNext, saving }) {
             disabled={isLocked('LISTENBRAINZ_USER')} />
         </TextField>
 
-        <TextField label="ListenBrainz user token" labelFor="lb-user-token"
-          hint={<>Copy it from ListenBrainz{' '}<a href="https://listenbrainz.org/settings/" target="_blank" rel="noreferrer" className="text-accent">settings page</a></>}>
-          <input id="lb-user-token" type="text" className={inputCls}
-            autoComplete="off" spellCheck={false} value={userToken} onChange={e => setField('userToken', e.target.value)}
+        <TextField label={<span className="flex items-center justify-between gap-3"><span>ListenBrainz user token</span><button type="button" onClick={() => setShowGuide(true)} className="text-[11px] text-accent underline underline-offset-2">Setup guide</button></span>} labelFor="lb-user-token"
+          hint="Your username and user token are different. Leave this blank to keep an already-saved token.">
+          <input id="lb-user-token" type="password" className={inputCls}
+            autoComplete="new-password" spellCheck={false} value={userToken} onChange={e => setField('userToken', e.target.value)}
+            placeholder={tokenConfigured ? "Saved token — leave blank to keep it" : "Paste your ListenBrainz user token"}
             disabled={isLocked('LISTENBRAINZ_USER_TOKEN')} />
         </TextField>
+        {showGuide && (
+          <SetupGuideModal title="Find your ListenBrainz user token" onClose={() => setShowGuide(false)}>
+            <ol className="list-decimal pl-5 space-y-2">
+              <li>Sign in to <a className="text-accent underline" href="https://listenbrainz.org/settings/" target="_blank" rel="noreferrer">ListenBrainz settings</a>.</li>
+              <li>Find the section labelled <strong className="text-white">User token</strong>.</li>
+              <li>Copy the token and paste it into the token field in Explo.</li>
+              <li>Your ListenBrainz username is the account name you use to sign in. It is not the token.</li>
+            </ol>
+            <p className="text-danger">Treat the token like a password. Do not share it or post it publicly.</p>
+          </SetupGuideModal>
+        )}
 
         <div className="flex flex-col gap-2">
           <label className="text-[13px] font-medium text-muted">Discovery mode</label>
@@ -176,7 +205,7 @@ function Step2({ fields, setField, envSources, onBack, onNext, saving }) {
   }
 
   const valid = () => {
-    if (!system) return false;
+    if (!system) return true;
     if (system === "mpd") return playlistDir.trim() !== "";
     if (!systemUrl.trim()) return false;
     if (API_KEY_SYSTEMS.includes(system)) {
@@ -486,7 +515,12 @@ const rankDownloaders = (services) =>
     (a, b) => (DL_PRIORITIES[b] ?? -1) - (DL_PRIORITIES[a] ?? -1)
   );
 
-function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
+function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured, onBack, onFinish, saving }) {
+  const [showGuide, setShowGuide] = useState(false)
+  const [browserHeaders, setBrowserHeaders] = useState('')
+  const [authConfigured, setAuthConfigured] = useState(browserAuthConfigured)
+  const [authSaving, setAuthSaving] = useState(false)
+  const [authError, setAuthError] = useState('')
   const {
     downloadDir,
     dlServices,
@@ -503,11 +537,24 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
   const isLocked = (key) => envSources[key] === "env";
 
   const valid = () => {
-    if (dlServices.length === 0) return false;
-    if (dlServices.includes("slskd") && (!slskdUrl.trim() || !slskdApiKey.trim()))
-      return false;
+    if (dlServices.includes("slskd") && (!slskdUrl.trim() || !slskdApiKey.trim())) return false;
+    if (dlServices.includes("youtube") && !youtubeApiKey.trim() && !authConfigured) return false;
     return true;
   };
+
+  async function saveBrowserHeaders() {
+    setAuthSaving(true)
+    setAuthError('')
+    try {
+      await saveYoutubeMusicHeaders(browserHeaders)
+      setAuthConfigured(true)
+      setBrowserHeaders('')
+    } catch (error) {
+      setAuthError(error.message || 'Could not configure YouTube Music authentication.')
+    } finally {
+      setAuthSaving(false)
+    }
+  }
 
   const isEnabled = (service) => dlServices.includes(service)
   const toggleService = (service, enabled) => {
@@ -560,6 +607,43 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                 <input type="text" className={inputCls} value={youtubeApiKey} onChange={e => setField('youtubeApiKey', e.target.value)}
                   autoComplete="off" spellCheck={false} placeholder="AIza…" disabled={isLocked('YOUTUBE_API_KEY')} />
               </TextField>
+              <div className="rounded-lg border border-ui-border bg-surface p-3 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[13px] font-medium text-white">YouTube Music browser connection</div>
+                    <div className="text-[11px] text-muted mt-1">{authConfigured ? 'Browser authentication is saved privately for this account.' : 'Required when you use ytmusicapi instead of a YouTube Data API key.'}</div>
+                  </div>
+                  <button type="button" onClick={() => setShowGuide(true)} className="shrink-0 text-[11px] text-accent underline underline-offset-2">Setup guide</button>
+                </div>
+                <label className="text-[11px] text-muted" htmlFor="ytmusic-headers">Copied POST /browse request headers</label>
+                <textarea id="ytmusic-headers" rows={5} value={browserHeaders} onChange={e => setBrowserHeaders(e.target.value)}
+                  placeholder="Paste the copied Request Headers here…" autoComplete="off" spellCheck={false}
+                  className={inputCls + ' resize-y text-[12px] font-mono'} />
+                <div className="flex items-center gap-3 flex-wrap">
+                  <button type="button" onClick={saveBrowserHeaders} disabled={authSaving || !browserHeaders.trim()}
+                    className="rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold disabled:opacity-40">
+                    {authSaving ? 'Connecting…' : authConfigured ? 'Update connection' : 'Save connection'}
+                  </button>
+                  {authConfigured && <span className="text-[11px] text-accent">Connected</span>}
+                </div>
+                {authError && <p className="text-[11px] text-danger">{authError}</p>}
+                <p className="text-[11px] text-muted">These headers contain private session credentials. Explo stores them in your private account configuration and never displays them again.</p>
+              </div>
+              {showGuide && (
+                <SetupGuideModal title="Get YouTube Music browser headers" onClose={() => setShowGuide(false)}>
+                  <ol className="list-decimal pl-5 space-y-2">
+                    <li>Open <a className="text-accent underline" href="https://music.youtube.com" target="_blank" rel="noreferrer">music.youtube.com</a> in Firefox, Chrome or Edge and sign in.</li>
+                    <li>Open Developer Tools (usually F12) and select the <strong className="text-white">Network</strong> tab. Enable recording if it is paused.</li>
+                    <li>Filter requests by <code className="text-white">browse</code>. Open your Library or navigate within YouTube Music to trigger a request.</li>
+                    <li>Find a successful <strong className="text-white">POST</strong> request to <code className="text-white">music.youtube.com</code> whose path contains <code className="text-white">/browse</code>.</li>
+                    <li><strong className="text-white">Firefox:</strong> right-click that request and choose <strong className="text-white">Copy → Copy Request Headers</strong>.</li>
+                    <li><strong className="text-white">Chrome / Edge:</strong> select the request and copy the contents under <strong className="text-white">Request Headers</strong> in the Headers panel.</li>
+                    <li>Return to Explo, paste the headers into the field, and select <strong className="text-white">Save connection</strong>.</li>
+                  </ol>
+                  <p>The copied headers must include <code className="text-white">authorization</code> and <code className="text-white">cookie</code>. Do not share them, send them to anyone, or post them publicly. They grant access to your signed-in session.</p>
+                  <p>This is separate from the optional YouTube Data API key above. You only need one method for YouTube search.</p>
+                </SetupGuideModal>
+              )}
               <TextField label="Track format"
                 hint={<>File format yt-dlp converts to. Default is <strong>mp3</strong></>}>
                 <input type="text" className={inputCls} value={trackExtension} onChange={e => setField('trackExtension', e.target.value)}
@@ -570,11 +654,11 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                 <input type="text" className={inputCls} value={filterList} onChange={e => setField('filterList', e.target.value)}
                   placeholder="live,remix,instrumental,extended,clean,acapella" autoComplete="off" spellCheck={false} disabled={isLocked('FILTER_LIST')} />
               </TextField>
-              <TextField label="Download directory"
+              {!tenantMode && (<TextField label="Download directory"
                 hint="Custom download directory. Leave blank to use the default (recommended when running in a container).">
                 <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
                   placeholder="/data/" />
-              </TextField>
+              </TextField>)}
 </div>
           </Collapse>
         </div>
@@ -614,11 +698,11 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
               {/* Only show download dir here when YouTube isn't also enabled — otherwise it lives in the YouTube section */}
               <Collapse open={!isEnabled("youtube")}>
                 <div className="flex flex-col gap-4 pt-4 pb-1">
-                  <TextField label="Download directory"
+                  {!tenantMode && (<TextField label="Download directory"
                     hint="Custom download directory. Leave blank to use the default (recommended when running in a container).">
                     <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
                       placeholder="/data/" />
-                  </TextField>
+                  </TextField>)}
 </div>
               </Collapse>
             </div>
@@ -655,11 +739,11 @@ function Step3({ fields, setField, envSources, onBack, onFinish, saving }) {
                    <p className="text-[12px] text-muted leading-relaxed">
                       <strong>Alternative:</strong> Create a dedicated Root Folder for Explo in Lidarr and define it above. Lidarr will handle organizing downloads itself, allowing you to leave "Move completed downloads" disabled.
                   </p>
-                  <TextField label="Download directory"
+                  {!tenantMode && (<TextField label="Download directory"
                     hint="Custom download directory. Leave blank to use the default (recommended when running in a container).">
                     <DirInput value={downloadDir} onChange={v => setField('downloadDir', v)} disabled={isLocked('DOWNLOAD_DIR')}
                       placeholder="/data/" />
-                  </TextField>
+                  </TextField>)}
 </div>
               </Collapse>
             </div>
@@ -694,7 +778,7 @@ export default function Wizard({
     return {
       // Step 1
       user: config.LISTENBRAINZ_USER || "",
-      userToken: config.LISTENBRAINZ_USER_TOKEN || "",
+      userToken: "",
       discoveryMode: config.LISTENBRAINZ_DISCOVERY || "playlist",
       checked: {
         "weekly-exploration": !!config.WEEKLY_EXPLORATION_SCHEDULE,
@@ -733,6 +817,9 @@ export default function Wizard({
 
 
   const setField = (key, val) => setFields((prev) => ({ ...prev, [key]: val }));
+  const tenantMode = config.TENANT_MODE === "true";
+  const tokenConfigured = config.LISTENBRAINZ_TOKEN_CONFIGURED === "true";
+  const browserAuthConfigured = config.YTMUSIC_AUTH_CONFIGURED === "true";
 
   const lockedKeys = Object.entries(envSources)
     .filter(
@@ -747,7 +834,7 @@ export default function Wizard({
       const playlists = Object.entries(fields.checked)
         .filter(([, v]) => v)
         .map(([k]) => k);
-      await wizardStep1(fields.user.trim(), fields.userToken.trim(), playlists, fields.discoveryMode);
+      await wizardStep1(fields.user.trim(), fields.userToken.trim(), fields.user.trim() ? playlists : [], fields.discoveryMode);
       if (playlists.length > 0) {
         prefetchPlaylists(fields.user.trim(), playlists, {
           source: "wizard",
@@ -797,7 +884,7 @@ export default function Wizard({
     setSaving(true);
     try {
       await wizardStep3({
-        download_dir: fields.downloadDir,
+        download_dir: tenantMode ? "" : fields.downloadDir,
         download_services: rankDownloaders(fields.dlServices),
         youtube_api_key: fields.youtubeApiKey,
         track_extension: fields.trackExtension,
@@ -869,6 +956,7 @@ export default function Wizard({
               fields={fields}
               setField={setField}
               envSources={envSources}
+              tokenConfigured={tokenConfigured}
               onNext={handleStep1}
               saving={saving}
             />
@@ -888,6 +976,8 @@ export default function Wizard({
               fields={fields}
               setField={setField}
               envSources={envSources}
+              tenantMode={tenantMode}
+              browserAuthConfigured={browserAuthConfigured}
               onBack={() => setStep(2)}
               onFinish={handleStep3}
               saving={saving}
