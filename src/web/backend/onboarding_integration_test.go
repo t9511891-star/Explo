@@ -180,7 +180,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	// The user signs in again and completes all four wizard stages while
 	// deliberately skipping every optional integration.
 	loginForm = url.Values{
-		"username": {"onboarding_user"},
+		"username": {"Jane Doe"},
 		"password": {"permanent-password"},
 	}.Encode()
 	loginResponse = serveOnboardingRequest(s, http.MethodPost, "/api/ui/login", loginForm, "application/x-www-form-urlencoded")
