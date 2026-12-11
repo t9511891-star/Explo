@@ -154,6 +154,9 @@ func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
 					data = []byte(replaceEnvValue(string(data), key, existingValues[key]))
 				}
 			}
+			if existingValues["YTMUSIC_AUTH_FILE"] != "" {
+				data = []byte(replaceEnvValue(string(data), "YTMUSIC_AUTH_FILE", existingValues["YTMUSIC_AUTH_FILE"]))
+			}
 		}
 		for _, key := range []string{"YTMUSIC_AUTH_FILE", "COOKIES_PATH", "SLSKD_DIR", "LIDARR_DIR"} {
 			if value := values[key]; value != "" {
