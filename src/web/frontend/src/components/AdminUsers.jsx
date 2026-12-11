@@ -41,7 +41,7 @@ export default function AdminUsers() {
       await createManagedUser(username.trim(), temporaryPassword)
       setUsername('')
       setTemporaryPassword('')
-      setNotice('Account created. Provision its private environment; the user will choose their own approved music folder when they sign in.')
+      setNotice('Account created. Provision its private environment; Explo will prepare the user's music folders automatically.')
       await refresh()
     } catch (err) {
       setError(err.message || 'Could not create account')
@@ -56,7 +56,7 @@ export default function AdminUsers() {
     setNotice('')
     try {
       await provisionUserTenant(user.id)
-      setNotice('Private database and folders provisioned for ' + user.username + '. They can now choose their own music folder when signing in.')
+      setNotice('Private database, music folders and data directories provisioned for ' + user.username + '. They can now configure personal integrations.')
       setProvisionTarget(null)
       await refresh()
     } catch (err) {
@@ -131,15 +131,15 @@ export default function AdminUsers() {
                     </button>
                   )}
                 </div>
-                {user.role !== 'admin' && user.enabled && (!user.provisioning_state || user.provisioning_state === 'uninitialized' || user.provisioning_state === 'failed_recoverable') && (
+                {user.role !== 'admin' && user.enabled && (!user.provisioning_state || user.provisioning_state === 'uninitialized' || user.provisioning_state === 'failed_recoverable' || user.provisioning_state === 'awaiting_music_root') && (
                   <div className="mt-4">
                     <button onClick={() => setProvisionTarget(user)} disabled={busy !== ''} className="rounded-full bg-accent text-black px-4 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-40">
                       {busy === user.id ? 'Provisioning…' : 'Provision private environment'}
                     </button>
                   </div>
                 )}
-                {user.provisioning_state === 'awaiting_music_root' && <p className="text-[11px] text-muted mt-3">Private environment is ready. Waiting for the user to select their own approved music folder.</p>}
-                {user.provisioning_state === 'ready' && <p className="text-[11px] text-accent mt-3">Private environment ready. The user can now complete their advanced setup.</p>}
+                {user.provisioning_state === 'awaiting_music_root' && <p className="text-[11px] text-muted mt-3">Older setup detected. Provision again to create the user's automatic music folders without changing existing music files.</p>}
+                {user.provisioning_state === 'ready' && <p className="text-[11px] text-accent mt-3">Private environment and music folders ready. The user can now configure personal integrations.</p>}
               </article>
             ))}
           </div>
@@ -159,7 +159,7 @@ export default function AdminUsers() {
               Provision private environment?
             </h3>
             <p id="provision-dialog-description" className="mt-2 text-[13px] text-muted">
-              This creates a separate database and private data folders for {provisionTarget.username}. They will choose their own music folder and personal credentials when they sign in.
+              This creates a separate database, private data folders, and a music folder named after {provisionTarget.username} with curated and non-curated subfolders. Existing music files are left untouched. The user only needs to configure personal integrations when they sign in.
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button
