@@ -6,9 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 type SQLAllocationStore struct { DB *sql.DB }
+
+func (s SQLAllocationStore) GetUsername(ctx context.Context, userID string) (string, error) {
+	if s.DB == nil || userID == "" { return "", errors.New("invalid account lookup") }
+	var username string
+	err := s.DB.QueryRowContext(ctx, "SELECT username FROM users WHERE id = ? AND enabled = TRUE AND role = 'user'", userID).Scan(&username)
+	if err != nil { return "", fmt.Errorf("load enabled user account: %w", err) }
+	return username, nil
+}
 
 func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) error {
 	if s.DB == nil {
@@ -33,8 +42,8 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	defer func() { _ = tx.Rollback() }()
 
 	var enabled bool
-	var role string
-	if err := tx.QueryRowContext(ctx, "SELECT enabled, role FROM users WHERE id = ?", a.UserID).Scan(&enabled, &role); err != nil {
+	var role, username string
+	if err := tx.QueryRowContext(ctx, "SELECT enabled, role, username FROM users WHERE id = ?", a.UserID).Scan(&enabled, &role, &username); err != nil {
 		return fmt.Errorf("load tenant account: %w", err)
 	}
 	if !enabled {
@@ -45,12 +54,29 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	if role != "user" {
 		return errors.New("only ordinary user accounts can receive tenant allocations")
 	}
+	requestedSlug, err := musicFolderSlug(username)
+	if err != nil { return err }
+	accountRows, err := tx.QueryContext(ctx, "SELECT id, username FROM users WHERE role = 'user' FOR UPDATE")
+	if err != nil { return fmt.Errorf("check account music-folder names: %w", err) }
+	for accountRows.Next() {
+		var otherID, otherUsername string
+		if err := accountRows.Scan(&otherID, &otherUsername); err != nil { _ = accountRows.Close(); return err }
+		if otherID == a.UserID { continue }
+		otherSlug, slugErr := musicFolderSlug(otherUsername)
+		if slugErr == nil && strings.EqualFold(otherSlug, requestedSlug) {
+			_ = accountRows.Close()
+			return errors.New("another account already uses the same music-folder name; choose a different username")
+		}
+	}
+	if err := accountRows.Err(); err != nil { _ = accountRows.Close(); return err }
+	_ = accountRows.Close()
 
 	rows, err := tx.QueryContext(ctx, "SELECT user_id, COALESCE(music_root, ''), data_root, database_name, provisioning_state FROM tenant_allocations FOR UPDATE")
 	if err != nil {
 		return fmt.Errorf("check existing music allocations: %w", err)
 	}
 	existingForUser := false
+	migrateLegacyMusicRoot := false
 	for rows.Next() {
 		var existingUser, existingRoot, existingDataRoot, existingDatabaseName, existingState string
 		if err := rows.Scan(&existingUser, &existingRoot, &existingDataRoot, &existingDatabaseName, &existingState); err != nil {
@@ -70,8 +96,12 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 				return errors.New("tenant is already provisioned; use personal settings instead")
 			}
 			if existingRoot != a.MusicRoot {
-				_ = rows.Close()
-				return errors.New("a tenant's music root cannot be changed after allocation")
+				if existingRoot == "" && existingState == "awaiting_music_root" && a.MusicRoot != "" {
+					migrateLegacyMusicRoot = true
+				} else {
+					_ = rows.Close()
+					return errors.New("a tenant's music root cannot be changed after allocation")
+				}
 			}
 			existingDataRoot, err = canonicalOrAbsolute(existingDataRoot)
 			if err != nil {
@@ -102,6 +132,9 @@ func (s SQLAllocationStore) CreatePending(ctx context.Context, a Allocation) err
 	_ = rows.Close()
 
 	if existingForUser {
+		if migrateLegacyMusicRoot {
+			if _, err := tx.ExecContext(ctx, "UPDATE tenant_allocations SET music_root = ?, provisioning_state = 'database_ready' WHERE user_id = ? AND provisioning_state = 'awaiting_music_root' AND (music_root IS NULL OR music_root = '')", a.MusicRoot, a.UserID); err != nil { return fmt.Errorf("migrate existing tenant music folder: %w", err) }
+		}
 		return tx.Commit()
 	}
 	var musicRootValue any
