@@ -62,20 +62,6 @@ func (s *Server) registerAuthRoutes() {
 				}
 				http.Error(w, "administrator accounts do not have personal tenant setup", http.StatusGone)
 			}))
-			s.mux.Handle("GET /api/ui/setup/music-roots", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
-				if s.setupHandler == nil {
-					http.Error(w, "personal setup is not configured", http.StatusServiceUnavailable)
-					return
-				}
-				s.setupHandler.AllowedMusicRoots(w, r)
-			}))
-			s.mux.Handle("POST /api/ui/setup/music-root", s.identityAuth(func(w http.ResponseWriter, r *http.Request) {
-				if s.setupHandler == nil {
-					http.Error(w, "personal setup is not configured", http.StatusServiceUnavailable)
-					return
-				}
-				s.setupHandler.SetMusicRoot(w, r)
-			}))
 			s.mux.HandleFunc("GET /api/ui/auth/status", s.persistentAuth.StatusHandler)
 			s.mux.HandleFunc("GET /api/ui/setup-status", (auth.SQLAccountStore{DB:s.controlDB}).SetupStatusHandler)
 			adminAccounts := auth.AdminAccountsHandler{
