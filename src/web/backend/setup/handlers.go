@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"explo/src/web/backend/auth"
 )
@@ -45,7 +46,7 @@ func (h HTTPHandler) ProvisionUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.Service.InitializeTenantForUser(r.Context(), input.UserID); err != nil {
 		slog.Error("managed user provisioning failed", "user_id", input.UserID, "err", err)
-		http.Error(w, "user provisioning failed; check server logs", http.StatusUnprocessableEntity)
+		http.Error(w, provisioningFailureMessage(err), http.StatusUnprocessableEntity)
 		return
 	}
 	if h.OnReady != nil {
@@ -57,3 +58,30 @@ func (h HTTPHandler) ProvisionUser(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "state": "ready", "user_id": input.UserID})
 }
 
+
+
+// provisioningFailureMessage returns safe, actionable administrator guidance
+// without exposing database credentials, private paths or raw driver errors.
+func provisioningFailureMessage(err error) string {
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "another account already uses the same music-folder name"):
+		return "another account already uses this music-folder name; choose a different username"
+	case strings.Contains(message, "prepare personal music folders"):
+		return "could not prepare the user's music folders; check the approved music root and its permissions"
+	case strings.Contains(message, "validate prepared personal music folder"):
+		return "the prepared music folder failed safety or write checks; check the approved music root and permissions"
+	case strings.Contains(message, "save pending tenant allocation"):
+		return "could not save the tenant allocation; check the control-plane database and account state"
+	case strings.Contains(message, "initial setup step folders_ready"):
+		return "could not create the user's private data folders; check the Explo storage root and permissions"
+	case strings.Contains(message, "initial setup step database_provisioning"):
+		return "could not create the user's private database; check the database provisioner configuration and privileges"
+	case strings.Contains(message, "initial setup step database_ready"):
+		return "the user's database connection check failed; check the database host, credentials and grants"
+	case strings.Contains(message, "initial setup step backup_verified"):
+		return "the initial database backup could not be verified; check the backup storage and database permissions"
+	default:
+		return "user provisioning failed; check the server configuration and retry"
+	}
+}
