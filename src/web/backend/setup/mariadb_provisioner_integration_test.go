@@ -70,8 +70,12 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	}
 	createdUsers = append(createdUsers, second.ID)
 
-	firstMusic := t.TempDir()
-	secondMusic := t.TempDir()
+	musicBase := t.TempDir()
+	musicDirectories := FilesystemDirectories{AllowedMusicRoots: []string{musicBase}}
+	firstMusic, err := musicDirectories.CreateUserMusicDirectories(ctx, first.Username)
+	if err != nil { t.Fatal(err) }
+	secondMusic, err := musicDirectories.CreateUserMusicDirectories(ctx, second.Username)
+	if err != nil { t.Fatal(err) }
 	firstData := filepath.Join(t.TempDir(), "first")
 	secondData := filepath.Join(t.TempDir(), "second")
 	if err := os.MkdirAll(firstData, 0700); err != nil {
@@ -92,7 +96,9 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	if err := allocations.CreatePending(ctx, Allocation{UserID:first.ID, DatabaseName:firstDB, MusicRoot:firstMusic, DataRoot:firstData}); err != nil {
 		t.Fatal(err)
 	}
-	overlap := filepath.Join(firstMusic, "nested")
+	overlapSlug, err := musicFolderSlug(second.Username)
+	if err != nil { t.Fatal(err) }
+	overlap := filepath.Join(firstMusic, overlapSlug)
 	if err := os.MkdirAll(overlap, 0700); err != nil {
 		t.Fatal(err)
 	}
