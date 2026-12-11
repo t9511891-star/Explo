@@ -26,6 +26,7 @@ type Allocation struct {
 }
 
 type AllocationStore interface {
+	GetUsername(context.Context, string) (string, error)
 	CreatePending(context.Context, Allocation) error
 	SetState(context.Context, string, string) error
 	SetMusicRoot(context.Context, string, string) error
@@ -38,6 +39,7 @@ type Provisioner interface {
 
 type DirectoryManager interface {
 	CreateTenantDirectories(context.Context, string, string) error
+	CreateUserMusicDirectories(context.Context, string) (string, error)
 	ValidateMusicRoot(context.Context, string) error
 }
 
@@ -58,8 +60,8 @@ type Service struct {
 	StorageRoot string
 }
 
-// InitializeTenantForUser provisions an ordinary user's private data and
-// database. The user selects their own approved music directory after login.
+// InitializeTenantForUser provisions an ordinary user's private data, music folders and database.
+// Music paths are derived from the server-side account username.
 func (s *Service) InitializeTenantForUser(ctx context.Context, userID string) error {
 	return s.initializeTenant(ctx, userID)
 }
@@ -99,9 +101,13 @@ func (s *Service) initializeTenant(ctx context.Context, userID string) error {
 	if err != nil {
 		return fmt.Errorf("resolve tenant data root: %w", err)
 	}
+	username, err := s.Allocations.GetUsername(ctx, userID)
+	if err != nil { return fmt.Errorf("load account username: %w", err) }
+	musicRoot, err := s.Directories.CreateUserMusicDirectories(ctx, username)
+	if err != nil { return fmt.Errorf("prepare personal music folders: %w", err) }
 	databaseName, _, _, err := tenantIdentifiers(userID)
 	if err != nil { return err }
-	allocation := Allocation{UserID: userID, DatabaseName: databaseName, DataRoot: dataRoot}
+	allocation := Allocation{UserID: userID, DatabaseName: databaseName, MusicRoot: musicRoot, DataRoot: dataRoot}
 	if err := s.Allocations.CreatePending(ctx, allocation); err != nil {
 		return fmt.Errorf("save pending tenant allocation: %w", err)
 	}
@@ -125,7 +131,7 @@ func (s *Service) initializeTenant(ctx context.Context, userID string) error {
 			return fmt.Errorf("record setup step %s: %w", step.state, err)
 		}
 	}
-	finalState := "awaiting_music_root"
+	finalState := "ready"
 	if err := s.Allocations.SetState(ctx, userID, finalState); err != nil {
 		_ = s.Allocations.SetState(ctx, userID, "failed_recoverable")
 		return fmt.Errorf("mark tenant %s: %w", finalState, err)
