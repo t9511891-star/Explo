@@ -179,7 +179,7 @@ const SYSTEMS = [
 const API_KEY_SYSTEMS = ["emby", "plex"];
 const ADMIN_SYSTEMS = ["plex", "subsonic"];
 
-function Step2({ fields, setField, envSources, onBack, onNext, saving }) {
+function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onBack, onNext, saving }) {
   const {
     system,
     systemUrl,
@@ -206,17 +206,17 @@ function Step2({ fields, setField, envSources, onBack, onNext, saving }) {
 
   const valid = () => {
     if (!system) return true;
-    if (system === "mpd") return playlistDir.trim() !== "";
+    if (system === "mpd") return tenantMode || playlistDir.trim() !== "";
     if (!systemUrl.trim()) return false;
     if (API_KEY_SYSTEMS.includes(system)) {
-      if (authMethod === "apikey" && !apiKey.trim()) return false;
-      if (authMethod === "password" && (!systemUsername.trim() || !systemPassword.trim())) return false;
+      if (authMethod === "apikey" && !apiKey.trim() && !secretConfigured.API_KEY) return false;
+      if (authMethod === "password" && (!systemUsername.trim() || (!systemPassword.trim() && !secretConfigured.SYSTEM_PASSWORD))) return false;
     }
-    if (system === "jellyfin" && ( !systemUsername.trim() || !apiKey.trim() ) ) return false;
-    if (system === "subsonic" && (!systemUsername.trim() || !systemPassword.trim()))  return false;
+    if (system === "jellyfin" && (!systemUsername.trim() || (!apiKey.trim() && !secretConfigured.API_KEY))) return false;
+    if (system === "subsonic" && (!systemUsername.trim() || (!systemPassword.trim() && !secretConfigured.SYSTEM_PASSWORD))) return false;
     if (adminCredentials) {
-      if (adminAuthMethod == "apikey" && !adminApiKey?.trim()) return false;
-      if (adminAuthMethod == "password" && (!adminSystemUsername?.trim() || !adminSystemPassword?.trim())) return false;
+      if (adminAuthMethod == "apikey" && !adminApiKey?.trim() && !secretConfigured.ADMIN_SYSTEM_APIKEY) return false;
+      if (adminAuthMethod == "password" && (!adminSystemUsername?.trim() || (!adminSystemPassword?.trim() && !secretConfigured.ADMIN_SYSTEM_PASSWORD))) return false;
     }
 
     return true;
@@ -445,7 +445,7 @@ function Step2({ fields, setField, envSources, onBack, onNext, saving }) {
           </>
         )}
 
-        {system === 'mpd' && (
+        {system === 'mpd' && !tenantMode && (
           <TextField label="Playlist directory" hint="Explo writes .m3u files here — MPD reads them as playlists.">
             <DirInput value={playlistDir} onChange={v => setField('playlistDir', v)} disabled={isLocked('PLAYLIST_DIR')}
               placeholder="e.g. /var/lib/mpd/playlists" />
@@ -515,7 +515,7 @@ const rankDownloaders = (services) =>
     (a, b) => (DL_PRIORITIES[b] ?? -1) - (DL_PRIORITIES[a] ?? -1)
   );
 
-function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured, onBack, onFinish, saving }) {
+function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured, youtubeApiKeyConfigured, secretConfigured, onBack, onFinish, saving }) {
   const [showGuide, setShowGuide] = useState(false)
   const [browserHeaders, setBrowserHeaders] = useState('')
   const [authConfigured, setAuthConfigured] = useState(browserAuthConfigured)
@@ -537,8 +537,8 @@ function Step3({ fields, setField, envSources, tenantMode, browserAuthConfigured
   const isLocked = (key) => envSources[key] === "env";
 
   const valid = () => {
-    if (dlServices.includes("slskd") && (!slskdUrl.trim() || !slskdApiKey.trim())) return false;
-    if (dlServices.includes("youtube") && !youtubeApiKey.trim() && !authConfigured) return false;
+    if (dlServices.includes("slskd") && (!slskdUrl.trim() || (!slskdApiKey.trim() && !secretConfigured.SLSKD_API_KEY))) return false;
+    if (dlServices.includes("youtube") && !youtubeApiKey.trim() && !youtubeApiKeyConfigured && !authConfigured) return false;
     return true;
   };
 
@@ -820,6 +820,14 @@ export default function Wizard({
   const tenantMode = config.TENANT_MODE === "true";
   const tokenConfigured = config.LISTENBRAINZ_TOKEN_CONFIGURED === "true";
   const browserAuthConfigured = config.YTMUSIC_AUTH_CONFIGURED === "true";
+  const youtubeApiKeyConfigured = config.YOUTUBE_API_KEY_CONFIGURED === "true";
+  const secretConfigured = {
+    API_KEY: config.API_KEY_CONFIGURED === "true",
+    SYSTEM_PASSWORD: config.SYSTEM_PASSWORD_CONFIGURED === "true",
+    ADMIN_SYSTEM_PASSWORD: config.ADMIN_SYSTEM_PASSWORD_CONFIGURED === "true",
+    ADMIN_SYSTEM_APIKEY: config.ADMIN_SYSTEM_APIKEY_CONFIGURED === "true",
+    SLSKD_API_KEY: config.SLSKD_API_KEY_CONFIGURED === "true",
+  };
 
   const lockedKeys = Object.entries(envSources)
     .filter(
@@ -966,6 +974,8 @@ export default function Wizard({
               fields={fields}
               setField={setField}
               envSources={envSources}
+              secretConfigured={secretConfigured}
+              tenantMode={tenantMode}
               onBack={() => setStep(1)}
               onNext={handleStep2}
               saving={saving}
@@ -978,6 +988,8 @@ export default function Wizard({
               envSources={envSources}
               tenantMode={tenantMode}
               browserAuthConfigured={browserAuthConfigured}
+              youtubeApiKeyConfigured={youtubeApiKeyConfigured}
+              secretConfigured={secretConfigured}
               onBack={() => setStep(2)}
               onFinish={handleStep3}
               saving={saving}
