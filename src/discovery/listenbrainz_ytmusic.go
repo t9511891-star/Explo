@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ type ytmusicSearchResult struct {
 // attachYouTubeMusicLinks adds a link only when a single YouTube Music song
 // matches the ListenBrainz title, primary artist and duration. Lookup failures
 // and uncertain matches are deliberately non-fatal.
-func attachYouTubeMusicLinks(tracks []*models.Track) {
+func attachYouTubeMusicLinks(tracks []*models.Track, authFile string) {
 	for _, track := range tracks {
 		if track == nil || strings.TrimSpace(track.YoutubeID) != "" {
 			continue
@@ -40,7 +41,13 @@ func attachYouTubeMusicLinks(tracks []*models.Track) {
 		}
 
 		query := title + " " + artist
-		out, err := exec.Command("python3", "search_ytmusic.py", query, "10").Output()
+		args := []string{"search_ytmusic.py", query, "10"}
+		if authFile != "" {
+			if info, statErr := os.Lstat(authFile); statErr == nil && info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+				args = append(args, authFile)
+			}
+		}
+		out, err := exec.Command("python3", args...).Output()
 		if err != nil {
 			continue
 		}
