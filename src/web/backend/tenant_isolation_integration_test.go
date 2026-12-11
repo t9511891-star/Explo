@@ -75,6 +75,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Fatal("persistent authentication and tenant provisioning were not initialized")
 	}
 	s.setupHandler.Service.Backups = integrationBackupVerifier{}
+	resetIntegrationControlPlane(t, s)
 
 	ctx := context.Background()
 	accounts := auth.SQLAccountStore{DB: s.controlDB}
