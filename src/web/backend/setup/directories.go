@@ -119,19 +119,28 @@ func (d FilesystemDirectories) CreateUserMusicDirectories(_ context.Context, use
 
 func musicFolderSlug(username string) (string, error) {
 	username = strings.TrimSpace(strings.ToLower(username))
-	if username == "" { return "", errors.New("account username is empty") }
-	parts := strings.Fields(username)
-	slug := strings.Join(parts, "-")
-	for _, r := range slug {
-		if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == '.') {
-			return "", errors.New("account username cannot be used as a safe music folder name")
+	if username == "" {
+		return "", errors.New("account username is empty")
+	}
+	var slug strings.Builder
+	separatorPending := false
+	for _, r := range username {
+		switch {
+		case unicode.IsLetter(r), unicode.IsDigit(r), r == '-', r == '_', r == '.':
+			if separatorPending && slug.Len() > 0 { slug.WriteByte('-') }
+			separatorPending = false
+			slug.WriteRune(r)
+		case unicode.IsSpace(r), unicode.IsPunct(r), unicode.IsSymbol(r):
+			separatorPending = slug.Len() > 0
+		default:
+			return "", errors.New("account username contains unsupported characters for a music folder")
 		}
 	}
-	slug = strings.Trim(slug, "-_")
-	if slug == "" || slug == "." || slug == ".." {
+	name := strings.Trim(slug.String(), "-_.")
+	if name == "" || name == "." || name == ".." {
 		return "", errors.New("account username cannot be used as a safe music folder name")
 	}
-	return slug, nil
+	return name, nil
 }
 
 func (d FilesystemDirectories) CreateTenantDirectories(_ context.Context, userID, dataRoot string) error {
