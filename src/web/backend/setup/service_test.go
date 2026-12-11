@@ -92,3 +92,39 @@ func TestInitializeTenantRejectsFolderCollisionBeforeCreatingDirectories(t *test
 		t.Fatalf("filesystem was touched before rejecting the username collision: %#v", calls)
 	}
 }
+
+
+func TestProvisioningFailureMessageIsActionableAndDoesNotExposeRawErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err string
+		want string
+	}{
+		{
+			name: "username folder collision",
+			err: "save pending tenant allocation: another account already uses the same music-folder name; choose a different username",
+			want: "another account already uses this music-folder name; choose a different username",
+		},
+		{
+			name: "database provisioning",
+			err: "initial setup step database_provisioning failed: access denied for user secret-user with password secret-password",
+			want: "could not create the user's private database; check the database provisioner configuration and privileges",
+		},
+		{
+			name: "unknown error",
+			err: "connection failed for mysql://root:super-secret@db",
+			want: "user provisioning failed; check the server configuration and retry",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := provisioningFailureMessage(errors.New(test.err))
+			if got != test.want {
+				t.Fatalf("provisioningFailureMessage() = %q, want %q", got, test.want)
+			}
+			if strings.Contains(got, "secret") || strings.Contains(got, "mysql://") {
+				t.Fatalf("administrator-facing message exposed a raw error: %q", got)
+			}
+		})
+	}
+}
