@@ -108,9 +108,9 @@ The downloader's Python search helper must use the current tenant's generated au
 
 ## Setup state and failure behavior
 
-Tenant states include `uninitialized`, `folders_ready`, `database_provisioning`, `database_ready`, `backup_verified`, `ready`, `failed_recoverable` and `disabled`. Remove `awaiting_music_root` from the new setup flow.
+Tenant states include `uninitialized`, `folders_ready`, `database_provisioning`, `database_ready`, `backup_verified`, `ready`, `failed_recoverable` and `disabled`.
 
-An incomplete tenant cannot access personal application routes. If provisioning fails, show the administrator which stage failed and allow a safe retry. Preserve successfully created data and never require a destructive reset to retry. Existing installations with the legacy `awaiting_music_root` state need a non-destructive migration path that creates the derived username folder and required subdirectories before marking the tenant ready.
+An incomplete tenant cannot access personal application routes. If provisioning fails, show the administrator which stage failed and allow a safe retry. Preserve successfully created data and never require a destructive reset to retry.
 
 ## MariaDB provisioning model
 
