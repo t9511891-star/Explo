@@ -372,11 +372,17 @@ func (s *Settings) HandleWizardStep1(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	
+	body.User = strings.TrimSpace(body.User)
+	if body.User != "" && body.DiscoveryMode != "playlist" && body.DiscoveryMode != "api" {
+		http.Error(w, "discovery mode must be playlist or api", http.StatusBadRequest)
+		return
+	}
 
 	enabled := make(map[string]bool, len(body.Playlists))
-	for _, p := range body.Playlists {
-		enabled[p] = true
+	if body.User != "" && body.DiscoveryMode == "playlist" {
+		for _, p := range body.Playlists {
+			if _, ok := defs.PlaylistDefs[p]; ok { enabled[p] = true }
+		}
 	}
 
 	updates := map[string]string{
