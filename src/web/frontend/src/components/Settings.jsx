@@ -699,7 +699,7 @@ const SETTINGS_GROUPS = [
     title: 'Library matching and file quality',
     description: 'Tune how Explo identifies existing recordings and handles Soulseek file quality.',
     fields: [
-      { key: 'ENRICH_TRACK_METADATA', label: 'Enrich downloaded tracks with MusicBrainz metadata', type: 'checkbox', defaultValue: 'false' },
+      { key: 'ENRICH_TRACK_METADATA', label: 'Enrich downloaded tracks with MusicBrainz metadata', type: 'checkbox', defaultValue: 'false', hint: 'The manual YouTube Music search flow always runs its full metadata enrichment pipeline.' },
       { key: 'SUFFIX_REMOVAL', label: 'Title suffixes to remove', type: 'text', hint: 'Comma-separated suffixes removed during title matching.' },
       { key: 'TRACK_MATCH_SCORE', label: 'Minimum library match score', type: 'number', defaultValue: '60' },
       { key: 'EXTENSIONS', label: 'Accepted Soulseek file extensions', type: 'text', defaultValue: 'flac,mp3' },
