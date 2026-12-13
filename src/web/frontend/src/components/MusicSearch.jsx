@@ -44,34 +44,39 @@ export default function MusicSearch({ onBack }) {
   }, [selectedByQuery, selectedTracksById])
 
   function selectTrack(query, track) {
-    setSelectedByQuery(current => {
-      const previousID = current[query]
-      const next = { ...current, [query]: track.videoId }
-      if (previousID && previousID !== track.videoId && !Object.entries(next).some(([key, id]) => key !== query && id === previousID)) {
-        setSelectedTracksById(items => {
-          const copy = { ...items }
-          delete copy[previousID]
-          return copy
-        })
+    const previousID = selectedByQuery[query]
+    const next = { ...selectedByQuery, [query]: track.videoId }
+    setSelectedByQuery(next)
+    setSelectedTracksById(current => {
+      const copy = { ...current, [track.videoId]: track }
+      if (previousID && previousID !== track.videoId && !Object.values(next).includes(previousID)) {
+        delete copy[previousID]
       }
-      return next
+      return copy
     })
-    setSelectedTracksById(current => ({ ...current, [track.videoId]: track }))
   }
 
   function clearSelection(query) {
-    setSelectedByQuery(current => {
-      const previousID = current[query]
-      const next = { ...current }
-      delete next[query]
-      if (previousID && !Object.values(next).includes(previousID)) {
-        setSelectedTracksById(items => {
-          const copy = { ...items }
-          delete copy[previousID]
-          return copy
-        })
-      }
-      return next
+    const previousID = selectedByQuery[query]
+    const next = { ...selectedByQuery }
+    delete next[query]
+    setSelectedByQuery(next)
+    if (previousID && !Object.values(next).includes(previousID)) {
+      setSelectedTracksById(current => {
+        const copy = { ...current }
+        delete copy[previousID]
+        return copy
+      })
+    }
+  }
+
+  function removeSelectedTrack(videoId) {
+    const next = Object.fromEntries(Object.entries(selectedByQuery).filter(([, id]) => id !== videoId))
+    setSelectedByQuery(next)
+    setSelectedTracksById(current => {
+      const copy = { ...current }
+      delete copy[videoId]
+      return copy
     })
   }
 
@@ -350,8 +355,7 @@ export default function MusicSearch({ onBack }) {
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
                       <button type="button" onClick={() => {
-                        const queriesForTrack = Object.entries(selectedByQuery).filter(([, id]) => id === track.videoId).map(([query]) => query)
-                        queriesForTrack.forEach(clearSelection)
+                        removeSelectedTrack(track.videoId)
                       }} className="shrink-0 text-[11px] text-[#999] hover:text-white">Remove</button>
                     </div>
                   ))}
