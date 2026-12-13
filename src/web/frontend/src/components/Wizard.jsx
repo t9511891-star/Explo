@@ -205,7 +205,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
   }
 
   const valid = () => {
-    if (!system) return true;
+    if (!system) return !tenantMode;
     if (system === "mpd") return tenantMode || playlistDir.trim() !== "";
     if (!systemUrl.trim()) return false;
     if (API_KEY_SYSTEMS.includes(system)) {
@@ -226,7 +226,9 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     <div>
       <div className="text-[11px] text-muted uppercase tracking-[1px] mb-7">Step 2 of 4 — Media System</div>
       <p className="text-[13px] text-muted mb-7 leading-relaxed">
-        Connect a media server if you want Explo to add tracks and create playlists automatically. You can leave this blank and configure it later in Settings.
+        {tenantMode
+          ? "A media server connection is required for your account so Explo can match tracks, refresh your library and manage playlists. Navidrome / Subsonic is selected by default."
+          : "Connect a media server if you want Explo to add tracks and create playlists automatically. You can also configure it later in Settings."}
       </p>
 
       <div className="flex flex-col gap-5">
@@ -863,7 +865,7 @@ export default function Wizard({
         "fresh-releases": !!config.FRESH_RELEASES_SCHEDULE,
       },
       // Step 2
-      system: config.EXPLO_SYSTEM || "",
+      system: config.EXPLO_SYSTEM || (config.TENANT_MODE === "true" ? "subsonic" : ""),
       authMethod: config.SYSTEM_AUTH_METHOD || (config.API_KEY_CONFIGURED === "true" ? "apikey" : "password"),
       systemUrl: config.SYSTEM_URL || "",
       apiKey: config.API_KEY || "",
