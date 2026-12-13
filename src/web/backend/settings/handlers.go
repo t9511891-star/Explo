@@ -109,12 +109,12 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 			values[key+"_CONFIGURED"] = "true"
 		}
 	}
+	if configuredSecrets["LISTENBRAINZ_USER_TOKEN"] {
+		values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true"
+	}
 
 	if tenantMode {
 		values["TENANT_MODE"] = "true"
-		if configuredSecrets["LISTENBRAINZ_USER_TOKEN"] {
-			values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true"
-		}
 		if env, err := tenant.FromContext(r.Context()); err == nil {
 			authPath, pathErr := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
 			if pathErr == nil { if info, statErr := os.Stat(authPath); statErr == nil && info.Mode().IsRegular() { values["YTMUSIC_AUTH_CONFIGURED"] = "true" } }
