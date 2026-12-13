@@ -77,6 +77,15 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	if err := provisionerDB.PingContext(ctx); err != nil {
 		t.Fatalf("connect with restricted provisioner: %v", err)
 	}
+	if _, err := provisionerDB.ExecContext(ctx, "CREATE USER 'unauthorized_test'@'%'"); err == nil {
+		t.Fatal("restricted provisioner unexpectedly created a database account")
+	}
+	if _, err := provisionerDB.ExecContext(ctx, "CREATE DATABASE explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"); err == nil {
+		t.Fatal("restricted provisioner unexpectedly created a tenant database directly")
+	}
+	if _, err := provisionerDB.ExecContext(ctx, "GRANT SELECT ON explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.* TO 'unauthorized_test'@'%'"); err == nil {
+		t.Fatal("restricted provisioner unexpectedly granted tenant database privileges directly")
+	}
 
 	var createdUsers []string
 	t.Cleanup(func() {
@@ -248,7 +257,7 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 func installMariaDBProvisioningRoutines(ctx context.Context, db *sql.DB) error {
 	statements := []string{
 		"CREATE OR REPLACE PROCEDURE explo_control.provision_tenant(IN p_database VARCHAR(64), IN p_write_user VARCHAR(32), IN p_write_password VARCHAR(128), IN p_read_user VARCHAR(32), IN p_read_password VARCHAR(128)) SQL SECURITY DEFINER BEGIN "+
-		"IF p_database NOT REGEXP '^explo_t_[0-9a-f]+$' OR CHAR_LENGTH(p_database) <> 41 OR p_write_user NOT REGEXP '^explo_w_[0-9a-f]+$' OR CHAR_LENGTH(p_write_user) <> 30 OR p_read_user NOT REGEXP '^explo_r_[0-9a-f]+$' OR CHAR_LENGTH(p_read_user) <> 30 OR CHAR_LENGTH(p_write_password) < 40 OR CHAR_LENGTH(p_write_password) > 64 OR p_write_password NOT REGEXP '^[A-Za-z0-9_-]+$' OR CHAR_LENGTH(p_read_password) < 40 OR CHAR_LENGTH(p_read_password) > 64 OR p_read_password NOT REGEXP '^[A-Za-z0-9_-]+$' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'invalid tenant provisioning input'; END IF; "+
+		"IF p_database NOT REGEXP '^explo_t_[0-9a-f]+$' OR CHAR_LENGTH(p_database) <> 40 OR p_write_user NOT REGEXP '^explo_w_[0-9a-f]+$' OR CHAR_LENGTH(p_write_user) <> 30 OR p_read_user NOT REGEXP '^explo_r_[0-9a-f]+$' OR CHAR_LENGTH(p_read_user) <> 30 OR CHAR_LENGTH(p_write_password) < 40 OR CHAR_LENGTH(p_write_password) > 64 OR p_write_password NOT REGEXP '^[A-Za-z0-9_-]+$' OR CHAR_LENGTH(p_read_password) < 40 OR CHAR_LENGTH(p_read_password) > 64 OR p_read_password NOT REGEXP '^[A-Za-z0-9_-]+$' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'invalid tenant provisioning input'; END IF; "+
 		"SET @explo_sql = CONCAT('CREATE DATABASE IF NOT EXISTS ', CHAR(96), p_database, CHAR(96), ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt; "+
 		"SET @explo_sql = CONCAT('CREATE USER IF NOT EXISTS ', QUOTE(p_write_user), '@''%'' IDENTIFIED BY ', QUOTE(p_write_password)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt; "+
 		"SET @explo_sql = CONCAT('ALTER USER ', QUOTE(p_write_user), '@''%'' IDENTIFIED BY ', QUOTE(p_write_password)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt; "+
