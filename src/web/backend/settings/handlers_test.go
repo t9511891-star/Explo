@@ -163,3 +163,36 @@ func TestTenantWizardRequiresMediaServerIntegration(t *testing.T) {
 		t.Fatalf("tenant wizard allowed media-server setup to be skipped: %d %s", response.Code, response.Body.String())
 	}
 }
+
+func TestWizardStep2PersistsNavidromeAdministratorCredentials(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+	body := `{"system":"subsonic","url":"http://navidrome.test","username":"tenant-user","password":"tenant-password","auth_method":"password","admin_credentials":true,"admin_auth_method":"password","admin_system_username":"navidrome-admin","admin_system_password":"admin-password"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
+	response := httptest.NewRecorder()
+
+	settings.HandleWizardStep2(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("Navidrome setup returned %d: %s", response.Code, response.Body.String())
+	}
+	data, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := settings.ParseEnvText(string(data))
+	if values["EXPLO_SYSTEM"] != "subsonic" || values["ADMIN_SYSTEM_USERNAME"] != "navidrome-admin" || values["ADMIN_SYSTEM_PASSWORD"] != "admin-password" {
+		t.Fatalf("Navidrome administrator credentials were not saved: %#v", values)
+	}
+}
+
+func TestWizardStep2RejectsNavidromeAdministratorAPIKey(t *testing.T) {
+	settings := NewSettings(app.Config{WebEnvPath: filepath.Join(t.TempDir(), ".env")})
+	body := `{"system":"subsonic","url":"http://navidrome.test","username":"tenant-user","password":"tenant-password","auth_method":"password","admin_credentials":true,"admin_auth_method":"apikey","admin_api_key":"unsupported"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
+	response := httptest.NewRecorder()
+
+	settings.HandleWizardStep2(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("Navidrome administrator API key returned %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
