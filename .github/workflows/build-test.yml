@@ -64,13 +64,27 @@ jobs:
       - name: Build application image
         run: docker build --tag explo:ci .
   zimaos-compose:
-    name: Validate ZimaOS multi-user Compose
+    name: Validate and bootstrap ZimaOS multi-user Compose
     runs-on: ubuntu-latest
+    env:
+      AppID: explo-multi-user-test
     steps:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Validate one-file test deployment
-        run: AppID=explo-multi-user-test docker compose -f docker-compose.multi-user-test.yaml config --quiet
+        run: docker compose -f docker-compose.multi-user-test.yaml config --quiet
+      - name: Start the automatic secrets and MariaDB bootstrap
+        run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait mariadb
+      - name: Verify control database and provisioner account
+        run: |
+          docker compose -f docker-compose.multi-user-test.yaml exec -T mariadb sh -ec '
+            . /run/explo-secrets/mariadb.env
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SHOW DATABASES" | grep -qx explo_control
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = \"explo_provisioner\"" | grep -qx 1
+          '
+      - name: Stop test database
+        if: always()
+        run: docker compose -f docker-compose.multi-user-test.yaml down --volumes --remove-orphans
 
   publish-multi-user-test:
     name: Publish ZimaOS test image
