@@ -27,6 +27,55 @@ type SearchResult struct {
 	Score int
 }
 
+// filterSearchResultsToTenantRoot prevents a tenant from treating another
+// user's Navidrome/Emby/Jellyfin/Plex library entry as one of its own tracks.
+// Media-server APIs may return absolute paths or paths relative to either the
+// shared music root or the tenant root; only existing files resolving beneath
+// this tenant's allocated root are eligible matches.
+func filterSearchResultsToTenantRoot(results []SearchResult, musicRoot string) []SearchResult {
+	if strings.TrimSpace(musicRoot) == "" {
+		return results
+	}
+	root, err := filepath.Abs(musicRoot)
+	if err != nil {
+		return nil
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil
+	}
+	filtered := make([]SearchResult, 0, len(results))
+	for _, result := range results {
+		rawPath := strings.TrimSpace(result.Path)
+		if rawPath == "" {
+			continue
+		}
+		candidates := []string{rawPath}
+		if !filepath.IsAbs(rawPath) {
+			candidates = []string{
+				filepath.Join(root, rawPath),
+				filepath.Join(filepath.Dir(root), rawPath),
+			}
+		}
+		for _, candidate := range candidates {
+			resolved, resolveErr := filepath.EvalSymlinks(candidate)
+			if resolveErr != nil {
+				continue
+			}
+			relative, relErr := filepath.Rel(root, resolved)
+			if relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+				continue
+			}
+			info, statErr := os.Stat(resolved)
+			if statErr == nil && info.Mode().IsRegular() {
+				filtered = append(filtered, result)
+				break
+			}
+		}
+	}
+	return filtered
+}
+
 // normalized track data for matching
 type NormalisedTrack struct {
 	CleanTitle string
