@@ -120,7 +120,10 @@ jobs:
       - name: Start the complete ZimaOS deployment
         run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait
       - name: Verify the first-launch web interface
-        run: curl --retry 30 --retry-connrefused --retry-delay 2 --retry-max-time 60 -fsS http://127.0.0.1:7291/ -o /dev/null
+        run: |
+          curl --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 60 -fsS http://127.0.0.1:7291/ -o /tmp/explo-first-launch.html
+          grep -q '<div id="root">' /tmp/explo-first-launch.html
+          curl --retry 10 --retry-all-errors --retry-delay 2 --retry-max-time 30 -fsS http://127.0.0.1:7291/api/ui/setup-status | grep -q '"first_admin_required":true'
       - name: Show application logs on failure
         if: failure()
         run: docker compose -f docker-compose.multi-user-test.yaml logs secrets-init mariadb explo
