@@ -25,6 +25,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 		t.Skip("TEST_MARIADB_DSN is not configured")
 	}
 	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_onboarding")
+	installBackendTestProvisioningRoutines(t, dsn)
 
 	root := t.TempDir()
 	storageRoot := filepath.Join(root, "storage")
