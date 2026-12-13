@@ -105,7 +105,7 @@ func TestHandleGetConfigNeverReturnsCredentialValues(t *testing.T) {
 	for _, secret := range []string{"private-listenbrainz-token", "private-media-password", "private-api-key"} {
 		if strings.Contains(body, secret) { t.Fatalf("settings API exposed secret %q: %s", secret, body) }
 	}
-	for _, flag := range []string{"LISTENBRAINZ_USER_TOKEN_CONFIGURED", "SYSTEM_PASSWORD_CONFIGURED", "API_KEY_CONFIGURED"} {
+	for _, flag := range []string{"LISTENBRAINZ_USER_TOKEN_CONFIGURED", "LISTENBRAINZ_TOKEN_CONFIGURED", "SYSTEM_PASSWORD_CONFIGURED", "API_KEY_CONFIGURED"} {
 		if !strings.Contains(body, flag) { t.Fatalf("settings API did not report configured state %q: %s", flag, body) }
 	}
 }
