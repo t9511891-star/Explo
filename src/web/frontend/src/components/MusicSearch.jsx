@@ -154,6 +154,10 @@ export default function MusicSearch({ onBack }) {
 
   async function handleDownload() {
     if (!selectedTracks.length || downloading) return
+    if (selectedTracks.length > 100) {
+      setError('Select no more than 100 tracks for one download batch.')
+      return
+    }
     setError('')
     setMessage('')
     setActiveTracks(selectedTracks)
@@ -337,11 +341,13 @@ export default function MusicSearch({ onBack }) {
           <div className="mt-6">
             <div className="flex items-center justify-between gap-4">
               <div className="text-[13px] font-semibold">Review matches <span className="text-[#777] font-normal">· {selectedTracks.length} selected across all searches</span></div>
-              <button type="button" onClick={handleDownload} disabled={!selectedTracks.length || downloading}
+              <button type="button" onClick={handleDownload} disabled={!selectedTracks.length || selectedTracks.length > 100 || downloading}
                 className="rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
                 {downloading ? 'Downloading…' : 'Download selected (' + selectedTracks.length + ')'}
               </button>
             </div>
+
+            {selectedTracks.length > 100 && <p className="mt-2 text-[11px] text-[#ef8585]">The download limit is 100 tracks per batch. Remove {selectedTracks.length - 100} selection(s) to continue.</p>}
 
             {selectedTracks.length > 0 && (
               <div className="mt-3 rounded-xl border border-accent/30 bg-[#171717] p-3">
