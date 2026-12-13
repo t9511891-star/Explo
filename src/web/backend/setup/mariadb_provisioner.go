@@ -52,8 +52,8 @@ func (p *MariaDBProvisioner) ProvisionTenant(ctx context.Context, userID string)
 	// The deployment credential can execute narrowly scoped DEFINER routines,
 	// but cannot create databases, users, or grant privileges directly.
 	if _, err := p.AdminDB.ExecContext(ctx,
-		"CALL explo_control.provision_tenant(?, ?, ?, ?, ?)",
-		dbName, writeUser, writePassword, readUser, readPassword,
+		"CALL explo_control.provision_tenant(?, ?, ?, ?, ?, ?)",
+		userID, dbName, writeUser, writePassword, readUser, readPassword,
 	); err != nil {
 		return fmt.Errorf("provision tenant database and accounts: %w", err)
 	}
