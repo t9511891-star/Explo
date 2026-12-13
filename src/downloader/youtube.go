@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -160,12 +161,27 @@ func (c *Youtube) filterYTMusic(track models.Track, results []YTMusicSearchResul
 	return "", fmt.Errorf("no suitable YouTube Music result found")
 }
 
+var ErrTrackAlreadyExists = errors.New("managed track file already exists")
+
 func (c *Youtube) GetTrack(track *models.Track) error {
 	ctx := context.Background() // ctx for yt-dlp
 
 	track.File = fmt.Sprintf("%s.%s", getFilename(track.Title, track.Artist), c.Cfg.FileExtension)
-	track.Present = fetchAndSaveVideo(ctx, *c, track)
+	relativePath, err := buildManagedTrackPath(track)
+	if err != nil {
+		return err
+	}
+	outputPath := filepath.Join(c.DownloadDir, relativePath)
+	if info, statErr := os.Stat(outputPath); statErr == nil {
+		if info.Mode().IsRegular() && info.Size() > 0 {
+			return ErrTrackAlreadyExists
+		}
+		return fmt.Errorf("managed destination exists but is not a complete regular file: %s", outputPath)
+	} else if !os.IsNotExist(statErr) {
+		return fmt.Errorf("could not inspect managed destination %s: %w", outputPath, statErr)
+	}
 
+	track.Present = fetchAndSaveVideo(ctx, *c, track)
 	if track.Present {
 		slog.Info("download finished", "service", "youtube", "track", track.File)
 		return nil
@@ -214,7 +230,19 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 		}
 	}()
 
-	input := filepath.Join(c.DownloadDir, track.File+".tmp")
+	relativePath, err := buildManagedTrackPath(track)
+	if err != nil {
+		slog.Error("could not build managed music path", "err", err)
+		return false
+	}
+	outputPath := filepath.Join(c.DownloadDir, relativePath)
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
+		slog.Error("failed to create output directory", "err", err)
+		return false
+	}
+
+	// Keep the temporary download beside its final managed destination.
+	input := outputPath + ".tmp"
 	file, err := os.Create(input)
 	if err != nil {
 		slog.Error("failed to create song file", "err", err)
@@ -242,18 +270,6 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 	}
 
 	metadata := util.BuildffmpegMetadata(*track)
-
-	relativePath, err := buildManagedTrackPath(track)
-	if err != nil {
-		slog.Error("could not build managed music path", "err", err)
-		return false
-	}
-	outputPath := filepath.Join(c.DownloadDir, relativePath)
-
-	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
-		slog.Error("failed to create output directory", "err", err)
-		return false
-	}
 
 	// Reserve the destination atomically. This prevents a second Explo instance,
 	// or a stale library index, from overwriting an existing audio file.
