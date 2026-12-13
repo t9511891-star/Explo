@@ -194,7 +194,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	if step1.Code != http.StatusOK {
 		t.Fatalf("user could not skip optional discovery: %d %s", step1.Code, step1.Body.String())
 	}
-	step2 := serveTenantRequest(s, userToken, userCSRF, http.MethodPost, "/api/ui/wizard/step2", `{"system":"","auth_method":"password","admin_credentials":false,"admin_auth_method":"password"}`)
+	step2 := serveTenantRequest(s, userToken, userCSRF, http.MethodPost, "/api/ui/wizard/step2", `{"system":"subsonic","url":"http://navidrome.test","username":"jane","password":"navidrome-user-password","auth_method":"password","admin_credentials":false,"admin_auth_method":"password"}`)
 	if step2.Code != http.StatusOK {
 		t.Fatalf("user could not skip optional media-system setup: %d %s", step2.Code, step2.Body.String())
 	}
