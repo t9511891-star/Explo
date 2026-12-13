@@ -196,3 +196,15 @@ func TestWizardStep2RejectsNavidromeAdministratorAPIKey(t *testing.T) {
 		t.Fatalf("Navidrome administrator API key returned %d, want %d", response.Code, http.StatusBadRequest)
 	}
 }
+
+func TestHandleSaveConfigValuesRejectsNavidromeAPIKeyAuthentication(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(envPath, []byte("EXPLO_SYSTEM=subsonic\n"), 0600); err != nil { t.Fatal(err) }
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+	response := httptest.NewRecorder()
+	body := `{"values":{"ADMIN_SYSTEM_AUTH_METHOD":"apikey"}}`
+	settings.HandleSaveConfigValues(response, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(body)))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("Navidrome API-key setting returned %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
