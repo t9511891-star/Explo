@@ -816,7 +816,7 @@ function ConfigSection({ onWizard }) {
         const previous = String(original[field.key] ?? field.defaultValue ?? '')
         if (field.secret) {
           if (value.trim() !== '') updates[field.key] = value
-        } else if (value !== previous) {
+        } else if (value !== previous || (field.key === 'EXPLO_SYSTEM' && !original[field.key])) {
           updates[field.key] = value
         }
       }
