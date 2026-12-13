@@ -25,6 +25,18 @@ func TestStrictMatchRejectsSameTitleArtistDifferentVersion(t *testing.T) {
 	}
 }
 
+func TestStrictMatchRejectsTitleAndArtistWithoutRecordingEvidence(t *testing.T) {
+	track := &models.Track{
+		CleanTitle: "Example Song",
+		MainArtist: "Example Artist",
+		StrictMatch: true,
+	}
+	candidate := SearchResult{Title: "Example Song", Artist: "Example Artist"}
+	if _, ok := BestMatch(track, []SearchResult{candidate}, 60); ok {
+		t.Fatal("title and artist alone must not establish recording identity")
+	}
+}
+
 func TestStrictMatchAcceptsExactMusicBrainzRecording(t *testing.T) {
 	track := &models.Track{
 		CleanTitle: "Example Song",
