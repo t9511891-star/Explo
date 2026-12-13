@@ -138,3 +138,21 @@ func TestYoutubeGetTrackReportsExistingManagedFileAsAlreadyPresent(t *testing.T)
 		t.Fatalf("got %v, want ErrTrackAlreadyExists", err)
 	}
 }
+
+func TestResolveManagedPathRejectsSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	link := filepath.Join(root, "non-curated")
+	if err := os.Symlink(outside, link); err != nil { t.Fatal(err) }
+	if _, err := resolveManagedPath(root, filepath.Join("non-curated", "artist", "song.mp3")); err == nil {
+		t.Fatal("managed path through a symlink outside the tenant root was accepted")
+	}
+}
+
+func TestResolveManagedPathAllowsNewManagedDestination(t *testing.T) {
+	root := t.TempDir()
+	got, err := resolveManagedPath(root, filepath.Join("non-curated", "artist", "album", "song.mp3"))
+	if err != nil { t.Fatal(err) }
+	want := filepath.Join(root, "non-curated", "artist", "album", "song.mp3")
+	if got != want { t.Fatalf("got %q, want %q", got, want) }
+}
