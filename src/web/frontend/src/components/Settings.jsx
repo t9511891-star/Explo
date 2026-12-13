@@ -12,12 +12,12 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  fetchConfig, fetchConfigRaw, saveConfig, resetConfig, saveDiscoveryService,
+  fetchConfig, saveConfigValues, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
   fetchCustomPlaylists, deleteCustomPlaylist,
   saveReplacePlaylist,
 } from '../lib/api'
-import { parseSlogLine, cronToFields, highlightEnv } from '../lib/utils'
+import { parseSlogLine, cronToFields } from '../lib/utils'
 import { fetchPlaylistTracks, clearPlaylistCache } from '../lib/listenbrainz'
 import { motion, AnimatePresence } from 'motion/react'
 import { Toggle } from './ui/Toggle'
@@ -622,41 +622,231 @@ function DiscoveryProviderSection() {
 // Raw .env file viewer/editor, plus wizard re-run and full reset actions.
 // Fetches its own raw config text from the API.
 
+const SETTINGS_GROUPS = [
+  {
+    title: 'Discovery and recommendations',
+    description: 'Control recommendation sources and how new music is selected.',
+    fields: [
+      { key: 'LISTENBRAINZ_USER', label: 'ListenBrainz username', type: 'text' },
+      { key: 'LISTENBRAINZ_USER_TOKEN', label: 'ListenBrainz user token', type: 'password', secret: true },
+      { key: 'LISTENBRAINZ_DISCOVERY', label: 'ListenBrainz discovery mode', type: 'select', defaultValue: 'playlist', options: [['playlist', 'Playlist recommendations'], ['api', 'Recommendation API']] },
+      { key: 'ARTIST_BLACKLIST', label: 'Artist blacklist', type: 'text', hint: 'Comma-separated artist names to exclude.' },
+      { key: 'SINGLE_ARTIST', label: 'Prefer one artist per playlist', type: 'checkbox', defaultValue: 'true' },
+      { key: 'FRESH_RELEASES_DAYS', label: 'Fresh release age limit (days)', type: 'number', defaultValue: '30' },
+      { key: 'FRESH_RELEASES_MAX_RELEASES', label: 'Maximum fresh releases', type: 'number', defaultValue: '8', hint: 'Set to 0 for no limit.' },
+      { key: 'COVER_ART_SIZE', label: 'ListenBrainz cover art size', type: 'select', defaultValue: '250', options: [['250', '250 px'], ['500', '500 px'], ['1200', '1200 px']] },
+      { key: 'YTMUSIC_HOME_ROWS', label: 'YouTube Music home rows', type: 'number', defaultValue: '5' },
+      { key: 'YTMUSIC_DUTCH_FILTER', label: 'YouTube Music Dutch content filter', type: 'select', defaultValue: 'off', options: [['off', 'Off'], ['language', 'Language'], ['artists', 'Artists'], ['both', 'Language and artists']] },
+    ],
+  },
+  {
+    title: 'Media server',
+    description: 'Update the connection Explo uses for library matching, playlist management and library refreshes.',
+    fields: [
+      { key: 'EXPLO_SYSTEM', label: 'Media system', type: 'select', options: [['subsonic', 'Navidrome / Subsonic'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'], ['mpd', 'MPD']] },
+      { key: 'SYSTEM_URL', label: 'Media server URL', type: 'url' },
+      { key: 'LIBRARY_NAME', label: 'Library name', type: 'text', defaultValue: 'Explo' },
+      { key: 'SYSTEM_AUTH_METHOD', label: 'Authentication method', type: 'select', options: [['password', 'Username and password'], ['apikey', 'API key']] },
+      { key: 'SYSTEM_USERNAME', label: 'Media server username', type: 'text' },
+      { key: 'SYSTEM_PASSWORD', label: 'Media server password', type: 'password', secret: true },
+      { key: 'API_KEY', label: 'Media server API key', type: 'password', secret: true },
+      { key: 'ADMIN_SYSTEM_AUTH_METHOD', label: 'Library administrator authentication', type: 'select', options: [['password', 'Username and password'], ['apikey', 'API key']] },
+      { key: 'ADMIN_SYSTEM_USERNAME', label: 'Library administrator username', type: 'text' },
+      { key: 'ADMIN_SYSTEM_PASSWORD', label: 'Library administrator password', type: 'password', secret: true },
+      { key: 'ADMIN_API_KEY', label: 'Library administrator API key', type: 'password', secret: true },
+      { key: 'SLEEP', label: 'Library scan wait (minutes)', type: 'number', defaultValue: '2', hint: 'Fallback wait after a scan is requested.' },
+      { key: 'PUBLIC_PLAYLIST', label: 'Create public playlists', type: 'checkbox', defaultValue: 'false' },
+      { key: 'SUBSONIC_VERSION', label: 'Subsonic API version', type: 'text', defaultValue: '1.16.1' },
+      { key: 'CLIENT', label: 'Subsonic client identifier', type: 'text', defaultValue: 'explo' },
+      { key: 'CLIENT_ID', label: 'Media client identifier', type: 'text', defaultValue: 'explo' },
+      { key: 'PLAYLISTNAME_FORMAT', label: 'Playlist name date format', type: 'select', defaultValue: 'week', options: [['week', 'Year and week'], ['date', 'Calendar date']] },
+    ],
+  },
+  {
+    title: 'Download providers',
+    description: 'Choose download services and adjust their connection and download behaviour.',
+    fields: [
+      { key: 'DOWNLOAD_SERVICES', label: 'Enabled download services', type: 'services', defaultValue: 'youtube' },
+      { key: 'YOUTUBE_API_KEY', label: 'YouTube Data API key', type: 'password', secret: true },
+      { key: 'TRACK_EXTENSION', label: 'Downloaded audio format', type: 'select', defaultValue: 'mp3', options: [['mp3', 'MP3'], ['flac', 'FLAC'], ['opus', 'Opus'], ['m4a', 'M4A']] },
+      { key: 'FILTER_LIST', label: 'Search result filters', type: 'text', hint: 'Comma-separated terms used to exclude unwanted recordings, such as live or remix.' },
+      { key: 'EMBED_COVER_ART', label: 'Embed album artwork in audio files', type: 'checkbox', defaultValue: 'true' },
+      { key: 'DOWNLOAD_LIMITER', label: 'Concurrent download limit', type: 'number', defaultValue: '1' },
+      { key: 'SLSKD_URL', label: 'Slskd URL', type: 'url' },
+      { key: 'SLSKD_API_KEY', label: 'Slskd API key', type: 'password', secret: true },
+      { key: 'SLSKD_RETRY', label: 'Slskd search retries', type: 'number', defaultValue: '5' },
+      { key: 'SLSKD_DL_ATTEMPTS', label: 'Slskd download attempts', type: 'number', defaultValue: '3' },
+      { key: 'SLSKD_TIMEOUT', label: 'Slskd timeout (minutes)', type: 'number', defaultValue: '20' },
+      { key: 'SLSKD_MONITOR_INTERVAL', label: 'Slskd monitor interval (minutes)', type: 'number', defaultValue: '1' },
+      { key: 'SLSKD_STALL_DURATION', label: 'Slskd stall timeout (minutes)', type: 'number', defaultValue: '15' },
+      { key: 'SLSKD_MONITOR_MAX_DURATION', label: 'Slskd maximum monitor duration (minutes)', type: 'number', defaultValue: '120' },
+      { key: 'LIDARR_URL', label: 'Lidarr URL', type: 'url' },
+      { key: 'LIDARR_API_KEY', label: 'Lidarr API key', type: 'password', secret: true },
+      { key: 'LIDARR_ROOT_FOLDER', label: 'Lidarr root folder', type: 'text', defaultValue: 'Music' },
+      { key: 'LIDARR_RETRY', label: 'Lidarr search retries', type: 'number', defaultValue: '8' },
+      { key: 'LIDARR_TIMEOUT', label: 'Lidarr timeout (minutes)', type: 'number', defaultValue: '20' },
+      { key: 'LIDARR_MONITOR_INTERVAL', label: 'Lidarr monitor interval (minutes)', type: 'number', defaultValue: '1' },
+      { key: 'LIDARR_STALL_DURATION', label: 'Lidarr stall timeout (minutes)', type: 'number', defaultValue: '20' },
+      { key: 'LIDARR_MONITOR_MAX_DURATION', label: 'Lidarr maximum monitor duration (minutes)', type: 'number', defaultValue: '120' },
+    ],
+  },
+  {
+    title: 'Library matching and file quality',
+    description: 'Tune how Explo identifies existing recordings and handles Soulseek file quality.',
+    fields: [
+      { key: 'TRACK_MATCH_SCORE', label: 'Minimum library match score', type: 'number', defaultValue: '60' },
+      { key: 'EXTENSIONS', label: 'Accepted Soulseek file extensions', type: 'text', defaultValue: 'flac,mp3' },
+      { key: 'MIN_BIT_DEPTH', label: 'Minimum bit depth', type: 'number', defaultValue: '8' },
+      { key: 'MIN_BITRATE', label: 'Minimum bitrate (kbps)', type: 'number', defaultValue: '256' },
+    ],
+  },
+  {
+    title: 'Notifications',
+    description: 'Configure optional notifications. Credentials are write-only and are never shown after saving.',
+    fields: [
+      { key: 'MATRIX_HOMESERVER_URL', label: 'Matrix homeserver URL', type: 'url' },
+      { key: 'MATRIX_USERID', label: 'Matrix user ID', type: 'text' },
+      { key: 'MATRIX_ROOMID', label: 'Matrix room ID', type: 'text' },
+      { key: 'MATRIX_ACCESSTOKEN', label: 'Matrix access token', type: 'password', secret: true },
+      { key: 'DISCORD_BOT_TOKEN', label: 'Discord bot token', type: 'password', secret: true },
+      { key: 'DISCORD_CHANNEL_ID', label: 'Discord channel IDs', type: 'text', hint: 'Comma-separated channel IDs.' },
+      { key: 'HTTP_RECEIVER', label: 'HTTP notification receiver URLs', type: 'password', secret: true, hint: 'Comma-separated receiver URLs.' },
+    ],
+  },
+]
+
+function SettingsField({ field, value, configured, clearRequested, onChange, onClear }) {
+  const inputClass = 'mt-1.5 w-full rounded-[6px] border border-ui-border bg-well px-3 py-2.5 text-[13px] text-white outline-none focus:border-accent'
+  const current = value ?? field.defaultValue ?? ''
+  return (
+    <label className="block min-w-0 text-[12px] text-muted">
+      <span className="block text-white">{field.label}</span>
+      {field.type === 'select' ? (
+        <select className={inputClass} value={current} onChange={event => onChange(field.key, event.target.value)}>
+          {(field.options || []).map(([option, label]) => <option key={option} value={option}>{label}</option>)}
+        </select>
+      ) : field.type === 'checkbox' ? (
+        <span className="mt-2 flex items-center gap-2">
+          <input type="checkbox" checked={current === 'true'} onChange={event => onChange(field.key, event.target.checked ? 'true' : 'false')} className="accent-[#1ed760]" />
+          <span>{current === 'true' ? 'Enabled' : 'Disabled'}</span>
+        </span>
+      ) : field.type === 'services' ? (
+        <span className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+          {['youtube', 'slskd', 'lidarr'].map(service => {
+            const selected = String(current).split(',').map(item => item.trim()).includes(service)
+            return <span key={service} className="inline-flex items-center gap-1.5">
+              <input type="checkbox" checked={selected} onChange={event => {
+                const next = new Set(String(current).split(',').map(item => item.trim()).filter(Boolean))
+                if (event.target.checked) next.add(service)
+                else next.delete(service)
+                onChange(field.key, ['youtube', 'slskd', 'lidarr'].filter(item => next.has(item)).join(','))
+              }} className="accent-[#1ed760]" />
+              <span className="capitalize">{service === 'slskd' ? 'Soulseek (Slskd)' : service}</span>
+            </span>
+          })}
+        </span>
+      ) : (
+        <span className="block">
+          <input
+            type={field.type === 'password' ? 'password' : field.type}
+            className={inputClass}
+            value={current}
+            placeholder={field.secret ? (configured ? 'Saved — leave blank to keep current' : 'Not configured') : (field.placeholder || '')}
+            onChange={event => onChange(field.key, event.target.value)}
+            autoComplete={field.secret ? 'new-password' : 'off'}
+          />
+          {field.secret && configured && (
+            <button type="button" onClick={() => onClear(field.key)} className="mt-1 text-[10px] text-[#c98b8b] hover:text-[#efaaaa]">
+              {clearRequested ? 'Credential will be cleared when saved' : 'Clear saved credential'}
+            </button>
+          )}
+        </span>
+      )}
+      {field.hint && <span className="mt-1 block text-[10px] text-[#777]">{field.hint}</span>}
+      {field.secret && configured && !clearRequested && <span className="mt-1 block text-[10px] text-[#777]">A credential is saved. Its value is never displayed.</span>}
+    </label>
+  )
+}
+
 function ConfigSection({ onWizard }) {
-  const [rawConfig, setRawConfig] = useState('')
-  const [editing, setEditing] = useState(false)
+  const [values, setValues] = useState({})
+  const [original, setOriginal] = useState({})
+  const [clearSecrets, setClearSecrets] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState('')
 
-  useEffect(() => {
-    fetchConfigRaw().then(text => setRawConfig(text))
+  const loadSettings = useCallback(async () => {
+    setLoading(true)
+    try {
+      const response = await fetchConfig()
+      setValues(response.values || {})
+      setOriginal(response.values || {})
+    } catch (error) {
+      setSaveStatus('Could not load settings: ' + (error.message || 'unknown error'))
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
+  useEffect(() => { loadSettings() }, [loadSettings])
+
+  const changeValue = (key, value) => {
+    setValues(current => ({ ...current, [key]: value }))
+    setClearSecrets(current => current.filter(item => item !== key))
+  }
+
+  const clearSecret = key => {
+    setValues(current => ({ ...current, [key]: '' }))
+    setClearSecrets(current => current.includes(key) ? current : [...current, key])
+  }
+
   const handleSave = async () => {
+    const updates = {}
+    for (const group of SETTINGS_GROUPS) {
+      for (const field of group.fields) {
+        const value = String(values[field.key] ?? field.defaultValue ?? '')
+        const previous = String(original[field.key] ?? field.defaultValue ?? '')
+        if (field.secret) {
+          if (value.trim() !== '') updates[field.key] = value
+        } else if (value !== previous) {
+          updates[field.key] = value
+        }
+      }
+    }
+    if (Object.keys(updates).length === 0 && clearSecrets.length === 0) {
+      setSaveStatus('No changes to save.')
+      return
+    }
+    setSaving(true)
+    setSaveStatus('Saving…')
     try {
-      await saveConfig(rawConfig)
-      addActivity('Configuration file saved.')
-      setEditing(false)
-      setSaveStatus('Saved.')
-      setTimeout(() => setSaveStatus(''), 2500)
-    } catch (e) {
-      addActivity(`Configuration save failed: ${e.message}`, 'ERROR')
-      setSaveStatus('Error saving.')
+      await saveConfigValues(updates, clearSecrets)
+      addActivity('Personal settings updated.')
+      await loadSettings()
+      setClearSecrets([])
+      setSaveStatus('Saved. Changes apply to the next run.')
+    } catch (error) {
+      addActivity('Settings save failed: ' + error.message, 'ERROR')
+      setSaveStatus('Could not save settings: ' + (error.message || 'unknown error'))
+    } finally {
+      setSaving(false)
     }
   }
 
   const handleReset = async () => {
-    if (!confirm('Reset all settings? This will restart the container and take you back to setup.')) return
+    if (!confirm('Reset all personal settings? This will return you to the setup wizard.')) return
     try {
       await resetConfig()
-      addActivity('Configuration reset requested.')
+      addActivity('Personal settings reset requested.')
       const poll = async () => {
-        try { await fetch('/api/config'); location.reload() }
+        try { await fetch('/api/ui/config'); location.reload() }
         catch { setTimeout(poll, 1500) }
       }
-      setTimeout(poll, 3000)
-    } catch (e) {
-      addActivity(`Configuration reset failed: ${e.message}`, 'ERROR')
-      alert('Reset failed: ' + e.message)
+      setTimeout(poll, 1500)
+    } catch (error) {
+      addActivity('Settings reset failed: ' + error.message, 'ERROR')
+      alert('Reset failed: ' + error.message)
     }
   }
 
@@ -664,34 +854,36 @@ function ConfigSection({ onWizard }) {
     <div>
       <DiscoveryProviderSection />
       <div className="mt-6">
-        <div className="flex items-center justify-between mb-3.5">
-          <SectionLabel className="">Config file</SectionLabel>
-          {!editing ? (
-            <Button onClick={() => setEditing(true)}>Edit</Button>
-          ) : (
-            <div className="flex items-center gap-2.5">
-              <span className="text-[12px] text-muted">{saveStatus}</span>
-              <Button onClick={handleSave}>Save</Button>
-              <Button onClick={() => { fetchConfigRaw().then(setRawConfig); setEditing(false) }}>Cancel</Button>
-            </div>
-          )}
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <SectionLabel>Personal settings</SectionLabel>
+          <button type="button" onClick={handleSave} disabled={loading || saving} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
         </div>
-
-        {!editing ? (
-          <pre
-            className="bg-well border border-ui-border rounded-[6px] w-full h-[420px] overflow-y-auto p-3.5 font-mono text-[12px] leading-relaxed whitespace-pre break-normal"
-            dangerouslySetInnerHTML={{ __html: highlightEnv(rawConfig, true) }}
-          />
-        ) : (
-          <textarea
-            className="bg-well border border-ui-border text-white rounded-[6px] w-full h-[420px] p-3.5 font-mono text-[12px] leading-relaxed resize-y outline-none focus:border-accent"
-            value={rawConfig}
-            onChange={e => setRawConfig(e.target.value)}
-            spellCheck={false}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-          />
+        <p className="mb-4 text-[11px] text-muted">Change your personal integrations and download behaviour here. Saved credentials are write-only. Music storage locations are managed automatically by your administrator.</p>
+        {saveStatus && <p role="status" className="mb-3 text-[11px] text-muted">{saveStatus}</p>}
+        {loading ? <p className="text-[12px] text-muted">Loading settings…</p> : (
+          <div className="space-y-3">
+            {SETTINGS_GROUPS.map((group, index) => (
+              <details key={group.title} open={index === 0} className="rounded-[8px] border border-ui-border bg-surface/70 p-3.5">
+                <summary className="cursor-pointer text-[13px] font-semibold text-white">{group.title}</summary>
+                <p className="mb-3 mt-2 text-[11px] text-muted">{group.description}</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {group.fields.map(field => (
+                    <SettingsField
+                      key={field.key}
+                      field={field}
+                      value={values[field.key]}
+                      configured={values[field.key + '_CONFIGURED'] === 'true' || (field.key === 'LISTENBRAINZ_USER_TOKEN' && values.LISTENBRAINZ_TOKEN_CONFIGURED === 'true')}
+                      clearRequested={clearSecrets.includes(field.key)}
+                      onChange={changeValue}
+                      onClear={clearSecret}
+                    />
+                  ))}
+                </div>
+              </details>
+            ))}
+          </div>
         )}
       </div>
 
