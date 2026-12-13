@@ -1,5 +1,26 @@
 #!/bin/sh
 
+# Load the persistent credentials created by the ZimaOS Compose bootstrap service.
+# The file contains only shell-safe generated values (hex passwords and base64 key).
+if [ -n "${EXPLO_SECRET_FILE:-}" ]; then
+    if [ ! -r "$EXPLO_SECRET_FILE" ]; then
+        echo "[setup] ERROR: multi-user secret file is missing or unreadable: $EXPLO_SECRET_FILE" >&2
+        exit 1
+    fi
+
+    set -a
+    . "$EXPLO_SECRET_FILE"
+    set +a
+
+    : "${CONTROL_DB_PASSWORD:?missing control database password in persistent secrets}"
+    : "${PROVISIONER_DB_PASSWORD:?missing provisioner password in persistent secrets}"
+    : "${EXPLO_TENANT_MASTER_KEY:?missing tenant master key in persistent secrets}"
+
+    CONTROL_DB_DSN="explo_control:${CONTROL_DB_PASSWORD}@tcp(mariadb:3306)/explo_control?parseTime=true"
+    DB_PROVISIONER_DSN="explo_provisioner:${PROVISIONER_DB_PASSWORD}@tcp(mariadb:3306)/mysql?parseTime=true"
+    export CONTROL_DB_DSN DB_PROVISIONER_DSN EXPLO_TENANT_MASTER_KEY
+fi
+
 PUID="${PUID:-0}"
 PGID="${PGID:-0}"
 
