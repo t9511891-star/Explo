@@ -119,7 +119,7 @@ func runSearchTest(cfg *config.Config, httpClient *util.HttpClient) {
 	}
 	slog.Info("resolved recording", "title", track.CleanTitle, "artist", track.MainArtist, "album", track.Album, "duration_ms", track.Duration)
 
-	c, err := musicclient.NewClient(cfg)
+	c, err := musicmusicclient.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("failed to init client: %s", err)
 	}
@@ -151,7 +151,7 @@ func main() {
 	}
 
 	if cfg.Flags.RefreshOnly {
-		if err := musicclient.TriggerRefresh(&cfg); err != nil {
+		if err := musicmusicclient.TriggerRefresh(&cfg); err != nil {
 			slog.Error("refresh-only failed", "err", err.Error())
 			os.Exit(1)
 		}
@@ -237,7 +237,7 @@ func main() {
 		return
 	}
 
-	client, err := client.NewClient(&cfg)
+	client, err := musicclient.NewClient(&cfg)
 	if err != nil {
 		slog.Error(err.Error(), "notify", true)
 		os.Exit(1)
@@ -279,7 +279,7 @@ func main() {
 		// Selected-track and manual-search downloads do not create a playlist,
 		// but the connected music server still needs to index newly written files.
 		if cfg.Flags.DownloadMode != "skip" {
-			if err := client.TriggerRefresh(&cfg); err != nil {
+			if err := musicclient.TriggerRefresh(&cfg); err != nil {
 				slog.Warn("download-only library refresh failed", "err", err, "notify", true)
 			} else {
 				slog.Info("download-only library refresh triggered")
