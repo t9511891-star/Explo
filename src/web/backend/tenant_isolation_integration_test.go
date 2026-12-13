@@ -213,21 +213,21 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if err := s.persistentAuth.Sessions.Create(ctx, tempToken, tempCSRF, tempUser.ID, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusForbidden {
+	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusForbidden {
 		t.Fatalf("temporary-password user reached tenant API: status %d", got)
 	}
 	change := serveTenantRequest(s, tempToken, tempCSRF, http.MethodPost, "/api/ui/account/password", `{"password":"permanent-password-temp"}`)
 	if change.Code != http.StatusNoContent {
 		t.Fatalf("forced password change failed: %d %s", change.Code, change.Body.String())
 	}
-	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
+	if got := serveTenantRequest(s, tempToken, tempCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusUnauthorized {
 		t.Fatalf("old session survived password change: status %d", got)
 	}
 	// This account is used only to verify forced password rotation. Leave its
 	// tenant unprovisioned so it does not register scheduled maintenance jobs.
 
-	firstConfig := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "")
-	secondConfig := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config/raw", "")
+	firstConfig := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config", "")
+	secondConfig := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config", "")
 	if firstConfig.Code != http.StatusOK || strings.Contains(firstConfig.Body.String(), "private-token-") {
 		t.Fatalf("first tenant received incorrect configuration: %s", firstConfig.Body.String())
 	}
@@ -347,10 +347,10 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodPost, "/api/ui/run", "").Code; got != http.StatusUnauthorized {
 		t.Fatalf("deactivated tenant started a manual run: %d", got)
 	}
-	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusUnauthorized {
+	if got := serveTenantRequest(s, firstToken, firstCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusUnauthorized {
 		t.Fatalf("deactivated tenant retained API access: %d", got)
 	}
-	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusOK {
+	if got := serveTenantRequest(s, secondToken, secondCSRF, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusOK {
 		t.Fatalf("deactivating one tenant affected another tenant: %d", got)
 	}
 
@@ -365,7 +365,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	if err := s.persistentAuth.Sessions.Create(ctx, firstTokenAfterReactivate, firstCSRFAfterReactivate, first.ID, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got := serveTenantRequest(s, firstTokenAfterReactivate, firstCSRFAfterReactivate, http.MethodGet, "/api/ui/config/raw", "").Code; got != http.StatusOK {
+	if got := serveTenantRequest(s, firstTokenAfterReactivate, firstCSRFAfterReactivate, http.MethodGet, "/api/ui/config", "").Code; got != http.StatusOK {
 		t.Fatalf("reactivated tenant could not access its own environment: %d", got)
 	}
 }
