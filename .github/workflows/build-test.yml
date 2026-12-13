@@ -73,10 +73,13 @@ jobs:
         uses: actions/checkout@v4
       - name: Validate one-file test deployment
         run: docker compose -f docker-compose.multi-user-test.yaml config --quiet
-      - name: Verify the embedded bootstrap matches its source
+      - name: Validate the isolated fresh-install template
+        run: docker compose -f docker-compose.multi-user-test-fresh.yaml config --quiet
+      - name: Verify embedded bootstraps match their source
         run: |
           payload="$(base64 -w0 docker/multi-user-secrets-init.sh)"
           grep -Fq "$payload" docker-compose.multi-user-test.yaml
+          grep -Fq "$payload" docker-compose.multi-user-test-fresh.yaml
       - name: Start the automatic secrets and MariaDB bootstrap
         run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait mariadb
       - name: Verify control database and provisioner account
