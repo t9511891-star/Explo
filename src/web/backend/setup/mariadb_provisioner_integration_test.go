@@ -41,6 +41,42 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	if err := adminDB.PingContext(ctx); err != nil {
 		t.Fatal(err)
 	}
+	parsedDSN, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := installMariaDBProvisioningRoutines(ctx, adminDB); err != nil {
+		t.Fatalf("install provisioning routines: %v", err)
+	}
+	provisionerPassword, err := randomSecret(32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adminDB.ExecContext(ctx, "CREATE USER IF NOT EXISTS 'explo_provisioner_test'@'%' IDENTIFIED BY '"+provisionerPassword+"'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adminDB.ExecContext(ctx, "ALTER USER 'explo_provisioner_test'@'%' IDENTIFIED BY '"+provisionerPassword+"'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, routine := range []string{"provision_tenant", "create_verify_database", "drop_verify_database"} {
+		if _, err := adminDB.ExecContext(ctx, "GRANT EXECUTE ON PROCEDURE explo_control."+routine+" TO 'explo_provisioner_test'@'%' "); err != nil {
+			t.Fatalf("grant execute on %s: %v", routine, err)
+		}
+	}
+	if _, err := adminDB.ExecContext(ctx, "GRANT ALL PRIVILEGES ON `explo\\_verify\\_%`.* TO 'explo_provisioner_test'@'%' "); err != nil {
+		t.Fatalf("grant restore-verification scope: %v", err)
+	}
+	provisionerConfig := *parsedDSN
+	provisionerConfig.User = "explo_provisioner_test"
+	provisionerConfig.Passwd = provisionerPassword
+	provisionerConfig.DBName = "mysql"
+	provisionerDB, err := sql.Open("mysql", provisionerConfig.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := provisionerDB.PingContext(ctx); err != nil {
+		t.Fatalf("connect with restricted provisioner: %v", err)
+	}
 
 	var createdUsers []string
 	t.Cleanup(func() {
@@ -55,6 +91,8 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 			_, _ = controlDB.Exec("DELETE FROM tenant_allocations WHERE user_id = ?", userID)
 			_, _ = controlDB.Exec("DELETE FROM users WHERE id = ?", userID)
 		}
+		_ = provisionerDB.Close()
+		_, _ = adminDB.Exec("DROP USER IF EXISTS 'explo_provisioner_test'@'%'")
 		_ = adminDB.Close()
 		_ = controlDB.Close()
 	})
@@ -115,15 +153,11 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 		masterKey[i] = byte(i + 1)
 	}
 	provisioner := &MariaDBProvisioner{
-		AdminDB: adminDB,
+		AdminDB: provisionerDB,
 		ControlDB: controlDB,
 		MasterKey: masterKey[:],
 		Host: "127.0.0.1",
 		Port: "3306",
-	}
-	parsedDSN, err := mysql.ParseDSN(dsn)
-	if err != nil {
-		t.Fatal(err)
 	}
 	adminHost, adminPort, err := net.SplitHostPort(parsedDSN.Addr)
 	if err != nil {
@@ -131,10 +165,10 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	}
 	backupVerifier := &MariaDBBackupVerifier{
 		ControlDB: controlDB,
-		AdminDB: adminDB,
+		AdminDB: provisionerDB,
 		Provisioner: provisioner,
-		AdminUsername: parsedDSN.User,
-		AdminPassword: parsedDSN.Passwd,
+		AdminUsername: provisionerConfig.User,
+		AdminPassword: provisionerConfig.Passwd,
 		AdminHost: adminHost,
 		AdminPort: adminPort,
 		RetentionDays: 30,
@@ -209,6 +243,278 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 
 }
 
+
+
+func installMariaDBProvisioningRoutines(ctx context.Context, db *sql.DB) error {
+	statements := []string{
+		"CREATE OR REPLACE PROCEDURE explo_control.provision_tenant(\n"+
+		"IN p_database VARCHAR(64), IN p_write_user VARCHAR(32), IN p_write_password VARCHAR(128),\n"+
+		"IN p_read_user VARCHAR(32), IN p_read_password VARCHAR(128))\n"+
+		"SQL SECURITY DEFINER BEGIN\n"+
+		"IF p_database NOT REGEXP '^explo_t_[0-9a-f]{32}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ OR p_write_user NOT REGEXP '^explo_w_[0-9a-f]{22}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ OR p_read_user NOT REGEXP '^explo_r_[0-9a-f]{22}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ OR p_write_password NOT REGEXP '^[A-Za-z0-9_-]{40,64}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ OR p_read_password NOT REGEXP '^[A-Za-z0-9_-]{40,64}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'invalid tenant provisioning input'; END IF;\n"+
+		"SET @explo_sql = CONCAT('CREATE DATABASE IF NOT EXISTS ', CHAR(96), p_database, CHAR(96), ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"SET @explo_sql = CONCAT('CREATE USER IF NOT EXISTS ', QUOTE(p_write_user), '@''%'' IDENTIFIED BY ', QUOTE(p_write_password)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"SET @explo_sql = CONCAT('ALTER USER ', QUOTE(p_write_user), '@''%'' IDENTIFIED BY ', QUOTE(p_write_password)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"SET @explo_sql = CONCAT('GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON ', CHAR(96), p_database, CHAR(96), '.* TO ', QUOTE(p_write_user), '@''%'''); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"SET @explo_sql = CONCAT('CREATE USER IF NOT EXISTS ', QUOTE(p_read_user), '@''%'' IDENTIFIED BY ', QUOTE(p_read_password)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"SET @explo_sql = CONCAT('ALTER USER ', QUOTE(p_read_user), '@''%'' IDENTIFIED BY ', QUOTE(p_read_password)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"SET @explo_sql = CONCAT('GRANT SELECT ON ', CHAR(96), p_database, CHAR(96), '.* TO ', QUOTE(p_read_user), '@''%'''); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt;\n"+
+		"END",
+		"CREATE OR REPLACE PROCEDURE explo_control.create_verify_database(IN p_database VARCHAR(64)) SQL SECURITY DEFINER BEGIN IF p_database NOT REGEXP '^explo_verify_[0-9]{1,30}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'invalid verification database identifier'; END IF; SET @explo_sql = CONCAT('CREATE DATABASE ', CHAR(96), p_database, CHAR(96), ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt; END",
+		"CREATE OR REPLACE PROCEDURE explo_control.drop_verify_database(IN p_database VARCHAR(64)) SQL SECURITY DEFINER BEGIN IF p_database NOT REGEXP '^explo_verify_[0-9]{1,30}t *testing.T, baseDSN, databaseName string) string {
+	t.Helper()
+	parsed, err := mysql.ParseDSN(baseDSN)
+	if err != nil {
+		t.Fatalf("parse test MariaDB DSN: %v", err)
+	}
+	adminConfig := *parsed
+	adminConfig.DBName = ""
+	adminDB, err := sql.Open("mysql", adminConfig.FormatDSN())
+	if err != nil {
+		t.Fatalf("open test MariaDB administrator connection: %v", err)
+	}
+	if err := adminDB.Ping(); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("connect to test MariaDB: %v", err)
+	}
+	quotedDatabase := quoteIdentifier(databaseName)
+	if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("remove stale isolated setup database: %v", err)
+	}
+	if _, err := adminDB.Exec("CREATE DATABASE " + quotedDatabase + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
+		_ = adminDB.Close()
+		t.Fatalf("create isolated setup database: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := adminDB.Exec("DROP DATABASE IF EXISTS " + quotedDatabase); err != nil {
+			t.Errorf("drop isolated setup database: %v", err)
+		}
+		_ = adminDB.Close()
+	})
+	testConfig := *parsed
+	testConfig.DBName = databaseName
+	return testConfig.FormatDSN()
+}
+ THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'invalid verification database identifier'; END IF; SET @explo_sql = CONCAT('DROP DATABASE IF EXISTS ', CHAR(96), p_database, CHAR(96)); PREPARE explo_stmt FROM @explo_sql; EXECUTE explo_stmt; DEALLOCATE PREPARE explo_stmt; END",
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func isolatedSetupTestDSN(t *testing.T, baseDSN, databaseName string) string {
 	t.Helper()
