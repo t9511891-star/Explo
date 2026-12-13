@@ -110,16 +110,11 @@ export async function fetchConfig() {
   return res.json()
 }
 
-export async function fetchConfigRaw() {
-  const res = await apiFetch('/api/ui/config/raw')
-  return res.text()
-}
-
-export async function saveConfig(text) {
-  const res = await apiFetch('/api/ui/config', {
+export async function saveConfigValues(values, clear = []) {
+  const res = await apiFetch('/api/ui/config/values', {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: text,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values, clear }),
   })
   if (!res.ok) throw new Error(await res.text())
 }
