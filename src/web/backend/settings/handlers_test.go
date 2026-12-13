@@ -180,7 +180,7 @@ func TestHandleSaveConfigValuesRejectsNavidromeAPIKeyAuthentication(t *testing.T
 	response := httptest.NewRecorder()
 	body := `{"values":{"ADMIN_SYSTEM_AUTH_METHOD":"apikey"}}`
 	settings.HandleSaveConfigValues(response, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(body)))
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("Navidrome API-key setting returned %d, want %d", response.Code, http.StatusBadRequest)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("personal settings accepted a server administrator credential, returned %d", response.Code)
 	}
 }
