@@ -356,6 +356,9 @@ func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(destDir, 0755); err != nil {
+		return fmt.Errorf("failed to create managed music root: %w", err)
+	}
 	dstFile, err := resolveManagedPath(destDir, relativePath)
 	if err != nil {
 		return err
