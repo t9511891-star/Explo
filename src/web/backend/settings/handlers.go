@@ -112,9 +112,8 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 
 	if tenantMode {
 		values["TENANT_MODE"] = "true"
-		if configuredSecrets["LISTENBRAINZ_USER_TOKEN"] { values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true" }
-		for key, configured := range configuredSecrets {
-			if configured { values[key+"_CONFIGURED"] = "true" }
+		if configuredSecrets["LISTENBRAINZ_USER_TOKEN"] {
+			values["LISTENBRAINZ_TOKEN_CONFIGURED"] = "true"
 		}
 		if env, err := tenant.FromContext(r.Context()); err == nil {
 			authPath, pathErr := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
