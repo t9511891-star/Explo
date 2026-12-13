@@ -196,7 +196,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	}
 	step2 := serveTenantRequest(s, userToken, userCSRF, http.MethodPost, "/api/ui/wizard/step2", `{"system":"subsonic","url":"http://navidrome.test","username":"jane","password":"navidrome-user-password","auth_method":"password","admin_credentials":false,"admin_auth_method":"password"}`)
 	if step2.Code != http.StatusOK {
-		t.Fatalf("user could not skip optional media-system setup: %d %s", step2.Code, step2.Body.String())
+		t.Fatalf("user could not configure required media-system integration: %d %s", step2.Code, step2.Body.String())
 	}
 	step3 := serveTenantRequest(s, userToken, userCSRF, http.MethodPost, "/api/ui/wizard/step3", `{"download_services":[]}`)
 	if step3.Code != http.StatusOK {
