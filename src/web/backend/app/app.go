@@ -6,4 +6,5 @@ type Config struct {
     WebDataDir string
     MusicRoot  string
     ExploPath  string
+    TenantMode bool
 }
