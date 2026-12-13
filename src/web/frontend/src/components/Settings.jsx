@@ -6,7 +6,7 @@
  *
  * Sections:
  *   HomeSection    — scheduled playlists, manual run, live output
- *   ConfigSection  — raw .env editor, wizard re-run, reset
+ *   ConfigSection  — personal settings, wizard re-run, reset
  *   LogsSection    — full server log viewer
  */
 
