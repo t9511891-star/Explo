@@ -80,7 +80,7 @@ jobs:
           docker compose -f docker-compose.multi-user-test.yaml exec -T mariadb sh -ec '
             . /run/explo-secrets/mariadb.env
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SHOW DATABASES" | grep -qx explo_control
-            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = \"explo_provisioner\"" | grep -qx 1
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = 0x6578706c6f5f70726f766973696f6e6572" | grep -qx 1
           '
       - name: Stop test database
         if: always()
