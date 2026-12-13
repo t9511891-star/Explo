@@ -63,27 +63,48 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	tenantMode := tenant.IsRequestScoped(r.Context())
 	configuredSecrets := make(map[string]bool)
+	for key := range tenantSecretConfigKeys {
+		configuredSecrets[key] = fileValues[key] != ""
+		if !tenantMode {
+			if value, ok := os.LookupEnv(key); ok && value != "" {
+				configuredSecrets[key] = true
+			}
+		}
+		// Secret values are never returned by the settings API.
+		delete(fileValues, key)
+	}
+	// Authentication file paths are private implementation details in every mode.
+	delete(fileValues, "YTMUSIC_AUTH_FILE")
 	if tenantMode {
-		for key := range tenantReservedConfigKeys { delete(fileValues, key) }
-		for _, key := range []string{"LISTENBRAINZ_USER_TOKEN", "SYSTEM_PASSWORD", "API_KEY", "ADMIN_SYSTEM_PASSWORD", "ADMIN_API_KEY", "YOUTUBE_API_KEY", "SLSKD_API_KEY", "LIDARR_API_KEY"} {
-			configuredSecrets[key] = fileValues[key] != ""
+		for key := range tenantReservedConfigKeys {
 			delete(fileValues, key)
 		}
-		// The tenant auth file path is server-managed and must not be exposed.
-		delete(fileValues, "YTMUSIC_AUTH_FILE")
 	}
 
 	configKeys := defs.AllConfigKeys
 	values := make(map[string]string, len(configKeys))
 	sources := make(map[string]string, len(configKeys))
 	for _, key := range configKeys {
+		if _, secret := tenantSecretConfigKeys[key]; secret {
+			continue
+		}
+		if key == "YTMUSIC_AUTH_FILE" {
+			continue
+		}
 		if v, ok := fileValues[key]; ok && v != "" {
 			values[key] = v
 			sources[key] = "file"
-		} else if !tenant.IsRequestScoped(r.Context()) { if v, ok := os.LookupEnv(key); ok && v != "" {
-			values[key] = v
-			sources[key] = "env"
-		} }
+		} else if !tenant.IsRequestScoped(r.Context()) {
+			if v, ok := os.LookupEnv(key); ok && v != "" {
+				values[key] = v
+				sources[key] = "env"
+			}
+		}
+	}
+	for key, configured := range configuredSecrets {
+		if configured {
+			values[key+"_CONFIGURED"] = "true"
+		}
 	}
 
 	if tenantMode {
