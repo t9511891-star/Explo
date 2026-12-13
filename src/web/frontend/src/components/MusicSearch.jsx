@@ -130,7 +130,11 @@ export default function MusicSearch({ onBack }) {
             setProgress(current => {
               const next = { ...current }
               for (const track of activeTracks) {
-                if (!fieldMatches(data, 'title', track.title) || !fieldMatches(data, 'artist', track.artist)) continue
+                const hasVideoID = data.includes('video_id=')
+                const matchesTrack = hasVideoID
+                  ? fieldMatches(data, 'video_id', track.videoId)
+                  : fieldMatches(data, 'title', track.title) && fieldMatches(data, 'artist', track.artist)
+                if (!matchesTrack) continue
                 if (data.includes('enriching YouTube Music track metadata')) next[track.videoId] = 'Enriching metadata'
                 else if (data.includes('track download started')) next[track.videoId] = 'Downloading'
                 else if (data.includes('track download completed')) next[track.videoId] = 'Downloaded'

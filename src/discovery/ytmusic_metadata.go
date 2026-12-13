@@ -109,7 +109,7 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 			continue
 		}
 
-		slog.Info("enriching YouTube Music track metadata", "title", track.Title, "artist", track.Artist)
+		slog.Info("enriching YouTube Music track metadata", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID)
 
 		// Reuse a known recording ID; otherwise find an exact, version-safe match.
 		mbid := track.MusicBrainzTrackID
