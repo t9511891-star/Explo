@@ -116,12 +116,12 @@ func TestHandleSaveConfigValuesPreservesWriteOnlySecretsAndAllowsExplicitClear(t
 	settings := NewSettings(app.Config{WebEnvPath: envPath})
 
 	save := httptest.NewRecorder()
-	settings.HandleSaveConfigValues(save, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(`{"values":{"FRESH_RELEASES_DAYS":"45","SYSTEM_PASSWORD":""}}`)))
+	settings.HandleSaveConfigValues(save, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(`{"values":{"FRESH_RELEASES_DAYS":"45","SYSTEM_PASSWORD":"","ENRICH_TRACK_METADATA":"true","SUFFIX_REMOVAL":" - Single, - EP"}}`)))
 	if save.Code != http.StatusOK { t.Fatalf("save returned %d: %s", save.Code, save.Body.String()) }
 	data, err := os.ReadFile(envPath)
 	if err != nil { t.Fatal(err) }
 	values := settings.ParseEnvText(string(data))
-	if values["SYSTEM_PASSWORD"] != "keep-this-secret" || values["FRESH_RELEASES_DAYS"] != "45" {
+	if values["SYSTEM_PASSWORD"] != "keep-this-secret" || values["FRESH_RELEASES_DAYS"] != "45" || values["ENRICH_TRACK_METADATA"] != "true" || values["SUFFIX_REMOVAL"] != " - Single, - EP" {
 		t.Fatalf("write-only secret was lost or setting was not updated: %#v", values)
 	}
 
