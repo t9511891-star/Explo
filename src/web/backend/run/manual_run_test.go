@@ -82,7 +82,7 @@ func TestBuildRunEnvDoesNotInheritServerSecretsForTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	envPath := filepath.Join(configDir, ".env")
-	if err := os.WriteFile(envPath, []byte("LISTENBRAINZ_USER_TOKEN=tenant-user-token\n"), 0600); err != nil {
+	if err := os.WriteFile(envPath, []byte("LISTENBRAINZ_USER_TOKEN=tenant-user-token\nDOWNLOAD_DIR="+filepath.Join(musicRoot, "non-curated")+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,7 +101,8 @@ func TestBuildRunEnvDoesNotInheritServerSecretsForTenant(t *testing.T) {
 			}
 		}
 	}
-	if !containsEnvEntry(env, "WEB_DATA_PATH", dataRoot) || !containsEnvEntry(env, "WEB_ENV_PATH", envPath) || !containsEnvEntry(env, "EXPLO_TENANT_MODE", "true") {
+	if !containsEnvEntry(env, "WEB_DATA_PATH", dataRoot) || !containsEnvEntry(env, "WEB_ENV_PATH", envPath) || !containsEnvEntry(env, "EXPLO_TENANT_MODE", "true") ||
+		!containsEnvEntry(env, "EXPLO_MUSIC_ROOT", musicRoot) || !containsEnvEntry(env, "DOWNLOAD_DIR", musicRoot) {
 		t.Fatalf("tenant child environment does not point at its private paths: %#v", env)
 	}
 }
