@@ -103,3 +103,15 @@ The browser may display the username but cannot choose a database name, database
 8. Add automated cross-tenant security tests before enabling multi-user hosting.
 
 No user-facing multi-user deployment is considered ready until all existing web routes and background execution paths have been audited and the isolation tests pass.
+
+## MariaDB privilege delegation
+
+The deployment-only provisioner account must not receive global database-creation, account-management, or grant-option privileges. It connects without selecting a default schema and can execute only three root-owned SQL SECURITY DEFINER routines in the control database:
+
+- provision_tenant creates the tenant database and its write/read accounts, validates generated identifiers, and grants privileges only on that tenant database.
+- create_verify_database creates a disposable backup-restore verification database whose name must use the explo_verify_<digits> prefix.
+- drop_verify_database removes only a database with that same verification prefix.
+
+The provisioner receives ordinary database privileges only on the disposable verification-database pattern so it can restore a tenant dump there. That grant does not include GRANT OPTION. The tenant write/read accounts receive their privileges from the definer routine, not from the provisioner account.
+
+The routines are installed by the first-initialization script in the ZimaOS Compose template. A deployment created before this change needs an explicit database migration; simply replacing its application image does not rerun MariaDB's first-initialization scripts.
