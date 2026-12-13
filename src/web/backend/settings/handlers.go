@@ -127,22 +127,6 @@ func (s *Settings) HandleGetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleGetConfigRaw returns the raw .env file contents as plain text.
-func (s *Settings) HandleGetConfigRaw(w http.ResponseWriter, r *http.Request) {
-	data, err := os.ReadFile(s.envPath(r))
-	if err != nil {
-		data = web.SampleEnv
-	}
-	if tenant.IsRequestScoped(r.Context()) {
-		data = stripTenantReservedConfigKeys(data)
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	if _, err := w.Write(data); err != nil {
-		slog.Error("failed writing http response", "msg", err.Error())
-	}
-}
-
-
 var settingsEditableConfigKeys = map[string]struct{}{
 	"LISTENBRAINZ_USER": {}, "LISTENBRAINZ_USER_TOKEN": {}, "LISTENBRAINZ_DISCOVERY": {},
 	"ARTIST_BLACKLIST": {}, "SINGLE_ARTIST": {}, "COVER_ART_SIZE": {},
