@@ -1,39 +1,63 @@
 services:
-  # Create credentials once in persistent AppData. Never rotate them on restart/update.
+  # Create credentials and the MariaDB initialization script in persistent AppData.
+  # Existing credentials are never replaced during a restart or image update.
   secrets-init:
     image: busybox:1.36.1
     container_name: explo-multi-user-test-secrets
     restart: "no"
     entrypoint: ["/bin/sh", "-ec"]
     command: |
-      mkdir -p /secrets
-      if [ -s /secrets/mariadb.env ] && [ -s /secrets/app.env ]; then
-        echo "Persistent Explo secrets already exist; keeping them unchanged."
-        exit 0
-      fi
-      if [ -e /secrets/mariadb.env ] || [ -e /secrets/app.env ]; then
+      mkdir -p /secrets /bootstrap
+      if [ ! -s /secrets/mariadb.env ] && [ ! -s /secrets/app.env ]; then
+        umask 077
+        root_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        control_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        provisioner_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        master_key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+
+        printf 'MARIADB_ROOT_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\n' \
+          "$root_password" "$control_password" "$provisioner_password" > /secrets/mariadb.env.tmp
+        printf 'CONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\nEXPLO_TENANT_MASTER_KEY=%s\n' \
+          "$control_password" "$provisioner_password" "$master_key" > /secrets/app.env.tmp
+        chmod 600 /secrets/mariadb.env.tmp /secrets/app.env.tmp
+        mv /secrets/mariadb.env.tmp /secrets/mariadb.env
+        mv /secrets/app.env.tmp /secrets/app.env
+        echo "Generated and persisted fresh Explo multi-user credentials."
+      elif [ ! -s /secrets/mariadb.env ] || [ ! -s /secrets/app.env ]; then
         echo "ERROR: incomplete persistent secret set; refusing to replace existing credentials." >&2
         exit 1
+      else
+        echo "Persistent Explo secrets already exist; keeping them unchanged."
       fi
 
-      umask 077
-      root_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-      control_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-      provisioner_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-      master_key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+      cat > /bootstrap/10-explo-multi-user.sh <<'INIT_SCRIPT'
+      #!/bin/bash
+      set -e
+      mariadb --protocol=socket -uroot -p"${MARIADB_ROOT_PASSWORD}" <<SQL
+      CREATE DATABASE IF NOT EXISTS explo_control CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-      printf 'MARIADB_ROOT_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\n' \
-        "$root_password" "$control_password" "$provisioner_password" > /secrets/mariadb.env.tmp
-      printf 'CONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\nEXPLO_TENANT_MASTER_KEY=%s\n' \
-        "$control_password" "$provisioner_password" "$master_key" > /secrets/app.env.tmp
-      chmod 600 /secrets/mariadb.env.tmp /secrets/app.env.tmp
-      mv /secrets/mariadb.env.tmp /secrets/mariadb.env
-      mv /secrets/app.env.tmp /secrets/app.env
-      echo "Generated and persisted fresh Explo multi-user credentials."
+      CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '${CONTROL_DB_PASSWORD}';
+      ALTER USER 'explo_control'@'%' IDENTIFIED BY '${CONTROL_DB_PASSWORD}';
+      GRANT ALL PRIVILEGES ON explo_control.* TO 'explo_control'@'%';
+
+      CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
+      ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
+
+      GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
+      GRANT ALL PRIVILEGES ON `explo_t_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
+      GRANT ALL PRIVILEGES ON `explo_verify_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
+
+      FLUSH PRIVILEGES;
+      SQL
+      INIT_SCRIPT
+      chmod 700 /bootstrap/10-explo-multi-user.sh
     volumes:
       - type: bind
         source: /DATA/AppData/$AppID/secrets
         target: /secrets
+      - type: bind
+        source: /DATA/AppData/$AppID/bootstrap
+        target: /bootstrap
 
   mariadb:
     image: mariadb:11.4
@@ -50,7 +74,7 @@ services:
         source: /DATA/AppData/$AppID/mariadb
         target: /var/lib/mysql
       - type: bind
-        source: /run/explo/source/docker/multi-user-test-init.sh
+        source: /DATA/AppData/$AppID/bootstrap/10-explo-multi-user.sh
         target: /docker-entrypoint-initdb.d/10-explo-multi-user.sh
         read_only: true
       - type: bind
