@@ -17,7 +17,7 @@ if [ -n "${EXPLO_SECRET_FILE:-}" ]; then
     : "${EXPLO_TENANT_MASTER_KEY:?missing tenant master key in persistent secrets}"
 
     CONTROL_DB_DSN="explo_control:${CONTROL_DB_PASSWORD}@tcp(mariadb:3306)/explo_control?parseTime=true"
-    DB_PROVISIONER_DSN="explo_provisioner:${PROVISIONER_DB_PASSWORD}@tcp(mariadb:3306)/mysql?parseTime=true"
+    DB_PROVISIONER_DSN="explo_provisioner:${PROVISIONER_DB_PASSWORD}@tcp(mariadb:3306)/?parseTime=true"
     export CONTROL_DB_DSN DB_PROVISIONER_DSN EXPLO_TENANT_MASTER_KEY
 fi
 
