@@ -97,7 +97,7 @@ export default function AdminDashboard({ onLogout }) {
         </header>
         <section className="mt-8">
           <h1 className="text-[25px] font-bold">Server management</h1>
-          <p className="text-[13px] text-muted mt-2">This account manages Explo users and server-wide settings. It has no personal music library, catalogue database, discovery profile or integration credentials.</p>
+          <p className="text-[13px] text-muted mt-2">This account manages Explo users and server-wide settings. It has no personal music library, catalogue database, discovery profile or personal integration credentials.</p>
           <p className="text-[12px] text-muted mt-3">Personal music folders are created automatically from each account username. No user needs to select or enter a filesystem path.</p>
         </section>
         <ServerMediaSettings />
