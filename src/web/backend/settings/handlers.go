@@ -217,7 +217,7 @@ func validateSettingsValue(key, value string) error {
 	case "COVER_ART_SIZE":
 		if value != "250" && value != "500" && value != "1200" { return fmt.Errorf("cover art size must be 250, 500 or 1200") }
 	case "YTMUSIC_DUTCH_FILTER":
-		if value != "off" && value != "on" && value != "only" { return fmt.Errorf("unsupported YouTube Music filter mode") }
+		if value != "off" && value != "language" && value != "artists" && value != "both" { return fmt.Errorf("YouTube Music filter mode must be off, language, artists or both") }
 	}
 	return nil
 }
