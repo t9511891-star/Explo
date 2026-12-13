@@ -30,7 +30,7 @@ var tenantReservedConfigKeys = map[string]struct{}{
 	"WEB_UI": {}, "WEB_ADDR": {}, "WEB_DATA_PATH": {}, "WEB_ENV_PATH": {},
 	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
 	"CONTROL_DB_DSN": {}, "DB_PROVISIONER_DSN": {}, "EXPLO_STORAGE_ROOT": {},
-	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {}, "EXPLO_MUSIC_ROOT": {},
+	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {}, "EXPLO_MUSIC_ROOT": {}, "ADMIN_SYSTEM_USERNAME": {}, "ADMIN_SYSTEM_AUTH_METHOD": {},
 	"YTMUSIC_AUTH_FILE": {}, "DOWNLOAD_DIR": {}, "PLAYLIST_DIR": {},
 	"COOKIES_PATH": {}, "SLSKD_DIR": {}, "LIDARR_DIR": {},
 	"YTDLP_PATH": {}, "FFMPEG_PATH": {},
@@ -132,8 +132,7 @@ var settingsEditableConfigKeys = map[string]struct{}{
 	"FRESH_RELEASES_DAYS": {}, "FRESH_RELEASES_MAX_RELEASES": {},
 	"EXPLO_SYSTEM": {}, "SYSTEM_URL": {}, "API_KEY": {}, "LIBRARY_NAME": {},
 	"SYSTEM_USERNAME": {}, "SYSTEM_PASSWORD": {}, "SLEEP": {}, "PUBLIC_PLAYLIST": {},
-	"ADMIN_SYSTEM_USERNAME": {}, "ADMIN_SYSTEM_PASSWORD": {}, "ADMIN_API_KEY": {},
-	"SYSTEM_AUTH_METHOD": {}, "ADMIN_SYSTEM_AUTH_METHOD": {},
+	"SYSTEM_AUTH_METHOD": {},
 	"DOWNLOAD_SERVICES": {}, "YOUTUBE_API_KEY": {}, "TRACK_EXTENSION": {}, "FILTER_LIST": {},
 	"EXTENSIONS": {}, "MIN_BIT_DEPTH": {}, "MIN_BITRATE": {}, "DOWNLOAD_LIMITER": {},
 	"TRACK_MATCH_SCORE": {}, "EMBED_COVER_ART": {},
@@ -552,8 +551,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		System              string `json:"system"`
 		AuthMethod          string `json:"auth_method"`
-		AdminAuthMethod     string `json:"admin_auth_method"`
-		AdminCredentials    bool   `json:"admin_credentials"`
 		URL                 string `json:"url"`
 		APIKey              string `json:"api_key"`
 		LibraryName         string `json:"library_name"`
@@ -561,9 +558,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		Password            string `json:"password"`
 		PlaylistDir         string `json:"playlist_dir"`
 		Sleep               string `json:"sleep"`
-		AdminAPIKey         string `json:"admin_api_key"`
-		AdminSystemUsername string `json:"admin_system_username"`
-		AdminSystemPassword string `json:"admin_system_password"`
 
 		PublicPlaylist bool `json:"public_playlist"`
 	}
@@ -593,14 +587,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "choose a supported media server authentication method", http.StatusBadRequest)
 			return
 		}
-		if body.AdminCredentials && body.AdminAuthMethod != "apikey" && body.AdminAuthMethod != "password" {
-			http.Error(w, "choose a supported administrator authentication method", http.StatusBadRequest)
-			return
-		}
-		if body.System == "subsonic" && body.AdminCredentials && body.AdminAuthMethod != "password" {
-			http.Error(w, "Navidrome administrator credentials require username and password", http.StatusBadRequest)
-			return
-		}
 		switch body.System {
 		case "jellyfin":
 			if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.APIKey) == "" && current["API_KEY"] == "") {
@@ -615,13 +601,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		case "subsonic":
 			if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.Password) == "" && current["SYSTEM_PASSWORD"] == "") {
 				http.Error(w, "Navidrome / Subsonic username and password are required", http.StatusBadRequest); return
-			}
-		}
-		if body.AdminCredentials {
-			if body.AdminAuthMethod == "apikey" {
-				if strings.TrimSpace(body.AdminAPIKey) == "" && current["ADMIN_API_KEY"] == "" { http.Error(w, "administrator API key is required", http.StatusBadRequest); return }
-			} else if strings.TrimSpace(body.AdminSystemUsername) == "" || (strings.TrimSpace(body.AdminSystemPassword) == "" && current["ADMIN_SYSTEM_PASSWORD"] == "") {
-				http.Error(w, "administrator username and password are required", http.StatusBadRequest); return
 			}
 		}
 	}
@@ -654,7 +633,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		"SLEEP":                 body.Sleep,
 		"PUBLIC_PLAYLIST":          publicPlaylist,
 		"SYSTEM_AUTH_METHOD":       body.AuthMethod,
-		"ADMIN_SYSTEM_AUTH_METHOD": body.AdminAuthMethod,
 	}
 	for key, value := range map[string]string{
 		"API_KEY":        body.APIKey,
@@ -664,24 +642,6 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 			updates[key] = value
 		}
 	}
-	if body.AdminCredentials {
-		updates["ADMIN_SYSTEM_USERNAME"] = body.AdminSystemUsername
-		for key, value := range map[string]string{
-			"ADMIN_SYSTEM_PASSWORD": body.AdminSystemPassword,
-			"ADMIN_API_KEY":         body.AdminAPIKey,
-		} {
-			if strings.TrimSpace(value) != "" {
-				updates[key] = value
-			}
-		}
-	} else {
-		// Unchecking optional administrator credentials must actually disable
-		// them rather than leaving previously saved secrets active.
-		updates["ADMIN_SYSTEM_USERNAME"] = ""
-		updates["ADMIN_SYSTEM_PASSWORD"] = ""
-		updates["ADMIN_API_KEY"] = ""
-	}
-
 	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -981,4 +941,69 @@ func (s *Settings) HandleSaveYouTubeMusicAuth(w http.ResponseWriter, r *http.Req
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]bool{"configured": true})
+}
+
+// HandleGetServerMediaAdmin returns only the non-secret administrator username
+// and whether a password is configured. These credentials belong to the server,
+// never to an individual tenant.
+func (s *Settings) HandleGetServerMediaAdmin(w http.ResponseWriter, r *http.Request) {
+	data, err := os.ReadFile(s.cfg.WebEnvPath)
+	if err != nil && !os.IsNotExist(err) {
+		http.Error(w, "could not read server settings", http.StatusInternalServerError)
+		return
+	}
+	values := s.ParseEnvText(string(data))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"username": values["ADMIN_SYSTEM_USERNAME"], "password_configured": values["ADMIN_SYSTEM_PASSWORD"] != ""})
+}
+
+// HandleSaveServerMediaAdmin updates server-wide Navidrome scan credentials.
+// Blank passwords preserve the existing secret; clear=true removes both values.
+func (s *Settings) HandleSaveServerMediaAdmin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Clear bool `json:"clear"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid server media settings", http.StatusBadRequest)
+		return
+	}
+	body.Username = strings.TrimSpace(body.Username)
+	updates := map[string]string{}
+	if body.Clear {
+		updates["ADMIN_SYSTEM_USERNAME"] = ""
+		updates["ADMIN_SYSTEM_PASSWORD"] = ""
+		updates["ADMIN_API_KEY"] = ""
+		updates["ADMIN_SYSTEM_AUTH_METHOD"] = ""
+	} else {
+		data, err := os.ReadFile(s.cfg.WebEnvPath)
+		if err != nil && !os.IsNotExist(err) {
+			http.Error(w, "could not read server settings", http.StatusInternalServerError)
+			return
+		}
+		current := s.ParseEnvText(string(data))
+		if body.Username == "" && (body.Password != "" || current["ADMIN_SYSTEM_PASSWORD"] != "") {
+			http.Error(w, "administrator username is required when a password is configured", http.StatusBadRequest)
+			return
+		}
+		if body.Password != "" && body.Username == "" {
+			http.Error(w, "administrator username is required", http.StatusBadRequest)
+			return
+		}
+		if body.Username != "" && body.Password == "" && current["ADMIN_SYSTEM_PASSWORD"] == "" {
+			http.Error(w, "administrator password is required", http.StatusBadRequest)
+			return
+		}
+		updates["ADMIN_SYSTEM_USERNAME"] = body.Username
+		if body.Password != "" { updates["ADMIN_SYSTEM_PASSWORD"] = body.Password }
+		updates["ADMIN_API_KEY"] = ""
+		updates["ADMIN_SYSTEM_AUTH_METHOD"] = ""
+	}
+	if err := s.UpdateEnvKeysAt(s.cfg.WebEnvPath, updates, web.SampleEnv); err != nil {
+		http.Error(w, "could not save server media settings", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
