@@ -1,3 +1,8 @@
+# ZimaOS-specific deployment template for the Explo multi-user test environment.
+# This file uses ZimaOS AppData/media path conventions and ZimaOS app metadata.
+# It may not install or behave as intended on other Docker/Compose platforms.
+# Replace the ZimaOS host paths below if your ZimaOS storage layout differs.
+
 services:
   # Create credentials and the MariaDB initialization script in persistent AppData.
   # Existing credentials are never replaced during a restart or image update.
@@ -37,15 +42,15 @@ services:
         cat > /bootstrap/10-explo-multi-user.sh <<'INIT_SCRIPT'
         #!/bin/bash
         set -e
-        mariadb --protocol=socket -uroot -p"$${MARIADB_ROOT_PASSWORD}" <<SQL
+        mariadb --protocol=socket -uroot -p"$\${MARIADB_ROOT_PASSWORD}" <<SQL
         CREATE DATABASE IF NOT EXISTS explo_control CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-        CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '$${CONTROL_DB_PASSWORD}';
-        ALTER USER 'explo_control'@'%' IDENTIFIED BY '$${CONTROL_DB_PASSWORD}';
+        CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '$\${CONTROL_DB_PASSWORD}';
+        ALTER USER 'explo_control'@'%' IDENTIFIED BY '$\${CONTROL_DB_PASSWORD}';
         GRANT ALL PRIVILEGES ON explo_control.* TO 'explo_control'@'%';
 
-        CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '$${PROVISIONER_DB_PASSWORD}';
-        ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '$${PROVISIONER_DB_PASSWORD}';
+        CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '$\${PROVISIONER_DB_PASSWORD}';
+        ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '$\${PROVISIONER_DB_PASSWORD}';
 
         GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
         GRANT ALL PRIVILEGES ON \`explo_t_%\`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
@@ -57,12 +62,8 @@ services:
         chmod 755 /bootstrap/10-explo-multi-user.sh
         echo '[bootstrap] Initialization files are ready.'
     volumes:
-      - type: bind
-        source: /DATA/AppData/$AppID/secrets
-        target: /secrets
-      - type: bind
-        source: /DATA/AppData/$AppID/bootstrap
-        target: /bootstrap
+      - "/DATA/AppData/$AppID/secrets:/secrets"
+      - "/DATA/AppData/$AppID/bootstrap:/bootstrap"
 
   mariadb:
     image: mariadb:11.4.14
@@ -76,17 +77,9 @@ services:
         set +a
         exec /usr/local/bin/docker-entrypoint.sh mariadbd
     volumes:
-      - type: bind
-        source: /DATA/AppData/$AppID/mariadb
-        target: /var/lib/mysql
-      - type: bind
-        source: /DATA/AppData/$AppID/bootstrap
-        target: /docker-entrypoint-initdb.d
-        read_only: true
-      - type: bind
-        source: /DATA/AppData/$AppID/secrets
-        target: /run/explo-secrets
-        read_only: true
+      - "/DATA/AppData/$AppID/mariadb:/var/lib/mysql"
+      - "/DATA/AppData/$AppID/bootstrap:/docker-entrypoint-initdb.d:ro"
+      - "/DATA/AppData/$AppID/secrets:/run/explo-secrets:ro"
     depends_on:
       secrets-init:
         condition: service_completed_successfully
@@ -97,8 +90,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    networks:
-      - explo-multi-user-test
 
   explo:
     image: ghcr.io/t9511891-star/explo:multi-user-test
@@ -117,25 +108,16 @@ services:
       WEB_ENV_PATH: /opt/explo/config/.env
       WEB_DATA_PATH: /opt/explo/config/
       EXECUTE_ON_START: "false"
-      TZ: ${TZ:-UTC}
+      TZ: \${TZ:-UTC}
       EXPLO_TENANT_MODE: "true"
       EXPLO_STORAGE_ROOT: /opt/explo/data
       EXPLO_ALLOWED_MUSIC_ROOTS: /music
       EXPLO_SECRET_FILE: /run/explo-secrets/app.env
     volumes:
-      - type: bind
-        source: /DATA/AppData/$AppID/config
-        target: /opt/explo/config
-      - type: bind
-        source: /DATA/AppData/$AppID/data
-        target: /opt/explo/data
-      - type: bind
-        source: /DATA/AppData/$AppID/secrets
-        target: /run/explo-secrets
-        read_only: true
-      - type: bind
-        source: /DATA/Media/Music/$AppID
-        target: /music
+      - "/DATA/AppData/$AppID/config:/opt/explo/config"
+      - "/DATA/AppData/$AppID/data:/opt/explo/data"
+      - "/DATA/AppData/$AppID/secrets:/run/explo-secrets:ro"
+      - "/DATA/Media/Music/$AppID:/music"
     healthcheck:
       test:
         - CMD
@@ -146,12 +128,6 @@ services:
       timeout: 5s
       retries: 20
       start_period: 10s
-    networks:
-      - explo-multi-user-test
-
-networks:
-  explo-multi-user-test:
-    name: explo-multi-user-test
 
 x-casaos:
   hostname: ""
