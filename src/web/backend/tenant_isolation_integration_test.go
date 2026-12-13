@@ -56,6 +56,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 	}
 	cfg := config.ServerConfig{
 		Enabled: true,
+		TenantMode: true,
 		Port: ":0",
 		WebDataDir: filepath.Join(root, "global-config"),
 		WebEnvPath: filepath.Join(root, "global.env"),
@@ -153,6 +154,9 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		if err := s.persistentAuth.Sessions.Create(ctx, session.token, session.csrf, session.userID, time.Now().Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if response := serveTenantRequest(s, adminToken, adminCSRF, http.MethodGet, "/api/ui/config", ""); response.Code != http.StatusForbidden {
+		t.Fatalf("administrator reached personal settings API: %d %s", response.Code, response.Body.String())
 	}
 	firstMusic := filepath.Join(musicBase, mustMusicFolderSlug(t, first.Username))
 	secondMusic := filepath.Join(musicBase, mustMusicFolderSlug(t, second.Username))
