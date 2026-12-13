@@ -96,6 +96,15 @@ func buildRunEnv(cfg app.Config) []string {
 				env = append(env, key+"="+value)
 			}
 		}
+		// Only the explicitly approved server-wide media administrator credentials
+		// cross into tenant child processes. All other server secrets remain isolated.
+		if cfg.ServerEnvPath != "" {
+			for _, key := range []string{"ADMIN_SYSTEM_USERNAME", "ADMIN_SYSTEM_PASSWORD"} {
+				if value, ok := readEnvValue(cfg.ServerEnvPath, key); ok {
+					env = append(env, key+"="+value)
+				}
+			}
+		}
 		env = append(env,
 			"WEB_DATA_PATH="+cfg.WebDataDir,
 			"WEB_ENV_PATH="+cfg.WebEnvPath,
