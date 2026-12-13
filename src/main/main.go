@@ -19,7 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"explo/src/client"
+	musicclient "explo/src/client"
 	"explo/src/config"
 	"explo/src/discovery"
 	"explo/src/downloader"
@@ -119,7 +119,7 @@ func runSearchTest(cfg *config.Config, httpClient *util.HttpClient) {
 	}
 	slog.Info("resolved recording", "title", track.CleanTitle, "artist", track.MainArtist, "album", track.Album, "duration_ms", track.Duration)
 
-	c, err := client.NewClient(cfg)
+	c, err := musicclient.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("failed to init client: %s", err)
 	}
@@ -151,7 +151,7 @@ func main() {
 	}
 
 	if cfg.Flags.RefreshOnly {
-		if err := client.TriggerRefresh(&cfg); err != nil {
+		if err := musicclient.TriggerRefresh(&cfg); err != nil {
 			slog.Error("refresh-only failed", "err", err.Error())
 			os.Exit(1)
 		}
@@ -300,7 +300,7 @@ func main() {
 // uploadCustomPlaylistArtwork pushes a custom playlist's cached artwork to the music app
 // after first successful creation. No-op for non-custom playlists, playlists without
 // artwork, or clients that don't support artwork upload (Subsonic, MPD).
-func uploadCustomPlaylistArtwork(cfg *config.Config, c *client.Client) {
+func uploadCustomPlaylistArtwork(cfg *config.Config, c *musicclient.Client) {
 	if !strings.HasPrefix(cfg.Flags.Playlist, "custom-") {
 		return
 	}
@@ -308,7 +308,7 @@ func uploadCustomPlaylistArtwork(cfg *config.Config, c *client.Client) {
 	if cp == nil || cp.ArtworkURL == "" || cp.ArtworkUploaded {
 		return
 	}
-	uploader, ok := c.API.(client.ArtworkUploader)
+	uploader, ok := c.API.(musicclient.ArtworkUploader)
 	if !ok {
 		return
 	}
