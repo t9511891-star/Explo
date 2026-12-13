@@ -281,13 +281,13 @@ func (s *Settings) HandleSaveConfigValues(w http.ResponseWriter, r *http.Request
 		system = currentValues["EXPLO_SYSTEM"]
 	}
 	if system == "subsonic" {
-		for _, key := range []string{"SYSTEM_AUTH_METHOD", "ADMIN_SYSTEM_AUTH_METHOD"} {
+		for _, key := range []string{"SYSTEM_AUTH_METHOD"} {
 			if updates[key] == "apikey" {
 				http.Error(w, key+" must use password authentication with Navidrome", http.StatusBadRequest)
 				return
 			}
 		}
-		for _, key := range []string{"API_KEY", "ADMIN_API_KEY"} {
+		for _, key := range []string{"API_KEY"} {
 			if value, changed := updates[key]; changed && value != "" {
 				http.Error(w, key+" is not supported with Navidrome; use username and password", http.StatusBadRequest)
 				return
