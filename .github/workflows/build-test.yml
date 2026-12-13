@@ -91,6 +91,18 @@ jobs:
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 0x6578706c6f5f636f6e74726f6c AND ROUTINE_NAME IN (0x70726f766973696f6e5f74656e616e74,0x6372656174655f7665726966795f6461746162617365,0x64726f705f7665726966795f6461746162617365)" | grep -qx 3
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT CONCAT(Create_priv, Create_user_priv, Grant_priv) FROM mysql.user WHERE User = 0x6578706c6f5f70726f766973696f6e6572 AND Host = 0x25" | grep -qx NNN
           '
+      - name: Verify tenant provisioning through the restricted account
+        run: |
+          docker compose -f docker-compose.multi-user-test.yaml exec -T mariadb sh -ec '
+            . /run/explo-secrets/mariadb.env
+            mariadb --protocol=tcp -h 127.0.0.1 -uexplo_provisioner --password="$PROVISIONER_DB_PASSWORD" -e "CALL explo_control.provision_tenant(\"explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"explo_w_aaaaaaaaaaaaaaaaaaaaaa\", \"write-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz\", \"explo_r_aaaaaaaaaaaaaaaaaaaaaa\", \"read-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz\")"
+            mariadb --protocol=tcp -h 127.0.0.1 -uexplo_w_aaaaaaaaaaaaaaaaaaaaaa --password="write-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz" explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e "CREATE TABLE privilege_probe (value INT NOT NULL); INSERT INTO privilege_probe VALUES (1)"
+            mariadb --protocol=tcp -h 127.0.0.1 -uexplo_r_aaaaaaaaaaaaaaaaaaaaaa --password="read-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz" explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -Nse "SELECT COUNT(*) FROM privilege_probe WHERE value = 1" | grep -qx 1
+            if mariadb --protocol=tcp -h 127.0.0.1 -uexplo_r_aaaaaaaaaaaaaaaaaaaaaa --password="read-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz" explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e "INSERT INTO privilege_probe VALUES (2)"; then
+              echo "ERROR: tenant read-only account unexpectedly wrote to its database." >&2
+              exit 1
+            fi
+          '
       - name: Show bootstrap logs on failure
         if: failure()
         run: docker compose -f docker-compose.multi-user-test.yaml logs secrets-init mariadb
