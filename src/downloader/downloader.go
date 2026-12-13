@@ -269,8 +269,8 @@ func tempAudioFile(path string) string {
  // Existing parent symlinks are resolved and rejected if they escape the tenant's
  // allocated music directory.
  func resolveManagedPath(root, relative string) (string, error) {
- 	if root == "" || !filepath.IsAbs(root) || relative == "" || filepath.IsAbs(relative) {
- 		return "", fmt.Errorf("managed path must be relative to an absolute music root")
+ 	if root == "" || relative == "" || filepath.IsAbs(relative) {
+ 		return "", fmt.Errorf("managed path must be relative to a music root")
  	}
  	clean := filepath.Clean(relative)
  	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
