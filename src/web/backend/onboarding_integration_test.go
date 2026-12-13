@@ -42,6 +42,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	}
 	s := NewServer(config.ServerConfig{
 		Enabled: true,
+		TenantMode: true,
 		Port: ":0",
 		WebDataDir: filepath.Join(root, "global-config"),
 		WebEnvPath: filepath.Join(root, "global.env"),
