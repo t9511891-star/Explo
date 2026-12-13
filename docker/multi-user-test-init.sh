@@ -18,8 +18,8 @@ GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
 
 -- DROP and tenant-scoped grants are limited to Explo tenant and restore-verification
 -- schemas. The provisioner cannot drop the control database or unrelated schemas.
-GRANT ALL PRIVILEGES ON `explo_t_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
-GRANT ALL PRIVILEGES ON `explo_verify_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
+GRANT ALL PRIVILEGES ON `explo\_t\_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
+GRANT ALL PRIVILEGES ON `explo\_verify\_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
 
 FLUSH PRIVILEGES;
 SQL
