@@ -273,6 +273,28 @@ func (s *Settings) HandleSaveConfigValues(w http.ResponseWriter, r *http.Request
 		http.Error(w, "personal settings are unavailable for this request", http.StatusServiceUnavailable)
 		return
 	}
+	currentValues := map[string]string{}
+	if data, readErr := os.ReadFile(path); readErr == nil {
+		currentValues = s.ParseEnvText(string(data))
+	}
+	system := updates["EXPLO_SYSTEM"]
+	if system == "" {
+		system = currentValues["EXPLO_SYSTEM"]
+	}
+	if system == "subsonic" {
+		for _, key := range []string{"SYSTEM_AUTH_METHOD", "ADMIN_SYSTEM_AUTH_METHOD"} {
+			if updates[key] == "apikey" {
+				http.Error(w, key+" must use password authentication with Navidrome", http.StatusBadRequest)
+				return
+			}
+		}
+		for _, key := range []string{"API_KEY", "ADMIN_API_KEY"} {
+			if value, changed := updates[key]; changed && value != "" {
+				http.Error(w, key+" is not supported with Navidrome; use username and password", http.StatusBadRequest)
+				return
+			}
+		}
+	}
 	if err := s.UpdateEnvKeysAt(path, updates, web.SampleEnv); err != nil {
 		http.Error(w, "could not save settings", http.StatusInternalServerError)
 		return
