@@ -78,6 +78,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 		WebEnvPath: cfg.WebEnvPath,
 		WebDataDir: cfg.WebDataDir,
 		ExploPath: cfg.ExploPath,
+		TenantMode: cfg.TenantMode,
 	}
 
 	settings := settings.NewSettings(webCfg)
