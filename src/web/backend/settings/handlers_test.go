@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"explo/src/web/backend/app"
+	"explo/src/web/backend/tenant"
 )
 
 func TestStripTenantReservedConfigKeys(t *testing.T) {
@@ -116,12 +117,12 @@ func TestHandleSaveConfigValuesPreservesWriteOnlySecretsAndAllowsExplicitClear(t
 	settings := NewSettings(app.Config{WebEnvPath: envPath})
 
 	save := httptest.NewRecorder()
-	settings.HandleSaveConfigValues(save, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(`{"values":{"FRESH_RELEASES_DAYS":"45","SYSTEM_PASSWORD":"","ENRICH_TRACK_METADATA":"true","SUFFIX_REMOVAL":" - Single, - EP"}}`)))
+	settings.HandleSaveConfigValues(save, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(`{"values":{"FRESH_RELEASES_DAYS":"45","SYSTEM_PASSWORD":"","ENRICH_TRACK_METADATA":"true","SUFFIX_REMOVAL":"- Single, - EP"}}`)))
 	if save.Code != http.StatusOK { t.Fatalf("save returned %d: %s", save.Code, save.Body.String()) }
 	data, err := os.ReadFile(envPath)
 	if err != nil { t.Fatal(err) }
 	values := settings.ParseEnvText(string(data))
-	if values["SYSTEM_PASSWORD"] != "keep-this-secret" || values["FRESH_RELEASES_DAYS"] != "45" || values["ENRICH_TRACK_METADATA"] != "true" || values["SUFFIX_REMOVAL"] != " - Single, - EP" {
+	if values["SYSTEM_PASSWORD"] != "keep-this-secret" || values["FRESH_RELEASES_DAYS"] != "45" || values["ENRICH_TRACK_METADATA"] != "true" || values["SUFFIX_REMOVAL"] != "- Single, - EP" {
 		t.Fatalf("write-only secret was lost or setting was not updated: %#v", values)
 	}
 
@@ -147,5 +148,17 @@ func TestHandleSaveConfigValuesRejectsReservedPathsAndInvalidValues(t *testing.T
 		if response.Code != http.StatusForbidden && response.Code != http.StatusBadRequest {
 			t.Fatalf("invalid settings request returned %d: %s", response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestTenantWizardRequiresMediaServerIntegration(t *testing.T) {
+	settings := NewSettings(app.Config{WebEnvPath: filepath.Join(t.TempDir(), ".env")})
+	request := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(`{"system":""}`))
+	request = request.WithContext(tenant.WithRequestScope(request.Context()))
+	response := httptest.NewRecorder()
+
+	settings.HandleWizardStep2(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("tenant wizard allowed media-server setup to be skipped: %d %s", response.Code, response.Body.String())
 	}
 }
