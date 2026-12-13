@@ -105,9 +105,7 @@ func (s *Server) registerAuthRoutes() {
 
 func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("GET /api/ui/config", s.auth(s.settings.HandleGetConfig))
-	s.mux.Handle("POST /api/ui/config", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveConfig)))
-
-	s.mux.Handle("GET /api/ui/config/raw", s.auth(s.settings.HandleGetConfigRaw))
+	s.mux.Handle("POST /api/ui/config/values", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveConfigValues)))
 	s.mux.Handle("POST /api/ui/config/reset", s.auth(s.refreshTenantJobsAfter(s.settings.HandleResetConfig)))
 	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveSchedule)))
 	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveDiscoveryService)))
