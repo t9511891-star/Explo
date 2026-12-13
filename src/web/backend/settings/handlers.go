@@ -27,7 +27,7 @@ var tenantReservedConfigKeys = map[string]struct{}{
 	"WEB_UI": {}, "WEB_ADDR": {}, "WEB_DATA_PATH": {}, "WEB_ENV_PATH": {},
 	"WEB_CACHE_MB": {}, "BACKUP_RETENTION_DAYS": {}, "UI_USERNAME": {}, "UI_PASSWORD": {},
 	"CONTROL_DB_DSN": {}, "DB_PROVISIONER_DSN": {}, "EXPLO_STORAGE_ROOT": {},
-	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {},
+	"EXPLO_ALLOWED_MUSIC_ROOTS": {}, "EXPLO_TENANT_MASTER_KEY": {}, "EXPLO_TENANT_MODE": {}, "EXPLO_MUSIC_ROOT": {},
 	"YTMUSIC_AUTH_FILE": {}, "DOWNLOAD_DIR": {}, "PLAYLIST_DIR": {},
 	"COOKIES_PATH": {}, "SLSKD_DIR": {}, "LIDARR_DIR": {},
 	"YTDLP_PATH": {}, "FFMPEG_PATH": {},
@@ -196,7 +196,7 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resetData := string(stripTenantReservedConfigKeys(data))
-		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", filepath.Join(env.MusicRoot, "non-curated"))
+		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", env.MusicRoot)
 		resetData = replaceEnvValue(resetData, "PLAYLIST_DIR", filepath.Join(env.MusicRoot, "curated"))
 		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
 		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
@@ -588,8 +588,9 @@ func (s *Settings) HandleWizardStep3(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "tenant context unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		// Tenant downloads are always written to the server-created non-curated folder.
-		body.DownloadDir = filepath.Join(env.MusicRoot, "non-curated")
+		// The downloader adds non-curated/Artist/Album to this root itself.
+		// Persisting the category directory here would duplicate non-curated/.
+		body.DownloadDir = env.MusicRoot
 		if err := s.validateTenantPath(r, body.DownloadDir); err != nil {
 			http.Error(w, "download directory must be inside your allocated music library", http.StatusBadRequest)
 			return
