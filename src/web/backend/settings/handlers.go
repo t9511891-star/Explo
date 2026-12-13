@@ -147,7 +147,9 @@ var settingsEditableConfigKeys = map[string]struct{}{
 	"DISCORD_BOT_TOKEN": {}, "DISCORD_CHANNEL_ID": {}, "HTTP_RECEIVER": {},
 	"SUBSONIC_VERSION": {}, "CLIENT": {}, "CLIENT_ID": {}, "CLIENT_HTTP_TIMEOUT": {}, "PLAYLISTNAME_FORMAT": {},
 	"RENAME_TRACK": {}, "SLSKD_OVERWRITE_METADATA": {}, "SLSKD_KEEP_PERMISSIONS": {}, "LIDARR_KEEP_PERMISSIONS": {},
+	"ENRICH_TRACK_METADATA": {},
 	"YTMUSIC_HOME_ROWS": {}, "YTMUSIC_DUTCH_FILTER": {},
+	"ENRICH_TRACK_METADATA": {}, "SUFFIX_REMOVAL": {},
 }
 
 var settingsBooleanKeys = map[string]struct{}{
@@ -297,9 +299,6 @@ func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
 		resetData = replaceEnvValue(resetData, "DOWNLOAD_DIR", env.MusicRoot)
 		resetData = replaceEnvValue(resetData, "PLAYLIST_DIR", filepath.Join(env.MusicRoot, "curated"))
 		resetData = replaceEnvValue(resetData, "YTMUSIC_AUTH_FILE", filepath.Join(env.DataRoot, "config", "browser.json"))
-		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
-		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
-		resetData = replaceEnvValue(resetData, "LIDARR_DIR", filepath.Join(env.DataRoot, "tmp", "lidarr"))
 		resetData = replaceEnvValue(resetData, "COOKIES_PATH", filepath.Join(env.DataRoot, "config", "cookies.txt"))
 		resetData = replaceEnvValue(resetData, "SLSKD_DIR", filepath.Join(env.DataRoot, "tmp", "slskd"))
 		resetData = replaceEnvValue(resetData, "LIDARR_DIR", filepath.Join(env.DataRoot, "tmp", "lidarr"))
@@ -552,6 +551,10 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if tenant.IsRequestScoped(r.Context()) && body.System == "" {
+		http.Error(w, "a media server integration is required for every personal account", http.StatusBadRequest)
+		return
+	}
 	if body.System != "" {
 		allowedSystems := map[string]bool{"jellyfin": true, "emby": true, "plex": true, "subsonic": true, "mpd": true}
 		if !allowedSystems[body.System] {
