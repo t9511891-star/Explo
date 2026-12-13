@@ -168,6 +168,7 @@ func (c *Emby) SearchSongs(tracks []*models.Track) error {
 				MBID: mbID,
 			})
 		}
+		searchData = filterSearchResultsToTenantRoot(searchData, c.Cfg.MusicRoot)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
 		if !ok {
 			slog.Debug("failed to find match, no results returned above threshold score", "threshold", c.Cfg.MatchScore, "searchQuery", searchQuery)
