@@ -1,15 +1,65 @@
 services:
+  # Create credentials once in persistent AppData. Never rotate them on restart/update.
+  secrets-init:
+    image: busybox:1.36.1
+    container_name: explo-multi-user-test-secrets
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: |
+      mkdir -p /secrets
+      if [ -s /secrets/mariadb.env ] && [ -s /secrets/app.env ]; then
+        echo "Persistent Explo secrets already exist; keeping them unchanged."
+        exit 0
+      fi
+      if [ -e /secrets/mariadb.env ] || [ -e /secrets/app.env ]; then
+        echo "ERROR: incomplete persistent secret set; refusing to replace existing credentials." >&2
+        exit 1
+      fi
+
+      umask 077
+      root_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+      control_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+      provisioner_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+      master_key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+
+      printf 'MARIADB_ROOT_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\n' \
+        "$root_password" "$control_password" "$provisioner_password" > /secrets/mariadb.env.tmp
+      printf 'CONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\nEXPLO_TENANT_MASTER_KEY=%s\n' \
+        "$control_password" "$provisioner_password" "$master_key" > /secrets/app.env.tmp
+      chmod 600 /secrets/mariadb.env.tmp /secrets/app.env.tmp
+      mv /secrets/mariadb.env.tmp /secrets/mariadb.env
+      mv /secrets/app.env.tmp /secrets/app.env
+      echo "Generated and persisted fresh Explo multi-user credentials."
+    volumes:
+      - type: bind
+        source: /DATA/AppData/$AppID/secrets
+        target: /secrets
+
   mariadb:
     image: mariadb:11.4
     container_name: explo-multi-user-test-db
     restart: unless-stopped
-    environment:
-      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in the test env file}
-      CONTROL_DB_PASSWORD: ${CONTROL_DB_PASSWORD:?set CONTROL_DB_PASSWORD in the test env file}
-      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:?set PROVISIONER_DB_PASSWORD in the test env file}
+    entrypoint: ["/bin/sh", "-ec"]
+    command: |
+      set -a
+      . /run/explo-secrets/mariadb.env
+      set +a
+      exec /usr/local/bin/docker-entrypoint.sh mariadbd
     volumes:
-      - explo_multi_user_test_db:/var/lib/mysql
-      - ./docker/multi-user-test-init.sh:/docker-entrypoint-initdb.d/10-explo-multi-user.sh:ro
+      - type: bind
+        source: /DATA/AppData/$AppID/mariadb
+        target: /var/lib/mysql
+      - type: bind
+        source: /run/explo/source/docker/multi-user-test-init.sh
+        target: /docker-entrypoint-initdb.d/10-explo-multi-user.sh
+        read_only: true
+      - type: bind
+        source: /DATA/AppData/$AppID/secrets
+        target: /run/explo-secrets
+        read_only: true
+    depends_on:
+      secrets-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -19,13 +69,12 @@ services:
       - explo-multi-user-test
 
   explo:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: explo-multi-user-test:multi-user
+    image: ghcr.io/t9511891-star/explo:multi-user-test
     container_name: explo-multi-user-test
     restart: unless-stopped
     depends_on:
+      secrets-init:
+        condition: service_completed_successfully
       mariadb:
         condition: service_healthy
     ports:
@@ -37,22 +86,40 @@ services:
       WEB_DATA_PATH: /opt/explo/config/
       EXECUTE_ON_START: "false"
       TZ: Europe/Amsterdam
-      CONTROL_DB_DSN: "explo_control:${CONTROL_DB_PASSWORD}@tcp(mariadb:3306)/explo_control?parseTime=true"
-      DB_PROVISIONER_DSN: "explo_provisioner:${PROVISIONER_DB_PASSWORD}@tcp(mariadb:3306)/mysql?parseTime=true"
       EXPLO_TENANT_MODE: "true"
       EXPLO_STORAGE_ROOT: /opt/explo/data
       EXPLO_ALLOWED_MUSIC_ROOTS: /music
-      EXPLO_TENANT_MASTER_KEY: ${EXPLO_TENANT_MASTER_KEY:?set EXPLO_TENANT_MASTER_KEY in the test env file}
+      EXPLO_SECRET_FILE: /run/explo-secrets/app.env
     volumes:
-      - ./.test-runtime/config:/opt/explo/config
-      - ./.test-runtime/data:/opt/explo/data
-      - ./.test-runtime/music:/music
+      - type: bind
+        source: /DATA/AppData/$AppID/config
+        target: /opt/explo/config
+      - type: bind
+        source: /DATA/AppData/$AppID/data
+        target: /opt/explo/data
+      - type: bind
+        source: /DATA/AppData/$AppID/secrets
+        target: /run/explo-secrets
+        read_only: true
+      - type: bind
+        source: /media/Internal HDD-Storage/Navidrome/$AppID
+        target: /music
     networks:
       - explo-multi-user-test
-
-volumes:
-  explo_multi_user_test_db:
 
 networks:
   explo-multi-user-test:
     name: explo-multi-user-test
+
+x-casaos:
+  hostname: ""
+  icon: https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@gh-pages/apps/navidrome/assets/icon.svg
+  id: explo-multi-user-test
+  index: /
+  main: explo
+  port_map: "7291"
+  scheme: http
+  title:
+    custom: Explo Multi-user Test
+    en_US: Explo Multi-user Test
+  version: "0.1.0"
