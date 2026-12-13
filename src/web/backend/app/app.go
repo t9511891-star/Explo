@@ -7,4 +7,5 @@ type Config struct {
     MusicRoot  string
     ExploPath  string
     TenantMode bool
+    ServerEnvPath string
 }
