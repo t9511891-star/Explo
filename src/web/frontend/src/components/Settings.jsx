@@ -670,7 +670,7 @@ const SETTINGS_GROUPS = [
       { key: 'DOWNLOAD_SERVICES', label: 'Enabled download services', type: 'services', defaultValue: 'youtube' },
       { key: 'YOUTUBE_API_KEY', label: 'YouTube Data API key', type: 'password', secret: true },
       { key: 'TRACK_EXTENSION', label: 'Downloaded audio format', type: 'select', defaultValue: 'mp3', options: [['mp3', 'MP3'], ['flac', 'FLAC'], ['opus', 'Opus'], ['m4a', 'M4A']] },
-      { key: 'FILTER_LIST', label: 'Search result filters', type: 'text', hint: 'Comma-separated terms used to exclude unwanted recordings, such as live or remix.' },
+      { key: 'FILTER_LIST', label: 'Search result filters', type: 'text', defaultValue: 'live,remix,instrumental,extended,clean,acapella', hint: 'Comma-separated terms used to exclude unwanted recordings, such as live or remix.' },
       { key: 'EMBED_COVER_ART', label: 'Embed album artwork in audio files', type: 'checkbox', defaultValue: 'true' },
       { key: 'DOWNLOAD_LIMITER', label: 'Concurrent download limit', type: 'number', defaultValue: '1' },
       { key: 'SLSKD_URL', label: 'Slskd URL', type: 'url' },
