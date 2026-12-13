@@ -10,15 +10,15 @@ services:
       mkdir -p /secrets /bootstrap
       if [ ! -s /secrets/mariadb.env ] && [ ! -s /secrets/app.env ]; then
         umask 077
-        root_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-        control_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-        provisioner_password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-        master_key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+        root_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        control_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        provisioner_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        master_key="$$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
 
         printf 'MARIADB_ROOT_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\n' \
-          "$root_password" "$control_password" "$provisioner_password" > /secrets/mariadb.env.tmp
+          "$$root_password" "$$control_password" "$$provisioner_password" > /secrets/mariadb.env.tmp
         printf 'CONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\nEXPLO_TENANT_MASTER_KEY=%s\n' \
-          "$control_password" "$provisioner_password" "$master_key" > /secrets/app.env.tmp
+          "$$control_password" "$$provisioner_password" "$$master_key" > /secrets/app.env.tmp
         chmod 600 /secrets/mariadb.env.tmp /secrets/app.env.tmp
         mv /secrets/mariadb.env.tmp /secrets/mariadb.env
         mv /secrets/app.env.tmp /secrets/app.env
@@ -33,15 +33,15 @@ services:
       cat > /bootstrap/10-explo-multi-user.sh <<'INIT_SCRIPT'
       #!/bin/bash
       set -e
-      mariadb --protocol=socket -uroot -p"${MARIADB_ROOT_PASSWORD}" <<SQL
+      mariadb --protocol=socket -uroot -p"$${MARIADB_ROOT_PASSWORD}" <<SQL
       CREATE DATABASE IF NOT EXISTS explo_control CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-      CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '${CONTROL_DB_PASSWORD}';
-      ALTER USER 'explo_control'@'%' IDENTIFIED BY '${CONTROL_DB_PASSWORD}';
+      CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '$${CONTROL_DB_PASSWORD}';
+      ALTER USER 'explo_control'@'%' IDENTIFIED BY '$${CONTROL_DB_PASSWORD}';
       GRANT ALL PRIVILEGES ON explo_control.* TO 'explo_control'@'%';
 
-      CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
-      ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
+      CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '$${PROVISIONER_DB_PASSWORD}';
+      ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '$${PROVISIONER_DB_PASSWORD}';
 
       GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
       GRANT ALL PRIVILEGES ON `explo_t_%`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
