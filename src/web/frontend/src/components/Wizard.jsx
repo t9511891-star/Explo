@@ -283,7 +283,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     }
     if (system === "jellyfin" && (!systemUsername.trim() || (!apiKey.trim() && !secretConfigured.API_KEY))) return false;
     if (system === "subsonic" && (!systemUsername.trim() || (!systemPassword.trim() && !secretConfigured.SYSTEM_PASSWORD))) return false;
-    if (adminCredentials) {
+    if (adminCredentials && ADMIN_SYSTEMS.includes(system)) {
       if (effectiveAdminAuthMethod == "apikey" && !adminApiKey?.trim() && !secretConfigured.ADMIN_API_KEY) return false;
       if (effectiveAdminAuthMethod == "password" && (!adminSystemUsername?.trim() || (!adminSystemPassword?.trim() && !secretConfigured.ADMIN_SYSTEM_PASSWORD))) return false;
     }
@@ -312,6 +312,9 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
                   if (s.value === "subsonic") {
                     setField("authMethod", "password")
                     setField("adminAuthMethod", "password")
+                  }
+                  if (!ADMIN_SYSTEMS.includes(s.value)) {
+                    setField("adminCredentials", false)
                   }
                 }}
                 className={`text-[14px] font-medium px-3 py-[18px] text-center bg-surface border rounded-[6px] ${isLocked("EXPLO_SYSTEM") ? "cursor-not-allowed" : "cursor-pointer"} transition-colors
