@@ -69,15 +69,15 @@ services:
         cat > /bootstrap/10-explo-multi-user.sh <<'INIT_SCRIPT'
         #!/bin/bash
         set -e
-        mariadb --protocol=socket -uroot -p"$\${MARIADB_ROOT_PASSWORD}" <<SQL
+        mariadb --protocol=socket -uroot -p"${MARIADB_ROOT_PASSWORD}" <<SQL
         CREATE DATABASE IF NOT EXISTS explo_control CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-        CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '$\${CONTROL_DB_PASSWORD}';
-        ALTER USER 'explo_control'@'%' IDENTIFIED BY '$\${CONTROL_DB_PASSWORD}';
+        CREATE USER IF NOT EXISTS 'explo_control'@'%' IDENTIFIED BY '${CONTROL_DB_PASSWORD}';
+        ALTER USER 'explo_control'@'%' IDENTIFIED BY '${CONTROL_DB_PASSWORD}';
         GRANT ALL PRIVILEGES ON explo_control.* TO 'explo_control'@'%';
 
-        CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '$\${PROVISIONER_DB_PASSWORD}';
-        ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '$\${PROVISIONER_DB_PASSWORD}';
+        CREATE USER IF NOT EXISTS 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
+        ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '${PROVISIONER_DB_PASSWORD}';
 
         GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
         GRANT ALL PRIVILEGES ON \`explo_t_%\`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
@@ -137,7 +137,7 @@ services:
       WEB_ENV_PATH: /opt/explo/config/.env
       WEB_DATA_PATH: /opt/explo/config/
       EXECUTE_ON_START: "false"
-      TZ: \${TZ:-UTC}
+      TZ: ${TZ:-UTC}
       EXPLO_TENANT_MODE: "true"
       EXPLO_STORAGE_ROOT: /opt/explo/data
       EXPLO_ALLOWED_MUSIC_ROOTS: /music
