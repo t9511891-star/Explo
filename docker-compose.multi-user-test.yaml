@@ -134,7 +134,7 @@ services:
         target: /run/explo-secrets
         read_only: true
       - type: bind
-        source: /media/Internal HDD-Storage/Navidrome/$AppID
+        source: /DATA/Media/Music/$AppID
         target: /music
     healthcheck:
       test:
