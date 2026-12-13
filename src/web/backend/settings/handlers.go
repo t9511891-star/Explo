@@ -575,6 +575,10 @@ func (s *Settings) HandleWizardStep2(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "choose a supported administrator authentication method", http.StatusBadRequest)
 			return
 		}
+		if body.System == "subsonic" && body.AdminCredentials && body.AdminAuthMethod != "password" {
+			http.Error(w, "Navidrome administrator credentials require username and password", http.StatusBadRequest)
+			return
+		}
 		switch body.System {
 		case "jellyfin":
 			if strings.TrimSpace(body.Username) == "" || (strings.TrimSpace(body.APIKey) == "" && current["API_KEY"] == "") {
