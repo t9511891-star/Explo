@@ -13,9 +13,9 @@ import (
 )
 
 func TestStripTenantReservedConfigKeys(t *testing.T) {
-	input := []byte("# personal settings\nLISTENBRAINZ_USER_TOKEN=private-token\nexport\tWEB_UI=true\nWEB_ENV_PATH=/shared/.env\nCONTROL_DB_DSN=user:password@tcp(db:3306)/control\nYTDLP_PATH=/tenant/bin/yt-dlp\nFFMPEG_PATH=/tenant/bin/ffmpeg\nEXPLO_TENANT_MODE=true\nDOWNLOAD_DIR=/music/alice\n")
+	input := []byte("# personal settings\nLISTENBRAINZ_USER_TOKEN=private-token\nexport\tWEB_UI=true\nWEB_ENV_PATH=/shared/.env\nCONTROL_DB_DSN=user:password@tcp(db:3306)/control\nYTDLP_PATH=/tenant/bin/yt-dlp\nFFMPEG_PATH=/tenant/bin/ffmpeg\nEXPLO_TENANT_MODE=true\nADMIN_SYSTEM_USERNAME=server-admin\nADMIN_SYSTEM_PASSWORD=server-secret\nADMIN_API_KEY=server-api-key\nDOWNLOAD_DIR=/music/alice\n")
 	got := string(stripTenantReservedConfigKeys(input))
-	for _, forbidden := range []string{"WEB_UI=", "WEB_ENV_PATH=", "CONTROL_DB_DSN=", "YTDLP_PATH=", "FFMPEG_PATH=", "EXPLO_TENANT_MODE=", "LISTENBRAINZ_USER_TOKEN=", "YTMUSIC_AUTH_FILE=", "DOWNLOAD_DIR=", "PLAYLIST_DIR=", "COOKIES_PATH=", "SLSKD_DIR=", "LIDARR_DIR="} {
+	for _, forbidden := range []string{"WEB_UI=", "WEB_ENV_PATH=", "CONTROL_DB_DSN=", "YTDLP_PATH=", "FFMPEG_PATH=", "EXPLO_TENANT_MODE=", "ADMIN_SYSTEM_USERNAME=", "ADMIN_SYSTEM_PASSWORD=", "ADMIN_API_KEY=", "LISTENBRAINZ_USER_TOKEN=", "YTMUSIC_AUTH_FILE=", "DOWNLOAD_DIR=", "PLAYLIST_DIR=", "COOKIES_PATH=", "SLSKD_DIR=", "LIDARR_DIR="} {
 		if strings.Contains(got, forbidden) {
 			t.Fatalf("tenant config still contains server-controlled key %q: %s", forbidden, got)
 		}
