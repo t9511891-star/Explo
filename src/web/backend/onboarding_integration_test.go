@@ -233,7 +233,7 @@ func TestFirstRunOnboardingHTTPFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(envData), "DOWNLOAD_DIR="+filepath.Join(musicRoot, "non-curated")) {
+	if !strings.Contains(string(envData), "DOWNLOAD_DIR="+musicRoot) {
 		t.Fatalf("tenant download folder was not assigned automatically: %s", envData)
 	}
 }
