@@ -276,6 +276,15 @@ func main() {
 	}
 
 	if cfg.Flags.DownloadOnly {
+		// Selected-track and manual-search downloads do not create a playlist,
+		// but the connected music server still needs to index newly written files.
+		if cfg.Flags.DownloadMode != "skip" {
+			if err := client.TriggerRefresh(&cfg); err != nil {
+				slog.Warn("download-only library refresh failed", "err", err, "notify", true)
+			} else {
+				slog.Info("download-only library refresh triggered")
+			}
+		}
 		slog.Info("download-only run completed; skipping playlist creation")
 		return
 	}
