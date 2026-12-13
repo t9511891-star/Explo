@@ -100,6 +100,7 @@ func buildRunEnv(cfg app.Config) []string {
 			"WEB_DATA_PATH="+cfg.WebDataDir,
 			"WEB_ENV_PATH="+cfg.WebEnvPath,
 			"EXPLO_TENANT_MODE=true",
+			"EXPLO_MUSIC_ROOT="+cfg.MusicRoot,
 		)
 		defaults := []struct {
 			key   string
@@ -114,6 +115,12 @@ func buildRunEnv(cfg app.Config) []string {
 			{"LIDARR_DIR", filepath.Join(cfg.WebDataDir, "tmp", "lidarr"), []string{cfg.WebDataDir}},
 		}
 		for _, item := range defaults {
+			// Tenant download destinations are always rooted at the allocated
+			// music directory. buildManagedTrackPath adds non-curated/ itself.
+			if item.key == "DOWNLOAD_DIR" {
+				env = append(env, item.key+"="+item.path)
+				continue
+			}
 			value, exists := readEnvValue(cfg.WebEnvPath, item.key)
 			valid := false
 			if exists {
