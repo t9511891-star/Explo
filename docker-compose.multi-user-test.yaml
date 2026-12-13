@@ -54,7 +54,7 @@ services:
         FLUSH PRIVILEGES;
         SQL
         INIT_SCRIPT
-        chmod 700 /bootstrap/10-explo-multi-user.sh
+        chmod 755 /bootstrap/10-explo-multi-user.sh
         echo '[bootstrap] Initialization files are ready.'
     volumes:
       - type: bind
