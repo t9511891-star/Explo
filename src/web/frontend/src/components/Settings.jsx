@@ -643,7 +643,7 @@ const SETTINGS_GROUPS = [
     title: 'Media server',
     description: 'Update the connection Explo uses for library matching, playlist management and library refreshes.',
     fields: [
-      { key: 'EXPLO_SYSTEM', label: 'Media system', type: 'select', options: [['', 'Select media system'], ['subsonic', 'Navidrome / Subsonic'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'], ['mpd', 'MPD']] },
+      { key: 'EXPLO_SYSTEM', label: 'Required media server integration', type: 'select', defaultValue: 'subsonic', options: [['subsonic', 'Navidrome / Subsonic'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'], ['mpd', 'MPD']] },
       { key: 'SYSTEM_URL', label: 'Media server URL', type: 'url' },
       { key: 'LIBRARY_NAME', label: 'Library name', type: 'text', defaultValue: 'Explo' },
       { key: 'SYSTEM_AUTH_METHOD', label: 'Authentication method', type: 'select', defaultValue: 'password', options: [['password', 'Username and password'], ['apikey', 'API key']] },
@@ -699,6 +699,8 @@ const SETTINGS_GROUPS = [
     title: 'Library matching and file quality',
     description: 'Tune how Explo identifies existing recordings and handles Soulseek file quality.',
     fields: [
+      { key: 'ENRICH_TRACK_METADATA', label: 'Enrich downloaded tracks with MusicBrainz metadata', type: 'checkbox', defaultValue: 'false' },
+      { key: 'SUFFIX_REMOVAL', label: 'Title suffixes to remove', type: 'text', hint: 'Comma-separated suffixes removed during title matching.' },
       { key: 'TRACK_MATCH_SCORE', label: 'Minimum library match score', type: 'number', defaultValue: '60' },
       { key: 'EXTENSIONS', label: 'Accepted Soulseek file extensions', type: 'text', defaultValue: 'flac,mp3' },
       { key: 'MIN_BIT_DEPTH', label: 'Minimum bit depth', type: 'number', defaultValue: '8' },
