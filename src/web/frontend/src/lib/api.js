@@ -51,6 +51,21 @@ export async function createFirstAdmin(username, password) {
   if (!res.ok) throw new Error(await res.text())
 }
 
+export async function fetchServerMediaAdmin() {
+  const res = await apiFetch('/api/ui/admin/server-media')
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function saveServerMediaAdmin(username, password, clear = false) {
+  const res = await apiFetch('/api/ui/admin/server-media', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, clear }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+}
+
 export async function provisionUserTenant(userId) {
   const res = await apiFetch('/api/ui/admin/users/provision', {
     method: 'POST',
