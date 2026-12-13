@@ -799,8 +799,14 @@ function ConfigSection({ onWizard }) {
     setLoading(true)
     try {
       const response = await fetchConfig()
-      setValues(response.values || {})
-      setOriginal(response.values || {})
+      const loadedValues = response.values || {}
+      const editableValues = { ...loadedValues }
+      if (editableValues.EXPLO_SYSTEM === 'subsonic') {
+        if (editableValues.SYSTEM_AUTH_METHOD === 'apikey') editableValues.SYSTEM_AUTH_METHOD = 'password'
+        if (editableValues.ADMIN_SYSTEM_AUTH_METHOD === 'apikey') editableValues.ADMIN_SYSTEM_AUTH_METHOD = 'password'
+      }
+      setValues(editableValues)
+      setOriginal(loadedValues)
     } catch (error) {
       setSaveStatus('Could not load settings: ' + (error.message || 'unknown error'))
     } finally {
