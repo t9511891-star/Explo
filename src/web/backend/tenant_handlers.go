@@ -28,6 +28,7 @@ func (s *Server) tenantConfig(r *http.Request) (app.Config, error) {
 			WebEnvPath: s.cfg.WebEnvPath,
 			WebDataDir: s.cfg.WebDataDir,
 			ExploPath:  s.cfg.ExploPath,
+			ServerEnvPath: s.cfg.WebEnvPath,
 		}, nil
 	}
 	env, err := tenant.FromContext(r.Context())
@@ -39,6 +40,7 @@ func (s *Server) tenantConfig(r *http.Request) (app.Config, error) {
 		WebDataDir: env.DataRoot,
 		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
+		ServerEnvPath: s.cfg.WebEnvPath,
 	}, nil
 }
 
@@ -88,6 +90,7 @@ func (s *Server) manualRunForTenant(env tenant.Environment) *run.ManualRun {
 		WebDataDir: env.DataRoot,
 		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
+		ServerEnvPath: s.cfg.WebEnvPath,
 	}
 	controller := run.NewManualRun(cfg)
 	s.tenantRuns[env.UserID] = controller
@@ -214,6 +217,7 @@ func (s *Server) registerTenantJobsForUser(ctx context.Context, userID string) e
 		WebDataDir: env.DataRoot,
 		MusicRoot:  env.MusicRoot,
 		ExploPath:  s.cfg.ExploPath,
+		ServerEnvPath: s.cfg.WebEnvPath,
 	}
 	if err := s.cronJobs.RegisterCoverCleanup("0 3 * * *", cfg.CoversDir(), s.cfg.CacheSizeMB<<20, tenantJobTag(userID)); err != nil {
 		slog.Warn("tenant cover cleanup job was not registered", "user_id", userID, "err", err)
