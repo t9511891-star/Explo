@@ -124,13 +124,16 @@ func TestExternalDownloadersAlwaysMigrateIntoManagedStorage(t *testing.T) {
 
 func TestYoutubeGetTrackReportsExistingManagedFileAsAlreadyPresent(t *testing.T) {
 	root := t.TempDir()
-	destination := filepath.Join(root, "non-curated", "Example Artist", "Example Album", "Example Song-Example Artist.mp3")
+	track := &models.Track{Title: "Example Song", Artist: "Example Artist", MainArtist: "Example Artist", Album: "Example Album"}
+	track.File = getFilename(track.Title, track.Artist) + ".mp3"
+	relativePath, err := buildManagedTrackPath(track)
+	if err != nil { t.Fatal(err) }
+	destination := filepath.Join(root, relativePath)
 	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(destination, []byte("existing audio"), 0644); err != nil { t.Fatal(err) }
 
 	youtube := &Youtube{DownloadDir: root, Cfg: cfg.Youtube{FileExtension: "mp3"}}
-	track := &models.Track{Title: "Example Song", Artist: "Example Artist", MainArtist: "Example Artist", Album: "Example Album"}
-	err := youtube.GetTrack(track)
+	err = youtube.GetTrack(track)
 	if !errors.Is(err, ErrTrackAlreadyExists) {
 		t.Fatalf("got %v, want ErrTrackAlreadyExists", err)
 	}
