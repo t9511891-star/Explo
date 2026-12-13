@@ -35,28 +35,28 @@ services:
         else
           echo '[bootstrap] Generating persistent credentials.'
           umask 077
-          od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /secrets/root_password.tmp
-          od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /secrets/control_password.tmp
-          od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /secrets/provisioner_password.tmp
-          head -c 32 /dev/urandom | base64 | tr -d '\\n' > /secrets/master_key.tmp
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > /secrets/root_password.tmp
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > /secrets/control_password.tmp
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > /secrets/provisioner_password.tmp
+          head -c 32 /dev/urandom | base64 | tr -d '\n' > /secrets/master_key.tmp
 
           {
             printf 'MARIADB_ROOT_PASSWORD='
             cat /secrets/root_password.tmp
-            printf '\\nCONTROL_DB_PASSWORD='
+            printf '\nCONTROL_DB_PASSWORD='
             cat /secrets/control_password.tmp
-            printf '\\nPROVISIONER_DB_PASSWORD='
+            printf '\nPROVISIONER_DB_PASSWORD='
             cat /secrets/provisioner_password.tmp
-            printf '\\n'
+            printf '\n'
           } > /secrets/mariadb.env.tmp
           {
             printf 'CONTROL_DB_PASSWORD='
             cat /secrets/control_password.tmp
-            printf '\\nPROVISIONER_DB_PASSWORD='
+            printf '\nPROVISIONER_DB_PASSWORD='
             cat /secrets/provisioner_password.tmp
-            printf '\\nEXPLO_TENANT_MASTER_KEY='
+            printf '\nEXPLO_TENANT_MASTER_KEY='
             cat /secrets/master_key.tmp
-            printf '\\n'
+            printf '\n'
           } > /secrets/app.env.tmp
           chmod 600 /secrets/mariadb.env.tmp /secrets/app.env.tmp
           mv /secrets/mariadb.env.tmp /secrets/mariadb.env
