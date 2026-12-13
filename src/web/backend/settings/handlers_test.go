@@ -31,55 +31,22 @@ func TestStripTenantReservedConfigKeys(t *testing.T) {
 }
 
 
-func TestWizardStep2PersistsAuthenticationMethodsAndRuntimeAdminAPIKey(t *testing.T) {
+func TestPersonalWizardCannotSaveServerAdminCredentials(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	settings := NewSettings(app.Config{WebEnvPath: envPath})
 	body := `{"system":"emby","url":"http://media.local:8096","auth_method":"apikey","api_key":"media-secret","admin_credentials":true,"admin_auth_method":"apikey","admin_system_username":"media-admin","admin_api_key":"admin-secret"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
 	response := httptest.NewRecorder()
-
-	settings.HandleWizardStep2(response, req)
-	if response.Code != http.StatusOK {
-		t.Fatalf("wizard step 2 returned %d: %s", response.Code, response.Body.String())
-	}
-
+	settings.HandleWizardStep2(response, httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body)))
+	if response.Code != http.StatusOK { t.Fatalf("personal wizard returned %d: %s", response.Code, response.Body.String()) }
 	data, err := os.ReadFile(envPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	contents := string(data)
-	for _, expected := range []string{
-		"SYSTEM_AUTH_METHOD=apikey",
-		"ADMIN_SYSTEM_AUTH_METHOD=apikey",
-		"API_KEY=media-secret",
-		"ADMIN_API_KEY=admin-secret",
-	} {
-		if !strings.Contains(contents, expected) {
-			t.Errorf("saved wizard configuration is missing %q: %s", expected, contents)
-		}
-	}
-	if strings.Contains(contents, "ADMIN_SYSTEM_APIKEY=") {
-		t.Fatalf("wizard wrote an admin API key under a name the runtime does not read: %s", contents)
-	}
-
-	disableBody := `{"system":"","admin_credentials":false,"admin_auth_method":"password"}`
-	disableRequest := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(disableBody))
-	disableResponse := httptest.NewRecorder()
-	settings.HandleWizardStep2(disableResponse, disableRequest)
-	if disableResponse.Code != http.StatusOK {
-		t.Fatalf("disabling optional administrator credentials returned %d: %s", disableResponse.Code, disableResponse.Body.String())
-	}
-	cleared, err := os.ReadFile(envPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	clearedValues := settings.ParseEnvText(string(cleared))
-	for _, key := range []string{"ADMIN_SYSTEM_USERNAME", "ADMIN_API_KEY", "ADMIN_SYSTEM_PASSWORD"} {
-		if clearedValues[key] != "" {
-			t.Fatalf("disabled administrator credential %q was retained: %s", key, cleared)
-		}
+	if err != nil { t.Fatal(err) }
+	values := settings.ParseEnvText(string(data))
+	if values["SYSTEM_AUTH_METHOD"] != "apikey" || values["API_KEY"] != "media-secret" { t.Fatalf("personal media credentials were not saved: %#v", values) }
+	for _, key := range []string{"ADMIN_SYSTEM_USERNAME", "ADMIN_SYSTEM_PASSWORD", "ADMIN_API_KEY"} {
+		if values[key] != "" { t.Fatalf("personal wizard saved server credential %q", key) }
 	}
 }
+
 
 func TestWizardStep2RejectsUnsupportedAuthenticationMethod(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
@@ -164,38 +131,47 @@ func TestTenantWizardRequiresMediaServerIntegration(t *testing.T) {
 	}
 }
 
-func TestWizardStep2PersistsNavidromeAdministratorCredentials(t *testing.T) {
+func TestServerMediaAdminSettingsAreWriteOnlyAndCanBeCleared(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(envPath, []byte("ADMIN_SYSTEM_USERNAME=navidrome-admin\nADMIN_SYSTEM_PASSWORD=server-secret\n"), 0600); err != nil { t.Fatal(err) }
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+
+	get := httptest.NewRecorder()
+	settings.HandleGetServerMediaAdmin(get, httptest.NewRequest(http.MethodGet, "/api/ui/admin/server-media", nil))
+	if get.Code != http.StatusOK { t.Fatalf("get returned %d", get.Code) }
+	if strings.Contains(get.Body.String(), "server-secret") || !strings.Contains(get.Body.String(), "navidrome-admin") || !strings.Contains(get.Body.String(), `"password_configured":true`) {
+		t.Fatalf("server settings response exposed a secret or omitted configured state: %s", get.Body.String())
+	}
+
+	save := httptest.NewRecorder()
+	settings.HandleSaveServerMediaAdmin(save, httptest.NewRequest(http.MethodPost, "/api/ui/admin/server-media", strings.NewReader(`{"username":"navidrome-admin","password":""}`)))
+	if save.Code != http.StatusNoContent { t.Fatalf("save returned %d: %s", save.Code, save.Body.String()) }
+	data, err := os.ReadFile(envPath)
+	if err != nil { t.Fatal(err) }
+	values := settings.ParseEnvText(string(data))
+	if values["ADMIN_SYSTEM_USERNAME"] != "navidrome-admin" || values["ADMIN_SYSTEM_PASSWORD"] != "server-secret" {
+		t.Fatalf("blank password did not preserve the server secret: %#v", values)
+	}
+
+	clear := httptest.NewRecorder()
+	settings.HandleSaveServerMediaAdmin(clear, httptest.NewRequest(http.MethodPost, "/api/ui/admin/server-media", strings.NewReader(`{"clear":true}`)))
+	if clear.Code != http.StatusNoContent { t.Fatalf("clear returned %d: %s", clear.Code, clear.Body.String()) }
+	data, err = os.ReadFile(envPath)
+	if err != nil { t.Fatal(err) }
+	values = settings.ParseEnvText(string(data))
+	if values["ADMIN_SYSTEM_USERNAME"] != "" || values["ADMIN_SYSTEM_PASSWORD"] != "" { t.Fatalf("server credentials were not cleared: %#v", values) }
+}
+
+func TestServerMediaAdminRequiresUsernameAndPasswordPair(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
 	settings := NewSettings(app.Config{WebEnvPath: envPath})
-	body := `{"system":"subsonic","url":"http://navidrome.test","username":"tenant-user","password":"tenant-password","auth_method":"password","admin_credentials":true,"admin_auth_method":"password","admin_system_username":"navidrome-admin","admin_system_password":"admin-password"}`
-	request := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
-	response := httptest.NewRecorder()
-
-	settings.HandleWizardStep2(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("Navidrome setup returned %d: %s", response.Code, response.Body.String())
-	}
-	data, err := os.ReadFile(envPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	values := settings.ParseEnvText(string(data))
-	if values["EXPLO_SYSTEM"] != "subsonic" || values["ADMIN_SYSTEM_USERNAME"] != "navidrome-admin" || values["ADMIN_SYSTEM_PASSWORD"] != "admin-password" {
-		t.Fatalf("Navidrome administrator credentials were not saved: %#v", values)
+	for _, body := range []string{`{"username":"navidrome-admin"}`, `{"password":"secret"}`} {
+		response := httptest.NewRecorder()
+		settings.HandleSaveServerMediaAdmin(response, httptest.NewRequest(http.MethodPost, "/api/ui/admin/server-media", strings.NewReader(body)))
+		if response.Code != http.StatusBadRequest { t.Fatalf("invalid credentials payload %s returned %d", body, response.Code) }
 	}
 }
 
-func TestWizardStep2RejectsNavidromeAdministratorAPIKey(t *testing.T) {
-	settings := NewSettings(app.Config{WebEnvPath: filepath.Join(t.TempDir(), ".env")})
-	body := `{"system":"subsonic","url":"http://navidrome.test","username":"tenant-user","password":"tenant-password","auth_method":"password","admin_credentials":true,"admin_auth_method":"apikey","admin_api_key":"unsupported"}`
-	request := httptest.NewRequest(http.MethodPost, "/api/ui/wizard/step2", strings.NewReader(body))
-	response := httptest.NewRecorder()
-
-	settings.HandleWizardStep2(response, request)
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("Navidrome administrator API key returned %d, want %d", response.Code, http.StatusBadRequest)
-	}
-}
 
 func TestHandleSaveConfigValuesRejectsNavidromeAPIKeyAuthentication(t *testing.T) {
 	envPath := filepath.Join(t.TempDir(), ".env")
