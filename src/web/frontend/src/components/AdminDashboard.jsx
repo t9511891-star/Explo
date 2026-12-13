@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import AdminUsers from './AdminUsers'
 import { fetchServerMediaAdmin, saveServerMediaAdmin } from '../lib/api'
 
+const inputClass = 'w-full bg-surface border border-ui-border text-white rounded-[6px] px-3 py-2 text-[13px] outline-none focus:border-accent'
+
 function ServerMediaSettings() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
