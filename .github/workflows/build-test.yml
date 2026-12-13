@@ -90,13 +90,15 @@ jobs:
         run: docker compose -f docker-compose.multi-user-test.yaml down --volumes --remove-orphans
 
   publish-multi-user-test:
-    name: Publish ZimaOS test image
+    name: Publish and smoke-test ZimaOS deployment
     runs-on: ubuntu-latest
     needs: [go-tests, docker-build, zimaos-compose]
     if: github.event_name == 'push' && github.ref == 'refs/heads/feature/multi-user-isolation'
     permissions:
       contents: read
       packages: write
+    env:
+      AppID: explo-multi-user-test
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -115,3 +117,13 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           tags: ghcr.io/t9511891-star/explo:multi-user-test
+      - name: Start the complete ZimaOS deployment
+        run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait
+      - name: Verify the first-launch web interface
+        run: curl --retry 30 --retry-connrefused --retry-delay 2 --retry-max-time 60 -fsS http://127.0.0.1:7291/ -o /dev/null
+      - name: Show application logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.multi-user-test.yaml logs secrets-init mariadb explo
+      - name: Stop the complete test deployment
+        if: always()
+        run: docker compose -f docker-compose.multi-user-test.yaml down --volumes --remove-orphans
