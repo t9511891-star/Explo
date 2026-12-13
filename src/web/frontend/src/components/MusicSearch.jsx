@@ -55,7 +55,9 @@ export default function MusicSearch({ onBack }) {
     try {
       const response = await searchMusicTracks(queries)
       setResults(response.results || [])
-      if (!(response.results || []).some(item => item.tracks && item.tracks.length)) {
+      const hasMatches = (response.results || []).some(item => item.tracks && item.tracks.length)
+      const hasErrors = (response.results || []).some(item => item.error)
+      if (!hasMatches && !hasErrors) {
         setMessage('No song matches were found. Try a more specific title or include the artist.')
       }
     } catch (err) {
