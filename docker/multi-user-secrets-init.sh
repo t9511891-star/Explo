@@ -71,7 +71,6 @@ ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '$PROVISIONER_DB_PASSWORD';
 
 DELIMITER //
 CREATE OR REPLACE PROCEDURE explo_control.provision_tenant(
-    IN p_user_id CHAR(36),
     IN p_database VARCHAR(64),
     IN p_write_user VARCHAR(32),
     IN p_write_password VARCHAR(128),
@@ -80,8 +79,7 @@ CREATE OR REPLACE PROCEDURE explo_control.provision_tenant(
 )
 SQL SECURITY DEFINER
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM explo_control.tenant_allocations WHERE user_id = p_user_id AND database_name = p_database)
-       OR p_database NOT REGEXP '^explo_t_[0-9a-f]+$'
+    IF p_database NOT REGEXP '^explo_t_[0-9a-f]+$'
        OR CHAR_LENGTH(p_database) <> 40
        OR p_write_user <> CONCAT('explo_w_', SUBSTRING(p_database, 9, 22))
        OR p_read_user <> CONCAT('explo_r_', SUBSTRING(p_database, 9, 22))
