@@ -265,7 +265,6 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 
 func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, int, error) {
 	seenIDs := make(map[string]bool, len(input))
-	seenNames := make(map[string]bool, len(input))
 	result := make([]SearchTrackResult, 0, len(input))
 	duplicates := 0
 	for _, track := range input {
@@ -290,14 +289,13 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		if track.CoverURL != "" && !isAllowedSearchArtworkURL(track.CoverURL) {
 			return nil, 0, fmt.Errorf("a selected result contains an unsupported artwork URL")
 		}
-		nameKey := strings.ToLower(strings.Join(strings.Fields(track.Title), " ")) + "|" +
-			strings.ToLower(strings.Join(strings.Fields(track.Artist), " "))
-		if seenIDs[track.VideoID] || seenNames[nameKey] {
+		// Different video IDs may represent intentional alternate recordings
+		// (live, remix, radio edit, etc.). Only collapse the exact same source ID.
+		if seenIDs[track.VideoID] {
 			duplicates++
 			continue
 		}
 		seenIDs[track.VideoID] = true
-		seenNames[nameKey] = true
 		result = append(result, track)
 	}
 	return result, duplicates, nil

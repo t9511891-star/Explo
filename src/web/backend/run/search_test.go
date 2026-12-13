@@ -33,8 +33,8 @@ func TestDeduplicateSearchedTracks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || duplicates != 2 {
-		t.Fatalf("got %d tracks and %d duplicates; want 2 and 2", len(got), duplicates)
+	if len(got) != 3 || duplicates != 1 {
+		t.Fatalf("got %d tracks and %d duplicates; want 3 and 1", len(got), duplicates)
 	}
 	if got[0].MainArtist != "Artist" {
 		t.Fatalf("main artist fallback not applied: %#v", got[0])
