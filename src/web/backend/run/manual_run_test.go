@@ -115,3 +115,26 @@ func containsEnvEntry(env []string, key, value string) bool {
 	}
 	return false
 }
+
+func TestBuildRunEnvPassesOnlyServerManagedMediaAdminCredentials(t *testing.T) {
+	serverEnv := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(serverEnv, []byte("ADMIN_SYSTEM_USERNAME=navidrome-admin\nADMIN_SYSTEM_PASSWORD='server-secret'\nCONTROL_DB_DSN=do-not-pass\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	musicRoot := t.TempDir()
+	dataRoot := t.TempDir()
+	configDir := filepath.Join(dataRoot, "config")
+	if err := os.Mkdir(configDir, 0700); err != nil { t.Fatal(err) }
+	tenantEnv := filepath.Join(configDir, ".env")
+	if err := os.WriteFile(tenantEnv, []byte("SYSTEM_USERNAME=tenant-user\nSYSTEM_PASSWORD=tenant-secret\n"), 0600); err != nil { t.Fatal(err) }
+
+	env := buildRunEnv(app.Config{MusicRoot: musicRoot, WebDataDir: dataRoot, WebEnvPath: tenantEnv, ServerEnvPath: serverEnv})
+	if !containsEnvEntry(env, "ADMIN_SYSTEM_USERNAME", "navidrome-admin") || !containsEnvEntry(env, "ADMIN_SYSTEM_PASSWORD", "server-secret") {
+		t.Fatalf("server-managed media admin credentials were not passed to tenant run: %#v", env)
+	}
+	for _, forbidden := range []string{"CONTROL_DB_DSN", "SYSTEM_USERNAME", "SYSTEM_PASSWORD"} {
+		for _, entry := range env {
+			if strings.HasPrefix(entry, forbidden+"=") { t.Fatalf("tenant run inherited forbidden value %q: %#v", forbidden, env) }
+		}
+	}
+}
