@@ -88,23 +88,30 @@ func TestTenantLibraryMatchesAreRestrictedToAllocatedMusicRoot(t *testing.T) {
 	otherRoot := filepath.Join(parent, "admin-library")
 	if err := os.MkdirAll(filepath.Join(tenantRoot, "non-curated"), 0755); err != nil { t.Fatal(err) }
 	if err := os.MkdirAll(otherRoot, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(otherRoot, "non-curated"), 0755); err != nil { t.Fatal(err) }
 	ownFile := filepath.Join(tenantRoot, "non-curated", "own.mp3")
 	otherFile := filepath.Join(otherRoot, "other.mp3")
+	mappedOtherFile := filepath.Join(otherRoot, "non-curated", "other.mp3")
 	if err := os.WriteFile(ownFile, []byte("own"), 0644); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(otherFile, []byte("other"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(mappedOtherFile, []byte("other mapped"), 0644); err != nil { t.Fatal(err) }
 
+	navidromePath := filepath.Join(string(filepath.Separator), "navidrome", "music", "explo-ytmusic-test", "tim2", "non-curated", "own.mp3")
+	otherNavidromePath := filepath.Join(string(filepath.Separator), "navidrome", "music", "explo-ytmusic-test", "admin-library", "non-curated", "other.mp3")
 	results := []SearchResult{
 		{ID: "own", Path: ownFile},
 		{ID: "other", Path: otherFile},
 		{ID: "relative-own", Path: filepath.Join("non-curated", "own.mp3")},
 		{ID: "shared-root-relative", Path: filepath.Join("tim2", "non-curated", "own.mp3")},
+		{ID: "mapped-own", Path: navidromePath},
+		{ID: "mapped-other", Path: otherNavidromePath},
 	}
 	got := filterSearchResultsToTenantRoot(results, tenantRoot)
-	if len(got) != 3 {
-		t.Fatalf("got %d tenant matches, want 3: %#v", len(got), got)
+	if len(got) != 4 {
+		t.Fatalf("got %d tenant matches, want 4: %#v", len(got), got)
 	}
 	for _, result := range got {
-		if result.ID == "other" {
+		if result.ID == "other" || result.ID == "mapped-other" {
 			t.Fatal("another tenant's library file was accepted")
 		}
 	}
