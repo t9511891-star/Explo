@@ -82,14 +82,14 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	info,err:=os.Stat(tmpPath);if err!=nil||info.Size()==0{return errors.New("database backup is empty")}
 
 	verifyName:="explo_verify_"+strings.ReplaceAll(fmt.Sprintf("%d",time.Now().UnixNano()),"-","")
-	if _,err:=b.AdminDB.ExecContext(ctx,"CREATE DATABASE "+quoteIdentifier(verifyName)+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");err!=nil{return fmt.Errorf("create temporary restore database: %w",err)}
+	if _,err:=b.AdminDB.ExecContext(ctx,"CALL explo_control.create_verify_database(?)",verifyName);err!=nil{return fmt.Errorf("create temporary restore database: %w",err)}
 	// A single-database dump contains a USE statement for its source database.
 	// Rewrite that statement so restore verification cannot touch the live
 	// tenant database, even though the client is also passed verifyName.
 	if err := rewriteDumpDatabase(tmpPath, dbName, verifyName); err != nil {
 		return fmt.Errorf("prepare isolated restore verification: %w", err)
 	}
-	defer func(){_,_=b.AdminDB.ExecContext(context.Background(),"DROP DATABASE IF EXISTS "+quoteIdentifier(verifyName))}()
+	defer func(){if _,dropErr:=b.AdminDB.ExecContext(context.Background(),"CALL explo_control.drop_verify_database(?)",verifyName);dropErr!=nil{slog.Warn("temporary restore database cleanup failed","database",verifyName,"err",dropErr)}}()
 	// Restore runs using the deployment-only provisioning credential. The
 	// defaults file is expected to be configured by the service at startup.
 	adminDefaults,err:=b.adminDefaultsFile();if err!=nil{return err};defer os.Remove(adminDefaults)
