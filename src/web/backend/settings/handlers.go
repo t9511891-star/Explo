@@ -147,14 +147,14 @@ var settingsEditableConfigKeys = map[string]struct{}{
 	"DISCORD_BOT_TOKEN": {}, "DISCORD_CHANNEL_ID": {}, "HTTP_RECEIVER": {},
 	"SUBSONIC_VERSION": {}, "CLIENT": {}, "CLIENT_ID": {}, "CLIENT_HTTP_TIMEOUT": {}, "PLAYLISTNAME_FORMAT": {},
 	"RENAME_TRACK": {}, "SLSKD_OVERWRITE_METADATA": {}, "SLSKD_KEEP_PERMISSIONS": {}, "LIDARR_KEEP_PERMISSIONS": {},
-	"ENRICH_TRACK_METADATA": {},
 	"YTMUSIC_HOME_ROWS": {}, "YTMUSIC_DUTCH_FILTER": {},
-	"ENRICH_TRACK_METADATA": {}, "SUFFIX_REMOVAL": {},
+	"SUFFIX_REMOVAL": {},
 }
 
 var settingsBooleanKeys = map[string]struct{}{
 	"SINGLE_ARTIST": {}, "PUBLIC_PLAYLIST": {}, "EMBED_COVER_ART": {},
 	"RENAME_TRACK": {}, "SLSKD_OVERWRITE_METADATA": {}, "SLSKD_KEEP_PERMISSIONS": {}, "LIDARR_KEEP_PERMISSIONS": {},
+	"ENRICH_TRACK_METADATA": {},
 }
 
 var settingsIntegerRanges = map[string][2]int{
