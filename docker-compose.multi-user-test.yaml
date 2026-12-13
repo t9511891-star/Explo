@@ -7,8 +7,10 @@ services:
     restart: "no"
     entrypoint: ["/bin/sh", "-ec"]
     command: |
+      echo '[bootstrap] Preparing persistent directories.'
       mkdir -p /secrets /bootstrap
       if [ ! -s /secrets/mariadb.env ] && [ ! -s /secrets/app.env ]; then
+        echo '[bootstrap] Generating persistent credentials.'
         umask 077
         root_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
         control_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
@@ -30,6 +32,7 @@ services:
         echo "Persistent Explo secrets already exist; keeping them unchanged."
       fi
 
+      echo '[bootstrap] Writing MariaDB initialization script.'
       cat > /bootstrap/10-explo-multi-user.sh <<'INIT_SCRIPT'
       #!/bin/bash
       set -e
@@ -51,6 +54,7 @@ services:
       SQL
       INIT_SCRIPT
       chmod 700 /bootstrap/10-explo-multi-user.sh
+      echo '[bootstrap] Initialization files are ready.'
     volumes:
       - type: bind
         source: /DATA/AppData/$AppID/secrets
