@@ -6,7 +6,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -20,7 +22,8 @@ import (
 var tenantSecretConfigKeys = map[string]struct{}{
 	"LISTENBRAINZ_USER_TOKEN": {}, "SYSTEM_PASSWORD": {}, "API_KEY": {},
 	"ADMIN_SYSTEM_PASSWORD": {}, "ADMIN_API_KEY": {}, "YOUTUBE_API_KEY": {},
-	"SLSKD_API_KEY": {}, "LIDARR_API_KEY": {},
+	"SLSKD_API_KEY": {}, "LIDARR_API_KEY": {}, "MATRIX_ACCESSTOKEN": {},
+	"DISCORD_BOT_TOKEN": {}, "HTTP_RECEIVER": {},
 }
 
 var tenantReservedConfigKeys = map[string]struct{}{
@@ -137,6 +140,152 @@ func (s *Settings) HandleGetConfigRaw(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(data); err != nil {
 		slog.Error("failed writing http response", "msg", err.Error())
 	}
+}
+
+
+var settingsEditableConfigKeys = map[string]struct{}{
+	"LISTENBRAINZ_USER": {}, "LISTENBRAINZ_USER_TOKEN": {}, "LISTENBRAINZ_DISCOVERY": {},
+	"ARTIST_BLACKLIST": {}, "SINGLE_ARTIST": {}, "COVER_ART_SIZE": {},
+	"FRESH_RELEASES_DAYS": {}, "FRESH_RELEASES_MAX_RELEASES": {},
+	"EXPLO_SYSTEM": {}, "SYSTEM_URL": {}, "API_KEY": {}, "LIBRARY_NAME": {},
+	"SYSTEM_USERNAME": {}, "SYSTEM_PASSWORD": {}, "SLEEP": {}, "PUBLIC_PLAYLIST": {},
+	"ADMIN_SYSTEM_USERNAME": {}, "ADMIN_SYSTEM_PASSWORD": {}, "ADMIN_API_KEY": {},
+	"SYSTEM_AUTH_METHOD": {}, "ADMIN_SYSTEM_AUTH_METHOD": {},
+	"DOWNLOAD_SERVICES": {}, "YOUTUBE_API_KEY": {}, "TRACK_EXTENSION": {}, "FILTER_LIST": {},
+	"EXTENSIONS": {}, "MIN_BIT_DEPTH": {}, "MIN_BITRATE": {}, "DOWNLOAD_LIMITER": {},
+	"TRACK_MATCH_SCORE": {}, "EMBED_COVER_ART": {},
+	"SLSKD_URL": {}, "SLSKD_API_KEY": {}, "SLSKD_RETRY": {}, "SLSKD_DL_ATTEMPTS": {},
+	"SLSKD_TIMEOUT": {}, "SLSKD_MONITOR_INTERVAL": {}, "SLSKD_STALL_DURATION": {},
+	"SLSKD_MONITOR_MAX_DURATION": {},
+	"LIDARR_URL": {}, "LIDARR_API_KEY": {}, "LIDARR_ROOT_FOLDER": {}, "LIDARR_RETRY": {},
+	"LIDARR_TIMEOUT": {}, "LIDARR_MONITOR_INTERVAL": {}, "LIDARR_STALL_DURATION": {},
+	"LIDARR_MONITOR_MAX_DURATION": {},
+	"MATRIX_USERID": {}, "MATRIX_ROOMID": {}, "MATRIX_HOMESERVER_URL": {}, "MATRIX_ACCESSTOKEN": {},
+	"DISCORD_BOT_TOKEN": {}, "DISCORD_CHANNEL_ID": {}, "HTTP_RECEIVER": {},
+	"SUBSONIC_VERSION": {}, "CLIENT": {}, "CLIENT_ID": {}, "PLAYLISTNAME_FORMAT": {},
+	"YTMUSIC_HOME_ROWS": {}, "YTMUSIC_DUTCH_FILTER": {},
+}
+
+var settingsBooleanKeys = map[string]struct{}{
+	"SINGLE_ARTIST": {}, "PUBLIC_PLAYLIST": {}, "EMBED_COVER_ART": {},
+}
+
+var settingsIntegerRanges = map[string][2]int{
+	"FRESH_RELEASES_DAYS": {1, 3650}, "FRESH_RELEASES_MAX_RELEASES": {0, 10000},
+	"SLEEP": {0, 120}, "YTMUSIC_HOME_ROWS": {1, 20},
+	"DOWNLOAD_LIMITER": {1, 20}, "TRACK_MATCH_SCORE": {0, 100},
+	"MIN_BIT_DEPTH": {0, 64}, "MIN_BITRATE": {0, 10000},
+	"SLSKD_RETRY": {0, 100}, "SLSKD_DL_ATTEMPTS": {1, 20}, "SLSKD_TIMEOUT": {1, 600},
+	"SLSKD_MONITOR_INTERVAL": {1, 1440}, "SLSKD_STALL_DURATION": {1, 10080}, "SLSKD_MONITOR_MAX_DURATION": {1, 10080},
+	"LIDARR_RETRY": {0, 100}, "LIDARR_TIMEOUT": {1, 600},
+	"LIDARR_MONITOR_INTERVAL": {1, 1440}, "LIDARR_STALL_DURATION": {1, 10080}, "LIDARR_MONITOR_MAX_DURATION": {1, 10080},
+}
+
+func validateSettingsValue(key, value string) error {
+	if strings.ContainsAny(value, "\r\n") || len(value) > 4096 {
+		return fmt.Errorf("%s contains invalid characters or is too long", key)
+	}
+	if _, ok := settingsBooleanKeys[key]; ok {
+		if _, err := strconv.ParseBool(value); err != nil {
+			return fmt.Errorf("%s must be true or false", key)
+		}
+	}
+	if limits, ok := settingsIntegerRanges[key]; ok {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < limits[0] || n > limits[1] {
+			return fmt.Errorf("%s must be a number between %d and %d", key, limits[0], limits[1])
+		}
+	}
+	switch key {
+	case "EXPLO_SYSTEM":
+		if value != "jellyfin" && value != "emby" && value != "plex" && value != "subsonic" && value != "mpd" {
+			return fmt.Errorf("unsupported media system")
+		}
+	case "LISTENBRAINZ_DISCOVERY":
+		if value != "playlist" && value != "api" { return fmt.Errorf("ListenBrainz discovery must be playlist or api") }
+	case "SYSTEM_AUTH_METHOD", "ADMIN_SYSTEM_AUTH_METHOD":
+		if value != "" && value != "apikey" && value != "password" { return fmt.Errorf("%s must be apikey or password", key) }
+	case "PLAYLISTNAME_FORMAT":
+		if value != "week" && value != "date" { return fmt.Errorf("playlist name format must be week or date") }
+	case "TRACK_EXTENSION":
+		ext := strings.TrimPrefix(strings.ToLower(value), ".")
+		if ext == "" || len(ext) > 8 {
+			return fmt.Errorf("track extension must be a short file extension")
+		}
+		for _, r := range ext { if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) { return fmt.Errorf("track extension contains unsupported characters") } }
+	case "DOWNLOAD_SERVICES":
+		seen := map[string]bool{}
+		for _, service := range strings.Split(value, ",") {
+			service = strings.TrimSpace(service)
+			if service == "" { continue }
+			if (service != "youtube" && service != "slskd" && service != "lidarr") || seen[service] {
+				return fmt.Errorf("download services must be a comma-separated list of youtube, slskd and lidarr")
+			}
+			seen[service] = true
+		}
+	case "SYSTEM_URL", "SLSKD_URL", "LIDARR_URL", "MATRIX_HOMESERVER_URL":
+		if value != "" {
+			candidate := value
+			if !strings.Contains(candidate, "://") { candidate = "http://" + candidate }
+			parsed, err := url.ParseRequestURI(candidate)
+			if err != nil || parsed.Host == "" { return fmt.Errorf("%s must be a valid server URL", key) }
+		}
+	case "COVER_ART_SIZE":
+		if value != "250" && value != "500" && value != "1200" { return fmt.Errorf("cover art size must be 250, 500 or 1200") }
+	case "YTMUSIC_DUTCH_FILTER":
+		if value != "off" && value != "on" && value != "only" { return fmt.Errorf("unsupported YouTube Music filter mode") }
+	}
+	return nil
+}
+
+// HandleSaveConfigValues updates only explicitly supported personal settings.
+// Secrets are write-only: blank values preserve them, and callers must request
+// an explicit clear operation to remove a saved credential.
+func (s *Settings) HandleSaveConfigValues(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var body struct {
+		Values map[string]string `json:"values"`
+		Clear  []string          `json:"clear"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid settings request", http.StatusBadRequest)
+		return
+	}
+	updates := make(map[string]string, len(body.Values)+len(body.Clear))
+	for key, value := range body.Values {
+		if _, allowed := settingsEditableConfigKeys[key]; !allowed {
+			http.Error(w, "setting is not editable: "+key, http.StatusForbidden)
+			return
+		}
+		if _, secret := tenantSecretConfigKeys[key]; secret && strings.TrimSpace(value) == "" {
+			continue
+		}
+		if err := validateSettingsValue(key, value); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		updates[key] = value
+	}
+	for _, key := range body.Clear {
+		if _, allowed := tenantSecretConfigKeys[key]; !allowed {
+			http.Error(w, "only saved credentials can be cleared", http.StatusForbidden)
+			return
+		}
+		if _, editable := settingsEditableConfigKeys[key]; !editable {
+			http.Error(w, "credential is not editable: "+key, http.StatusForbidden)
+			return
+		}
+		updates[key] = ""
+	}
+	if len(updates) == 0 {
+		http.Error(w, "no settings changes were provided", http.StatusBadRequest)
+		return
+	}
+	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
+		http.Error(w, "could not save settings", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // handleSaveConfig writes the posted plain-text body directly to the .env file.
