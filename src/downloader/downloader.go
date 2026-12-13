@@ -265,6 +265,56 @@ func tempAudioFile(path string) string {
 // buildManagedTrackPath returns the fixed non-curated storage path for a new track.
 // Artist collaborations use MainArtist when available; tracks without album metadata
 // are stored directly in the artist folder.
+// resolveManagedPath resolves a managed relative path beneath the download root.
+ // Existing parent symlinks are resolved and rejected if they escape the tenant's
+ // allocated music directory.
+ func resolveManagedPath(root, relative string) (string, error) {
+ 	if root == "" || !filepath.IsAbs(root) || relative == "" || filepath.IsAbs(relative) {
+ 		return "", fmt.Errorf("managed path must be relative to an absolute music root")
+ 	}
+ 	clean := filepath.Clean(relative)
+ 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+ 		return "", fmt.Errorf("managed path escapes music root")
+ 	}
+ 	rootAbs, err := filepath.Abs(root)
+ 	if err != nil {
+ 		return "", err
+ 	}
+ 	resolvedRoot, err := filepath.EvalSymlinks(rootAbs)
+ 	if err != nil {
+ 		return "", fmt.Errorf("resolve music root: %w", err)
+ 	}
+ 	resolvedRoot, err = filepath.Abs(resolvedRoot)
+ 	if err != nil {
+ 		return "", err
+ 	}
+ 	target := filepath.Join(resolvedRoot, clean)
+ 	probe := target
+ 	for {
+ 		resolved, resolveErr := filepath.EvalSymlinks(probe)
+ 		if resolveErr == nil {
+ 			resolved, err = filepath.Abs(resolved)
+ 			if err != nil {
+ 				return "", err
+ 			}
+ 			rel, relErr := filepath.Rel(resolvedRoot, resolved)
+ 			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+ 				return "", fmt.Errorf("managed path escapes music root through symlink")
+ 			}
+ 			break
+ 		}
+ 		if !os.IsNotExist(resolveErr) {
+ 			return "", fmt.Errorf("resolve managed music path: %w", resolveErr)
+ 		}
+ 		parent := filepath.Dir(probe)
+ 		if parent == probe {
+ 			return "", fmt.Errorf("managed path has no existing parent beneath music root")
+ 		}
+ 		probe = parent
+ 	}
+ 	return target, nil
+ }
+
 func buildManagedTrackPath(track *models.Track) (string, error) {
 	if track == nil {
 		return "", fmt.Errorf("cannot build storage path for a nil track")
@@ -306,7 +356,10 @@ func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms
 	if err != nil {
 		return err
 	}
-	dstFile := filepath.Join(destDir, relativePath)
+	dstFile, err := resolveManagedPath(destDir, relativePath)
+	if err != nil {
+		return err
+	}
 	srcAbs, err := filepath.Abs(srcFile)
 	if err != nil { return fmt.Errorf("could not resolve source path: %w", err) }
 	dstAbs, err := filepath.Abs(dstFile)
@@ -322,6 +375,10 @@ func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms
 	}
 	if err := os.MkdirAll(filepath.Dir(dstFile), 0755); err != nil {
 		return fmt.Errorf("failed to create managed track directory: %w", err)
+	}
+	dstFile, err = resolveManagedPath(destDir, relativePath)
+	if err != nil {
+		return err
 	}
 	if err := moveFile(srcFile, dstFile, keepPerms); err != nil {
 		return err
