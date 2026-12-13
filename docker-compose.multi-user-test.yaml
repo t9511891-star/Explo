@@ -44,8 +44,8 @@ services:
       ALTER USER 'explo_provisioner'@'%' IDENTIFIED BY '$${PROVISIONER_DB_PASSWORD}';
 
       GRANT CREATE, CREATE USER ON *.* TO 'explo_provisioner'@'%';
-      GRANT ALL PRIVILEGES ON \\`explo_t_%\\`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
-      GRANT ALL PRIVILEGES ON \\`explo_verify_%\\`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
+      GRANT ALL PRIVILEGES ON \`explo_t_%\`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
+      GRANT ALL PRIVILEGES ON \`explo_verify_%\`.* TO 'explo_provisioner'@'%' WITH GRANT OPTION;
 
       FLUSH PRIVILEGES;
       SQL
