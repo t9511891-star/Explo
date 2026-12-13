@@ -189,7 +189,7 @@ func validateSettingsValue(key, value string) error {
 		}
 	case "LISTENBRAINZ_DISCOVERY":
 		if value != "playlist" && value != "api" { return fmt.Errorf("ListenBrainz discovery must be playlist or api") }
-	case "SYSTEM_AUTH_METHOD", "ADMIN_SYSTEM_AUTH_METHOD":
+	case "SYSTEM_AUTH_METHOD":
 		if value != "" && value != "apikey" && value != "password" { return fmt.Errorf("%s must be apikey or password", key) }
 	case "PLAYLISTNAME_FORMAT":
 		if value != "week" && value != "date" { return fmt.Errorf("playlist name format must be week or date") }
