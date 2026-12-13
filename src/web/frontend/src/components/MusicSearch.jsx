@@ -131,7 +131,8 @@ export default function MusicSearch({ onBack }) {
               const next = { ...current }
               for (const track of activeTracks) {
                 if (!fieldMatches(data, 'title', track.title) || !fieldMatches(data, 'artist', track.artist)) continue
-                if (data.includes('track download started')) next[track.videoId] = 'Downloading'
+                if (data.includes('enriching YouTube Music track metadata')) next[track.videoId] = 'Enriching metadata'
+                else if (data.includes('track download started')) next[track.videoId] = 'Downloading'
                 else if (data.includes('track download completed')) next[track.videoId] = 'Downloaded'
                 else if (data.includes('track download skipped')) next[track.videoId] = 'Already in library'
                 else if (data.includes('track download failed')) next[track.videoId] = 'Failed'
