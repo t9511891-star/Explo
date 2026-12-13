@@ -722,15 +722,27 @@ const SETTINGS_GROUPS = [
   },
 ]
 
-function SettingsField({ field, value, configured, clearRequested, onChange, onClear }) {
+function SettingsField({ field, system, value, configured, clearRequested, onChange, onClear }) {
   const inputClass = 'mt-1.5 w-full rounded-[6px] border border-ui-border bg-well px-3 py-2.5 text-[13px] text-white outline-none focus:border-accent'
-  const current = value ?? field.defaultValue ?? ''
+  const apiKeySupported = system === 'emby' || system === 'plex'
+  const adminCredentialsSupported = apiKeySupported || system === 'subsonic'
+  if (field.key === 'SYSTEM_AUTH_METHOD' && !apiKeySupported) return null
+  if (field.key === 'API_KEY' && !apiKeySupported) return null
+  if (field.key === 'ADMIN_API_KEY' && !apiKeySupported) return null
+  if (field.key.startsWith('ADMIN_SYSTEM_') && !adminCredentialsSupported) return null
+  if ((field.key === 'SYSTEM_USERNAME' || field.key === 'SYSTEM_PASSWORD') && system === 'mpd') return null
+  const options = field.key === 'ADMIN_SYSTEM_AUTH_METHOD' && system === 'subsonic'
+    ? [['password', 'Username and password']]
+    : field.options
+  const current = field.key === 'ADMIN_SYSTEM_AUTH_METHOD' && system === 'subsonic'
+    ? 'password'
+    : (value ?? field.defaultValue ?? '')
   return (
     <label className="block min-w-0 text-[12px] text-muted">
       <span className="block text-white">{field.label}</span>
       {field.type === 'select' ? (
         <select className={inputClass} value={current} onChange={event => onChange(field.key, event.target.value)}>
-          {(field.options || []).map(([option, label]) => <option key={option} value={option}>{label}</option>)}
+          {(options || []).map(([option, label]) => <option key={option} value={option}>{label}</option>)}
         </select>
       ) : field.type === 'checkbox' ? (
         <span className="mt-2 flex items-center gap-2">
@@ -799,7 +811,12 @@ function ConfigSection({ onWizard }) {
   useEffect(() => { loadSettings() }, [loadSettings])
 
   const changeValue = (key, value) => {
-    setValues(current => ({ ...current, [key]: value }))
+    setValues(current => {
+      if (key === 'EXPLO_SYSTEM' && value === 'subsonic') {
+        return { ...current, EXPLO_SYSTEM: value, SYSTEM_AUTH_METHOD: 'password', ADMIN_SYSTEM_AUTH_METHOD: 'password' }
+      }
+      return { ...current, [key]: value }
+    })
     setClearSecrets(current => current.filter(item => item !== key))
   }
 
@@ -880,6 +897,7 @@ function ConfigSection({ onWizard }) {
                     <SettingsField
                       key={field.key}
                       field={field}
+                      system={values.EXPLO_SYSTEM}
                       value={values[field.key]}
                       configured={values[field.key + '_CONFIGURED'] === 'true' || (field.key === 'LISTENBRAINZ_USER_TOKEN' && values.LISTENBRAINZ_TOKEN_CONFIGURED === 'true')}
                       clearRequested={clearSecrets.includes(field.key)}
