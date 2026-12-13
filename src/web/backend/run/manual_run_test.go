@@ -126,7 +126,7 @@ func TestBuildRunEnvPassesOnlyServerManagedMediaAdminCredentials(t *testing.T) {
 	configDir := filepath.Join(dataRoot, "config")
 	if err := os.Mkdir(configDir, 0700); err != nil { t.Fatal(err) }
 	tenantEnv := filepath.Join(configDir, ".env")
-	if err := os.WriteFile(tenantEnv, []byte("SYSTEM_USERNAME=tenant-user\nSYSTEM_PASSWORD=tenant-secret\n"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(tenantEnv, []byte("EXPLO_SYSTEM=subsonic\nSYSTEM_USERNAME=tenant-user\nSYSTEM_PASSWORD=tenant-secret\n"), 0600); err != nil { t.Fatal(err) }
 
 	env := buildRunEnv(app.Config{MusicRoot: musicRoot, WebDataDir: dataRoot, WebEnvPath: tenantEnv, ServerEnvPath: serverEnv})
 	if !containsEnvEntry(env, "ADMIN_SYSTEM_USERNAME", "navidrome-admin") || !containsEnvEntry(env, "ADMIN_SYSTEM_PASSWORD", "server-secret") {
@@ -136,5 +136,11 @@ func TestBuildRunEnvPassesOnlyServerManagedMediaAdminCredentials(t *testing.T) {
 		for _, entry := range env {
 			if strings.HasPrefix(entry, forbidden+"=") { t.Fatalf("tenant run inherited forbidden value %q: %#v", forbidden, env) }
 		}
+	}
+
+	if err := os.WriteFile(tenantEnv, []byte("EXPLO_SYSTEM=emby\nSYSTEM_USERNAME=tenant-user\nSYSTEM_PASSWORD=tenant-secret\n"), 0600); err != nil { t.Fatal(err) }
+	embyEnv := buildRunEnv(app.Config{MusicRoot: musicRoot, WebDataDir: dataRoot, WebEnvPath: tenantEnv, ServerEnvPath: serverEnv})
+	for _, entry := range embyEnv {
+		if strings.HasPrefix(entry, "ADMIN_SYSTEM_") { t.Fatalf("Navidrome admin credentials leaked into a non-Navidrome tenant run: %#v", embyEnv) }
 	}
 }
