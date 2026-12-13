@@ -1,27 +1,92 @@
 #!/usr/bin/env python3
-import sys
+"""Search YouTube Music and emit a small, stable JSON result format.
+
+The videoId/title keys remain compatible with the downloader's internal
+fallback search. The additional fields power Explo's user-facing search UI.
+"""
+
 import json
+import sys
 from ytmusicapi import YTMusic
 
 
-# Simple wrapper to search YouTube Music and return results as JSON.
+def duration_milliseconds(value):
+    """Convert YouTube Music's H:MM:SS / M:SS duration into milliseconds."""
+    if not isinstance(value, str) or not value.strip():
+        return 0
+    try:
+        parts = [int(part) for part in value.strip().split(":")]
+        if not 1 <= len(parts) <= 3 or any(part < 0 for part in parts):
+            return 0
+        seconds = 0
+        for part in parts:
+            seconds = seconds * 60 + part
+        return seconds * 1000
+    except (TypeError, ValueError):
+        return 0
+
+
+def best_thumbnail(item):
+    thumbnails = item.get("thumbnails") or []
+    if not thumbnails:
+        return ""
+    thumbnail = max(
+        thumbnails,
+        key=lambda value: (value.get("width", 0), value.get("height", 0)),
+    )
+    return thumbnail.get("url", "")
+
+
+def normalize_result(item):
+    artists = [
+        artist.get("name", "").strip()
+        for artist in item.get("artists") or []
+        if isinstance(artist, dict) and artist.get("name", "").strip()
+    ]
+    album = item.get("album")
+    return {
+        "videoId": item.get("videoId", ""),
+        "title": item.get("title", ""),
+        "artist": " & ".join(artists),
+        "mainArtist": artists[0] if artists else "",
+        "album": album.get("name", "") if isinstance(album, dict) else "",
+        "durationMs": duration_milliseconds(item.get("duration")),
+        "coverUrl": best_thumbnail(item),
+        "resultType": item.get("resultType", ""),
+    }
+
+
+def search_tracks(music, query, limit=10):
+    """Return song matches only, excluding artist/album/playlist search rows."""
+    results = music.search(query, filter="songs", limit=limit)
+    normalized = []
+    seen = set()
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        result = normalize_result(item)
+        video_id = result["videoId"]
+        if not video_id or not result["title"] or video_id in seen:
+            continue
+        seen.add(video_id)
+        normalized.append(result)
+    return normalized
+
+
 def main():
     if len(sys.argv) < 2:
-        print("Usage: search_cli.py <query> [limit]", file=sys.stderr)
-        sys.exit(1)
+        print("Usage: search_ytmusic.py <query> [limit] [auth-file]", file=sys.stderr)
+        raise SystemExit(1)
 
-    query = sys.argv[1]
-    limit = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-
+    query = sys.argv[1].strip()
+    if not query:
+        raise SystemExit("Search query cannot be empty")
+    limit = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    limit = max(1, min(limit, 20))
     auth_file = sys.argv[3] if len(sys.argv) > 3 else ""
-    if auth_file:
-        yt = YTMusic(auth=auth_file)
-    else:
-        yt = YTMusic()
-    results = yt.search(query, limit=limit)
 
-    # Print JSON to stdout for Go to parse
-    print(json.dumps(results))
+    music = YTMusic(auth=auth_file) if auth_file else YTMusic()
+    print(json.dumps(search_tracks(music, query, limit), ensure_ascii=False))
 
 
 if __name__ == "__main__":

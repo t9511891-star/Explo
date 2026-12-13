@@ -333,3 +333,25 @@ export async function changePassword(password) {
   })
   if (!res.ok) throw new Error(await res.text())
 }
+
+
+export async function searchMusicTracks(queries) {
+  const res = await apiFetch('/api/ui/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ queries }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function downloadSearchedTracks(tracks) {
+  const res = await apiFetch('/api/ui/run/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tracks }),
+  })
+  if (res.status === 409) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}

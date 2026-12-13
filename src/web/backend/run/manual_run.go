@@ -9,6 +9,7 @@ import (
 	"context"
 	"sync"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"explo/src/web/backend/tenant"
@@ -132,6 +133,10 @@ func buildRunEnv(cfg app.Config) []string {
 }
 
 func (mr *ManualRun) startRun(args []string) error {
+	return mr.startRunWithEnv(args, nil)
+}
+
+func (mr *ManualRun) startRunWithEnv(args []string, overrides map[string]string) error {
 	if mr.cfg.MusicRoot != "" {
 		if !tenantPathWithin(mr.cfg.MusicRoot, mr.cfg.MusicRoot) {
 			return errors.New("tenant music root is no longer a safe canonical directory")
@@ -153,7 +158,7 @@ func (mr *ManualRun) startRun(args []string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, mr.cfg.ExploPath, args...)
-	cmd.Env = buildRunEnv(mr.cfg)
+	cmd.Env = mergeEnvironment(buildRunEnv(mr.cfg), overrides)
 
 	pr, pw, err := os.Pipe()
 	if err != nil {
@@ -217,6 +222,32 @@ func (mr *ManualRun) startRun(args []string) error {
 
 	go mr.collectRunOutput(cmd, pr, lf)
 	return nil
+}
+
+
+func mergeEnvironment(base []string, overrides map[string]string) []string {
+	if len(overrides) == 0 {
+		return base
+	}
+	filtered := make([]string, 0, len(base)+len(overrides))
+	for _, entry := range base {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok {
+			if _, replace := overrides[key]; replace {
+				continue
+			}
+		}
+		filtered = append(filtered, entry)
+	}
+	keys := make([]string, 0, len(overrides))
+	for key := range overrides {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		filtered = append(filtered, key+"="+overrides[key])
+	}
+	return filtered
 }
 
 func (mr *ManualRun) currentRunStatus() RunStatus {

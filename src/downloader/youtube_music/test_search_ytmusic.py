@@ -1,0 +1,39 @@
+import unittest
+
+from search_ytmusic import best_thumbnail, duration_milliseconds, normalize_result
+
+
+class SearchYouTubeMusicTests(unittest.TestCase):
+    def test_duration_milliseconds(self):
+        self.assertEqual(duration_milliseconds("3:42"), 222000)
+        self.assertEqual(duration_milliseconds("1:02:03"), 3723000)
+        self.assertEqual(duration_milliseconds(""), 0)
+        self.assertEqual(duration_milliseconds("unknown"), 0)
+
+    def test_best_thumbnail_uses_largest_image(self):
+        item = {"thumbnails": [
+            {"url": "https://example.test/small", "width": 120, "height": 120},
+            {"url": "https://example.test/large", "width": 500, "height": 500},
+        ]}
+        self.assertEqual(best_thumbnail(item), "https://example.test/large")
+
+    def test_normalize_result_preserves_artist_album_and_video_id(self):
+        result = normalize_result({
+            "videoId": "abcdefghijk",
+            "title": "Example Song",
+            "artists": [{"name": "Artist One"}, {"name": "Artist Two"}],
+            "album": {"name": "Example Album"},
+            "duration": "4:01",
+            "thumbnails": [{"url": "https://example.test/cover", "width": 300, "height": 300}],
+            "resultType": "song",
+        })
+        self.assertEqual(result["videoId"], "abcdefghijk")
+        self.assertEqual(result["artist"], "Artist One & Artist Two")
+        self.assertEqual(result["mainArtist"], "Artist One")
+        self.assertEqual(result["album"], "Example Album")
+        self.assertEqual(result["durationMs"], 241000)
+        self.assertEqual(result["coverUrl"], "https://example.test/cover")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -763,7 +763,7 @@ function LogsSection() {
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
-export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) {
+export default function Settings({ authDisabled, isAdmin, onWizard, onSearch, onLogout }) {
   const [activeTab, setActiveTab] = useState('run')
   const [bgCover, setBgCover] = useState(null)
 
@@ -813,6 +813,7 @@ export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) 
             <span className="text-[16px] leading-none font-bold tracking-tight text-accent">Explo</span>
             <nav className="flex gap-0.5 items-baseline flex-1">
               <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Home</button>
+              <button className={tabBtnCls(false)} onClick={onSearch}>Search music</button>
               <button className={tabBtnCls(activeTab === 'config')} onClick={() => setActiveTab('config')}>Settings</button>
               <button className={tabBtnCls(activeTab === 'logs')} onClick={() => setActiveTab('logs')}>Logs</button>
               {isAdmin && <button className={tabBtnCls(activeTab === 'admin')} onClick={() => setActiveTab('admin')}>Users</button>}

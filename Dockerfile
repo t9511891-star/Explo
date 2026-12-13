@@ -50,9 +50,10 @@ COPY --from=builder /app/explo .
 COPY src/downloader/youtube_music/search_ytmusic.py .
 COPY src/discovery/recommendations_ytmusic.py .
 COPY src/discovery/test_recommendations_ytmusic.py .
+COPY src/downloader/youtube_music/test_search_ytmusic.py .
 
 # Run the recommendation-filter tests as part of the image build.
-RUN python3 -m unittest test_recommendations_ytmusic && rm test_recommendations_ytmusic.py
+RUN python3 -m unittest test_recommendations_ytmusic test_search_ytmusic && rm test_recommendations_ytmusic.py test_search_ytmusic.py
 
 RUN chmod +x /start.sh ./explo
 
