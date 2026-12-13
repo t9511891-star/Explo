@@ -78,7 +78,7 @@ func filterSearchResultsToTenantRoot(results []SearchResult, musicRoot string) [
 				continue
 			}
 			info, statErr := os.Stat(resolved)
-			if statErr == nil && info.Mode().IsRegular() {
+			if statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
 				filtered = append(filtered, result)
 				break
 			}
