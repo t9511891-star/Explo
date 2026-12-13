@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -105,6 +106,11 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 				}
 
 				if err := d.GetTrack(track); err != nil {
+					if errors.Is(err, ErrTrackAlreadyExists) {
+						track.Present = true
+						slog.Info("track download skipped", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "reason", "already in library; managed file already exists")
+						return nil
+					}
 					slog.Warn("track download failed", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "stage", "download", "err", err)
 					return nil
 				}
