@@ -97,6 +97,7 @@ func TestMoveTrackUsesManagedPathAndPreservesExistingDestination(t *testing.T) {
 	sourceDir := filepath.Join(root, "incoming")
 	destinationDir := filepath.Join(root, "library")
 	if err := os.MkdirAll(sourceDir, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(destinationDir, 0755); err != nil { t.Fatal(err) }
 	source := filepath.Join(sourceDir, "song.flac")
 	if err := os.WriteFile(source, []byte("incoming audio"), 0644); err != nil { t.Fatal(err) }
 	track := &models.Track{MainArtist: "Artist", Album: "Album", File: "song.flac"}
