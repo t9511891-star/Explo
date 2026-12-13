@@ -57,6 +57,17 @@ func filterSearchResultsToTenantRoot(results []SearchResult, musicRoot string) [
 				filepath.Join(filepath.Dir(root), rawPath),
 			}
 		}
+		// Subsonic servers often report paths relative to their own music mount,
+		// which may have a different container mount point from Explo. Tenant
+		// directories always contain curated/ and non-curated/ at their root, so
+		// map that unique user-folder segment back into Explo's allocated root.
+		parts := strings.Split(filepath.Clean(rawPath), string(filepath.Separator))
+		tenantFolder := filepath.Base(root)
+		for i := 0; i+1 < len(parts); i++ {
+			if parts[i] == tenantFolder && (parts[i+1] == "curated" || parts[i+1] == "non-curated") {
+				candidates = append(candidates, filepath.Join(root, filepath.Join(parts[i+1:]...)))
+			}
+		}
 		for _, candidate := range candidates {
 			resolved, resolveErr := filepath.EvalSymlinks(candidate)
 			if resolveErr != nil {
