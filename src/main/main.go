@@ -221,6 +221,14 @@ func main() {
 	// playlist, so enriching only the discovery branch leaves their cached
 	// provider metadata unchanged.
 	if err == nil && cfg.DiscoveryCfg.Discovery == "ytmusic" {
+		// YouTube Music search and recommendation results are user-selected
+		// recordings. Do not mark a same-title/same-artist alternate version as
+		// already present unless the library match has stronger identity evidence.
+		for _, track := range tracks {
+			if track != nil {
+				track.StrictMatch = true
+			}
+		}
 		discovery.EnrichYTMusicMetadata(httpClient, tracks)
 	}
 
