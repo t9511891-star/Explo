@@ -724,13 +724,15 @@ const SETTINGS_GROUPS = [
 
 function SettingsField({ field, system, value, configured, clearRequested, onChange, onClear }) {
   const inputClass = 'mt-1.5 w-full rounded-[6px] border border-ui-border bg-well px-3 py-2.5 text-[13px] text-white outline-none focus:border-accent'
-  const apiKeySupported = system === 'emby' || system === 'plex'
-  const adminCredentialsSupported = apiKeySupported || system === 'subsonic'
-  if (field.key === 'SYSTEM_AUTH_METHOD' && !apiKeySupported) return null
+  const apiKeySupported = ['jellyfin', 'emby', 'plex'].includes(system)
+  const selectableAuthMethod = system === 'emby' || system === 'plex'
+  const adminCredentialsSupported = selectableAuthMethod || system === 'subsonic'
+  if (field.key === 'SYSTEM_AUTH_METHOD' && !selectableAuthMethod) return null
   if (field.key === 'API_KEY' && !apiKeySupported) return null
-  if (field.key === 'ADMIN_API_KEY' && !apiKeySupported) return null
+  if (field.key === 'ADMIN_API_KEY' && !selectableAuthMethod) return null
   if (field.key.startsWith('ADMIN_SYSTEM_') && !adminCredentialsSupported) return null
-  if ((field.key === 'SYSTEM_USERNAME' || field.key === 'SYSTEM_PASSWORD') && system === 'mpd') return null
+  if (field.key === 'SYSTEM_PASSWORD' && (system === 'jellyfin' || system === 'mpd')) return null
+  if (field.key === 'SYSTEM_USERNAME' && system === 'mpd') return null
   const options = field.key === 'ADMIN_SYSTEM_AUTH_METHOD' && system === 'subsonic'
     ? [['password', 'Username and password']]
     : field.options
