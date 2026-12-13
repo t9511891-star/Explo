@@ -186,6 +186,7 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 				MBID: song.MusicBrainzID,
 			})
 		}
+		searchData = filterSearchResultsToTenantRoot(searchData, c.Cfg.MusicRoot)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
 		if !ok {
 			slog.Debug("failed to find match, no results returned above threshold score", "threshold", c.Cfg.MatchScore, "searchQuery", searchQuery)
