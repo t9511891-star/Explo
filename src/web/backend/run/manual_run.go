@@ -98,7 +98,7 @@ func buildRunEnv(cfg app.Config) []string {
 		}
 		// Only the explicitly approved server-wide media administrator credentials
 		// cross into tenant child processes. All other server secrets remain isolated.
-		if cfg.ServerEnvPath != "" {
+		if system, _ := readEnvValue(cfg.WebEnvPath, "EXPLO_SYSTEM"); system == "subsonic" && cfg.ServerEnvPath != "" {
 			for _, key := range []string{"ADMIN_SYSTEM_USERNAME", "ADMIN_SYSTEM_PASSWORD"} {
 				if value, ok := readEnvValue(cfg.ServerEnvPath, key); ok {
 					env = append(env, key+"="+value)
