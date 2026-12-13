@@ -265,7 +265,12 @@ func (s *Settings) HandleSaveConfigValues(w http.ResponseWriter, r *http.Request
 		http.Error(w, "no settings changes were provided", http.StatusBadRequest)
 		return
 	}
-	if err := s.UpdateEnvKeysAt(s.envPath(r), updates, web.SampleEnv); err != nil {
+	path := s.envPath(r)
+	if path == "" {
+		http.Error(w, "personal settings are unavailable for this request", http.StatusServiceUnavailable)
+		return
+	}
+	if err := s.UpdateEnvKeysAt(path, updates, web.SampleEnv); err != nil {
 		http.Error(w, "could not save settings", http.StatusInternalServerError)
 		return
 	}
