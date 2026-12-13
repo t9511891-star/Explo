@@ -142,6 +142,7 @@ func TestHandleSaveConfigValuesRejectsReservedPathsAndInvalidValues(t *testing.T
 	for _, body := range []string{
 		`{"values":{"DOWNLOAD_DIR":"/music/other-user"}}`,
 		`{"values":{"FRESH_RELEASES_DAYS":"0"}}`,
+		`{"values":{"ENRICH_TRACK_METADATA":"not-a-bool"}}`,
 	} {
 		response := httptest.NewRecorder()
 		settings.HandleSaveConfigValues(response, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(body)))
