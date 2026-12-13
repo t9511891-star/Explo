@@ -82,7 +82,7 @@ func TestBuildRunEnvDoesNotInheritServerSecretsForTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	envPath := filepath.Join(configDir, ".env")
-	if err := os.WriteFile(envPath, []byte("LISTENBRAINZ_USER_TOKEN=tenant-user-token\nDOWNLOAD_DIR="+filepath.Join(musicRoot, "non-curated")+"\n"), 0600); err != nil {
+	if err := os.WriteFile(envPath, []byte("LISTENBRAINZ_USER_TOKEN=tenant-user-token\nDOWNLOAD_DIR="+musicRoot+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
