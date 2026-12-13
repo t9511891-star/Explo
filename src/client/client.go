@@ -277,11 +277,51 @@ func BestMatch(track *models.Track, results []SearchResult, minScore int) (Searc
 			break
 		}
 	}
-	if bestScore < minScore {
-    	return SearchResult{}, false
+	if bestScore < minScore || (track.StrictMatch && !strongSameRecordingMatch(track, best)) {
+		return SearchResult{}, false
 	}
 	best.Score = bestScore
 	return best, true
+}
+
+
+func strongSameRecordingMatch(track *models.Track, result SearchResult) bool {
+	if track == nil {
+		return false
+	}
+	if track.MusicBrainzTrackID != "" && result.MBID != "" {
+		return track.MusicBrainzTrackID == result.MBID
+	}
+
+	title := util.NormalizeTitle(track.CleanTitle)
+	if title == "" || title != util.NormalizeTitle(result.Title) {
+		return false
+	}
+	artist := strings.TrimSpace(track.MainArtist)
+	if artist == "" {
+		artist = strings.TrimSpace(track.Artist)
+	}
+	artistMatches := artist != "" && strings.EqualFold(artist, result.Artist)
+	if !artistMatches && len(result.Artists) > 0 {
+		artistMatches = artist != "" && strings.EqualFold(artist, result.Artists[0])
+	}
+	if !artistMatches {
+		return false
+	}
+
+	durationKnown := track.Duration > 0 && result.Duration > 0
+	durationDelta := 0
+	if durationKnown {
+		durationDelta = util.Abs(track.Duration/1000 - result.Duration)
+		// Different edits or recordings should not be hidden by a title/artist match.
+		if durationDelta > 10 {
+			return false
+		}
+	}
+	albumMatches := strings.TrimSpace(track.Album) != "" &&
+		strings.TrimSpace(result.Album) != "" &&
+		strings.EqualFold(strings.TrimSpace(track.Album), strings.TrimSpace(result.Album))
+	return albumMatches || (durationKnown && durationDelta <= 3)
 }
 
 const definitiveMatchScore = 1000

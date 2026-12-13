@@ -199,6 +199,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		CoverURL   string `json:"coverUrl"`
 		YoutubeID  string `json:"youtubeId"`
 		DurationMS int    `json:"durationMs"`
+		StrictMatch bool `json:"strictMatch"`
 	}
 	cache := struct {
 		Tracks []cachedTrack `json:"tracks"`
@@ -207,7 +208,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		cache.Tracks = append(cache.Tracks, cachedTrack{
 			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
 			Release: track.Album, CoverURL: track.CoverURL,
-			YoutubeID: track.VideoID, DurationMS: track.DurationMS,
+			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
 		})
 	}
 	data, err := json.Marshal(cache)
