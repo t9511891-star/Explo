@@ -619,7 +619,7 @@ function DiscoveryProviderSection() {
 
 // ── Config Tab ────────────────────────────────────────────────────────────────
 //
-// Raw .env file viewer/editor, plus wizard re-run and full reset actions.
+// Typed personal settings, wizard re-run and reset actions.
 // Fetches its own raw config text from the API.
 
 const SETTINGS_GROUPS = [
@@ -643,14 +643,14 @@ const SETTINGS_GROUPS = [
     title: 'Media server',
     description: 'Update the connection Explo uses for library matching, playlist management and library refreshes.',
     fields: [
-      { key: 'EXPLO_SYSTEM', label: 'Media system', type: 'select', options: [['subsonic', 'Navidrome / Subsonic'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'], ['mpd', 'MPD']] },
+      { key: 'EXPLO_SYSTEM', label: 'Media system', type: 'select', options: [['', 'Select media system'], ['subsonic', 'Navidrome / Subsonic'], ['jellyfin', 'Jellyfin'], ['emby', 'Emby'], ['plex', 'Plex'], ['mpd', 'MPD']] },
       { key: 'SYSTEM_URL', label: 'Media server URL', type: 'url' },
       { key: 'LIBRARY_NAME', label: 'Library name', type: 'text', defaultValue: 'Explo' },
-      { key: 'SYSTEM_AUTH_METHOD', label: 'Authentication method', type: 'select', options: [['password', 'Username and password'], ['apikey', 'API key']] },
+      { key: 'SYSTEM_AUTH_METHOD', label: 'Authentication method', type: 'select', defaultValue: 'password', options: [['password', 'Username and password'], ['apikey', 'API key']] },
       { key: 'SYSTEM_USERNAME', label: 'Media server username', type: 'text' },
       { key: 'SYSTEM_PASSWORD', label: 'Media server password', type: 'password', secret: true },
       { key: 'API_KEY', label: 'Media server API key', type: 'password', secret: true },
-      { key: 'ADMIN_SYSTEM_AUTH_METHOD', label: 'Library administrator authentication', type: 'select', options: [['password', 'Username and password'], ['apikey', 'API key']] },
+      { key: 'ADMIN_SYSTEM_AUTH_METHOD', label: 'Library administrator authentication', type: 'select', defaultValue: 'password', options: [['password', 'Username and password'], ['apikey', 'API key']] },
       { key: 'ADMIN_SYSTEM_USERNAME', label: 'Library administrator username', type: 'text' },
       { key: 'ADMIN_SYSTEM_PASSWORD', label: 'Library administrator password', type: 'password', secret: true },
       { key: 'ADMIN_API_KEY', label: 'Library administrator API key', type: 'password', secret: true },
