@@ -21,7 +21,7 @@ type Track struct {
 	File                      string // File name
 	Size                      int    // File size
 	Present                   bool   // is track present in the system or not
-	StrictMatch               bool   // require version-safe identity evidence before treating a library result as present
+	StrictMatch               bool   `json:"-"` // require version-safe identity evidence before treating a library result as present
 	Duration                  int    // Track duration in milliseconds (not available for every track)
 	CoverURL                  string // External cover art URL (Cover Art Archive), used at run-time to download art
 	CoverPath                 string // full Filesystem path to cover
