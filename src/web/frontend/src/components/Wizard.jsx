@@ -176,8 +176,76 @@ const SYSTEMS = [
   { value: "mpd", name: "MPD" },
 ];
 
+function AdminCredentialsPanel({
+  system, adminCredentials, setField, adminAuthMethod, adminApiKey,
+  adminSystemUsername, adminSystemPassword,
+}) {
+  const isSubsonic = system === "subsonic"
+  return (
+    <div className="border border-ui-border rounded-[6px] p-4 bg-surface">
+      <label className="flex items-start gap-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={adminCredentials}
+          onChange={(e) => setField("adminCredentials", e.target.checked)}
+          className="mt-[2px] accent-accent"
+        />
+        <div>
+          <div className="text-[14px] font-medium text-white">Add Administrator Credentials</div>
+          <div className="text-[12px] text-muted mt-1">
+            {isSubsonic
+              ? "Optional. Needed to trigger Navidrome library scans after downloads when your personal account is not an administrator."
+              : "Optional. Used for administrative actions such as creating playlists for other users."}
+          </div>
+        </div>
+      </label>
+      <Collapse open={adminCredentials}>
+        {!isSubsonic && (
+          <SegmentedControl
+            value={adminAuthMethod}
+            onChange={(v) => setField("adminAuthMethod", v)}
+            options={[
+              { value: "password", label: "Username & Password" },
+              { value: "apikey", label: "API Key" },
+            ]}
+          />
+        )}
+        {!isSubsonic && adminAuthMethod === "apikey" ? (
+          <TextField label="Administrator API Key">
+            <input
+              type="password"
+              className={inputCls}
+              value={adminApiKey}
+              onChange={(e) => setField("adminApiKey", e.target.value)}
+            />
+          </TextField>
+        ) : (
+          <>
+            <TextField label="Administrator Username">
+              <input
+                type="text"
+                className={inputCls}
+                value={adminSystemUsername}
+                onChange={(e) => setField("adminSystemUsername", e.target.value)}
+              />
+            </TextField>
+            <TextField label="Administrator Password">
+              <input
+                type="password"
+                className={inputCls}
+                value={adminSystemPassword}
+                onChange={(e) => setField("adminSystemPassword", e.target.value)}
+              />
+            </TextField>
+          </>
+        )}
+      </Collapse>
+    </div>
+  )
+}
+
 const API_KEY_SYSTEMS = ["emby", "plex"];
-const ADMIN_SYSTEMS = ["plex", "subsonic"];
+const ADMIN_SYSTEMS = ["emby", "plex", "subsonic"];
 
 function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onBack, onNext, saving }) {
   const {
@@ -358,79 +426,19 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
                 disabled={isLocked("LIBRARY_NAME")}
               />
             </TextField>
-            <div className="border border-ui-border rounded-[6px] p-4 bg-surface">
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={adminCredentials}
-                  onChange={(e) => setField("adminCredentials", e.target.checked)}
-                  className="mt-[2px] accent-accent"
-                />
-  
-                <div>
-                  <div className="text-[14px] font-medium text-white">
-                    Add Administrator Credentials
-                  </div>
-  
-                  <div className="text-[12px] text-muted mt-1">
-                    Optional. Used for administrative actions such as creating
-                    playlists for other users.
-                  </div>
-                </div>
-              </label>
-  
-              <Collapse open={adminCredentials}>
-                <SegmentedControl
-                  value={adminAuthMethod}
-                  onChange={(v) => setField("adminAuthMethod", v)}
-                  options={[
-                    {
-                      value: "password",
-                      label: "Username & Password",
-                    },
-                    {
-                      value: "apikey",
-                      label: "API Key",
-                    },
-                  ]}
-                />
-                {adminAuthMethod === "apikey" ? (
-                  <TextField label="Administrator API Key">
-                    <input
-                      type="password"
-                      className={inputCls}
-                      value={adminApiKey}
-                      onChange={(e) => setField("adminApiKey", e.target.value)}
-                    />
-                  </TextField>
-                ) : (
-                  <>
-                    <TextField label="Administrator Username">
-                      <input
-                        type="text"
-                        className={inputCls}
-                        value={adminSystemUsername}
-                        onChange={(e) =>
-                          setField("adminSystemUsername", e.target.value)
-                        }
-                      />
-                    </TextField>
-  
-                    <TextField label="Administrator Password">
-                      <input
-                        type="password"
-                        className={inputCls}
-                        value={adminSystemPassword}
-                        onChange={(e) =>
-                          setField("adminSystemPassword", e.target.value)
-                        }
-                      />
-                    </TextField>
-                  </>
-                )}
-              </Collapse>
-            </div>
           </>
+        )}
+
+        {ADMIN_SYSTEMS.includes(system) && (
+          <AdminCredentialsPanel
+            system={system}
+            adminCredentials={adminCredentials}
+            setField={setField}
+            adminAuthMethod={adminAuthMethod}
+            adminApiKey={adminApiKey}
+            adminSystemUsername={adminSystemUsername}
+            adminSystemPassword={adminSystemPassword}
+          />
         )}
 
         {system === "subsonic" && (
