@@ -8,7 +8,7 @@ services:
   # Existing credentials are never replaced during a restart or image update.
   secrets-init:
     image: busybox:1.36.1
-    container_name: explo-multi-user-test-fresh-fresh-secrets
+    container_name: explo-multi-user-test-fresh-secrets
     restart: "no"
     entrypoint: ["/bin/sh", "-ec"]
     # Keep the bootstrap payload opaque to ZimaOS interpolation: its template engine strips shell $ variables.
@@ -20,7 +20,7 @@ services:
 
   mariadb:
     image: mariadb:11.4.14
-    container_name: explo-multi-user-test-fresh-fresh-db
+    container_name: explo-multi-user-test-fresh-db
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-ec"]
     command:
@@ -93,6 +93,6 @@ x-casaos:
   port_map: "7292"
   scheme: http
   title:
-    custom: Explo Multi-user Test
-    en_US: Explo Multi-user Test
+    custom: Explo Multi-user Test fresh
+    en_US: Explo Multi-user Test fresh
   version: "0.1.0"
