@@ -20,7 +20,6 @@ import (
 	mysql "github.com/go-sql-driver/mysql"
 )
 
-var safeIdentifier = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
 
 type tenantDBCredentials struct {
 	Host     string `json:"host"`
@@ -51,12 +50,14 @@ func (p *MariaDBProvisioner) ProvisionTenant(ctx context.Context, userID string)
 	writePassword, err := randomSecret(32); if err != nil { return err }
 	readPassword, err := randomSecret(32); if err != nil { return err }
 
-	if _, err := p.AdminDB.ExecContext(ctx, "CREATE DATABASE IF NOT EXISTS "+quoteIdentifier(dbName)+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
-		return fmt.Errorf("create tenant database: %w", err)
+	// The deployment credential can execute narrowly scoped DEFINER routines,
+	// but cannot create databases, users, or grant privileges directly.
+	if _, err := p.AdminDB.ExecContext(ctx,
+		"CALL explo_control.provision_tenant(?, ?, ?, ?, ?)",
+		dbName, writeUser, writePassword, readUser, readPassword,
+	); err != nil {
+		return fmt.Errorf("provision tenant database and accounts: %w", err)
 	}
-	if err := createScopedAccount(ctx, p.AdminDB, writeUser, writePassword, dbName,
-		"SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES"); err != nil { return err }
-	if err := createScopedAccount(ctx, p.AdminDB, readUser, readPassword, dbName, "SELECT"); err != nil { return err }
 
 	write := tenantDBCredentials{Host:p.Host,Port:p.Port,Database:dbName,Username:writeUser,Password:writePassword,TLSConfig:p.TLSConfig}
 	read := tenantDBCredentials{Host:p.Host,Port:p.Port,Database:dbName,Username:readUser,Password:readPassword,TLSConfig:p.TLSConfig}
@@ -104,22 +105,6 @@ func (p *MariaDBProvisioner) VerifyTenantConnections(ctx context.Context, userID
 	return nil
 }
 
-func createScopedAccount(ctx context.Context, db *sql.DB, username,password,database,privileges string)error{
-	if !safeIdentifier.MatchString(username)||!safeIdentifier.MatchString(database){return errors.New("unsafe generated database identifier")}
-	if _,err:=db.ExecContext(ctx,"CREATE USER IF NOT EXISTS '"+username+"'@'%'");err!=nil{
-		return fmt.Errorf("create tenant database account: %w",err)
-	}
-	// Passwords are generated server-side from URL-safe base64, but still
-	// escape SQL string delimiters explicitly because MariaDB does not accept
-	// parameter markers in ALTER USER statements.
-	escapedPassword := strings.ReplaceAll(password, "'", "''")
-	if _,err:=db.ExecContext(ctx,"ALTER USER '"+username+"'@'%' IDENTIFIED BY '"+escapedPassword+"'");err!=nil{
-		return fmt.Errorf("set tenant database account password: %w",err)
-	}
-	_,err:=db.ExecContext(ctx,"GRANT "+privileges+" ON "+quoteIdentifier(database)+".* TO '"+username+"'@'%'")
-	if err!=nil{return fmt.Errorf("grant tenant database privileges: %w",err)}
-	return nil
-}
 
 func tenantIdentifiers(userID string)(database,writeUser,readUser string,err error){
 	compact:=strings.ReplaceAll(strings.ToLower(userID),"-","")
