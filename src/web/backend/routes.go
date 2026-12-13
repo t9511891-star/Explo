@@ -115,6 +115,21 @@ func (s *Server) personalSettings(handler http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func (s *Server) serverAdminSettings(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := auth.IdentityFromContext(r.Context())
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if identity.Role != "admin" {
+			http.Error(w, "administrator access required", http.StatusForbidden)
+			return
+		}
+		handler(w, r)
+	}
+}
+
 func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("GET /api/ui/config", s.auth(s.personalSettings(s.settings.HandleGetConfig)))
 	s.mux.Handle("POST /api/ui/config/values", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveConfigValues))))
@@ -122,6 +137,11 @@ func (s *Server) registerSettingRoutes() {
 	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveSchedule))))
 	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveDiscoveryService))))
 	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveReplacePlaylist))))
+
+	if s.persistentAuth != nil {
+		s.mux.Handle("GET /api/ui/admin/server-media", s.identityAuth(s.serverAdminSettings(s.settings.HandleGetServerMediaAdmin)))
+		s.mux.Handle("POST /api/ui/admin/server-media", s.identityAuth(s.serverAdminSettings(s.settings.HandleSaveServerMediaAdmin)))
+	}
 
 	// Wizard steps are personal tenant setup operations.
 	s.mux.Handle("POST /api/ui/wizard/step1", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleWizardStep1))))
