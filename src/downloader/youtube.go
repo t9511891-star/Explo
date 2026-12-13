@@ -171,7 +171,10 @@ func (c *Youtube) GetTrack(track *models.Track) error {
 	if err != nil {
 		return err
 	}
-	outputPath := filepath.Join(c.DownloadDir, relativePath)
+	outputPath, err := resolveManagedPath(c.DownloadDir, relativePath)
+	if err != nil {
+		return err
+	}
 	if info, statErr := os.Stat(outputPath); statErr == nil {
 		if info.Mode().IsRegular() && info.Size() > 0 {
 			return ErrTrackAlreadyExists
@@ -235,9 +238,19 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 		slog.Error("could not build managed music path", "err", err)
 		return false
 	}
-	outputPath := filepath.Join(c.DownloadDir, relativePath)
+	outputPath, err := resolveManagedPath(c.DownloadDir, relativePath)
+	if err != nil {
+		slog.Error("managed output path is not safe", "err", err)
+		return false
+	}
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
 		slog.Error("failed to create output directory", "err", err)
+		return false
+	}
+
+	outputPath, err = resolveManagedPath(c.DownloadDir, relativePath)
+	if err != nil {
+		slog.Error("managed output path became unsafe", "err", err)
 		return false
 	}
 
