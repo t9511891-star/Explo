@@ -103,20 +103,31 @@ func (s *Server) registerAuthRoutes() {
 	s.mux.HandleFunc("GET /api/ui/auth/status", s.authStore.HandleAuthStatus)
 }
 
+// personalSettings prevents deployment administrators from reaching
+// tenant-only settings endpoints in multi-user mode.
+func (s *Server) personalSettings(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.TenantMode && !tenant.IsRequestScoped(r.Context()) {
+			http.Error(w, "personal settings are available only to tenant users", http.StatusForbidden)
+			return
+		}
+		handler(w, r)
+	}
+}
+
 func (s *Server) registerSettingRoutes() {
-	s.mux.Handle("GET /api/ui/config", s.auth(s.settings.HandleGetConfig))
-	s.mux.Handle("POST /api/ui/config/values", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveConfigValues)))
-	s.mux.Handle("POST /api/ui/config/reset", s.auth(s.refreshTenantJobsAfter(s.settings.HandleResetConfig)))
-	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveSchedule)))
-	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveDiscoveryService)))
-	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.refreshTenantJobsAfter(s.settings.HandleSaveReplacePlaylist)))
+	s.mux.Handle("GET /api/ui/config", s.auth(s.personalSettings(s.settings.HandleGetConfig)))
+	s.mux.Handle("POST /api/ui/config/values", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveConfigValues))))
+	s.mux.Handle("POST /api/ui/config/reset", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleResetConfig))))
+	s.mux.Handle("POST /api/ui/config/schedules", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveSchedule))))
+	s.mux.Handle("POST /api/ui/config/discovery-service", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveDiscoveryService))))
+	s.mux.Handle("POST /api/ui/config/replace-playlist", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleSaveReplacePlaylist))))
 
-
-	// Wizard steps (POST) — require auth
-	s.mux.Handle("POST /api/ui/wizard/step1", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep1)))
-	s.mux.Handle("POST /api/ui/wizard/step2", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep2)))
-	s.mux.Handle("POST /api/ui/wizard/step3", s.auth(s.refreshTenantJobsAfter(s.settings.HandleWizardStep3)))
-	s.mux.Handle("POST /api/ui/wizard/youtube-music-auth", s.auth(s.settings.HandleSaveYouTubeMusicAuth))
+	// Wizard steps are personal tenant setup operations.
+	s.mux.Handle("POST /api/ui/wizard/step1", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleWizardStep1))))
+	s.mux.Handle("POST /api/ui/wizard/step2", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleWizardStep2))))
+	s.mux.Handle("POST /api/ui/wizard/step3", s.auth(s.personalSettings(s.refreshTenantJobsAfter(s.settings.HandleWizardStep3))))
+	s.mux.Handle("POST /api/ui/wizard/youtube-music-auth", s.auth(s.personalSettings(s.settings.HandleSaveYouTubeMusicAuth)))
 
 	// Public
 	if s.cfg.ControlDBDSN == "" { s.mux.HandleFunc("GET /api/ui/setup-status", s.settings.HandleSetupStatus) }
