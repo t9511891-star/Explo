@@ -74,8 +74,8 @@ services:
         source: /DATA/AppData/$AppID/mariadb
         target: /var/lib/mysql
       - type: bind
-        source: /DATA/AppData/$AppID/bootstrap/10-explo-multi-user.sh
-        target: /docker-entrypoint-initdb.d/10-explo-multi-user.sh
+        source: /DATA/AppData/$AppID/bootstrap
+        target: /docker-entrypoint-initdb.d
         read_only: true
       - type: bind
         source: /DATA/AppData/$AppID/secrets
