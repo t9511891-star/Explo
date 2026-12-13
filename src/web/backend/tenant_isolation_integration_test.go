@@ -35,6 +35,7 @@ func TestPersistentHTTPIsolationAcrossUsers(t *testing.T) {
 		t.Skip("TEST_MARIADB_DSN is not configured")
 	}
 	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_tenant_isolation")
+	installBackendTestProvisioningRoutines(t, dsn)
 
 	root := t.TempDir()
 	storageRoot := filepath.Join(root, "storage")
