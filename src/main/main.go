@@ -119,7 +119,7 @@ func runSearchTest(cfg *config.Config, httpClient *util.HttpClient) {
 	}
 	slog.Info("resolved recording", "title", track.CleanTitle, "artist", track.MainArtist, "album", track.Album, "duration_ms", track.Duration)
 
-	c, err := musicmusicclient.NewClient(cfg)
+	c, err := musicclient.NewClient(cfg)
 	if err != nil {
 		log.Fatalf("failed to init client: %s", err)
 	}
@@ -151,7 +151,7 @@ func main() {
 	}
 
 	if cfg.Flags.RefreshOnly {
-		if err := musicmusicclient.TriggerRefresh(&cfg); err != nil {
+		if err := musicclient.TriggerRefresh(&cfg); err != nil {
 			slog.Error("refresh-only failed", "err", err.Error())
 			os.Exit(1)
 		}
