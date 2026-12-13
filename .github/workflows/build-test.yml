@@ -18,7 +18,7 @@ jobs:
       TEST_MARIADB_DSN: root:root-ci-password@tcp(127.0.0.1:3306)/explo_control?parseTime=true
     services:
       mariadb:
-        image: mariadb:10.11
+        image: mariadb:11.4.14
         env:
           MARIADB_ROOT_PASSWORD: root-ci-password
           MARIADB_ROOT_HOST: "%"
@@ -73,6 +73,10 @@ jobs:
         uses: actions/checkout@v4
       - name: Validate one-file test deployment
         run: docker compose -f docker-compose.multi-user-test.yaml config --quiet
+      - name: Verify the embedded bootstrap matches its source
+        run: |
+          payload="$(base64 -w0 docker/multi-user-secrets-init.sh)"
+          grep -Fq "$payload" docker-compose.multi-user-test.yaml
       - name: Start the automatic secrets and MariaDB bootstrap
         run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait mariadb
       - name: Verify control database and provisioner account
@@ -81,6 +85,9 @@ jobs:
             . /run/explo-secrets/mariadb.env
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SHOW DATABASES" | grep -qx explo_control
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = 0x6578706c6f5f70726f766973696f6e6572" | grep -qx 1
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'explo_control' AND ROUTINE_NAME IN ('provision_tenant','create_verify_database','drop_verify_database')" | grep -qx 3
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT CONCAT(Create_priv, Create_user_priv, Grant_priv) FROM mysql.user WHERE User = 'explo_provisioner' AND Host = '%'" | grep -qx NNN
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SHOW GRANTS FOR 'explo_provisioner'@'%';"
           '
       - name: Show bootstrap logs on failure
         if: failure()
