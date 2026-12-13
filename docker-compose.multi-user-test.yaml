@@ -120,6 +120,8 @@ services:
 
   explo:
     image: ghcr.io/t9511891-star/explo:multi-user-test
+    links:
+      - mariadb
     container_name: explo-multi-user-test
     restart: unless-stopped
     depends_on:
