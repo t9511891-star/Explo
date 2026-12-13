@@ -69,7 +69,7 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	provisionerConfig := *parsedDSN
 	provisionerConfig.User = "explo_provisioner_test"
 	provisionerConfig.Passwd = provisionerPassword
-	provisionerConfig.DBName = "mysql"
+	provisionerConfig.DBName = ""
 	provisionerDB, err := sql.Open("mysql", provisionerConfig.FormatDSN())
 	if err != nil {
 		t.Fatal(err)
