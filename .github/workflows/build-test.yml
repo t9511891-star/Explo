@@ -82,6 +82,9 @@ jobs:
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SHOW DATABASES" | grep -qx explo_control
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = 0x6578706c6f5f70726f766973696f6e6572" | grep -qx 1
           '
+      - name: Show bootstrap logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.multi-user-test.yaml logs secrets-init mariadb
       - name: Stop test database
         if: always()
         run: docker compose -f docker-compose.multi-user-test.yaml down --volumes --remove-orphans
