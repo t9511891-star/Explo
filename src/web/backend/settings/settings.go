@@ -63,24 +63,6 @@ func (s *Settings) ParseEnvText(text string) map[string]string {
 	return out
 }
 
-// validateEnvText rejects content that isn't valid .env syntax before it's written to
-// disk. cleanenv.ReadConfig fails hard on any non-blank, non-comment line without a "=",
-// which causes a crash loop for the container with no way tofix since the UI becomes
-// inaccessible.Mirrors ParseEnvText's line rules,but treats a missing "=" as an error
-// instead of silently skipping the line.
-func validateEnvText(text string) error {
-	for i, line := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(line)
-		if t == "" || strings.HasPrefix(t, "#") {
-			continue
-		}
-		if !strings.Contains(t, "=") {
-			return fmt.Errorf("line %d is not valid .env syntax (expected KEY=value): %q", i+1, t)
-		}
-	}
-	return nil
-}
-
 // updateEnvKeys reads the env file (falling back to fallback if missing), updates the
 // given key=value pairs in-place preserving comments, and writes the result back.
 func (s *Settings) UpdateEnvKeys(updates map[string]string, fallback []byte) error {
