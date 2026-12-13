@@ -88,9 +88,8 @@ jobs:
             . /run/explo-secrets/mariadb.env
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SHOW DATABASES" | grep -qx explo_control
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = 0x6578706c6f5f70726f766973696f6e6572" | grep -qx 1
-            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'explo_control' AND ROUTINE_NAME IN ('provision_tenant','create_verify_database','drop_verify_database')" | grep -qx 3
-            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT CONCAT(Create_priv, Create_user_priv, Grant_priv) FROM mysql.user WHERE User = 'explo_provisioner' AND Host = '%'" | grep -qx NNN
-            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SHOW GRANTS FOR 'explo_provisioner'@'%';"
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 0x6578706c6f5f636f6e74726f6c AND ROUTINE_NAME IN (0x70726f766973696f6e5f74656e616e74,0x6372656174655f7665726966795f6461746162617365,0x64726f705f7665726966795f6461746162617365)" | grep -qx 3
+            mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT CONCAT(Create_priv, Create_user_priv, Grant_priv) FROM mysql.user WHERE User = 0x6578706c6f5f70726f766973696f6e6572 AND Host = 0x25" | grep -qx NNN
           '
       - name: Show bootstrap logs on failure
         if: failure()
