@@ -272,6 +272,7 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     return `e.g. http://192.168.1.100:${ports[system] || '8096'}`
   }
 
+  const effectiveAdminAuthMethod = system === "subsonic" ? "password" : adminAuthMethod
   const valid = () => {
     if (!system) return !tenantMode;
     if (system === "mpd") return tenantMode || playlistDir.trim() !== "";
@@ -283,8 +284,8 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
     if (system === "jellyfin" && (!systemUsername.trim() || (!apiKey.trim() && !secretConfigured.API_KEY))) return false;
     if (system === "subsonic" && (!systemUsername.trim() || (!systemPassword.trim() && !secretConfigured.SYSTEM_PASSWORD))) return false;
     if (adminCredentials) {
-      if (adminAuthMethod == "apikey" && !adminApiKey?.trim() && !secretConfigured.ADMIN_API_KEY) return false;
-      if (adminAuthMethod == "password" && (!adminSystemUsername?.trim() || (!adminSystemPassword?.trim() && !secretConfigured.ADMIN_SYSTEM_PASSWORD))) return false;
+      if (effectiveAdminAuthMethod == "apikey" && !adminApiKey?.trim() && !secretConfigured.ADMIN_API_KEY) return false;
+      if (effectiveAdminAuthMethod == "password" && (!adminSystemUsername?.trim() || (!adminSystemPassword?.trim() && !secretConfigured.ADMIN_SYSTEM_PASSWORD))) return false;
     }
 
     return true;
@@ -306,7 +307,13 @@ function Step2({ fields, setField, envSources, secretConfigured, tenantMode, onB
             {SYSTEMS.map((s) => (
               <button
                 key={s.value}
-                onClick={() => setField("system", s.value)}
+                onClick={() => {
+                  setField("system", s.value)
+                  if (s.value === "subsonic") {
+                    setField("authMethod", "password")
+                    setField("adminAuthMethod", "password")
+                  }
+                }}
                 className={`text-[14px] font-medium px-3 py-[18px] text-center bg-surface border rounded-[6px] ${isLocked("EXPLO_SYSTEM") ? "cursor-not-allowed" : "cursor-pointer"} transition-colors
                   ${system === s.value ? "border-accent text-accent" : "border-ui-border text-white hover:border-[#404040]"}`}
                 disabled={isLocked("EXPLO_SYSTEM")}
@@ -953,14 +960,14 @@ export default function Wizard({
         system: fields.system,
         url: fields.systemUrl,
 
-        auth_method: fields.authMethod,
+        auth_method: fields.system === "subsonic" ? "password" : fields.authMethod,
 
         api_key: fields.apiKey,
         username: fields.systemUsername,
         password: fields.systemPassword,
 
         admin_credentials: fields.adminCredentials,
-        admin_auth_method: fields.adminAuthMethod,
+        admin_auth_method: fields.system === "subsonic" ? "password" : fields.adminAuthMethod,
         admin_api_key: fields.adminApiKey,
         admin_system_username: fields.adminSystemUsername,
         admin_system_password: fields.adminSystemPassword,
