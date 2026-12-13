@@ -15,27 +15,54 @@ services:
       - |
         echo '[bootstrap] Preparing persistent directories.'
         mkdir -p /secrets /bootstrap
-        if [ ! -s /secrets/mariadb.env ] && [ ! -s /secrets/app.env ]; then
+        secrets_valid=false
+        if [ -s /secrets/mariadb.env ] && [ -s /secrets/app.env ] \
+          && grep -q '^MARIADB_ROOT_PASSWORD=.' /secrets/mariadb.env \
+          && grep -q '^CONTROL_DB_PASSWORD=.' /secrets/mariadb.env \
+          && grep -q '^PROVISIONER_DB_PASSWORD=.' /secrets/mariadb.env \
+          && grep -q '^CONTROL_DB_PASSWORD=.' /secrets/app.env \
+          && grep -q '^PROVISIONER_DB_PASSWORD=.' /secrets/app.env \
+          && grep -q '^EXPLO_TENANT_MASTER_KEY=.' /secrets/app.env; then
+          secrets_valid=true
+        fi
+
+        if [ "$$secrets_valid" = true ]; then
+          echo "Persistent Explo secrets already exist; keeping them unchanged."
+        elif [ -e /secrets/mariadb.env ] || [ -e /secrets/app.env ]; then
+          echo "ERROR: persistent secret files are incomplete or contain empty values." >&2
+          echo "Remove the invalid secret files only after confirming the database has not been initialized." >&2
+          exit 1
+        else
           echo '[bootstrap] Generating persistent credentials.'
           umask 077
-          root_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-          control_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-          provisioner_password="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
-          master_key="$$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /secrets/root_password.tmp
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /secrets/control_password.tmp
+          od -An -N32 -tx1 /dev/urandom | tr -d ' \\n' > /secrets/provisioner_password.tmp
+          head -c 32 /dev/urandom | base64 | tr -d '\\n' > /secrets/master_key.tmp
 
-          printf 'MARIADB_ROOT_PASSWORD=%s\nCONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\n' \
-            "$$root_password" "$$control_password" "$$provisioner_password" > /secrets/mariadb.env.tmp
-          printf 'CONTROL_DB_PASSWORD=%s\nPROVISIONER_DB_PASSWORD=%s\nEXPLO_TENANT_MASTER_KEY=%s\n' \
-            "$$control_password" "$$provisioner_password" "$$master_key" > /secrets/app.env.tmp
+          {
+            printf 'MARIADB_ROOT_PASSWORD='
+            cat /secrets/root_password.tmp
+            printf '\\nCONTROL_DB_PASSWORD='
+            cat /secrets/control_password.tmp
+            printf '\\nPROVISIONER_DB_PASSWORD='
+            cat /secrets/provisioner_password.tmp
+            printf '\\n'
+          } > /secrets/mariadb.env.tmp
+          {
+            printf 'CONTROL_DB_PASSWORD='
+            cat /secrets/control_password.tmp
+            printf '\\nPROVISIONER_DB_PASSWORD='
+            cat /secrets/provisioner_password.tmp
+            printf '\\nEXPLO_TENANT_MASTER_KEY='
+            cat /secrets/master_key.tmp
+            printf '\\n'
+          } > /secrets/app.env.tmp
           chmod 600 /secrets/mariadb.env.tmp /secrets/app.env.tmp
           mv /secrets/mariadb.env.tmp /secrets/mariadb.env
           mv /secrets/app.env.tmp /secrets/app.env
+          rm -f /secrets/root_password.tmp /secrets/control_password.tmp /secrets/provisioner_password.tmp /secrets/master_key.tmp
           echo "Generated and persisted fresh Explo multi-user credentials."
-        elif [ ! -s /secrets/mariadb.env ] || [ ! -s /secrets/app.env ]; then
-          echo "ERROR: incomplete persistent secret set; refusing to replace existing credentials." >&2
-          exit 1
-        else
-          echo "Persistent Explo secrets already exist; keeping them unchanged."
         fi
 
         echo '[bootstrap] Writing MariaDB initialization script.'
