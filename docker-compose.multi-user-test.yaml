@@ -117,7 +117,7 @@ services:
       WEB_ENV_PATH: /opt/explo/config/.env
       WEB_DATA_PATH: /opt/explo/config/
       EXECUTE_ON_START: "false"
-      TZ: Europe/Amsterdam
+      TZ: ${TZ:-UTC}
       EXPLO_TENANT_MODE: "true"
       EXPLO_STORAGE_ROOT: /opt/explo/data
       EXPLO_ALLOWED_MUSIC_ROOTS: /music
