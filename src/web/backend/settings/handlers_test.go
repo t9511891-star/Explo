@@ -92,3 +92,60 @@ func TestWizardStep2RejectsUnsupportedAuthenticationMethod(t *testing.T) {
 		t.Fatalf("unsupported auth method returned %d, want %d", response.Code, http.StatusBadRequest)
 	}
 }
+
+func TestHandleGetConfigNeverReturnsCredentialValues(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	content := "LISTENBRAINZ_USER=listener\nLISTENBRAINZ_USER_TOKEN=private-listenbrainz-token\nSYSTEM_PASSWORD=private-media-password\nAPI_KEY=private-api-key\n"
+	if err := os.WriteFile(envPath, []byte(content), 0600); err != nil { t.Fatal(err) }
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+	response := httptest.NewRecorder()
+	settings.HandleGetConfig(response, httptest.NewRequest(http.MethodGet, "/api/ui/config", nil))
+	if response.Code != http.StatusOK { t.Fatalf("config returned %d", response.Code) }
+	body := response.Body.String()
+	for _, secret := range []string{"private-listenbrainz-token", "private-media-password", "private-api-key"} {
+		if strings.Contains(body, secret) { t.Fatalf("settings API exposed secret %q: %s", secret, body) }
+	}
+	for _, flag := range []string{"LISTENBRAINZ_USER_TOKEN_CONFIGURED", "SYSTEM_PASSWORD_CONFIGURED", "API_KEY_CONFIGURED"} {
+		if !strings.Contains(body, flag) { t.Fatalf("settings API did not report configured state %q: %s", flag, body) }
+	}
+}
+
+func TestHandleSaveConfigValuesPreservesWriteOnlySecretsAndAllowsExplicitClear(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(envPath, []byte("SYSTEM_PASSWORD=keep-this-secret\nFRESH_RELEASES_DAYS=30\n"), 0600); err != nil { t.Fatal(err) }
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+
+	save := httptest.NewRecorder()
+	settings.HandleSaveConfigValues(save, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(`{"values":{"FRESH_RELEASES_DAYS":"45","SYSTEM_PASSWORD":""}}`)))
+	if save.Code != http.StatusOK { t.Fatalf("save returned %d: %s", save.Code, save.Body.String()) }
+	data, err := os.ReadFile(envPath)
+	if err != nil { t.Fatal(err) }
+	values := settings.ParseEnvText(string(data))
+	if values["SYSTEM_PASSWORD"] != "keep-this-secret" || values["FRESH_RELEASES_DAYS"] != "45" {
+		t.Fatalf("write-only secret was lost or setting was not updated: %#v", values)
+	}
+
+	clear := httptest.NewRecorder()
+	settings.HandleSaveConfigValues(clear, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(`{"clear":["SYSTEM_PASSWORD"]}`)))
+	if clear.Code != http.StatusOK { t.Fatalf("clear returned %d: %s", clear.Code, clear.Body.String()) }
+	data, err = os.ReadFile(envPath)
+	if err != nil { t.Fatal(err) }
+	if settings.ParseEnvText(string(data))["SYSTEM_PASSWORD"] != "" {
+		t.Fatal("explicit credential clear did not remove the secret")
+	}
+}
+
+func TestHandleSaveConfigValuesRejectsReservedPathsAndInvalidValues(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	settings := NewSettings(app.Config{WebEnvPath: envPath})
+	for _, body := range []string{
+		`{"values":{"DOWNLOAD_DIR":"/music/other-user"}}`,
+		`{"values":{"FRESH_RELEASES_DAYS":"0"}}`,
+	} {
+		response := httptest.NewRecorder()
+		settings.HandleSaveConfigValues(response, httptest.NewRequest(http.MethodPost, "/api/ui/config/values", strings.NewReader(body)))
+		if response.Code != http.StatusForbidden && response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid settings request returned %d: %s", response.Code, response.Body.String())
+		}
+	}
+}
