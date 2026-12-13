@@ -102,7 +102,7 @@ export default function MusicSearch({ onBack }) {
     setOutputLines(current => [...current, 'Searching YouTube Music: ' + queries.join(' · ')].slice(-500))
     try {
       const response = await searchMusicTracks(queries)
-      const incoming = response.results || []
+      const incoming = (response.results || []).map(item => ({ ...item, searchMode: mode }))
       setResults(current => {
         const next = [...current]
         for (const item of incoming) {
@@ -140,7 +140,7 @@ export default function MusicSearch({ onBack }) {
     const additions = {}
     const trackAdditions = {}
     for (const result of results) {
-      if (result.tracks && result.tracks.length) {
+      if (result.searchMode === 'multiple' && result.tracks && result.tracks.length) {
         const first = result.tracks[0]
         additions[result.query] = first.videoId
         trackAdditions[first.videoId] = first
@@ -365,7 +365,7 @@ export default function MusicSearch({ onBack }) {
 
             {mode === 'multiple' && (
               <div className="mt-3 flex justify-end">
-                <button type="button" onClick={selectFirstMatches} disabled={!results.some(result => result.tracks && result.tracks.length)}
+                <button type="button" onClick={selectFirstMatches} disabled={!results.some(result => result.searchMode === 'multiple' && result.tracks && result.tracks.length)}
                   className="rounded-full border border-[#444] px-4 py-2 text-[11px] text-[#bbb] hover:text-white disabled:opacity-40">Select first match in every search</button>
               </div>
             )}
