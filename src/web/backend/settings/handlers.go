@@ -277,68 +277,6 @@ func (s *Settings) HandleSaveConfigValues(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleSaveConfig writes the posted plain-text body directly to the .env file.
-func (s *Settings) HandleSaveConfig(w http.ResponseWriter, r *http.Request) {
-	data, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := validateEnvText(string(data)); err != nil {
-		http.Error(w, "invalid .env content: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	if tenant.IsRequestScoped(r.Context()) {
-		values := s.ParseEnvText(string(data))
-		for key := range values {
-			if _, reserved := tenantReservedConfigKeys[key]; reserved {
-				http.Error(w, key+" is controlled by the server administrator", http.StatusForbidden)
-				return
-			}
-		}
-		for _, key := range []string{"DOWNLOAD_DIR", "PLAYLIST_DIR"} {
-			if value := values[key]; value != "" {
-				if err := s.validateTenantPath(r, value); err != nil {
-					http.Error(w, key+" must be inside your allocated music library", http.StatusBadRequest)
-					return
-				}
-			}
-		}
-		// Hidden credentials are omitted from the raw-config response. If the
-		// editor submits blank or missing values, retain the existing secrets.
-		if existing, readErr := os.ReadFile(s.envPath(r)); readErr == nil {
-			existingValues := s.ParseEnvText(string(existing))
-			postedValues := s.ParseEnvText(string(data))
-			for key := range tenantSecretConfigKeys {
-				if postedValues[key] == "" && existingValues[key] != "" {
-					data = []byte(replaceEnvValue(string(data), key, existingValues[key]))
-				}
-			}
-			if existingValues["YTMUSIC_AUTH_FILE"] != "" {
-				data = []byte(replaceEnvValue(string(data), "YTMUSIC_AUTH_FILE", existingValues["YTMUSIC_AUTH_FILE"]))
-			}
-			for _, key := range []string{"DOWNLOAD_DIR", "PLAYLIST_DIR", "COOKIES_PATH", "SLSKD_DIR", "LIDARR_DIR"} {
-				if existingValues[key] != "" {
-					data = []byte(replaceEnvValue(string(data), key, existingValues[key]))
-				}
-			}
-		}
-		for _, key := range []string{"YTMUSIC_AUTH_FILE", "COOKIES_PATH", "SLSKD_DIR", "LIDARR_DIR"} {
-			if value := values[key]; value != "" {
-				if err := s.validateTenantStoragePath(r, value); err != nil {
-					http.Error(w, key+" must be inside your allocated tenant storage", http.StatusBadRequest)
-					return
-				}
-			}
-		}
-	}
-	if err := os.WriteFile(s.envPath(r), data, 0600); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
 // HandleResetConfig resets only the current tenant's configuration.
 // A tenant reset must never restart or signal the shared server process.
 func (s *Settings) HandleResetConfig(w http.ResponseWriter, r *http.Request) {
