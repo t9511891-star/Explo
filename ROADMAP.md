@@ -286,7 +286,7 @@ The unified approval queue was deliberately deferred until the existing discover
 
 ## Phase 6 — Deployment, reliability and multi-instance operation
 
-**Status: Docker/Compose and CI foundations present; integrated deployment template and actual ZimaOS verification remain.**
+**Status: integrated ZimaOS test template and runtime documentation aligned; actual server deployment and reliability verification remain.**
 
 ### Implemented functionality identified in the repository
 
@@ -417,7 +417,7 @@ These constraints remain in force unless explicitly changed:
 | 3 | Metadata repair and integrity | Implementation present | Real-library and media-format testing |
 | 4 | Music Management | Partial | Editing, curation, ratings/tags and bulk actions |
 | 5 | Playlists and discovery review | Partial | Saved Jams, approval workflow and Navidrome verification |
-| 6 | Deployment and reliability | Partial | Integrated YAML and ZimaOS runtime validation |
+| 6 | Deployment and reliability | Partial | Isolated ZimaOS deployment, persistence, recovery and multi-instance validation |
 | 7 | MariaDB and backups | Partial | Scheduled policy, retention and restore validation |
 | 8 | Final release | Future | Full regression and acceptance testing |
 
