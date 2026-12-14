@@ -376,7 +376,7 @@ func (s Service) SuggestArtwork(ctx context.Context, relativePath string) (disco
 
 func supportsEmbeddedArtwork(extension string) bool {
 	switch strings.ToLower(extension) {
-	case ".mp3", ".flac", ".m4a", ".m4b", ".mp4":
+	case ".mp3", ".flac", ".m4a", ".m4b":
 		return true
 	default:
 		return false
