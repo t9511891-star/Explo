@@ -56,6 +56,8 @@ type Proposal struct {
 	AppliedSHA  string            `json:"_applied_sha256"`
 	OriginalMode uint32           `json:"_original_mode"`
 	BackupPath  string            `json:"_backup_path,omitempty"`
+	ArtworkPath string            `json:"_artwork_path,omitempty"`
+	ArtworkSHA  string            `json:"_artwork_sha256,omitempty"`
 }
 
 type probeResult struct {
@@ -241,6 +243,73 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 	return proposal, nil
 }
 
+// CreateArtworkProposal prepares a review-first artwork replacement. The image
+// must already have been uploaded into this tenant's private cache/covers folder.
+func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artworkPath string) (Proposal, error) {
+	if err := s.validateRoots(); err != nil { return Proposal{}, err }
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return Proposal{}, err }
+	cover, err := s.safeArtwork(artworkPath)
+	if err != nil { return Proposal{}, err }
+	coverHash, err := fileSHA256(cover)
+	if err != nil { return Proposal{}, err }
+	info, err := os.Lstat(target)
+	if err != nil { return Proposal{}, err }
+	originalHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return Proposal{}, err }
+	id, err := newID()
+	if err != nil { return Proposal{}, err }
+	proposal := Proposal{
+		ID:id, Path:filepath.Clean(relativePath), Current:current, Proposed:map[string]string{},
+		Changes:[]Change{{Field:"artwork", Current:"existing artwork", Proposed:"uploaded artwork"}},
+		Status:"pending", CreatedAt:nowUTC(), OriginalSHA:originalHash,
+		OriginalMode:uint32(info.Mode().Perm()), ArtworkPath:cover, ArtworkSHA:coverHash,
+	}
+	if _, err := s.ensurePrivateDir(filepath.Join("metadata-repairs","proposals")); err != nil { return Proposal{}, err }
+	if err := s.saveProposal(proposal); err != nil { return Proposal{}, err }
+	return proposal,nil
+}
+
+// SuggestArtwork performs a read-only MusicBrainz/Cover Art Archive lookup for
+// an existing library file; it never runs the enrichment/tag-writing pipeline.
+func (s Service) SuggestArtwork(ctx context.Context, relativePath string) (discovery.MusicBrainzPreview, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return discovery.MusicBrainzPreview{}, err }
+	current, err := s.readTags(ctx,target)
+	if err != nil { return discovery.MusicBrainzPreview{}, err }
+	duration := 0
+	probe := exec.CommandContext(ctx,s.ffprobePath(),"-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",target)
+	if output, probeErr := probe.Output(); probeErr == nil {
+		if seconds, parseErr := strconv.ParseFloat(strings.TrimSpace(string(output)),64); parseErr == nil && seconds > 0 { duration = int(seconds*1000) }
+	}
+	return discovery.LookupMusicBrainzPreview(ctx,util.NewHttp(util.HttpClientConfig{Timeout:20}),current["title"],current["artist"],current["album"],duration)
+}
+
+func (s Service) safeArtwork(candidate string) (string,error) {
+	if !filepath.IsAbs(candidate) { return "", errors.New("artwork path must be an absolute private-cache path") }
+	root, err := filepath.Abs(s.DataRoot)
+	if err != nil { return "", err }
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil || resolvedRoot != root { return "", errors.New("tenant data root must be canonical") }
+	dir := filepath.Join(root,"cache","covers")
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil || resolvedDir != dir { return "", errors.New("private artwork directory must not contain symlinks") }
+	path, err := filepath.Abs(filepath.Clean(candidate))
+	if err != nil { return "", err }
+	rel, err := filepath.Rel(dir,path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("artwork must be uploaded to the tenant's private cover cache") }
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() == 0 { return "", errors.New("uploaded artwork is unavailable or unsafe") }
+	probe := exec.Command(s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
+	output, err := probe.Output()
+	if err != nil { return "", errors.New("uploaded artwork is not a readable image") }
+	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
+	if err := json.Unmarshal(output,&dimensions); err != nil || len(dimensions.Streams)==0 || dimensions.Streams[0].Width<1 || dimensions.Streams[0].Height<1 || dimensions.Streams[0].Width>12000 || dimensions.Streams[0].Height>12000 { return "", errors.New("uploaded artwork has invalid image dimensions") }
+	return path,nil
+}
+
 // SuggestProposal binds provider enrichment to the exact file version that was
 // inspected. A file changed during enrichment never receives a stale proposal.
 func (s Service) SuggestProposal(ctx context.Context, relativePath string) (Proposal, error) {
@@ -373,7 +442,17 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	temp := filepath.Join(filepath.Dir(target), "."+strings.TrimSuffix(filepath.Base(target), ext)+".repair-"+p.ID+ext)
 	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("repair temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
 	defer os.Remove(temp)
-	args := []string{"-nostdin", "-v", "error", "-i", target, "-map", "0", "-c", "copy", "-map_metadata", "0"}
+	args := []string{"-nostdin", "-v", "error", "-i", target}
+	if p.ArtworkPath != "" {
+		cover, coverErr := s.safeArtwork(p.ArtworkPath)
+		if coverErr != nil { return Proposal{}, coverErr }
+		coverHash, hashErr := fileSHA256(cover)
+		if hashErr != nil || coverHash != p.ArtworkSHA { return Proposal{}, errors.New("uploaded artwork changed after the proposal was created") }
+		args = append(args, "-i", cover, "-map", "0", "-map", "-0:v", "-map", "1:v:0", "-disposition:v:0", "attached_pic")
+	} else {
+		args = append(args, "-map", "0")
+	}
+	args = append(args, "-c", "copy", "-map_metadata", "0")
 	for field, value := range p.Proposed {
 		args = append(args, "-metadata", metadataTag(field, filepath.Ext(target))+"="+value)
 	}
