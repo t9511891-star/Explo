@@ -7,6 +7,7 @@ from recommendations_ytmusic import (
     is_dutch_filtered,
     is_dutch_language_lyrics,
     duration_milliseconds,
+    high_resolution_thumbnail_url,
 )
 
 
@@ -23,6 +24,15 @@ The lights are shining brightly and the city becomes still
 I think about the people and the places I have known
 And wonder where tomorrow will take us all
 """ * 5
+
+
+class ThumbnailTests(unittest.TestCase):
+    def test_google_thumbnail_requests_high_resolution(self):
+        url = "https://lh3.googleusercontent.com/cover=w120-h120-l90-rj"
+        self.assertEqual(
+            high_resolution_thumbnail_url(url),
+            "https://lh3.googleusercontent.com/cover=w1480-h1480-l90-rj",
+        )
 
 
 class DurationTests(unittest.TestCase):
