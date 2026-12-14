@@ -199,6 +199,7 @@ func TestFolderArtworkFallbackRestoresPreviousCoverForOpus(t *testing.T) {
 	got,err:=os.ReadFile(targetCover)
 	if err!=nil { t.Fatal(err) }
 	if string(got)!="new cover artwork" { t.Fatalf("expected new folder cover, got %q",got) }
+	if err:=os.Remove(targetCover); err!=nil { t.Fatal(err) }
 	restored,err:=s.Restore(proposal.ID)
 	if err!=nil { t.Fatal(err) }
 	if restored.Status!="restored" { t.Fatalf("expected restored status, got %q",restored.Status) }
