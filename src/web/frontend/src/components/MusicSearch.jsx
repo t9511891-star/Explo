@@ -44,6 +44,7 @@ export default function MusicSearch() {
 
   function selectTrack(_query, track) {
     setPotentialMatches([])
+    setMessage('')
     setSelectedTracksByMode(current => {
       const nextForMode = { ...(current[mode] || {}) }
       if (nextForMode[track.videoId]) {
@@ -57,6 +58,7 @@ export default function MusicSearch() {
 
   function clearSelection(query) {
     setPotentialMatches([])
+    setMessage('')
     const result = results.find(item => item.query === query)
     if (!result) return
     setSelectedTracksByMode(current => {
@@ -68,6 +70,7 @@ export default function MusicSearch() {
 
   function removeSelectedTrack(videoId) {
     setPotentialMatches([])
+    setMessage('')
     setSelectedTracksByMode(current => {
       const nextForMode = { ...(current[mode] || {}) }
       delete nextForMode[videoId]
@@ -142,6 +145,7 @@ export default function MusicSearch() {
     }
     if (!Object.keys(additions).length) return
     setPotentialMatches([])
+    setMessage('')
     setSelectedTracksByMode(current => ({
       ...current,
       multiple: { ...(current.multiple || {}), ...additions },
@@ -371,7 +375,7 @@ export default function MusicSearch() {
               ))}
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setPotentialMatches([])} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
+              <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
               <button type="button" onClick={() => handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
             </div>
           </section>
