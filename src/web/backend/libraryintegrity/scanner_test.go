@@ -58,3 +58,21 @@ func TestFingerprintSimilarityHandlesOffsetAndSmallEncodingDifferences(t *testin
 		t.Fatalf("expected unrelated fingerprints to score lower, got %.3f",score)
 	}
 }
+
+
+func TestScanUsesChromaprintToVerifyPossibleDuplicates(t *testing.T) {
+	root := t.TempDir()
+	music := filepath.Join(root,"music")
+	if err := os.MkdirAll(music,0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(music,"one.mp3"),[]byte("encoded version one"),0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(music,"two.mp3"),[]byte("encoded version two"),0600); err != nil { t.Fatal(err) }
+	ffprobe := filepath.Join(root,"ffprobe")
+	if err := os.WriteFile(ffprobe,[]byte("#!/bin/sh\nprintf '%s' '{\"format\":{\"duration\":\"180.0\",\"tags\":{\"title\":\"Same Song\",\"artist\":\"Same Artist\",\"album\":\"Album\"}},\"streams\":[{\"codec_type\":\"audio\",\"disposition\":{\"attached_pic\":0}}]}'\n"),0700); err != nil { t.Fatal(err) }
+	fpcalc := filepath.Join(root,"fpcalc")
+	fingerprint := "{\"duration\":120,\"fingerprint\":[123,456,789,101112,131415,161718,192021,222324,252627,282930,313233,343536,373839,404142,434445,464748,495051,525354,555657,585960,616263,646566,676869,707172,737475,767778,798081,828384,858687,888990]}"
+	if err := os.WriteFile(fpcalc,[]byte("#!/bin/sh\nprintf '%s' '"+fingerprint+"'\n"),0700); err != nil { t.Fatal(err) }
+	report, err := (Scanner{MusicRoot:music,FFprobe:ffprobe,FPCalc:fpcalc}).Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(report.Duplicates)!=1 || report.Duplicates[0].Kind!="fingerprint" { t.Fatalf("expected verified fingerprint duplicate group, got %#v",report.Duplicates) }
+	if report.Duplicates[0].Confidence < 0.99 { t.Fatalf("expected near-perfect fingerprint confidence, got %.3f",report.Duplicates[0].Confidence) }
+}
