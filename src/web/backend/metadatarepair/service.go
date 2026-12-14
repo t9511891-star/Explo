@@ -272,11 +272,32 @@ func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artwor
 	if afterReadHash, hashErr := fileSHA256(target); hashErr != nil || afterReadHash != originalHash { return Proposal{}, ErrConflict }
 	id, err := newID()
 	if err != nil { return Proposal{}, err }
+	artworkMode := "embedded"
+	artworkTarget := ""
+	artworkOriginalHash := ""
+	artworkHadOriginal := false
+	artworkOriginalMode := uint32(0)
+	changeDescription := "embedded cover image"
+	if !supportsEmbeddedArtwork(filepath.Ext(target)) {
+		artworkMode = "folder"
+		changeDescription = "folder cover image shared by tracks in this directory"
+		artworkTarget, err = s.folderArtworkTarget(target)
+		if err != nil { return Proposal{}, err }
+		if coverInfo, statErr := os.Lstat(artworkTarget); statErr == nil {
+			if !coverInfo.Mode().IsRegular() || coverInfo.Mode()&os.ModeSymlink != 0 { return Proposal{}, errors.New("existing folder artwork is not a regular file") }
+			artworkHadOriginal = true
+			artworkOriginalMode = uint32(coverInfo.Mode().Perm())
+			artworkOriginalHash, err = fileSHA256(artworkTarget)
+			if err != nil { return Proposal{}, err }
+		} else if !os.IsNotExist(statErr) { return Proposal{}, statErr }
+	}
 	proposal := Proposal{
 		ID:id, Path:filepath.Clean(relativePath), Current:current, Proposed:map[string]string{},
-		Changes:[]Change{{Field:"artwork", Current:"existing artwork", Proposed:"uploaded artwork"}},
+		Changes:[]Change{{Field:"artwork", Current:"existing artwork", Proposed:changeDescription}},
 		Status:"pending", CreatedAt:nowUTC(), OriginalSHA:originalHash,
 		OriginalMode:uint32(info.Mode().Perm()), ArtworkPath:cover, ArtworkSHA:coverHash,
+		ArtworkMode:artworkMode, ArtworkTargetPath:artworkTarget, ArtworkOriginalSHA:artworkOriginalHash,
+		ArtworkHadOriginal:artworkHadOriginal, ArtworkOriginalMode:artworkOriginalMode,
 	}
 	if _, err := s.ensurePrivateDir(filepath.Join("metadata-repairs","proposals")); err != nil { return Proposal{}, err }
 	if err := s.saveProposal(proposal); err != nil { return Proposal{}, err }
