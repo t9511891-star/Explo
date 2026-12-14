@@ -195,6 +195,8 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 **Status: initial catalogue and browse/inspection implementation present; editing and curation capabilities remain incomplete.**
 
+**Frontend state correction (2026-12-15):** the successful-login path now refreshes the tenant-mode flag from the authenticated account's provisioning state. This prevents Music Management from being incorrectly hidden when the app was first opened while logged out and the user subsequently signs in. Runtime confirmation after deploying the updated image remains required.
+
 ### Implemented functionality identified in the repository
 
 - Tenant music-catalogue schema and migrations.
@@ -432,6 +434,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Fix Music Management visibility after login.** Updated the successful-login flow to refresh the tenant-mode flag from the authenticated account's provisioning state. The previous flow only set this flag during initial page load, which could leave Music Management incorrectly disabled after logging in without a full reload. Automated frontend build and ZimaOS runtime confirmation remain outstanding.
 
 - **2026-12-15 — Initial consolidated roadmap created.** Audited the integrated release branch and documented implemented functionality, automated checks, runtime testing still required, planned Music Management/playlist work, deployment follow-ups, MariaDB backup targets and project constraints.
 - **2026-12-15 — Integrated ZimaOS test template aligned.** Replaced the obsolete multi-user-test image with the integrated-phase3-music-management image; changed the isolated test port to 7292; aligned the music bind mount with /media/Internal HDD-Storage/Navidrome/$AppID; set the default container timezone to Europe/Amsterdam; corrected runtime instructions for automatic per-user music folders and documented the actual AppData backup location. ZimaOS runtime validation remains outstanding.
