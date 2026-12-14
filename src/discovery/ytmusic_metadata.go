@@ -263,6 +263,13 @@ func bestMusicBrainzCoverArtURL(images []mbCoverArtArchiveImage) string {
 	return ""
 }
 
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" { return value }
+	}
+	return ""
+}
+
 func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDetails) {
 	if track == nil || details == nil {
 		return
@@ -274,12 +281,26 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	// matching, so use MusicBrainz's canonical recording title and artist
 	// credit for the embedded tags.
 	if title := strings.TrimSpace(details.Title); title != "" {
-		track.Title = title
+		if track.OriginalTitle != "" {
+			track.Title = track.OriginalTitle
+			if suffix := firstNonEmpty(track.TitleRomanized, track.TitleTranslated, track.TitleAlternative); suffix != "" {
+				track.Title += " - " + suffix
+			}
+		} else {
+			track.Title = title
+		}
 		track.CleanTitle = title
 	}
 	if names, credit := musicBrainzArtistCredit(details.ArtistCredit); len(names) > 0 {
-		track.Artists = names
-		track.Artist = credit
+		if track.OriginalArtist != "" {
+			track.Artist = track.OriginalArtist
+			if suffix := firstNonEmpty(track.ArtistRomanized, track.ArtistTranslated, track.ArtistAlternative); suffix != "" {
+				track.Artist += " - " + suffix
+			}
+		} else {
+			track.Artist = credit
+		}
+		track.Artists = []string{track.Artist}
 		track.MainArtist = names[0]
 	}
 	if track.OriginalDate == "" {
