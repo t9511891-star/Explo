@@ -1,13 +1,16 @@
 /**
  * Settings.jsx
  *
- * Main app view after initial setup. Three tabs: Home, Settings, Logs.
+ * Main app view after initial setup. Top-level sections:
+ * Music Management, Explo, Find Tracks, Settings, and Logs.
  * Each section fetches its own data directly from the API — no prop-drilling.
  *
  * Sections:
- *   HomeSection    — scheduled playlists, manual run, live output
- *   ConfigSection  — personal settings, wizard re-run, reset
- *   LogsSection    — full server log viewer
+ *   MusicManagement — tenant music catalogue and library browser
+ *   HomeSection     — scheduled playlists, manual run, live output (Explo tab)
+ *   MusicSearch     — single-track and multi-track search (Find Tracks tab)
+ *   ConfigSection   — personal settings, wizard re-run, reset
+ *   LogsSection     — full server log viewer
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
@@ -26,6 +29,8 @@ import { PlaylistCard, TracklistDropdown } from './ui/PlaylistCard'
 import { ImportModal } from './ui/ImportModal'
 import { UpdateNotification } from './ui/UpdateNotification'
 import AdminUsers from './AdminUsers'
+import MusicSearch from './MusicSearch'
+import MusicManagement from './MusicManagement'
 import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
 
 const tabBtnCls = active =>
@@ -988,8 +993,8 @@ function LogsSection() {
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
-export default function Settings({ authDisabled, isAdmin, onWizard, onSearch, onLogout }) {
-  const [activeTab, setActiveTab] = useState('run')
+export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, onLogout }) {
+  const [activeTab, setActiveTab] = useState('music-management')
   const [bgCover, setBgCover] = useState(null)
 
   useEffect(() => {
@@ -1037,8 +1042,9 @@ export default function Settings({ authDisabled, isAdmin, onWizard, onSearch, on
           <header className="flex items-baseline gap-4 pt-5 pb-0 border-b border-ui-border mb-6">
             <span className="text-[16px] leading-none font-bold tracking-tight text-accent">Explo</span>
             <nav className="flex gap-0.5 items-baseline flex-1">
-              <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Home</button>
-              <button className={tabBtnCls(false)} onClick={onSearch}>Search music</button>
+              <button className={tabBtnCls(activeTab === 'music-management')} onClick={() => setActiveTab('music-management')}>Music Management</button>
+              <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Explo</button>
+              <button className={tabBtnCls(activeTab === 'search')} onClick={() => setActiveTab('search')}>Find Tracks</button>
               <button className={tabBtnCls(activeTab === 'config')} onClick={() => setActiveTab('config')}>Settings</button>
               <button className={tabBtnCls(activeTab === 'logs')} onClick={() => setActiveTab('logs')}>Logs</button>
               {isAdmin && <button className={tabBtnCls(activeTab === 'admin')} onClick={() => setActiveTab('admin')}>Users</button>}
@@ -1060,7 +1066,9 @@ export default function Settings({ authDisabled, isAdmin, onWizard, onSearch, on
             )}
           </header>
 
+          {activeTab === 'music-management' && <MusicManagement enabled={!!tenantMode} />}
           {activeTab === 'run' && <HomeSection />}
+          {activeTab === 'search' && <MusicSearch />}
           {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
           {activeTab === 'logs' && <LogsSection />}
           {activeTab === 'admin' && isAdmin && <AdminUsers />}
