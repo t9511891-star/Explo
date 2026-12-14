@@ -141,8 +141,8 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 				unique := map[string]bool{}; groupTracks := make([]Track,0,len(matched)); for _, track := range matched { if !unique[track.Path] { unique[track.Path]=true; groupTracks=append(groupTracks,track) } }
 				report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"fingerprint", Confidence:bestScore, Basis:"Chromaprint audio fingerprint similarity", Tracks:groupTracks})
 			} else {
-				allFingerprintsFailed := true; for _, track := range filtered { if !fingerprintFailures[track.Path] { allFingerprintsFailed=false; break } }
-				if allFingerprintsFailed { report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"possible", Confidence:0.65, Basis:"matching normalized title, artist and duration; audio fingerprint could not be calculated", Tracks:filtered}) }
+				fingerprintUnavailable := false; for _, track := range filtered { if fingerprintFailures[track.Path] { fingerprintUnavailable=true; break } }
+				if fingerprintUnavailable { report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"possible", Confidence:0.65, Basis:"matching normalized title, artist and duration; one or more audio fingerprints could not be calculated", Tracks:filtered}) }
 			}
 		}
 	}
@@ -248,51 +248,17 @@ func nearDuplicateBaseKey(track Track) string {
 
 func durationClusters(tracks []Track, tolerance float64) [][]Track {
 	sort.Slice(tracks, func(i,j int) bool { return tracks[i].Duration < tracks[j].Duration })
-	used := make([]bool, len(tracks))
-	var groups [][]Track
-	for i := range tracks {
-		if used[i] { continue }
-		cluster := []Track{tracks[i]}
-		used[i] = true
-		for j := i+1; j < len(tracks) && tracks[j].Duration-tracks[i].Duration <= tolerance; j++ {
-			if !used[j] { cluster = append(cluster, tracks[j]); used[j] = true }
-		}
-		if len(cluster) > 1 { groups = append(groups, cluster) }
+	parent := make([]int,len(tracks))
+	for i := range parent { parent[i]=i }
+	var find func(int) int
+	find = func(x int) int { if parent[x]!=x { parent[x]=find(parent[x]) }; return parent[x] }
+	union := func(a,b int) { ra,rb:=find(a),find(b); if ra!=rb { parent[rb]=ra } }
+	for i:=range tracks {
+		for j:=i+1; j<len(tracks) && tracks[j].Duration-tracks[i].Duration<=tolerance; j++ { union(i,j) }
 	}
+	groupsByRoot:=map[int][]Track{}
+	for i,track:=range tracks { root:=find(i); groupsByRoot[root]=append(groupsByRoot[root],track) }
+	groups:=make([][]Track,0,len(groupsByRoot))
+	for _,group:=range groupsByRoot { if len(group)>1 { groups=append(groups,group) } }
 	return groups
-}
-
-
-func (s Scanner) audioFingerprint(ctx context.Context, path string) ([]uint32, error) {
-	cmd := exec.CommandContext(ctx, s.fpcalcPath(), "-raw", "-json", "-length", "120", path)
-	output, err := cmd.Output()
-	if err != nil { return nil, fmt.Errorf("calculate audio fingerprint: %w", err) }
-	var result fingerprintDocument
-	if err := json.Unmarshal(output, &result); err != nil { return nil, fmt.Errorf("parse audio fingerprint: %w", err) }
-	if len(result.Fingerprint) < 20 { return nil, errors.New("audio fingerprint is too short") }
-	return result.Fingerprint, nil
-}
-
-func (s Scanner) fpcalcPath() string {
-	if strings.TrimSpace(s.FPCalc) != "" { return s.FPCalc }
-	return "fpcalc"
-}
-
-func fingerprintSimilarity(a, b []uint32) float64 {
-	if len(a) < 20 || len(b) < 20 { return 0 }
-	best := 0.0
-	for offset := -8; offset <= 8; offset++ {
-		matches, compared := 0.0, 0
-		for i := range a {
-			j := i + offset
-			if j < 0 || j >= len(b) { continue }
-			matches += 1.0 - float64(bits.OnesCount32(a[i]^b[j]))/32.0
-			compared++
-		}
-		if compared >= 20 {
-			score := matches/float64(compared)
-			if score > best { best = score }
-		}
-	}
-	return best
 }
