@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/tenant"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -33,6 +36,37 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if err := tenant.ApplyMigrations(ctx, db); err != nil {
 		t.Fatalf("second tenant catalogue migration should be idempotent: %v", err)
 	}
+
+	musicRoot := t.TempDir()
+	manager := catalog.NewManager()
+	scanID, err := manager.StartScan(tenant.Environment{
+		UserID: "catalogue-test-user",
+		Username: "catalogue-test",
+		DatabaseName: "catalogue_test",
+		MusicRoot: musicRoot,
+		DataRoot: filepath.Join(musicRoot, "data"),
+		WriteDB: db,
+		ReadOnlyDB: db,
+	})
+	if err != nil {
+		t.Fatalf("start empty music catalogue scan: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status, err := catalog.LatestScan(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != nil && status.ID == scanID && status.Status == "completed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			manager.StopAll()
+			t.Fatalf("catalogue scan %d did not complete: %#v", scanID, status)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	manager.StopAll()
 
 	var migrationCount int
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = 1").Scan(&migrationCount); err != nil {
