@@ -133,3 +133,32 @@ func TestSameRecordingMetadataRequiresMatchingRecordingEvidence(t *testing.T) {
 		t.Fatal("recordings outside the duration tolerance must not be grouped")
 	}
 }
+
+func TestScanMetadataFallbackDoesNotMergeDifferentArtists(t *testing.T) {
+	root := t.TempDir()
+	music := filepath.Join(root, "music")
+	if err := os.MkdirAll(music, 0700); err != nil { t.Fatal(err) }
+	for _, name := range []string{"one.mp3", "two.mp3", "three.mp3"} {
+		if err := os.WriteFile(filepath.Join(music, name), []byte(name), 0600); err != nil { t.Fatal(err) }
+	}
+	ffprobe := filepath.Join(root, "ffprobe")
+	script := `#!/bin/sh
+case "$*" in
+  *three.mp3*) artist="Other Artist" ;;
+  *) artist="Same Artist" ;;
+esac
+printf '{"format":{"duration":"180.0","tags":{"title":"Same Song","artist":"%s","album":"Album"}},"streams":[{"codec_type":"audio","disposition":{"attached_pic":0}}]}' "$artist"
+`
+	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	fpcalc := filepath.Join(root, "fpcalc")
+	if err := os.WriteFile(fpcalc, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil { t.Fatal(err) }
+
+	report, err := (Scanner{MusicRoot: music, FFprobe: ffprobe, FPCalc: fpcalc}).Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(report.Duplicates) != 1 || report.Duplicates[0].Kind != "possible" {
+		t.Fatalf("expected one metadata-supported possible duplicate group, got %#v", report.Duplicates)
+	}
+	if len(report.Duplicates[0].Tracks) != 2 {
+		t.Fatalf("expected only the two matching-artist recordings in the group, got %#v", report.Duplicates[0].Tracks)
+	}
+}
