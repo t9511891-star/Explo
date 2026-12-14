@@ -29,7 +29,7 @@ type SearchTrackResult struct {
 	Album     string `json:"album"`
 	AlbumID string `json:"albumId,omitempty"`
 	Year string `json:"year,omitempty"`
-	IsExplicit bool `json:"isExplicit,omitempty"`
+	IsExplicit bool `json:"isExplicit"`
 	DurationMS int `json:"durationMs"`
 	CoverURL  string `json:"coverUrl"`
 	TitleRomanized string `json:"titleRomanized,omitempty"`
