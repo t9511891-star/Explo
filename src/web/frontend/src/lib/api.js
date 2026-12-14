@@ -374,13 +374,19 @@ export async function searchMusicTracks(queries) {
   return res.json()
 }
 
-export async function downloadSearchedTracks(tracks) {
+export async function downloadSearchedTracks(tracks, confirmPotentialMatches = false) {
   const res = await apiFetch('/api/ui/run/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tracks }),
+    body: JSON.stringify({ tracks, confirmPotentialMatches }),
   })
-  if (res.status === 409) throw new Error(await res.text())
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) {
+    const body = await res.text()
+    let payload = null
+    try { payload = JSON.parse(body) } catch {}
+    const error = new Error(payload?.error || body || 'Could not start the download.')
+    if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    throw error
+  }
   return res.json()
 }
