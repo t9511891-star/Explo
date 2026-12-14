@@ -96,9 +96,9 @@ The API response exposes the current/proposed tags, field-by-field changes, and 
 - Tracks missing title, artist, or album tags.
 - Tracks without embedded artwork or a conventional cover image in their album directory.
 - Exact duplicates grouped by SHA-256.
-- Possible duplicate recordings where normalized title/artist and duration match. When `fpcalc` is available, Chromaprint is used to verify these candidates; a high similarity score is reported as an audio-fingerprint match. If one or more fingerprints in a candidate group cannot be calculated, the scanner reports a lower-confidence metadata candidate rather than treating it as fingerprint-confirmed.
+- Possible duplicate recordings where normalized title/artist or MusicBrainz recording ID matches and duration is within 15 seconds. When `fpcalc` is available, Chromaprint is used to verify these candidates; a high similarity score is reported as an audio-fingerprint match. If one or more fingerprints in a candidate group cannot be calculated, the scanner reports a lower-confidence metadata candidate rather than treating it as fingerprint-confirmed.
 
-The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular files are skipped, and all reported paths are relative to the tenant music root. The current candidate pre-filter requires matching normalized title and artist, so audio-identical files with completely different metadata may not be grouped yet.
+The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular files are skipped, and all reported paths are relative to the tenant music root. The current candidate pre-filter uses normalized title/artist or a shared MusicBrainz recording ID. Audio-identical files with entirely different titles, artists, and recording IDs may not be grouped yet.
 
 ## Runtime requirements and remaining scope
 
