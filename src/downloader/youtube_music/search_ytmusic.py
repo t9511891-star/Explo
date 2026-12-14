@@ -27,12 +27,26 @@ def romanize_text(value):
 
     if has_kana or (has_cjk and language.startswith("ja")) or (has_cjk and not language.startswith("zh")):
         try:
+            from janome.tokenizer import Tokenizer
             from pykakasi import kakasi
-            converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
-            if converted.strip():
-                return converted.strip().title()
+            converter = kakasi()
+            words = []
+            for token in Tokenizer().tokenize(value):
+                reading = token.reading if token.reading and token.reading != "*" else token.surface
+                romanized = "".join(part["hepburn"] for part in converter.convert(reading)).strip()
+                if romanized:
+                    words.append(romanized)
+            converted = " ".join(words)
+            if converted:
+                return converted.title()
         except ImportError:
-            pass
+            try:
+                from pykakasi import kakasi
+                converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
+                if converted.strip():
+                    return converted.strip().title()
+            except ImportError:
+                pass
 
     if has_cjk and language.startswith("zh"):
         try:
