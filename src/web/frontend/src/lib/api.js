@@ -377,3 +377,26 @@ export async function downloadSearchedTracks(tracks) {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+export async function fetchSearchMetadataPreview(track) {
+  const res = await apiFetch('/api/ui/search/metadata', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: track.title,
+      artist: track.mainArtist || track.artist,
+      album: track.album || '',
+      durationMs: track.durationMs || 0,
+    }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function uploadSearchArtwork(file) {
+  const form = new FormData()
+  form.set('artwork', file)
+  const res = await apiFetch('/api/ui/search/artwork', { method: 'POST', body: form })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
