@@ -184,6 +184,8 @@ func vorbisTags() metadataTags {
 func apeTags() metadataTags {
 	return metadataTags{
 		Title:          "title",
+		OriginalTitle: "ORIGINALTITLE", TitleRomanized: "TITLE_ROMANIZED", TitleTranslated: "TITLE_TRANSLATED", TitleAlternative: "TITLE_ALTERNATIVE",
+		OriginalArtist: "ORIGINALARTIST", ArtistRomanized: "ARTIST_ROMANIZED", ArtistTranslated: "ARTIST_TRANSLATED", ArtistAlternative: "ARTIST_ALTERNATIVE",
 		Album:          "album",
 		Artist:         "artist",
 		AlbumArtist:    "albumartist",
