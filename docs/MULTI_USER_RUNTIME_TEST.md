@@ -7,6 +7,7 @@ The integrated multi-user test deployment uses:
 - MariaDB: `mariadb:11.4.14` (intentionally pinned)
 - Suggested isolated ZimaOS AppID: `explo-test`
 - Web interface: host port `7292`, container port `7288`
+- Container timezone default: `Europe/Amsterdam` (override `TZ` if the server should use another timezone)
 
 This is a fresh test installation, not an update to either existing production Explo instance.
 
