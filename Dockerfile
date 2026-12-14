@@ -32,7 +32,11 @@ RUN apk add --no-cache \
     tzdata \
     shadow \
     su-exec \
-    mariadb-client
+    mariadb-client \
+    libebur128 \
+    fmt \
+    inih \
+    taglib
 
 # Alpine packages RSGain for the main server architectures. The v3.24
 # community repository does not publish an armv7 binary yet, so build the
