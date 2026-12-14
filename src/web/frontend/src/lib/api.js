@@ -448,3 +448,24 @@ export async function restoreTrackMetadataRepair(id) {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+
+export async function suggestExistingTrackArtwork(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/artwork/suggest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function createExistingTrackArtworkProposal(path, artworkPath) {
+  const res = await apiFetch('/api/ui/metadata/repair/artwork/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, artwork_path: artworkPath }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
