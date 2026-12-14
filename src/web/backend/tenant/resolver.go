@@ -133,6 +133,10 @@ func (r *Resolver) connections(ctx context.Context, userID string, fingerprint [
 	if err != nil {
 		return cachedConnections{}, err
 	}
+	if err := ApplyMigrations(ctx, writeDB); err != nil {
+		_ = writeDB.Close()
+		return cachedConnections{}, fmt.Errorf("initialize tenant music catalogue: %w", err)
+	}
 	readDB, err := openTenantDB(ctx, readCredentials)
 	if err != nil {
 		_ = writeDB.Close()
