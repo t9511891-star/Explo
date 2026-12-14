@@ -39,6 +39,7 @@ func (s *Server) registerRoutes() {
 	s.registerPlaylistRoutes()
 	s.registerRunRoutes()
 	s.registerMetadataRepairRoutes()
+	s.mux.Handle("POST /api/ui/library/integrity/scan", s.auth(s.handleLibraryIntegrityScan))
 	s.registerMiscRoutes()
 
 }
