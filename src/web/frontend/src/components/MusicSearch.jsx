@@ -821,10 +821,12 @@ export default function MusicSearch({ onBack }) {
             <div className="text-[11px] font-semibold text-[#ddd]">Repair one existing track</div>
             <p className="mt-1 text-[10px] text-[#888]">Enter a path relative to your private music folder. This works without scanning the whole library.</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <input value={directTrackPath} onChange={event => { setDirectTrackPath(event.target.value); setDirectTrackProposal(null) }}
+              <input value={directTrackPath} onChange={event => { setDirectTrackPath(event.target.value); setDirectTrackProposal(null); setDirectManualOpen(false); setDirectManualValues({}) }}
                 placeholder="Artist/Album/Track.flac" className="min-w-[220px] flex-1 rounded border border-[#444] bg-[#101010] px-3 py-2 text-[11px] text-white" />
               <button type="button" onClick={handleDirectTrackSuggest} disabled={directTrackLoading || !directTrackPath.trim()}
                 className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">{directTrackLoading ? 'Preparing…' : 'Find metadata'}</button>
+              <button type="button" onClick={() => handleSuggestExistingArtwork({ path:directTrackPath.trim() })} disabled={directTrackLoading || artworkRepairLoading[directTrackPath] || !directTrackPath.trim()}
+                className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">Find artwork</button>
               <button type="button" onClick={() => setDirectManualOpen(current => !current)} disabled={!directTrackPath.trim()}
                 className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">Manual edit</button>
             </div>
@@ -835,6 +837,28 @@ export default function MusicSearch({ onBack }) {
               </label>)}
               <div className="sm:col-span-3"><button type="button" onClick={handleDirectManualRepair} disabled={directTrackLoading}
                 className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Preview manual changes</button></div>
+            </div>}
+            {artworkSuggestionByPath[directTrackPath]?.coverUrl && <div className="mt-3 flex items-center gap-3">
+              <img src={artworkSuggestionByPath[directTrackPath].coverUrl} alt="Suggested MusicBrainz artwork" className="h-20 w-20 rounded object-cover" />
+              <div className="text-[10px] text-[#bbb]">{artworkSuggestionByPath[directTrackPath].metadata?.album || 'MusicBrainz cover suggestion'}
+                {!artworkProposalByPath[directTrackPath] && <button type="button" onClick={() => handleUseSuggestedArtwork({ path:directTrackPath.trim() })} disabled={!!artworkRepairLoading[directTrackPath]} className="mt-2 block rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Use MusicBrainz artwork</button>}
+              </div>
+            </div>}
+            {customArtworkPreviewByPath[directTrackPath] && <div className="mt-3 flex items-center gap-3"><img src={customArtworkPreviewByPath[directTrackPath].src} alt="Custom artwork preview" className="h-20 w-20 rounded object-cover" /><div className="text-[10px] text-[#bbb]">Custom artwork · {customArtworkPreviewByPath[directTrackPath].width}×{customArtworkPreviewByPath[directTrackPath].height}</div></div>}
+            {!artworkProposalByPath[directTrackPath] && <label className="mt-2 inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] hover:text-white">
+              Upload custom artwork
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={!!artworkRepairLoading[directTrackPath]} onChange={event => handleUploadExistingArtwork({ path:directTrackPath.trim() },event.target.files?.[0])} />
+            </label>}
+            {artworkProposalByPath[directTrackPath] && <div className="mt-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+              <div className="text-[10px] uppercase tracking-wider text-[#999]">Artwork proposal · {artworkProposalByPath[directTrackPath].status}</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {artworkProposalByPath[directTrackPath].status === 'pending' && <button type="button" onClick={() => handleArtworkRepairDecision(directTrackPath,'apply')} disabled={!!artworkRepairLoading[directTrackPath]} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Apply artwork</button>}
+                {artworkProposalByPath[directTrackPath].status === 'applied' && <>
+                  <button type="button" onClick={() => handleArtworkRepairDecision(directTrackPath,'accept')} disabled={!!artworkRepairLoading[directTrackPath]} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept artwork</button>
+                  <button type="button" onClick={() => handleArtworkRepairDecision(directTrackPath,'restore')} disabled={!!artworkRepairLoading[directTrackPath]} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
+                </>}
+                {['accepted','restored'].includes(artworkProposalByPath[directTrackPath].status) && <span className="text-[10px] text-[#999]">Decision recorded: {artworkProposalByPath[directTrackPath].status}.</span>}
+              </div>
             </div>}
             {directTrackProposal && <div className="mt-3 rounded-lg border border-[#333] bg-[#101010] p-3">
               <div className="text-[10px] uppercase tracking-wider text-[#999]">Track proposal · {directTrackProposal.status}</div>
