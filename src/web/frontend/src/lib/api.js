@@ -406,3 +406,10 @@ export async function uploadSearchArtwork(file) {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+export async function startReplayGain() {
+  const res = await apiFetch('/api/ui/library/replaygain', { method: 'POST' })
+  if (res.status === 409) throw new Error(await res.text())
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
