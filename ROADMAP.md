@@ -147,7 +147,7 @@ Use a completely fresh, isolated test installation and fresh test data. Do not r
 
 ### Documentation follow-up
 
-Review docs/MULTI_USER_RUNTIME_TEST.md against the current setup implementation. Its old manual music-root selection instructions are not authoritative if automatic directory creation is the current behaviour. Update the image reference and all test steps to match the integrated Compose template.
+Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-directory creation and the integrated image. The isolated ZimaOS template now uses the integrated image, host port 7292, and the server's AppID-specific Navidrome music path. Actual first-run, permissions, persistence and isolation checks remain pending on the ZimaOS server.
 
 ## Phase 3 — Metadata repair and library integrity
 
@@ -303,8 +303,8 @@ The unified approval queue was deliberately deferred until the existing discover
 
 ### Remaining work
 
-- [ ] Update docker-compose.multi-user.yaml from the old multi-user-test image to the intended integrated image tag.
-- [ ] Review and correct the multi-user runtime test documentation.
+- [x] Update docker-compose.multi-user.yaml to use ghcr.io/t9511891-star/explo:integrated-phase3-music-management, host port 7292, and the isolated AppID-specific Navidrome music path.
+- [x] Update the multi-user runtime test documentation for automatic music-folder provisioning and current persistent paths.
 - [ ] Perform a clean installation with a new isolated AppID.
 - [ ] Verify restart behaviour for Explo and MariaDB.
 - [ ] Verify database, configuration, music and secret persistence.
@@ -362,7 +362,7 @@ The agreed target policy is:
 
 The repository currently has initial verified backup and snapshot/retention mechanisms, but the inspected implementation does not by itself establish that the full hourly schedule and five-weekly-snapshot policy are complete. Treat those as outstanding until scheduling, retention and restore tests prove them.
 
-The test installation's intended backup location is /media/Internal HDD-Storage/Navidrome/explo-test/database. Confirm the actual configured persistent path before using it; never assume a path on a production installation.
+Tenant database backups are written beneath the isolated AppData mount at data/users/<user-id>/backups/ (for AppID explo-test: /DATA/AppData/explo-test/data/users/<user-id>/backups/). The separate music mount is not the database-backup destination.
 
 A backup is not considered reliable merely because a dump file exists. Successful restoration is the acceptance criterion.
 
@@ -423,14 +423,15 @@ These constraints remain in force unless explicitly changed:
 
 ## Immediate next actions
 
-1. Update the multi-user Compose template to use the integrated release image and align its configuration with the current implementation.
-2. Correct the outdated multi-user runtime test documentation.
-3. Start isolated ZimaOS testing with first administrator creation, ordinary-user provisioning and two-user isolation.
+1. Deploy the updated template as a new isolated ZimaOS AppID (suggested: explo-test) and verify its health checks.
+2. Complete first-administrator creation, ordinary-user provisioning and two-user isolation tests.
+3. Verify music-folder permissions, backup location, restarts and persistence without touching production installations.
 4. Test library scanning, Music Management and metadata repair against representative real files.
-5. Use the results to update this roadmap before expanding the next feature set.
+5. Record runtime results here before expanding the next feature set.
 
 ---
 
 ## Change log
 
 - **2026-12-15 — Initial consolidated roadmap created.** Audited the integrated release branch and documented implemented functionality, automated checks, runtime testing still required, planned Music Management/playlist work, deployment follow-ups, MariaDB backup targets and project constraints.
+- **2026-12-15 — Integrated ZimaOS test template aligned.** Replaced the obsolete multi-user-test image with the integrated-phase3-music-management image; changed the isolated test port to 7292; aligned the music bind mount with /media/Internal HDD-Storage/Navidrome/$AppID; corrected runtime instructions for automatic per-user music folders and documented the actual AppData backup location. ZimaOS runtime validation remains outstanding.
