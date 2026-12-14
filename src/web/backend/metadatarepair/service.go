@@ -281,6 +281,7 @@ func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artwor
 // and its archive.org image host, validates it, and creates the same rollback-safe
 // proposal used for user-uploaded covers.
 func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (Proposal, error) {
+	if _, err := s.safeTarget(relativePath); err != nil { return Proposal{}, err }
 	parsed, err := url.Parse(strings.TrimSpace(artworkURL))
 	if err != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" {
 		return Proposal{}, errors.New("artwork URL must be a secure Cover Art Archive image URL")
@@ -293,6 +294,7 @@ func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, art
 	}}
 	req, err := http.NewRequestWithContext(ctx,http.MethodGet,parsed.String(),nil)
 	if err != nil { return Proposal{}, err }
+	req.Header.Set("User-Agent","Explo metadata artwork repair")
 	response, err := client.Do(req)
 	if err != nil { return Proposal{}, fmt.Errorf("download Cover Art Archive image: %w",err) }
 	defer response.Body.Close()
@@ -359,7 +361,7 @@ func (s Service) safeArtwork(candidate string) (string,error) {
 	rel, err := filepath.Rel(dir,path)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("artwork must be uploaded to the tenant's private cover cache") }
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() == 0 { return "", errors.New("uploaded artwork is unavailable or unsafe") }
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() == 0 || info.Size() > 10<<20 { return "", errors.New("uploaded artwork is unavailable, oversized or unsafe") }
 	probeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	probe := exec.CommandContext(probeCtx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
