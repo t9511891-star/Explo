@@ -46,6 +46,10 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		YoutubeID          string `json:"youtubeId,omitempty"`
 		DurationMS         int    `json:"durationMs,omitempty"`
 		StrictMatch        bool   `json:"strictMatch,omitempty"`
+		TitleSuffix string `json:"titleSuffix,omitempty"`
+		TitleSuffixType string `json:"titleSuffixType,omitempty"`
+		ArtistSuffix string `json:"artistSuffix,omitempty"`
+		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
 	}
 	type cacheFile struct {
 		Tracks []cachedTrack `json:"tracks"`
@@ -84,19 +88,36 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		if mainArtist == "" {
 			mainArtist = t.Artist
 		}
-		tracks[i] = &models.Track{
-			CleanTitle: t.Title,
-			Title:      t.Title,
-			Artist:     t.Artist,
-			MainArtist: mainArtist,
-			Album:      t.Release,
-			CoverURL:   t.CoverURL,
-			CoverPath:          t.CoverPath,
-			MusicBrainzTrackID: t.MusicBrainzTrackID,
-			YoutubeID:          t.YoutubeID,
-			Duration:           t.DurationMS,
-			StrictMatch:        t.StrictMatch,
+		displayTitle := t.Title
+		displayArtist := t.Artist
+		metadata := &models.Track{
+			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, MainArtist: mainArtist,
+			OriginalTitle: t.Title, OriginalArtist: t.Artist,
+			Album: t.Release, CoverURL: t.CoverURL, CoverPath: t.CoverPath,
+			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
+			Duration: t.DurationMS, StrictMatch: t.StrictMatch,
 		}
+		if suffix := strings.TrimSpace(t.TitleSuffix); suffix != "" {
+			displayTitle = t.Title + " - " + suffix
+			metadata.OriginalTitle = t.Title
+			switch strings.ToLower(t.TitleSuffixType) {
+			case "romanized", "romanised": metadata.TitleRomanized = suffix
+			case "translated": metadata.TitleTranslated = suffix
+			default: metadata.TitleAlternative = suffix
+			}
+		}
+		if suffix := strings.TrimSpace(t.ArtistSuffix); suffix != "" {
+			displayArtist = t.Artist + " - " + suffix
+			metadata.OriginalArtist = t.Artist
+			switch strings.ToLower(t.ArtistSuffixType) {
+			case "romanized", "romanised": metadata.ArtistRomanized = suffix
+			case "translated": metadata.ArtistTranslated = suffix
+			default: metadata.ArtistAlternative = suffix
+			}
+		}
+		metadata.Title = displayTitle
+		metadata.Artist = displayArtist
+		tracks[i] = metadata
 	}
 	return tracks, name, nil
 }
