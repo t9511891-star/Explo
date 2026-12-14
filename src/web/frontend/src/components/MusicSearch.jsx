@@ -100,20 +100,18 @@ export default function MusicSearch({ onBack }) {
 
   function handleArtworkImageLoad(videoId, source, event) {
     const dimensions = { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }
-    setImageDimensions(current => {
-      const next = { ...current, [videoId]: { ...(current[videoId] || {}), [source]: dimensions } }
-      const options = trackOptions[videoId] || {}
-      if (!options.coverManuallySelected) {
-        const ytArea = imageArea(next[videoId].ytmusic)
-        const mbArea = imageArea(next[videoId].musicbrainz)
-        const best = mbArea > ytArea ? 'musicbrainz' : 'ytmusic'
-        setTrackOptions(currentOptions => ({
-          ...currentOptions,
-          [videoId]: { ...(currentOptions[videoId] || {}), coverChoice: best },
-        }))
-      }
-      return next
-    })
+    const nextDimensions = { ...(imageDimensions[videoId] || {}), [source]: dimensions }
+    setImageDimensions(current => ({ ...current, [videoId]: { ...(current[videoId] || {}), [source]: dimensions } }))
+    const options = trackOptions[videoId] || {}
+    if (!options.coverManuallySelected) {
+      const ytArea = imageArea(nextDimensions.ytmusic)
+      const mbArea = imageArea(nextDimensions.musicbrainz)
+      const best = mbArea > ytArea ? 'musicbrainz' : 'ytmusic'
+      setTrackOptions(currentOptions => ({
+        ...currentOptions,
+        [videoId]: { ...(currentOptions[videoId] || {}), coverChoice: best },
+      }))
+    }
   }
 
   async function handleArtworkUpload(track, file) {
