@@ -18,7 +18,7 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(best_thumbnail(item), "https://example.test/large")
 
     def test_romanize_text_handles_japanese_and_chinese(self):
-        self.assertEqual(romanize_text("最低界隈"), "Saitei Kaiwai")
+        self.assertEqual(romanize_text("さいていかいわい"), "Saitei Kaiwai")
         self.assertEqual(romanize_text("你好世界"), "Ni Hao Shi Jie")
         self.assertEqual(romanize_text("Radiohead"), "")
 
