@@ -10,6 +10,8 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
+	"context"
 	"path/filepath"
 	"strings"
 	"time"
@@ -92,14 +94,27 @@ func (mr *ManualRun) HandleSearchArtworkUpload(w http.ResponseWriter, r *http.Re
 		http.Error(w, "could not save artwork", http.StatusInternalServerError)
 		return
 	}
-	// Validate the file signature against the selected image MIME type.
+	// Probe the actual image dimensions. This also rejects files with a
+	// plausible header but invalid image data before they reach the downloader.
 	if strings.TrimSpace(mime.TypeByExtension(ext)) == "" {
 		_ = os.Remove(path)
 		http.Error(w, "unsupported image type", http.StatusBadRequest)
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	probe := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", path)
+	output, probeErr := probe.Output()
+	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
+	if probeErr != nil || json.Unmarshal(output, &dimensions) != nil || len(dimensions.Streams) == 0 ||
+		dimensions.Streams[0].Width < 1 || dimensions.Streams[0].Height < 1 ||
+		dimensions.Streams[0].Width > 12000 || dimensions.Streams[0].Height > 12000 {
+		_ = os.Remove(path)
+		http.Error(w, "uploaded file is not a supported image or has invalid dimensions", http.StatusBadRequest)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"coverPath": path, "contentType": contentType})
+	_ = json.NewEncoder(w).Encode(map[string]any{"coverPath": path, "contentType": contentType, "width": dimensions.Streams[0].Width, "height": dimensions.Streams[0].Height})
 }
 
 func validateUploadedCoverPath(dataRoot, candidate string) error {
