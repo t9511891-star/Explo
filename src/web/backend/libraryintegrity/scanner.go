@@ -126,6 +126,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		return nil
 	})
 	if err != nil { return Report{}, err }
+	if err := ctx.Err(); err != nil { return Report{}, err }
 	for _, tracks := range hashGroups {
 		if len(tracks) > 1 {
 			report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"exact", Confidence:1, Basis:"sha256", Tracks:tracks})
@@ -169,6 +170,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil { return Report{}, err }
 	sort.Slice(report.MissingMetadata, func(i,j int) bool { return report.MissingMetadata[i].Path < report.MissingMetadata[j].Path })
 	sort.Slice(report.MissingArtwork, func(i,j int) bool { return report.MissingArtwork[i].Path < report.MissingArtwork[j].Path })
 	sort.Slice(report.Duplicates, func(i,j int) bool {
