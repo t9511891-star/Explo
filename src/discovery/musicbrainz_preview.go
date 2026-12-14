@@ -55,7 +55,7 @@ func LookupMusicBrainzPreview(ctx context.Context, client *util.HttpClient, titl
 	track := &models.Track{Title:title, CleanTitle:title, Artist:artist, MainArtist:artist, Album:strings.TrimSpace(album), Duration:durationMS}
 	query := fmt.Sprintf(`recording:"%s" AND artist:"%s"`, title, artist)
 	endpoint := "https://musicbrainz.org/ws/2/recording/?query=" + url.QueryEscape(query) + "&fmt=json&limit=10"
-	body, err := client.MakeRequest("GET", endpoint, nil, nil)
+	body, err := makeMusicBrainzRequest(ctx, client, endpoint)
 	if err != nil { return MusicBrainzPreview{}, err }
 	var response mbRecordingSearchResponse
 	if err := util.ParseResp(body, &response); err != nil { return MusicBrainzPreview{}, err }
