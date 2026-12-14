@@ -17,11 +17,11 @@ The template uses these persistent paths. ZimaOS may assign a generated internal
 
 | Purpose | Host path |
 |---|---|
-| MariaDB data | `/DATA/AppData/explo-test/mariadb` |
-| Explo configuration | `/DATA/AppData/explo-test/config` |
-| Explo private tenant data and database backups | `/DATA/AppData/explo-test/data` |
-| Generated credentials and encryption key | `/DATA/AppData/explo-test/secrets` |
-| MariaDB initialization script | `/DATA/AppData/explo-test/bootstrap` |
+| MariaDB data | `/DATA/AppData/<AppID>/mariadb` |
+| Explo configuration | `/DATA/AppData/<AppID>/config` |
+| Explo private tenant data and database backups | `/DATA/AppData/<AppID>/data` |
+| Generated credentials and encryption key | `/DATA/AppData/<AppID>/secrets` |
+| MariaDB initialization script | `/DATA/AppData/<AppID>/bootstrap` |
 | Approved music root | `/media/Internal HDD-Storage/Navidrome/explo-test` |
 
 Before importing the template, connect to the ZimaOS server over SSH and create the isolated music directory:
@@ -38,7 +38,7 @@ The MariaDB backup created during each user's provisioning is stored beneath tha
 ## Import and start
 
 1. Import `docker-compose.multi-user.yaml` into ZimaOS as a **new application**.
-2. Set its AppID to `explo-test`. ZimaOS may still assign a generated internal AppID for `/DATA/AppData`; this must not change the fixed music-library directory name `explo-test`.
+2. Name the application `explo-test` where ZimaOS exposes an application name or identifier field. ZimaOS may still assign a generated internal AppID for `/DATA/AppData`; this must not change the fixed music-library directory name `explo-test`.
 3. Confirm that private application paths resolve under `/DATA/AppData/<AppID>` and that the music bind mount is exactly `/media/Internal HDD-Storage/Navidrome/explo-test:/music`, regardless of the internal AppID ZimaOS assigns.
 4. Confirm host port `7292` is unused. If it is occupied, change both the Explo port mapping and the `x-casaos.port_map` value to the same free host port. Keep the container port `7288`.
 5. Start the application and wait for MariaDB's health check and the Explo container's health check to pass.
