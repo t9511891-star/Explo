@@ -83,16 +83,21 @@ export default function MusicSearch({ onBack }) {
       const preview = await fetchSearchMetadataPreview(track)
       setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { loaded: true, preview } }))
       const artistSort = preview.metadata?.artist_sort || ''
-      if (hasNonLatin(track.artist) && artistSort && !hasNonLatin(artistSort) && artistSort.toLowerCase() !== track.artist.toLowerCase()) {
-        setTrackOptions(currentState => ({
+      const titleSuggestion = track.titleRomanized || preview.titleTranslated || ''
+      const titleSuggestionType = track.titleRomanized ? 'romanized' : (preview.titleTranslated ? 'translated' : '')
+      const artistSuggestion = track.artistRomanized || (artistSort && !hasNonLatin(artistSort) ? artistSort : '') || preview.artistTranslated || ''
+      const artistSuggestionType = track.artistRomanized || (artistSort && !hasNonLatin(artistSort)) ? 'romanized' : (preview.artistTranslated ? 'translated' : '')
+      setTrackOptions(currentState => {
+        const previous = currentState[track.videoId] || {}
+        return {
           ...currentState,
           [track.videoId]: {
-            ...(currentState[track.videoId] || {}),
-            artistSuffix: (currentState[track.videoId] || {}).artistSuffix || artistSort,
-            artistSuffixType: (currentState[track.videoId] || {}).artistSuffixType || 'romanized',
+            ...previous,
+            ...(hasNonLatin(track.title) && !previous.titleSuffix && titleSuggestion ? { titleSuffix: titleSuggestion, titleSuffixType: titleSuggestionType } : {}),
+            ...(hasNonLatin(track.artist) && !previous.artistSuffix && artistSuggestion ? { artistSuffix: artistSuggestion, artistSuffixType: artistSuggestionType } : {}),
           },
-        }))
-      }
+        }
+      })
     } catch (err) {
       setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { error: err.message || 'Metadata lookup failed.' } }))
     }
@@ -434,7 +439,9 @@ export default function MusicSearch({ onBack }) {
           <div className="flex flex-wrap gap-2">
             <select value={options[typeKey] || 'none'} onChange={event => {
               const nextType = event.target.value
-              const suggestion = nextType === 'romanized' ? (kind === 'title' ? track.titleRomanized : track.artistRomanized) : ''
+              const suggestion = nextType === 'romanized'
+                ? (kind === 'title' ? track.titleRomanized : track.artistRomanized)
+                : (nextType === 'translated' ? (kind === 'title' ? preview?.titleTranslated : preview?.artistTranslated) : '')
               updateTrackOption(track.videoId, { [typeKey]: nextType, [suffixKey]: nextType === 'none' ? '' : (suggestion || '') })
             }}
               className="rounded-lg border border-[#444] bg-[#101010] px-2 py-2 text-[11px] text-white">
