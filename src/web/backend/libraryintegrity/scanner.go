@@ -37,6 +37,7 @@ type Track struct {
 	Size          int64    `json:"size"`
 	SHA256        string   `json:"sha256"`
 	MusicBrainzTrackID string `json:"-"`
+	ISRC string `json:"-"`
 	HasArtwork    bool     `json:"has_artwork"`
 	MissingFields []string `json:"missing_fields,omitempty"`
 }
@@ -110,8 +111,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if !item.HasArtwork { report.MissingArtwork = append(report.MissingArtwork, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
-		key := nearDuplicateBaseKey(item)
-		if key != "" { nearGroups[key] = append(nearGroups[key], item) }
+		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
 		return nil
 	})
 	if err != nil { return Report{}, err }
@@ -122,6 +122,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	}
 	fingerprints := map[string][]uint32{}
 	fingerprintFailures := map[string]bool{}
+	seenDuplicateGroups := map[string]bool{}
 	for _, tracks := range nearGroups {
 		for _, cluster := range durationClusters(tracks, 15.0) {
 			filtered := make([]Track, 0, len(cluster))
@@ -144,10 +145,16 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			}
 			if len(matched)>1 {
 				unique := map[string]bool{}; groupTracks := make([]Track,0,len(matched)); for _, track := range matched { if !unique[track.Path] { unique[track.Path]=true; groupTracks=append(groupTracks,track) } }
-				report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"fingerprint", Confidence:bestScore, Basis:"Chromaprint audio fingerprint similarity", Tracks:groupTracks})
+				group := DuplicateGroup{Kind:"fingerprint", Confidence:bestScore, Basis:"Chromaprint audio fingerprint similarity", Tracks:groupTracks}
+				key := duplicateGroupKey(group)
+				if !seenDuplicateGroups[key] { seenDuplicateGroups[key]=true; report.Duplicates = append(report.Duplicates,group) }
 			} else {
 				fingerprintUnavailable := false; for _, track := range filtered { if fingerprintFailures[track.Path] { fingerprintUnavailable=true; break } }
-				if fingerprintUnavailable { report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"possible", Confidence:0.65, Basis:"matching normalized title/artist or MusicBrainz recording ID and duration within 15 seconds; one or more audio fingerprints could not be calculated", Tracks:filtered}) }
+				if fingerprintUnavailable {
+					group := DuplicateGroup{Kind:"possible", Confidence:0.65, Basis:"matching normalized title, artist, ISRC or MusicBrainz recording ID and duration within 15 seconds; one or more audio fingerprints could not be calculated", Tracks:filtered}
+					key := duplicateGroupKey(group)
+					if !seenDuplicateGroups[key] { seenDuplicateGroups[key]=true; report.Duplicates = append(report.Duplicates,group) }
+				}
 			}
 		}
 	}
@@ -185,7 +192,7 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string) (Trac
 	if err := json.Unmarshal(output, &probe); err != nil { return Track{}, fmt.Errorf("parse audio metadata: %w", err) }
 	tags := map[string]string{}
 	for key, value := range probe.Format.Tags { tags[strings.ToLower(key)] = strings.TrimSpace(value) }
-	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid")}
+	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid"), ISRC:firstTag(tags,"isrc","tsrc")}
 	if duration, parseErr := fmt.Sscanf(probe.Format.Duration, "%f", &item.Duration); parseErr != nil || duration != 1 { item.Duration = 0 }
 	for field, value := range map[string]string{"title":item.Title,"artist":item.Artist,"album":item.Album,"date":item.Date,"genre":item.Genre,"track":item.TrackNumber,"disc":item.DiscNumber} {
 		if value == "" { item.MissingFields = append(item.MissingFields, field) }
@@ -245,11 +252,21 @@ func normalize(value string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func nearDuplicateBaseKey(track Track) string {
-	if track.MusicBrainzTrackID != "" { return "mbid:"+strings.ToLower(track.MusicBrainzTrackID) }
+func nearDuplicateKeys(track Track) []string {
+	var keys []string
+	if track.MusicBrainzTrackID != "" { keys = append(keys,"mbid:"+strings.ToLower(track.MusicBrainzTrackID)) }
+	if track.ISRC != "" { keys = append(keys,"isrc:"+strings.ToLower(strings.ReplaceAll(track.ISRC,"-",""))) }
 	title, artist := normalize(track.Title), normalize(track.Artist)
-	if title == "" || artist == "" || track.Duration <= 0 { return "" }
-	return title+"|"+artist
+	if title != "" && track.Duration > 0 { keys = append(keys,"title:"+title) }
+	if title != "" && artist != "" && track.Duration > 0 { keys = append(keys,"track:"+title+"|"+artist) }
+	return keys
+}
+
+func duplicateGroupKey(group DuplicateGroup) string {
+	paths:=make([]string,0,len(group.Tracks))
+	for _,track:=range group.Tracks { paths=append(paths,track.Path) }
+	sort.Strings(paths)
+	return group.Kind+"|"+strings.Join(paths,"\x00")
 }
 
 func durationClusters(tracks []Track, tolerance float64) [][]Track {
