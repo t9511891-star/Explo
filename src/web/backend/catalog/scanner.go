@@ -396,7 +396,7 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 	coPrimary := strings.Contains(originalCredit, "&") || regexp.MustCompile(`(?i)\s+and\s+`).MatchString(originalCredit)
 	out := make([]artistCredit, 0, len(names))
 	seen := make(map[string]struct{}, len(names))
-	for index, name := range names {
+	for _, name := range names {
 		normalized := normalizeName(name)
 		if normalized == "" {
 			continue
@@ -405,8 +405,9 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 			continue
 		}
 		seen[normalized] = struct{}{}
+		position := len(out)
 		role := "contributor"
-		if index == 0 || (coPrimary && !featured) {
+		if position == 0 || (coPrimary && !featured) {
 			role = "primary"
 		} else if featured {
 			role = "featured"
