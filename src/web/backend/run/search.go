@@ -23,8 +23,9 @@ var youtubeMusicVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 type SearchTrackResult struct {
 	VideoID   string `json:"videoId"`
 	Title     string `json:"title"`
-	Artist    string `json:"artist"`
-	MainArtist string `json:"mainArtist"`
+	Artist     string   `json:"artist"`
+	Artists    []string `json:"artists,omitempty"`
+	MainArtist string   `json:"mainArtist"`
 	Album     string `json:"album"`
 	DurationMS int `json:"durationMs"`
 	CoverURL  string `json:"coverUrl"`
@@ -102,8 +103,19 @@ func (mr *ManualRun) HandleSearchTracks(w http.ResponseWriter, r *http.Request) 
 			track.Title = strings.TrimSpace(track.Title)
 			track.Artist = strings.TrimSpace(track.Artist)
 			track.MainArtist = strings.TrimSpace(track.MainArtist)
-			if track.MainArtist == "" {
-				track.MainArtist = track.Artist
+			track.Artists = normalizeArtistNames(track.Artists)
+			if len(track.Artists) == 0 {
+				if track.MainArtist != "" {
+					track.Artists = []string{track.MainArtist}
+				} else if track.Artist != "" {
+					track.Artists = []string{track.Artist}
+				}
+			}
+			if track.MainArtist == "" && len(track.Artists) > 0 {
+				track.MainArtist = track.Artists[0]
+			}
+			if track.Artist == "" && len(track.Artists) > 0 {
+				track.Artist = strings.Join(track.Artists, " & ")
 			}
 			if track.VideoID == "" || track.Title == "" || track.Artist == "" {
 				continue
@@ -118,6 +130,24 @@ func (mr *ManualRun) HandleSearchTracks(w http.ResponseWriter, r *http.Request) 
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		slog.Warn("failed to encode YouTube Music search response", "err", err)
 	}
+}
+
+func normalizeArtistNames(input []string) []string {
+	seen := make(map[string]struct{}, len(input))
+	artists := make([]string, 0, len(input))
+	for _, artist := range input {
+		artist = strings.TrimSpace(artist)
+		if artist == "" {
+			continue
+		}
+		key := strings.ToLower(artist)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		artists = append(artists, artist)
+	}
+	return artists
 }
 
 func normalizeSearchQueries(queries []string) ([]string, error) {
@@ -193,9 +223,10 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 
 	type cachedTrack struct {
 		Title      string `json:"title"`
-		Artist     string `json:"artist"`
-		MainArtist string `json:"mainArtist"`
-		Release    string `json:"release"`
+		Artist     string   `json:"artist"`
+		Artists    []string `json:"artists,omitempty"`
+		MainArtist string   `json:"mainArtist"`
+		Release    string   `json:"release"`
 		CoverURL   string `json:"coverUrl"`
 		YoutubeID  string `json:"youtubeId"`
 		DurationMS int    `json:"durationMs"`
@@ -206,7 +237,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 	}{Tracks: make([]cachedTrack, 0, len(tracks))}
 	for _, track := range tracks {
 		cache.Tracks = append(cache.Tracks, cachedTrack{
-			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+			Title: track.Title, Artist: track.Artist, Artists: track.Artists, MainArtist: track.MainArtist,
 			Release: track.Album, CoverURL: track.CoverURL,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
 		})
@@ -273,6 +304,17 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		track.Title = strings.TrimSpace(track.Title)
 		track.Artist = strings.TrimSpace(track.Artist)
 		track.MainArtist = strings.TrimSpace(track.MainArtist)
+		track.Artists = normalizeArtistNames(track.Artists)
+		if len(track.Artists) == 0 {
+			if track.MainArtist != "" {
+				track.Artists = []string{track.MainArtist}
+			} else if track.Artist != "" {
+				track.Artists = []string{track.Artist}
+			}
+		}
+		if track.MainArtist == "" && len(track.Artists) > 0 {
+			track.MainArtist = track.Artists[0]
+		}
 		track.Album = strings.TrimSpace(track.Album)
 		track.CoverURL = strings.TrimSpace(track.CoverURL)
 		if !youtubeMusicVideoID.MatchString(track.VideoID) {
