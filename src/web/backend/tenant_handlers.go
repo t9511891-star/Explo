@@ -122,7 +122,7 @@ func (s *Server) runHandler(handler func(*run.ManualRun) http.HandlerFunc) http.
 			return
 		}
 		if s.persistentAuth != nil && r.Method == http.MethodPost &&
-			(r.URL.Path == "/api/ui/run" || r.URL.Path == "/api/ui/run/selected") {
+			(r.URL.Path == "/api/ui/run" || r.URL.Path == "/api/ui/run/selected" || r.URL.Path == "/api/ui/run/search") {
 			// Serialize the final enabled-account check and process start with
 			// administrator deactivation. If deactivation commits first, no new
 			// process can start; if this request wins, stopTenant waits and then
