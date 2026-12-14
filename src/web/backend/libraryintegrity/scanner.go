@@ -255,21 +255,22 @@ func (s Scanner) findFolderArtwork(ctx context.Context, root, dir string) artwor
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) { return artworkInfo{} }
 	entries, err := os.ReadDir(dir)
 	if err != nil { return artworkInfo{} }
-	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { continue }
-		name := strings.ToLower(entry.Name())
-		ext := strings.ToLower(filepath.Ext(name))
-		if !((name == "cover"+ext || name == "folder"+ext || name == "front"+ext || name == "album"+ext) && (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp")) { continue }
-		info, statErr := entry.Info()
-		if statErr != nil || !info.Mode().IsRegular() || info.Size() == 0 { continue }
-		path := filepath.Join(dir,entry.Name())
-		probe := exec.CommandContext(ctx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
-		output, probeErr := probe.Output()
-		var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
-		if probeErr == nil && json.Unmarshal(output,&dimensions) == nil && len(dimensions.Streams)>0 {
-			return artworkInfo{HasArtwork:true,Width:dimensions.Streams[0].Width,Height:dimensions.Streams[0].Height}
+	names := []string{"cover.jpg","cover.jpeg","cover.png","folder.jpg","folder.jpeg","folder.png","front.jpg","front.jpeg","front.png","album.jpg","album.jpeg","album.png","cover.webp","folder.webp","front.webp","album.webp"}
+	for _, wanted := range names {
+		for _, entry := range entries {
+			if !strings.EqualFold(entry.Name(),wanted) { continue }
+			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { continue }
+			info, statErr := entry.Info()
+			if statErr != nil || !info.Mode().IsRegular() || info.Size()==0 { continue }
+			path := filepath.Join(dir,entry.Name())
+			probe := exec.CommandContext(ctx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
+			output, probeErr := probe.Output()
+			var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
+			if probeErr == nil && json.Unmarshal(output,&dimensions) == nil && len(dimensions.Streams)>0 {
+				return artworkInfo{HasArtwork:true,Width:dimensions.Streams[0].Width,Height:dimensions.Streams[0].Height}
+			}
+			return artworkInfo{}
 		}
-		return artworkInfo{}
 	}
 	return artworkInfo{}
 }
