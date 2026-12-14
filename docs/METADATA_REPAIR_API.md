@@ -98,7 +98,7 @@ The API response exposes the current/proposed tags, field-by-field changes, and 
 - Exact duplicates grouped by SHA-256.
 - Possible duplicate recordings where normalized title, artist, ISRC, or MusicBrainz recording ID provides a candidate match and duration is within 15 seconds. When `fpcalc` is available, Chromaprint is used to verify these candidates; a high similarity score is reported as an audio-fingerprint match. If one or more fingerprints in a candidate group cannot be calculated, the scanner reports a lower-confidence metadata candidate rather than treating it as fingerprint-confirmed.
 
-The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular files are skipped, and all reported paths are relative to the tenant music root. The current candidate pre-filter uses normalized title, artist/title pairs, ISRC, or a shared MusicBrainz recording ID. Audio-identical files with entirely different titles, artists, and recording IDs may not be grouped yet.
+Candidate groups larger than 100 files are skipped for fingerprint comparison and counted in `skipped_fingerprint_groups` to bound CPU use. The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular files are skipped, and all reported paths are relative to the tenant music root. The current candidate pre-filter uses normalized title, artist/title pairs, ISRC, or a shared MusicBrainz recording ID. Audio-identical files with entirely different titles, artists, and recording IDs may not be grouped yet.
 
 ## Runtime requirements and remaining scope
 
