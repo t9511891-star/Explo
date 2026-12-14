@@ -356,10 +356,22 @@ export async function searchMusicTracks(queries) {
 }
 
 export async function downloadSearchedTracks(tracks) {
+  // Search results are UI state. Send only the primitive fields accepted by
+  // the backend instead of serializing whole result objects (which may gain
+  // circular/non-JSON properties as the UI evolves).
+  const payloadTracks = tracks.map(track => ({
+    videoId: typeof track.videoId === 'string' ? track.videoId : '',
+    title: typeof track.title === 'string' ? track.title : '',
+    artist: typeof track.artist === 'string' ? track.artist : '',
+    mainArtist: typeof track.mainArtist === 'string' ? track.mainArtist : '',
+    album: typeof track.album === 'string' ? track.album : '',
+    durationMs: Number.isFinite(track.durationMs) ? track.durationMs : 0,
+    coverUrl: typeof track.coverUrl === 'string' ? track.coverUrl : '',
+  }))
   const res = await apiFetch('/api/ui/run/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tracks }),
+    body: JSON.stringify({ tracks: payloadTracks }),
   })
   if (res.status === 409) throw new Error(await res.text())
   if (!res.ok) throw new Error(await res.text())
