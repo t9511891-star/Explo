@@ -413,3 +413,38 @@ export async function startReplayGain() {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+
+export async function scanLibraryIntegrity() {
+  const res = await apiFetch('/api/ui/library/integrity/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function suggestTrackMetadataRepair(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/suggest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function applyTrackMetadataRepair(id) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id) + '/apply', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function acceptTrackMetadataRepair(id) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id) + '/accept', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function restoreTrackMetadataRepair(id) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id) + '/restore', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
