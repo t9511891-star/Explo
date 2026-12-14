@@ -13,6 +13,7 @@ class SearchYouTubeMusicTests(unittest.TestCase):
     def test_best_thumbnail_uses_largest_image(self):
         item = {"thumbnails": [
             {"url": "https://example.test/small", "width": 120, "height": 120},
+            {"url": "https://example.test/wider", "width": 600, "height": 300},
             {"url": "https://example.test/large", "width": 500, "height": 500},
         ]}
         self.assertEqual(best_thumbnail(item), "https://example.test/large")
