@@ -73,6 +73,13 @@ Supported fields:
 
 Values are strings. An empty value requests that the corresponding tag be cleared. Only fields that differ from the current tags appear in the returned `changes` list.
 
+### Existing-track artwork repair
+
+- `POST /api/ui/metadata/repair/artwork/suggest` — performs a read-only MusicBrainz/Cover Art Archive lookup using the existing track tags and duration.
+- `POST /api/ui/metadata/repair/artwork/preview` — creates an artwork proposal from an uploaded image in the tenant's private cover cache, or from the returned Cover Art Archive URL.
+- The artwork proposal uses the same apply/accept/restore lifecycle as metadata changes. Applying it creates and verifies a full original-file backup before FFmpeg attaches the new image; the original remains recoverable until the user accepts the result.
+- Cover Art Archive downloads are restricted to HTTPS and the Cover Art Archive/archive.org image hosts, with redirect, content-type, size, and image-dimension checks.
+
 ### Review and decide
 
 - `GET /api/ui/metadata/repair/{id}` — retrieve the proposal and its current status.
@@ -95,4 +102,4 @@ The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular 
 
 ## Runtime requirements and remaining scope
 
-The application image uses `ffprobe` and `ffmpeg` for metadata inspection and repair. Chromaprint's `fpcalc` is installed where the Alpine architecture package is available; the scanner falls back to explicitly labelled metadata-only candidates if fingerprinting cannot run. Existing-track artwork replacement and artwork-source selection are not yet part of the repair workflow. The integrity UI and metadata proposal/apply/accept/restore flow are available in Music Search.
+The application image uses `ffprobe` and `ffmpeg` for metadata inspection and repair. Chromaprint's `fpcalc` is installed where the Alpine architecture package is available; the scanner falls back to explicitly labelled metadata-only candidates if fingerprinting cannot run. The integrity UI, metadata proposal/apply/accept/restore flow, and existing-track artwork discovery/upload/replacement flow are available in Music Search. Near-duplicate pre-filtering currently groups matching normalized title and artist before comparing Chromaprint fingerprints; tracks with completely different metadata may not be grouped.
