@@ -432,11 +432,15 @@ export default function MusicSearch({ onBack }) {
         <div className="mt-3 grid gap-2 sm:grid-cols-[150px_1fr] sm:items-center">
           <label className="text-[11px] text-[#aaa]">{label}</label>
           <div className="flex flex-wrap gap-2">
-            <select value={options[typeKey] || 'none'} onChange={event => updateTrackOption(track.videoId, { [typeKey]: event.target.value, [suffixKey]: event.target.value === 'none' ? '' : (options[suffixKey] || '') })}
+            <select value={options[typeKey] || 'none'} onChange={event => {
+              const nextType = event.target.value
+              const suggestion = nextType === 'romanized' ? (kind === 'title' ? track.titleRomanized : track.artistRomanized) : ''
+              updateTrackOption(track.videoId, { [typeKey]: nextType, [suffixKey]: nextType === 'none' ? '' : (suggestion || '') })
+            }}
               className="rounded-lg border border-[#444] bg-[#101010] px-2 py-2 text-[11px] text-white">
               <option value="none">Keep original only</option>
               <option value="romanized">Romanisation</option>
-              <option value="translated">Translation</option>
+              <option value="translated">Translation (manual entry)</option>
               <option value="manual">Manual alternative</option>
             </select>
             {(options[typeKey] || 'none') !== 'none' && (
