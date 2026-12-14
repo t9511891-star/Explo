@@ -20,10 +20,12 @@ export default function MusicSearch({ onBack }) {
   const [mode, setMode] = useState('single')
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
-  const [results, setResults] = useState([])
-  const [selectedByQuery, setSelectedByQuery] = useState({})
-  const [selectedTracksById, setSelectedTracksById] = useState({})
-  const [collapsed, setCollapsed] = useState({})
+  const [resultsByMode, setResultsByMode] = useState({ single: [], multiple: [] })
+  const [selectedTracksByMode, setSelectedTracksByMode] = useState({ single: {}, multiple: {} })
+  const [collapsedByMode, setCollapsedByMode] = useState({ single: {}, multiple: {} })
+  const results = resultsByMode[mode] || []
+  const selectedTracksById = selectedTracksByMode[mode] || {}
+  const collapsed = collapsedByMode[mode] || {}
   const [loading, setLoading] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [activeTracks, setActiveTracks] = useState([])
@@ -34,49 +36,38 @@ export default function MusicSearch({ onBack }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
-  const selectedTracks = useMemo(() => {
-    const seen = new Set()
-    return Object.values(selectedByQuery).flatMap(videoId => {
-      if (!videoId || seen.has(videoId) || !selectedTracksById[videoId]) return []
-      seen.add(videoId)
-      return [selectedTracksById[videoId]]
-    })
-  }, [selectedByQuery, selectedTracksById])
+  const selectedTracks = useMemo(
+    () => Object.values(selectedTracksById),
+    [selectedTracksById]
+  )
 
-  function selectTrack(query, track) {
-    const previousID = selectedByQuery[query]
-    const next = { ...selectedByQuery, [query]: track.videoId }
-    setSelectedByQuery(next)
-    setSelectedTracksById(current => {
-      const copy = { ...current, [track.videoId]: track }
-      if (previousID && previousID !== track.videoId && !Object.values(next).includes(previousID)) {
-        delete copy[previousID]
+  function selectTrack(_query, track) {
+    setSelectedTracksByMode(current => {
+      const nextForMode = { ...(current[mode] || {}) }
+      if (nextForMode[track.videoId]) {
+        delete nextForMode[track.videoId]
+      } else {
+        nextForMode[track.videoId] = track
       }
-      return copy
+      return { ...current, [mode]: nextForMode }
     })
   }
 
   function clearSelection(query) {
-    const previousID = selectedByQuery[query]
-    const next = { ...selectedByQuery }
-    delete next[query]
-    setSelectedByQuery(next)
-    if (previousID && !Object.values(next).includes(previousID)) {
-      setSelectedTracksById(current => {
-        const copy = { ...current }
-        delete copy[previousID]
-        return copy
-      })
-    }
+    const result = results.find(item => item.query === query)
+    if (!result) return
+    setSelectedTracksByMode(current => {
+      const nextForMode = { ...(current[mode] || {}) }
+      for (const track of result.tracks || []) delete nextForMode[track.videoId]
+      return { ...current, [mode]: nextForMode }
+    })
   }
 
   function removeSelectedTrack(videoId) {
-    const next = Object.fromEntries(Object.entries(selectedByQuery).filter(([, id]) => id !== videoId))
-    setSelectedByQuery(next)
-    setSelectedTracksById(current => {
-      const copy = { ...current }
-      delete copy[videoId]
-      return copy
+    setSelectedTracksByMode(current => {
+      const nextForMode = { ...(current[mode] || {}) }
+      delete nextForMode[videoId]
+      return { ...current, [mode]: nextForMode }
     })
   }
 
@@ -102,20 +93,20 @@ export default function MusicSearch({ onBack }) {
     setOutputLines(current => [...current, 'Searching YouTube Music: ' + queries.join(' · ')].slice(-500))
     try {
       const response = await searchMusicTracks(queries)
-      const incoming = (response.results || []).map(item => ({ ...item, searchMode: mode }))
-      setResults(current => {
-        const next = [...current]
+      const incoming = response.results || []
+      setResultsByMode(current => {
+        const next = [...(current[mode] || [])]
         for (const item of incoming) {
           const index = next.findIndex(existing => existing.query === item.query)
           if (index >= 0) next[index] = item
           else next.push(item)
         }
-        return next
+        return { ...current, [mode]: next }
       })
-      setCollapsed(current => {
-        const next = { ...current }
+      setCollapsedByMode(current => {
+        const next = { ...(current[mode] || {}) }
         for (const item of incoming) next[item.query] = false
-        return next
+        return { ...current, [mode]: next }
       })
       const hasMatches = incoming.some(item => item.tracks && item.tracks.length)
       const hasErrors = incoming.some(item => item.error)
@@ -138,17 +129,17 @@ export default function MusicSearch({ onBack }) {
 
   function selectFirstMatches() {
     const additions = {}
-    const trackAdditions = {}
     for (const result of results) {
-      if (result.searchMode === 'multiple' && result.tracks && result.tracks.length) {
+      if (result.tracks && result.tracks.length) {
         const first = result.tracks[0]
-        additions[result.query] = first.videoId
-        trackAdditions[first.videoId] = first
+        additions[first.videoId] = first
       }
     }
     if (!Object.keys(additions).length) return
-    setSelectedByQuery(current => ({ ...current, ...additions }))
-    setSelectedTracksById(current => ({ ...current, ...trackAdditions }))
+    setSelectedTracksByMode(current => ({
+      ...current,
+      multiple: { ...(current.multiple || {}), ...additions },
+    }))
     setMessage('Selected the first match for each search with results.')
   }
 
@@ -264,7 +255,7 @@ export default function MusicSearch({ onBack }) {
     const state = progress[track.videoId]
     return (
       <div key={track.videoId} className={'flex items-center gap-3 rounded-lg border p-2.5 ' + (chosen ? 'border-accent/70 bg-accent/5' : 'border-[#2a2a2a]')}>
-        <input type="radio" name={'match-' + query} checked={!!chosen}
+        <input type="checkbox" checked={!!chosen}
           onChange={() => selectTrack(query, track)}
           aria-label={'Select ' + track.title + ' by ' + track.artist} className="accent-[#1ed760]" />
         <div className="w-12 h-12 shrink-0 rounded overflow-hidden bg-[#222]">
@@ -282,16 +273,12 @@ export default function MusicSearch({ onBack }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#101010] text-white px-5 py-6">
-      <div className="max-w-[980px] mx-auto">
-        <div className="flex items-center justify-between gap-4 mb-8">
-          <div>
-            <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
-            <h1 className="text-[28px] font-bold mt-2">Search music<span className="text-accent">.</span></h1>
-            <p className="text-[13px] text-[#999] mt-2">Find the right recording before adding it to your library.</p>
-          </div>
-          <button type="button" onClick={onBack} className="border border-[#333] rounded-full px-4 py-2 text-[12px] text-[#bbb] hover:text-white">Back</button>
-        </div>
+    <div className="text-white">
+      <div className="mb-6">
+        <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
+        <h1 className="text-[28px] font-bold mt-2">Find Tracks<span className="text-accent">.</span></h1>
+        <p className="text-[13px] text-[#999] mt-2">Find the right recording before adding it to your library.</p>
+      </div>
 
         <div className="flex gap-2 mb-4">
           <button type="button" onClick={() => changeMode('single')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'single' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Single track</button>
@@ -371,7 +358,7 @@ export default function MusicSearch({ onBack }) {
 
             {mode === 'multiple' && (
               <div className="mt-3 flex justify-end">
-                <button type="button" onClick={selectFirstMatches} disabled={!results.some(result => result.searchMode === 'multiple' && result.tracks && result.tracks.length)}
+                <button type="button" onClick={selectFirstMatches} disabled={!results.some(result => result.tracks && result.tracks.length)}
                   className="rounded-full border border-[#444] px-4 py-2 text-[11px] text-[#bbb] hover:text-white disabled:opacity-40">Select first match in every search</button>
               </div>
             )}
@@ -380,9 +367,8 @@ export default function MusicSearch({ onBack }) {
 
         <div className="mt-4 space-y-3">
           {results.map(result => {
-            const selectedID = selectedByQuery[result.query]
-            const selectedTrack = selectedTracksById[selectedID]
-            const previewTrack = selectedTrack || (result.tracks || [])[0]
+            const selectedForQuery = (result.tracks || []).filter(track => !!selectedTracksById[track.videoId])
+            const previewTrack = selectedForQuery[0] || (result.tracks || [])[0]
             const isCollapsed = !!collapsed[result.query]
             return (
               <section key={result.query} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
@@ -392,11 +378,11 @@ export default function MusicSearch({ onBack }) {
                     <h2 className="mt-1 truncate text-[14px] font-semibold">{result.query}</h2>
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-[#999]">
                       {previewTrack?.coverUrl && <img src={previewTrack.coverUrl} alt="" className="h-7 w-7 rounded object-cover" />}
-                      <span className="min-w-0 truncate">{selectedTrack ? 'Selected: ' + trackLabel(selectedTrack) : previewTrack ? 'First match: ' + trackLabel(previewTrack) : result.error || 'No matches'}</span>
+                      <span className="min-w-0 truncate">{selectedForQuery.length ? selectedForQuery.length + ' track(s) selected' : previewTrack ? 'First match: ' + trackLabel(previewTrack) : result.error || 'No matches'}</span>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {selectedID && <button type="button" onClick={() => clearSelection(result.query)} className="text-[11px] text-[#999] hover:text-white">Clear selection</button>}
+                    {selectedForQuery.length > 0 && <button type="button" onClick={() => clearSelection(result.query)} className="text-[11px] text-[#999] hover:text-white">Clear selection</button>}
                     <button type="button" onClick={() => setCollapsed(current => ({ ...current, [result.query]: !current[result.query] }))}
                       aria-expanded={!isCollapsed} className="rounded-full border border-[#444] px-3 py-1.5 text-[11px] text-[#bbb] hover:text-white">
                       {isCollapsed ? 'Expand' : 'Collapse'}
@@ -407,10 +393,7 @@ export default function MusicSearch({ onBack }) {
                   <div className="mt-3 space-y-2">
                     {result.error && <p className="text-[12px] text-[#ef8585]">{result.error}</p>}
                     {!result.error && (!result.tracks || result.tracks.length === 0) && <p className="text-[12px] text-[#777]">No song matches found.</p>}
-                    {(result.tracks || []).map(track => renderTrack(track, result.query, selectedID === track.videoId))}
-                    {selectedTrack && !(result.tracks || []).some(track => track.videoId === selectedID) && (
-                      <div className="rounded-lg border border-accent/40 px-3 py-2 text-[11px] text-[#bbb]">Previously selected result retained: {trackLabel(selectedTrack)}</div>
-                    )}
+                    {(result.tracks || []).map(track => renderTrack(track, result.query, !!selectedTracksById[track.videoId]))}
                   </div>
                 )}
               </section>
