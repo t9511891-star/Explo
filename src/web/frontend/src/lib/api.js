@@ -216,6 +216,25 @@ export async function fetchLogs() {
   return res.text()
 }
 
+export async function fetchMusicCatalog({ scope = 'all', search = '', limit = 50, offset = 0 } = {}) {
+  const params = new URLSearchParams({ scope, search, limit: String(limit), offset: String(offset) })
+  const res = await apiFetch('/api/ui/music/catalog?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load music library')
+  return res.json()
+}
+
+export async function fetchMusicCatalogScan() {
+  const res = await apiFetch('/api/ui/music/catalog/scan')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load scan status')
+  return res.json()
+}
+
+export async function startMusicCatalogScan() {
+  const res = await apiFetch('/api/ui/music/catalog/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not start library scan')
+  return res.json()
+}
+
 
 
 export async function refreshDiscoveryPlaylist(playlist) {
