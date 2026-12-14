@@ -87,7 +87,7 @@ def best_thumbnail(item):
         return ""
     thumbnail = max(
         thumbnails,
-        key=lambda value: (value.get("width", 0), value.get("height", 0)),
+        key=lambda value: (value.get("width", 0) * value.get("height", 0), value.get("width", 0), value.get("height", 0)),
     )
     return thumbnail.get("url", "")
 
