@@ -258,16 +258,54 @@ type sitewideReleasesResp struct {
 // randomLocalCoverHiRes picks a random cover from the existing library, ensures a
 // 1200px background version is cached (as {mbid}-bg.jpg), and returns its API URL.
 // Playlist thumbnails are stored at 250px; this fetches full-res on demand from CAA.
+func coverReleaseMBID(filename string) string {
+	stem := strings.TrimSuffix(filename, ".jpg")
+	if len(stem) >= 36 {
+		candidate := stem[:36]
+		if isMusicBrainzUUID(candidate) {
+			return candidate
+		}
+	}
+	if isMusicBrainzUUID(stem) {
+		return stem
+	}
+	return ""
+}
+
+func isMusicBrainzUUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for index, char := range value {
+		if index == 8 || index == 13 || index == 18 || index == 23 {
+			if char != '-' {
+				return false
+			}
+			continue
+		}
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func randomLocalCoverHiRes(coversDir string) string {
 	entries, err := os.ReadDir(coversDir)
 	if err != nil {
 		return ""
 	}
 	var mbids []string
+	seen := make(map[string]bool)
 	for _, e := range entries {
 		name := e.Name()
-		if !e.IsDir() && strings.HasSuffix(name, ".jpg") && !strings.HasSuffix(name, "-bg.jpg") {
-			mbids = append(mbids, strings.TrimSuffix(name, ".jpg"))
+		if e.IsDir() || !strings.HasSuffix(name, ".jpg") || strings.HasSuffix(name, "-bg.jpg") {
+			continue
+		}
+		mbid := coverReleaseMBID(name)
+		if mbid != "" && !seen[mbid] {
+			seen[mbid] = true
+			mbids = append(mbids, mbid)
 		}
 	}
 	if len(mbids) == 0 {
