@@ -291,13 +291,21 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if track.MusicBrainzTrackID == "" {
 		track.MusicBrainzTrackID = details.ID
 	}
+	originalTitle := firstNonEmptyMetadataAlternative(track.OriginalTitle, track.CleanTitle, track.Title)
+	originalArtist := firstNonEmptyMetadataAlternative(track.OriginalArtist, track.Artist)
+	if track.TitleTranslated == "" {
+		track.TitleTranslated = preferredEnglishAlias(details.Aliases, originalTitle)
+	}
+	if len(details.ArtistCredit) > 0 && track.ArtistTranslated == "" {
+		track.ArtistTranslated = preferredEnglishAlias(details.ArtistCredit[0].Artist.Aliases, originalArtist)
+	}
 	// The recording has already passed exact title, artist and duration
 	// matching, so use MusicBrainz's canonical recording title and artist
 	// credit for the embedded tags.
 	if title := strings.TrimSpace(details.Title); title != "" {
 		if track.OriginalTitle != "" {
 			track.Title = track.OriginalTitle
-			if suffix := firstNonEmptyMetadataAlternative(track.TitleRomanized, track.TitleTranslated, track.TitleAlternative); suffix != "" {
+			if suffix := firstNonEmptyMetadataAlternative(track.TitleDisplaySuffix, track.TitleRomanized, track.TitleTranslated, track.TitleAlternative); suffix != "" {
 				track.Title += " - " + suffix
 			}
 		} else {
@@ -305,18 +313,10 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 		}
 		track.CleanTitle = title
 	}
-	if track.TitleTranslated == "" {
-		originalTitle := firstNonEmptyMetadataAlternative(track.OriginalTitle, track.CleanTitle, track.Title)
-		track.TitleTranslated = preferredEnglishAlias(details.Aliases, originalTitle)
-	}
-	if len(details.ArtistCredit) > 0 && track.ArtistTranslated == "" {
-		originalArtist := firstNonEmptyMetadataAlternative(track.OriginalArtist, track.Artist)
-		track.ArtistTranslated = preferredEnglishAlias(details.ArtistCredit[0].Artist.Aliases, originalArtist)
-	}
 	if names, credit := musicBrainzArtistCredit(details.ArtistCredit); len(names) > 0 {
 		if track.OriginalArtist != "" {
 			track.Artist = track.OriginalArtist
-			if suffix := firstNonEmptyMetadataAlternative(track.ArtistRomanized, track.ArtistTranslated, track.ArtistAlternative); suffix != "" {
+			if suffix := firstNonEmptyMetadataAlternative(track.ArtistDisplaySuffix, track.ArtistRomanized, track.ArtistTranslated, track.ArtistAlternative); suffix != "" {
 				track.Artist += " - " + suffix
 			}
 		} else {
