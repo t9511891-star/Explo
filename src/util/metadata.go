@@ -32,6 +32,7 @@ type metadataTags struct {
 	TrackTotal        string
 	DiscNumber        string
 	DiscTotal         string
+	BPM               string
 }
 
 // Return absolute difference between tracks
@@ -87,6 +88,7 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 	metadata = addIntTag(metadata, tags.TrackTotal, track.TrackTotal)
 	metadata = addIntTag(metadata, tags.DiscNumber, track.DiscNumber)
 	metadata = addIntTag(metadata, tags.DiscTotal, track.DiscTotal)
+	metadata = addIntTag(metadata, tags.BPM, track.BPM)
 
 	for _, isrc := range track.ISRCs {
 		metadata = addStringTag(metadata, "ISRC", isrc)
@@ -106,6 +108,7 @@ func basicTags() metadataTags {
         Date:        "date",
         TrackNumber: "track",
         DiscNumber:  "disc",
+		BPM:         "BPM",
     }
 }
 
@@ -130,7 +133,10 @@ func id3Tags() metadataTags {
 		TrackNumber:    "track",
 		TrackTotal:     "Tracktotal",
 		DiscNumber:     "disc",
+		BPM:            "BPM",
 		DiscTotal:      "Disctotal",
+		BPM:            "BPM",
+		BPM:            "TBPM",
 	}
 }
 
