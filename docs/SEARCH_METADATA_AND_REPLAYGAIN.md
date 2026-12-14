@@ -18,7 +18,7 @@ Search results retain the original title and artist. Japanese and Chinese romani
 
 `Original title - Romanised title`
 
-The original value is also written to `ORIGINALTITLE` / `ORIGINALARTIST`. Romanised, translated, and manually supplied alternatives use separate custom tags. Translation and manual alternatives are editable by the user; no machine translation service is called automatically.
+The original value is also written to `ORIGINALTITLE` / `ORIGINALARTIST`. Romanised, translated, and manually supplied alternatives use separate custom tags. When MusicBrainz provides an English/localized alias, it is offered as a translation suggestion; otherwise the translation field is available for manual entry. Explo does not call an external machine-translation service.
 
 The download API accepts `titleSuffix`, `titleSuffixType`, `artistSuffix`, `artistSuffixType`, `coverPath`, and `musicBrainzTrackId`. Suffix text is limited to 300 Unicode characters and its type is validated server-side.
 
