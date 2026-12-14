@@ -305,7 +305,7 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if title := strings.TrimSpace(details.Title); title != "" {
 		if track.OriginalTitle != "" {
 			track.Title = track.OriginalTitle
-			if suffix := firstNonEmptyMetadataAlternative(track.TitleDisplaySuffix, track.TitleRomanized, track.TitleTranslated, track.TitleAlternative); suffix != "" {
+			if suffix := strings.TrimSpace(track.TitleDisplaySuffix); suffix != "" {
 				track.Title += " - " + suffix
 			}
 		} else {
@@ -316,7 +316,7 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if names, credit := musicBrainzArtistCredit(details.ArtistCredit); len(names) > 0 {
 		if track.OriginalArtist != "" {
 			track.Artist = track.OriginalArtist
-			if suffix := firstNonEmptyMetadataAlternative(track.ArtistDisplaySuffix, track.ArtistRomanized, track.ArtistTranslated, track.ArtistAlternative); suffix != "" {
+			if suffix := strings.TrimSpace(track.ArtistDisplaySuffix); suffix != "" {
 				track.Artist += " - " + suffix
 			}
 		} else {
