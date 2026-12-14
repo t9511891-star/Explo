@@ -29,6 +29,13 @@ func TestParseArtistCreditPreservesMainAndSecondaryArtists(t *testing.T) {
 			wantRoles: []string{"primary", "featured"},
 		},
 		{
+			name: "co-primary artists followed by a featured artist",
+			artistTag: "Artist A; Artist B; Artist C",
+			credit: "Artist A & Artist B feat. Artist C",
+			wantNames: []string{"Artist A", "Artist B", "Artist C"},
+			wantRoles: []string{"primary", "primary", "featured"},
+		},
+		{
 			name: "credit-only feature",
 			artistTag: "",
 			credit: "Artist A featuring Artist B",
