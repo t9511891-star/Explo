@@ -93,7 +93,7 @@ The API response exposes the current/proposed tags, field-by-field changes, and 
 
 `POST /api/ui/library/integrity/scan` scans only the authenticated tenant's music root. It returns:
 - Audio files scanned and skipped, plus per-file inspection errors.
-- Tracks missing title, artist, or album tags.
+- Tracks missing title, artist, album, date, genre, track-number, or disc-number tags.
 - Tracks without embedded artwork or a conventional cover image in their album directory.
 - Exact duplicates grouped by SHA-256.
 - Possible duplicate recordings where normalized title/artist or MusicBrainz recording ID matches and duration is within 15 seconds. When `fpcalc` is available, Chromaprint is used to verify these candidates; a high similarity score is reported as an audio-fingerprint match. If one or more fingerprints in a candidate group cannot be calculated, the scanner reports a lower-confidence metadata candidate rather than treating it as fingerprint-confirmed.
@@ -102,4 +102,4 @@ The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular 
 
 ## Runtime requirements and remaining scope
 
-The application image uses `ffprobe` and `ffmpeg` for metadata inspection and repair. Chromaprint's `fpcalc` is installed where the Alpine architecture package is available; the scanner falls back to explicitly labelled metadata-only candidates if fingerprinting cannot run. The integrity UI, metadata proposal/apply/accept/restore flow, and existing-track artwork discovery/upload/replacement flow are available in Music Search. Near-duplicate pre-filtering currently groups matching normalized title and artist before comparing Chromaprint fingerprints; tracks with completely different metadata may not be grouped.
+The application image uses `ffprobe` and `ffmpeg` for metadata inspection and repair. Chromaprint's `fpcalc` is installed where the Alpine architecture package is available; the scanner falls back to explicitly labelled metadata-only candidates if fingerprinting cannot run. The integrity UI, metadata proposal/apply/accept/restore flow, and existing-track artwork discovery/upload/replacement flow are available in Music Search. Manual metadata entry supports title, artist, album, date, genre, track number, and disc number. Near-duplicate pre-filtering currently groups matching normalized title and artist before comparing Chromaprint fingerprints; tracks with completely different metadata may not be grouped.
