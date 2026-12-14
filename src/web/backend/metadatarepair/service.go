@@ -391,7 +391,7 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("folder artwork directory is outside the tenant music root") }
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil || resolved != dir { return "", errors.New("folder artwork directory must be canonical and must not be a symlink") }
-	names := []string{"cover.jpg","cover.jpeg","folder.jpg","folder.jpeg","front.jpg","front.jpeg","album.jpg","album.jpeg"}
+	names := []string{"cover.jpg","cover.jpeg","cover.png","folder.jpg","folder.jpeg","folder.png","front.jpg","front.jpeg","front.png","album.jpg","album.jpeg","album.png"}
 	for _, name := range names {
 		candidate := filepath.Join(dir,name)
 		info, statErr := os.Lstat(candidate)
@@ -412,8 +412,8 @@ func (s Service) safeFolderArtworkTarget(relativeTrackPath, candidate string) (s
 	path, err := filepath.Abs(filepath.Clean(candidate))
 	if err != nil || filepath.Dir(path) != dir { return "", errors.New("folder artwork target must remain beside the track") }
 	allowed := map[string]bool{
-		"cover.jpg":true,"cover.jpeg":true,"folder.jpg":true,"folder.jpeg":true,
-		"front.jpg":true,"front.jpeg":true,"album.jpg":true,"album.jpeg":true,
+		"cover.jpg":true,"cover.jpeg":true,"cover.png":true,"folder.jpg":true,"folder.jpeg":true,"folder.png":true,
+		"front.jpg":true,"front.jpeg":true,"front.png":true,"album.jpg":true,"album.jpeg":true,"album.png":true,
 	}
 	if !allowed[strings.ToLower(filepath.Base(path))] { return "", errors.New("folder artwork target has an unsupported filename") }
 	info, statErr := os.Lstat(path)
@@ -665,11 +665,17 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 		p.BackupPath = backupPath
 	}
 	defer func() { if !keepBackup && backupPath!="" { _=os.Remove(backupPath) } }()
-	ext := filepath.Ext(target)
-	temp := filepath.Join(filepath.Dir(target),"."+strings.TrimSuffix(filepath.Base(target),ext)+".repair-"+p.ID+".jpg")
+	ext := strings.ToLower(filepath.Ext(target))
+	tempExt := ".jpg"
+	codecArgs := []string{"-c:v","mjpeg","-q:v","2"}
+	if ext == ".png" { tempExt = ".png"; codecArgs = []string{"-c:v","png"} }
+	temp := filepath.Join(filepath.Dir(target),"."+strings.TrimSuffix(filepath.Base(target),filepath.Ext(target))+".repair-"+p.ID+tempExt)
 	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("artwork temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
 	defer os.Remove(temp)
-	cmd := exec.CommandContext(ctx,s.ffmpegPath(),"-nostdin","-v","error","-i",cover,"-frames:v","1","-c:v","mjpeg","-q:v","2","-y",temp)
+	args := []string{"-nostdin","-v","error","-i",cover,"-frames:v","1"}
+	args = append(args,codecArgs...)
+	args = append(args,"-y",temp)
+	cmd := exec.CommandContext(ctx,s.ffmpegPath(),args...)
 	if output, runErr := cmd.CombinedOutput(); runErr != nil { return Proposal{}, fmt.Errorf("folder artwork conversion failed (original retained): %w: %s",runErr,strings.TrimSpace(string(output))) }
 	outInfo, err := os.Lstat(temp)
 	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size()==0 { return Proposal{}, errors.New("folder artwork conversion did not produce a valid image") }
