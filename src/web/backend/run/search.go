@@ -28,6 +28,8 @@ type SearchTrackResult struct {
 	Album     string `json:"album"`
 	DurationMS int `json:"durationMs"`
 	CoverURL  string `json:"coverUrl"`
+	TitleRomanized string `json:"titleRomanized,omitempty"`
+	ArtistRomanized string `json:"artistRomanized,omitempty"`
 	CoverPath string `json:"coverPath,omitempty"`
 	TitleSuffix string `json:"titleSuffix,omitempty"`
 	TitleSuffixType string `json:"titleSuffixType,omitempty"`
