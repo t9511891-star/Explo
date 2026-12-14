@@ -123,6 +123,7 @@ export default function MusicSearch({ onBack }) {
       updateTrackOption(track.videoId, {
         customCoverPath: uploaded.coverPath,
         customCoverName: file.name,
+        customCoverDimensions: { width: uploaded.width, height: uploaded.height },
         coverChoice: 'custom',
         coverManuallySelected: true,
       })
@@ -406,7 +407,7 @@ export default function MusicSearch({ onBack }) {
     const mbArea = imageArea(dimensions.musicbrainz)
     const automaticCover = mbArea > ytArea ? 'musicbrainz' : 'ytmusic'
     const coverChoice = options.coverChoice || automaticCover
-    const selectedDimensions = coverChoice === 'musicbrainz' ? dimensions.musicbrainz : dimensions.ytmusic
+    const selectedDimensions = coverChoice === 'custom' ? options.customCoverDimensions : (coverChoice === 'musicbrainz' ? dimensions.musicbrainz : dimensions.ytmusic)
     const nonLatinTitle = hasNonLatin(track.title)
     const nonLatinArtist = hasNonLatin(track.artist)
     const renderAlternativeEditor = (kind, label, original) => {
@@ -516,7 +517,7 @@ export default function MusicSearch({ onBack }) {
                 </div>}
                 {options.customCoverPath && <div className="flex flex-col gap-1">
                   <span className="flex h-20 w-20 items-center justify-center rounded bg-[#222] text-[10px] text-[#aaa]">Custom</span>
-                  <span className="max-w-[120px] truncate text-[9px] text-[#888]">{options.customCoverName || 'Uploaded artwork'}</span>
+                  <span className="max-w-[120px] truncate text-[9px] text-[#888]">{options.customCoverName || 'Uploaded artwork'}{options.customCoverDimensions ? ' · ' + options.customCoverDimensions.width + '×' + options.customCoverDimensions.height : ''}</span>
                 </div>}
                 <div className="min-w-[190px] flex-1">
                   <label className="block text-[10px] text-[#aaa]">Artwork source</label>
