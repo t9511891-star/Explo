@@ -99,6 +99,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		}
 		if suffix := strings.TrimSpace(t.TitleSuffix); suffix != "" {
 			displayTitle = t.Title + " - " + suffix
+			metadata.TitleDisplaySuffix = suffix
 			metadata.OriginalTitle = t.Title
 			switch strings.ToLower(t.TitleSuffixType) {
 			case "romanized", "romanised": metadata.TitleRomanized = suffix
@@ -108,6 +109,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		}
 		if suffix := strings.TrimSpace(t.ArtistSuffix); suffix != "" {
 			displayArtist = t.Artist + " - " + suffix
+			metadata.ArtistDisplaySuffix = suffix
 			metadata.OriginalArtist = t.Artist
 			switch strings.ToLower(t.ArtistSuffixType) {
 			case "romanized", "romanised": metadata.ArtistRomanized = suffix
