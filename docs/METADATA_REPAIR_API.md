@@ -77,7 +77,7 @@ Values are strings. An empty value requests that the corresponding tag be cleare
 
 - `POST /api/ui/metadata/repair/artwork/suggest` — performs a read-only MusicBrainz/Cover Art Archive lookup using the existing track tags and duration.
 - `POST /api/ui/metadata/repair/artwork/preview` — creates an artwork proposal from an uploaded image in the tenant's private cover cache, or from the returned Cover Art Archive URL.
-- The artwork proposal uses the same apply/accept/restore lifecycle as metadata changes. Applying it creates and verifies a rollback copy before changing artwork; the original remains recoverable until the user accepts the result. MP3, FLAC, M4A and MP4 receive embedded JPEG artwork. Containers that do not support attached-picture streams (such as Opus, Ogg and WAV) receive a folder-level `cover.jpg`; if a folder cover already exists, it is backed up and restored on rejection.
+- The artwork proposal uses the same apply/accept/restore lifecycle as metadata changes. Applying it creates and verifies a rollback copy before changing artwork; the original remains recoverable until the user accepts the result. MP3, FLAC, M4A and M4B receive embedded JPEG artwork. Other containers, including MP4, Ogg, Opus and WAV, receive a folder-level JPEG/PNG cover so existing video or audio streams are not discarded. Containers that do not support attached-picture streams (such as Opus, Ogg and WAV) receive a folder-level `cover.jpg`; if a folder cover already exists, it is backed up and restored on rejection.
 - Cover Art Archive downloads are restricted to HTTPS and the Cover Art Archive/archive.org image hosts, with redirect, content-type, size, and image-dimension checks.
 
 ### Review and decide
