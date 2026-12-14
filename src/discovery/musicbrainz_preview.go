@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
 	"sync"
 	"time"
 
@@ -44,6 +45,26 @@ type MusicBrainzPreview struct {
 	RecordingID string         `json:"recordingId,omitempty"`
 	Metadata map[string]string `json:"metadata,omitempty"`
 	CoverURL string            `json:"coverUrl,omitempty"`
+	TitleTranslated string `json:"titleTranslated,omitempty"`
+	ArtistTranslated string `json:"artistTranslated,omitempty"`
+}
+
+func preferredEnglishAlias(aliases []mbAlias, original string) string {
+	for _, alias := range aliases {
+		name := strings.TrimSpace(alias.Name)
+		if name == "" || strings.EqualFold(name, original) || !isLatinScript(name) { continue }
+		if strings.HasPrefix(strings.ToLower(alias.Locale), "en") || strings.EqualFold(alias.Type, "translated") {
+			return name
+		}
+	}
+	return ""
+}
+
+func isLatinScript(value string) bool {
+	for _, r := range value {
+		if unicode.IsLetter(r) && !unicode.In(r, unicode.Latin) { return false }
+	}
+	return true
 }
 
 func LookupMusicBrainzPreview(ctx context.Context, client *util.HttpClient, title, artist, album string, durationMS int) (MusicBrainzPreview, error) {
@@ -69,6 +90,12 @@ func LookupMusicBrainzPreview(ctx context.Context, client *util.HttpClient, titl
 	put("title", details.Title)
 	_, credit := musicBrainzArtistCredit(details.ArtistCredit)
 	put("artist", credit)
+	out.TitleTranslated = preferredEnglishAlias(details.Aliases, title)
+	if len(details.ArtistCredit) > 0 {
+		out.ArtistTranslated = preferredEnglishAlias(details.ArtistCredit[0].Artist.Aliases, artist)
+	}
+	put("title_translated", out.TitleTranslated)
+	put("artist_translated", out.ArtistTranslated)
 	put("date", details.FirstReleaseDate)
 	if details.Length > 0 { put("duration_ms", fmt.Sprintf("%d", details.Length)) }
 	if len(details.ISRCs)>0 { put("isrc", strings.Join(details.ISRCs, "; ")) }
