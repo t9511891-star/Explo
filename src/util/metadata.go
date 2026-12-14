@@ -15,7 +15,9 @@ type metadataTags struct {
 	Title             string
 	Album             string
 	Artist            string
+	ArtistCredit      string
 	AlbumArtist       string
+	AlbumArtistCredit string
 	ArtistSort        string
 	Date              string
 	Media             string
@@ -66,6 +68,12 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 	}
 
 	metadata = addStringTag(metadata, tags.Artist, artist)
+	artistCredit := track.Artist
+	if artistCredit == "" {
+		artistCredit = artist
+	}
+	metadata = addStringTag(metadata, tags.ArtistCredit, artistCredit)
+	metadata = addStringTag(metadata, tags.AlbumArtistCredit, track.AlbumArtist)
 	metadata = addStringTag(metadata, tags.Title, track.Title)
 	metadata = addStringTag(metadata, tags.Album, track.Album)
 	metadata = addStringTag(metadata, tags.AlbumArtist, track.AlbumArtist)
@@ -103,7 +111,9 @@ func basicTags() metadataTags {
 		Title:       "title",
 		Album:       "album",
 		Artist:      "artist",
+		ArtistCredit: "ARTIST_CREDIT",
 		AlbumArtist: "album_artist",
+		AlbumArtistCredit: "ALBUM_ARTIST_CREDIT",
 		ArtistSort:  "artist-sort",
 		Date:        "date",
 		TrackNumber: "track",
@@ -117,7 +127,9 @@ func id3Tags() metadataTags {
 		Title:          "title",
 		Album:          "album",
 		Artist:         "artist",
+		ArtistCredit:    "ARTIST_CREDIT",
 		AlbumArtist:    "album_artist",
+		AlbumArtistCredit: "ALBUM_ARTIST_CREDIT",
 		ArtistSort:     "artist-sort",
 		Date:           "date",
 		Media:          "TMED",
@@ -143,7 +155,9 @@ func vorbisTags() metadataTags {
 		Title:          "title",
 		Album:          "album",
 		Artist:         "artist",
+		ArtistCredit:    "ARTIST_CREDIT",
 		AlbumArtist:    "albumartist",
+		AlbumArtistCredit: "ALBUMARTIST_CREDIT",
 		ArtistSort:     "artistsort",
 		Date:           "date",
 		Media:          "Media",
@@ -169,7 +183,9 @@ func apeTags() metadataTags {
 		Title:          "title",
 		Album:          "album",
 		Artist:         "artist",
+		ArtistCredit:    "ARTIST_CREDIT",
 		AlbumArtist:    "albumartist",
+		AlbumArtistCredit: "ALBUMARTIST_CREDIT",
 		ArtistSort:     "artistsort",
 		Date:           "Year",
 		Media:          "Media",
