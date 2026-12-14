@@ -219,6 +219,7 @@ func TestFolderArtworkFallbackCreatesCoverAndAcceptsForWAV(t *testing.T) {
 	if proposal.ArtworkMode!="folder" || proposal.ArtworkHadOriginal { t.Fatalf("expected new folder cover mode, got %#v",proposal) }
 	applied,err:=s.Apply(context.Background(),proposal.ID)
 	if err!=nil { t.Fatal(err) }
+	if applied.Status!="applied" { t.Fatalf("expected applied status, got %q",applied.Status) }
 	if _,err:=os.Stat(targetCover); err!=nil { t.Fatalf("folder cover was not created: %v",err) }
 	accepted,err:=s.Accept(proposal.ID)
 	if err!=nil { t.Fatal(err) }
@@ -237,6 +238,7 @@ func TestFolderArtworkRestoreRemovesNewCoverWhenNoOriginalExisted(t *testing.T) 
 	if err!=nil { t.Fatal(err) }
 	applied,err:=s.Apply(context.Background(),proposal.ID)
 	if err!=nil { t.Fatal(err) }
+	if applied.Status!="applied" { t.Fatalf("expected applied status, got %q",applied.Status) }
 	if _,err:=os.Stat(targetCover); err!=nil { t.Fatalf("folder cover was not created: %v",err) }
 	restored,err:=s.Restore(proposal.ID)
 	if err!=nil { t.Fatal(err) }
