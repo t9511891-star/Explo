@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"explo/src/web/backend/app"
+	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/defs"
 	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/run"
@@ -42,6 +43,22 @@ func (s *Server) tenantConfig(r *http.Request) (app.Config, error) {
 		ExploPath:  s.cfg.ExploPath,
 		ServerEnvPath: s.cfg.WebEnvPath,
 	}, nil
+}
+
+// catalogHandler binds music-library operations to the authenticated tenant.
+func (s *Server) catalogHandler(handler func(*catalog.Manager, tenant.Environment) http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			http.Error(w, "tenant catalogue unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if s.catalogManager == nil {
+			http.Error(w, "music catalogue is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		handler(s.catalogManager, env)(w, r)
+	}
 }
 
 // playlistHandler creates a request-bound playlist service. Its caches,
@@ -366,6 +383,9 @@ func (s *Server) registerReadyTenantJobs(ctx context.Context) error {
 // stopTenant stops any active manual run when an administrator deactivates
 // the account. Tenant files and databases are deliberately retained.
 func (s *Server) stopTenant(userID string) {
+	if s.catalogManager != nil {
+		s.catalogManager.Stop(userID)
+	}
 	s.tenantJobsMu.Lock()
 	if !s.shuttingDown && s.cronJobs != nil && s.cronJobs.Scheduler != nil {
 		s.cronJobs.Scheduler.RemoveByTags(tenantJobTag(userID))
