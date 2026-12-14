@@ -26,6 +26,22 @@ func TestCoverCacheIDUsesUniqueYouTubeArtworkURLs(t *testing.T) {
 	}
 }
 
+func TestCoverCacheIDKeepsCoverArtArchiveResolutionsSeparate(t *testing.T) {
+	urls := []string{
+		"https://coverartarchive.org/release/release-mbid/front",
+		"https://coverartarchive.org/release/release-mbid/front-500",
+		"https://coverartarchive.org/release/release-mbid/front-1200",
+	}
+	ids := make(map[string]bool, len(urls))
+	for _, artworkURL := range urls {
+		id := coverCacheID(artworkURL)
+		if id == "" || ids[id] {
+			t.Fatalf("Cover Art Archive resolution %q did not receive a unique cache ID: %q", artworkURL, id)
+		}
+		ids[id] = true
+	}
+}
+
 func TestCoverCacheIDPreservesKnownProviderIDs(t *testing.T) {
 	tests := []struct {
 		name string
@@ -35,7 +51,7 @@ func TestCoverCacheIDPreservesKnownProviderIDs(t *testing.T) {
 		{
 			name: "Cover Art Archive",
 			url:  "https://coverartarchive.org/release/release-mbid/front-250",
-			want: "release-mbid",
+			want: "release-mbid-front-250",
 		},
 		{
 			name: "Spotify",
