@@ -36,6 +36,9 @@ type Track struct {
 	Duration      float64  `json:"duration,omitempty"`
 	Size          int64    `json:"size"`
 	SHA256        string   `json:"sha256"`
+	ArtworkWidth int `json:"artwork_width,omitempty"`
+	ArtworkHeight int `json:"artwork_height,omitempty"`
+	ArtworkIssue string `json:"artwork_issue,omitempty"`
 	MusicBrainzTrackID string `json:"-"`
 	ISRC string `json:"-"`
 	HasArtwork    bool     `json:"has_artwork"`
@@ -59,7 +62,7 @@ type Report struct {
 	Duplicates      []DuplicateGroup `json:"duplicates"`
 }
 
-type fingerprintDocument struct {
+type artworkInfo struct {\n\tHasArtwork bool\n\tWidth int\n\tHeight int\n}\n\ntype fingerprintDocument struct {
 	Duration float64 `json:"duration"`
 	Fingerprint []uint32 `json:"fingerprint"`
 }
@@ -73,6 +76,8 @@ type probeDocument struct {
 		CodecType  string `json:"codec_type"`
 		Disposition struct {
 			AttachedPic int `json:"attached_pic"`
+			Width int `json:"width"`
+			Height int `json:"height"`
 		} `json:"disposition"`
 	} `json:"streams"`
 }
@@ -83,6 +88,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
+	folderArtworkCache := map[string]artworkInfo{}
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			report.ScanErrors = append(report.ScanErrors, filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))+": "+walkErr.Error())
@@ -102,14 +108,14 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		}
 		relative, relErr := filepath.Rel(root, path)
 		if relErr != nil { return relErr }
-		item, scanErr := s.inspect(ctx, root, path, filepath.ToSlash(relative))
+		item, scanErr := s.inspect(ctx, root, path, filepath.ToSlash(relative), folderArtworkCache)
 		if scanErr != nil {
 			report.ScanErrors = append(report.ScanErrors, filepath.ToSlash(relative)+": "+scanErr.Error())
 			return nil
 		}
 		report.FilesScanned++
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
-		if !item.HasArtwork { report.MissingArtwork = append(report.MissingArtwork, item) }
+		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
 		return nil
@@ -179,7 +185,7 @@ func (s Scanner) validateRoot() (string, error) {
 	return absolute, nil
 }
 
-func (s Scanner) inspect(ctx context.Context, root, path, relative string) (Track, error) {
+func (s Scanner) inspect(ctx context.Context, root, path, relative string, folderArtworkCache map[string]artworkInfo) (Track, error) {
 	info, err := os.Lstat(path)
 	if err != nil { return Track{}, err }
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return Track{}, errors.New("not a regular audio file") }
@@ -198,9 +204,23 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string) (Trac
 		if value == "" { item.MissingFields = append(item.MissingFields, field) }
 	}
 	for _, stream := range probe.Streams {
-		if stream.CodecType == "video" && stream.Disposition.AttachedPic == 1 { item.HasArtwork = true; break }
+		if stream.CodecType == "video" && stream.Disposition.AttachedPic == 1 {
+			item.HasArtwork = true
+			item.ArtworkWidth, item.ArtworkHeight = stream.Width, stream.Height
+			break
+		}
 	}
-	if !item.HasArtwork { item.HasArtwork = hasFolderArtwork(root, filepath.Dir(path)) }
+	if !item.HasArtwork {
+		dir := filepath.Dir(path)
+		info, ok := folderArtworkCache[dir]
+		if !ok { info = s.findFolderArtwork(ctx,root,dir); folderArtworkCache[dir] = info }
+		item.HasArtwork, item.ArtworkWidth, item.ArtworkHeight = info.HasArtwork, info.Width, info.Height
+	}
+	if !item.HasArtwork {
+		item.ArtworkIssue = "missing"
+	} else if (item.ArtworkWidth > 0 && item.ArtworkWidth < 500) || (item.ArtworkHeight > 0 && item.ArtworkHeight < 500) {
+		item.ArtworkIssue = "low_resolution"
+	}
 	return item, nil
 }
 
@@ -218,20 +238,28 @@ func firstTag(tags map[string]string, keys ...string) string {
 	return ""
 }
 
-func hasFolderArtwork(root, dir string) bool {
+func (s Scanner) findFolderArtwork(ctx context.Context, root, dir string) artworkInfo {
 	rel, err := filepath.Rel(root, dir)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) { return false }
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) { return artworkInfo{} }
 	entries, err := os.ReadDir(dir)
-	if err != nil { return false }
+	if err != nil { return artworkInfo{} }
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { continue }
 		name := strings.ToLower(entry.Name())
 		ext := strings.ToLower(filepath.Ext(name))
-		if (name == "cover"+ext || name == "folder"+ext || name == "front"+ext || name == "album"+ext) && (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp") {
-			return true
+		if !((name == "cover"+ext || name == "folder"+ext || name == "front"+ext || name == "album"+ext) && (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp")) { continue }
+		info, statErr := entry.Info()
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() == 0 { continue }
+		path := filepath.Join(dir,entry.Name())
+		probe := exec.CommandContext(ctx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
+		output, probeErr := probe.Output()
+		var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
+		if probeErr == nil && json.Unmarshal(output,&dimensions) == nil && len(dimensions.Streams)>0 {
+			return artworkInfo{HasArtwork:true,Width:dimensions.Streams[0].Width,Height:dimensions.Streams[0].Height}
 		}
+		return artworkInfo{HasArtwork:true}
 	}
-	return false
+	return artworkInfo{}
 }
 
 func hashFile(path string) (string, error) {
