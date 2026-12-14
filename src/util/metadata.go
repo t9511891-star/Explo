@@ -23,6 +23,8 @@ type metadataTags struct {
 	ArtistAlternative string
 	Album             string
 	Artist            string
+	ArtistCredit      string
+	AlbumArtistCredit string
 	AlbumArtist       string
 	ArtistSort        string
 	Date              string
@@ -40,6 +42,7 @@ type metadataTags struct {
 	TrackTotal        string
 	DiscNumber        string
 	DiscTotal         string
+	BPM               string
 }
 
 // Return absolute difference between tracks
@@ -73,6 +76,10 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 	}
 
 	metadata = addStringTag(metadata, tags.Artist, artist)
+	artistCredit := track.Artist
+	if artistCredit == "" { artistCredit = artist }
+	metadata = addStringTag(metadata, tags.ArtistCredit, artistCredit)
+	metadata = addStringTag(metadata, tags.AlbumArtistCredit, track.AlbumArtist)
 	metadata = addStringTag(metadata, tags.Title, track.Title)
 	metadata = addStringTag(metadata, tags.OriginalTitle, track.OriginalTitle)
 	metadata = addStringTag(metadata, tags.TitleRomanized, track.TitleRomanized)
@@ -103,6 +110,7 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 	metadata = addIntTag(metadata, tags.TrackTotal, track.TrackTotal)
 	metadata = addIntTag(metadata, tags.DiscNumber, track.DiscNumber)
 	metadata = addIntTag(metadata, tags.DiscTotal, track.DiscTotal)
+	metadata = addIntTag(metadata, tags.BPM, track.BPM)
 
 	for _, isrc := range track.ISRCs {
 		metadata = addStringTag(metadata, "ISRC", isrc)
@@ -134,6 +142,8 @@ func id3Tags() metadataTags {
 		OriginalArtist: "ORIGINALARTIST", ArtistRomanized: "ARTISTROMANIZED", ArtistTranslated: "ARTISTTRANSLATED", ArtistAlternative: "ARTISTALTERNATIVE",
 		Album:          "album",
 		Artist:         "artist",
+		ArtistCredit:    "ARTIST_CREDIT",
+		AlbumArtistCredit: "ALBUM_ARTIST_CREDIT",
 		AlbumArtist:    "album_artist",
 		ArtistSort:     "artist-sort",
 		Date:           "date",
@@ -150,7 +160,10 @@ func id3Tags() metadataTags {
 		TrackNumber:    "track",
 		TrackTotal:     "Tracktotal",
 		DiscNumber:     "disc",
+		BPM:            "BPM",
 		DiscTotal:      "Disctotal",
+		BPM:            "BPM",
+		BPM:            "TBPM",
 	}
 }
 
@@ -162,6 +175,10 @@ func vorbisTags() metadataTags {
 		Album:          "album",
 		Artist:         "artist",
 		AlbumArtist:    "albumartist",
+		ArtistCredit:    "ARTIST_CREDIT",
+		AlbumArtistCredit: "ALBUMARTIST_CREDIT",
+		ArtistCredit:    "ARTIST_CREDIT",
+		AlbumArtistCredit: "ALBUMARTIST_CREDIT",
 		ArtistSort:     "artistsort",
 		Date:           "date",
 		Media:          "Media",
