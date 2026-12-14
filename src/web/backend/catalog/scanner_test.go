@@ -35,6 +35,13 @@ func TestParseArtistCreditPreservesMainAndSecondaryArtists(t *testing.T) {
 			wantNames: []string{"Artist A", "Artist B"},
 			wantRoles: []string{"primary", "featured"},
 		},
+		{
+			name: "ampersand inside a known band name",
+			artistTag: "Earth, Wind & Fire",
+			credit: "Earth, Wind & Fire",
+			wantNames: []string{"Earth, Wind & Fire"},
+			wantRoles: []string{"primary"},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
