@@ -32,7 +32,7 @@ func makeMusicBrainzRequest(ctx context.Context, client *util.HttpClient, endpoi
 			}
 		}
 	}
-	body, err := makeMusicBrainzRequest(ctx, client, endpoint)
+	body, err := client.MakeRequest("GET", endpoint, nil, nil)
 	musicBrainzLastRequest = time.Now()
 	return body, err
 }
