@@ -328,6 +328,11 @@ func (s Service) SuggestMetadata(ctx context.Context, relativePath string) (map[
 		if strings.TrimSpace(current["original_title"]) == "" { suggested["original_title"] = current["title"] }
 		suggested["title_romanized"] = track.Title
 	}
+	if hasCJK(current["artist"]) && !hasCJK(track.Artist) && strings.TrimSpace(track.Artist) != "" {
+		suggested["artist"] = current["artist"]
+		if strings.TrimSpace(current["original_artist"]) == "" { suggested["original_artist"] = current["artist"] }
+		suggested["artist_romanized"] = track.Artist
+	}
 	for key, value := range suggested { if strings.TrimSpace(value) == "" || value == "0" { delete(suggested, key) } }
 	if len(suggested) == 0 { return nil, errors.New("metadata provider did not return a usable match") }
 	return suggested, nil
