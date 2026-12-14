@@ -515,6 +515,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 		args = append(args, "-map", "0")
 	}
 	args = append(args, "-c", "copy", "-map_metadata", "0")
+	if p.ArtworkPath != "" { args = append(args, "-c:v", "mjpeg", "-q:v", "2") }
 	for field, value := range p.Proposed {
 		args = append(args, "-metadata", metadataTag(field, filepath.Ext(target))+"="+value)
 	}
