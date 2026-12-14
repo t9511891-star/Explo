@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"explo/src/web/backend/auth"
+	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/run"
 	"explo/src/web/backend/tenant"
@@ -39,6 +40,17 @@ func (s *Server) registerRoutes() {
 	s.registerPlaylistRoutes()
 	s.registerRunRoutes()
 	s.registerMiscRoutes()
+	if s.persistentAuth != nil {
+		s.mux.Handle("GET /api/ui/music/catalog", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleListTracks(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleStartScan(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleScanStatus(w, r, env) }
+		})))
+	}
 
 }
 
