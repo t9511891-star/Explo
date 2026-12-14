@@ -46,7 +46,9 @@ func (m *Manager) StartScan(env tenant.Environment) (int64, error) {
 		cancel()
 		m.mu.Lock()
 		delete(m.running, env.UserID)
+		delete(m.done, env.UserID)
 		m.mu.Unlock()
+		close(done)
 		return 0, fmt.Errorf("create music catalogue scan: %w", err)
 	}
 	scanID, err := result.LastInsertId()
@@ -54,7 +56,9 @@ func (m *Manager) StartScan(env tenant.Environment) (int64, error) {
 		cancel()
 		m.mu.Lock()
 		delete(m.running, env.UserID)
+		delete(m.done, env.UserID)
 		m.mu.Unlock()
+		close(done)
 		return 0, fmt.Errorf("read music catalogue scan ID: %w", err)
 	}
 
