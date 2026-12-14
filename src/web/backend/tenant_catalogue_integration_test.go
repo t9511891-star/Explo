@@ -164,4 +164,15 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if artistsResponse.Total != 2 || len(artistsResponse.Artists) != 2 {
 		t.Fatalf("artist catalogue response = %#v; want both primary and featured artists", artistsResponse)
 	}
+
+	potentialMatches, err := catalog.FindPotentialMatches(ctx, db, []catalog.SimilarTrackQuery{{
+		Title: "Demons Shot", Artist: "aiobahn 81 & DEMONDICE", MainArtist: "aiobahn 81",
+		Artists: []string{"aiobahn 81", "DEMONDICE"}, DurationMS: 210500,
+	}})
+	if err != nil {
+		t.Fatalf("find potential duplicate tracks: %v", err)
+	}
+	if len(potentialMatches) != 1 || potentialMatches[0].ExistingTitle != "Demons Shot" || potentialMatches[0].Confidence != "High" {
+		t.Fatalf("potential matches = %#v; want one high-confidence Demons Shot match", potentialMatches)
+	}
 }
