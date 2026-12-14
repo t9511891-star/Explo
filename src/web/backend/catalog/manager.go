@@ -17,10 +17,11 @@ var ErrScanAlreadyRunning = errors.New("a music library scan is already running"
 type Manager struct {
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+	done    map[string]chan struct{}
 }
 
 func NewManager() *Manager {
-	return &Manager{running: make(map[string]context.CancelFunc)}
+	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{})}
 }
 
 // StartScan schedules a scan for the authenticated tenant. The scan uses the
@@ -35,7 +36,9 @@ func (m *Manager) StartScan(env tenant.Environment) (int64, error) {
 		return 0, ErrScanAlreadyRunning
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	m.running[env.UserID] = cancel
+	m.done[env.UserID] = done
 	m.mu.Unlock()
 
 	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_catalog_scans (status, started_at) VALUES ('queued', NULL)")
@@ -60,7 +63,9 @@ func (m *Manager) StartScan(env tenant.Environment) (int64, error) {
 			cancel()
 			m.mu.Lock()
 			delete(m.running, env.UserID)
+			delete(m.done, env.UserID)
 			m.mu.Unlock()
+			close(done)
 		}()
 		if err := m.runScan(ctx, env, scanID); err != nil {
 			slog.Error("tenant music catalogue scan failed", "user_id", env.UserID, "scan_id", scanID, "err", err)
@@ -76,9 +81,13 @@ func (m *Manager) Stop(userID string) {
 	}
 	m.mu.Lock()
 	cancel := m.running[userID]
+	done := m.done[userID]
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if done != nil {
+		<-done
 	}
 }
 
@@ -88,12 +97,19 @@ func (m *Manager) StopAll() {
 	}
 	m.mu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(m.running))
+	doneChannels := make([]chan struct{}, 0, len(m.done))
 	for _, cancel := range m.running {
 		cancels = append(cancels, cancel)
+	}
+	for _, done := range m.done {
+		doneChannels = append(doneChannels, done)
 	}
 	m.mu.Unlock()
 	for _, cancel := range cancels {
 		cancel()
+	}
+	for _, done := range doneChannels {
+		<-done
 	}
 }
 
