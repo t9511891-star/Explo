@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Disc3, Music2, RefreshCw, Search, ScanSearch } from 'lucide-react'
 
 const PAGE_SIZE = 50
 
@@ -107,7 +106,7 @@ export default function MusicManagement({ enabled = true }) {
   if (!enabled) {
     return (
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
-        <Disc3 className="mx-auto mb-4 h-10 w-10 text-white/40" />
+        <span className="mx-auto mb-4 block text-4xl text-white/40">♫</span>
         <h2 className="text-lg font-semibold text-white">Music catalogue unavailable</h2>
         <p className="mt-2 text-sm text-white/60">
           Music Management requires the tenant database catalogue, which is not enabled in this installation mode.
@@ -121,7 +120,7 @@ export default function MusicManagement({ enabled = true }) {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex items-center gap-2 text-white/50">
-            <Disc3 className="h-4 w-4" />
+            <span className="text-base">♫</span>
             <span className="text-xs font-medium uppercase tracking-[0.18em]">Your library</span>
           </div>
           <h1 className="mt-2 text-2xl font-semibold">Music Management</h1>
@@ -136,8 +135,8 @@ export default function MusicManagement({ enabled = true }) {
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {scanLoading || scanning
-            ? <RefreshCw className="h-4 w-4 animate-spin" />
-            : <ScanSearch className="h-4 w-4" />}
+            ? <span className="animate-spin text-base">↻</span>
+            : <span className="text-base">⌕</span>}
           {scanning ? 'Scanning library…' : scan?.status === 'completed' ? 'Scan library again' : 'Scan library'}
         </button>
       </div>
@@ -173,7 +172,7 @@ export default function MusicManagement({ enabled = true }) {
         </div>
         <form onSubmit={submitSearch} className="flex w-full gap-2 lg:max-w-md">
           <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/35" />
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35">⌕</span>
             <input
               value={searchInput}
               onChange={event => setSearchInput(event.target.value)}
@@ -190,17 +189,17 @@ export default function MusicManagement({ enabled = true }) {
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/10">
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
           <div className="flex items-center gap-2 text-sm font-medium">
-            <Music2 className="h-4 w-4 text-white/50" />
+            <span className="text-white/50">♫</span>
             Tracks
             <span className="text-xs font-normal text-white/40">{data.total.toLocaleString()}</span>
           </div>
           <button type="button" onClick={load} disabled={loading} className="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white disabled:opacity-40" aria-label="Refresh tracks">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            <span className={loading ? 'animate-spin' : ''}>↻</span>
           </button>
         </div>
         {data.tracks.length === 0 ? (
           <div className="px-6 py-14 text-center">
-            <Music2 className="mx-auto mb-3 h-8 w-8 text-white/25" />
+            <span className="mx-auto mb-3 block text-3xl text-white/25">♫</span>
             <p className="text-sm font-medium text-white/75">
               {loading ? 'Loading your library…' : scanning ? 'Your music is being indexed…' : scan ? 'No matching tracks found' : 'Your library has not been indexed yet'}
             </p>
