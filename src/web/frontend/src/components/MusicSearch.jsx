@@ -148,9 +148,9 @@ export default function MusicSearch({ onBack }) {
       ...track,
       ...cover,
       titleSuffix: options.titleSuffix || '',
-      titleSuffixType: options.titleSuffixType || '',
+      titleSuffixType: options.titleSuffix ? (options.titleSuffixType || '') : '',
       artistSuffix: options.artistSuffix || '',
-      artistSuffixType: options.artistSuffixType || '',
+      artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       musicBrainzTrackId: preview?.recordingId || '',
     }
   }
