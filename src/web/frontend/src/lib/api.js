@@ -480,3 +480,14 @@ export async function createExistingTrackArtworkURLProposal(path, artworkUrl) {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+
+export async function previewManualTrackMetadataRepair(path, metadata) {
+  const res = await apiFetch('/api/ui/metadata/repair/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, metadata }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
