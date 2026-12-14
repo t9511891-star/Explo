@@ -391,7 +391,7 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("folder artwork directory is outside the tenant music root") }
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil || resolved != dir { return "", errors.New("folder artwork directory must be canonical and must not be a symlink") }
-	names := []string{"cover.jpg","cover.jpeg","cover.png","cover.webp","folder.jpg","folder.jpeg","folder.png","folder.webp","front.jpg","front.jpeg","front.png","front.webp","album.jpg","album.jpeg","album.png","album.webp"}
+	names := []string{"cover.jpg","cover.jpeg","folder.jpg","folder.jpeg","front.jpg","front.jpeg","album.jpg","album.jpeg"}
 	for _, name := range names {
 		candidate := filepath.Join(dir,name)
 		info, statErr := os.Lstat(candidate)
@@ -551,6 +551,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.OriginalSHA { return Proposal{}, ErrConflict }
+	if p.ArtworkMode == "folder" { return s.applyFolderArtwork(ctx,p,target) }
 
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
 	if err != nil { return Proposal{}, err }
@@ -622,6 +623,81 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	}
 	keepBackup = true
 	return p, nil
+}
+
+func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget string) (Proposal,error) {
+	target, err := s.safeFolderArtworkTarget(p.Path,p.ArtworkTargetPath)
+	if err != nil { return Proposal{}, err }
+	if p.ArtworkHadOriginal {
+		currentCoverHash, hashErr := fileSHA256(target)
+		if hashErr != nil || currentCoverHash != p.ArtworkOriginalSHA { return Proposal{}, ErrConflict }
+	} else if _, statErr := os.Lstat(target); statErr == nil {
+		return Proposal{}, ErrConflict
+	} else if !os.IsNotExist(statErr) { return Proposal{}, statErr }
+	cover, err := s.safeArtwork(p.ArtworkPath)
+	if err != nil { return Proposal{}, err }
+	coverHash, err := fileSHA256(cover)
+	if err != nil || coverHash != p.ArtworkSHA { return Proposal{}, errors.New("uploaded artwork changed after the proposal was created") }
+	backupPath := ""
+	keepBackup := false
+	if p.ArtworkHadOriginal {
+		backupDir, dirErr := s.ensurePrivateDir(filepath.Join("metadata-repairs","backups"))
+		if dirErr != nil { return Proposal{}, dirErr }
+		backupPath = filepath.Join(backupDir,p.ID+".cover"+filepath.Ext(target))
+		if err := copyExclusive(target,backupPath,0600); err != nil { return Proposal{}, fmt.Errorf("create original artwork backup: %w",err) }
+		backupHash, hashErr := fileSHA256(backupPath)
+		if hashErr != nil || backupHash != p.ArtworkOriginalSHA { _=os.Remove(backupPath); return Proposal{}, errors.New("original artwork backup failed integrity verification") }
+		p.BackupPath = backupPath
+	}
+	defer func() { if !keepBackup && backupPath!="" { _=os.Remove(backupPath) } }()
+	ext := filepath.Ext(target)
+	temp := filepath.Join(filepath.Dir(target),"."+strings.TrimSuffix(filepath.Base(target),ext)+".repair-"+p.ID+".jpg")
+	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("artwork temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
+	defer os.Remove(temp)
+	cmd := exec.CommandContext(ctx,s.ffmpegPath(),"-nostdin","-v","error","-i",cover,"-frames:v","1","-c:v","mjpeg","-q:v","2","-y",temp)
+	if output, runErr := cmd.CombinedOutput(); runErr != nil { return Proposal{}, fmt.Errorf("folder artwork conversion failed (original retained): %w: %s",runErr,strings.TrimSpace(string(output))) }
+	outInfo, err := os.Lstat(temp)
+	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size()==0 { return Proposal{}, errors.New("folder artwork conversion did not produce a valid image") }
+	probeCtx,cancel := context.WithTimeout(ctx,5*time.Second)
+	defer cancel()
+	probe := exec.CommandContext(probeCtx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",temp)
+	output, err := probe.Output()
+	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
+	if err != nil || json.Unmarshal(output,&dimensions)!=nil || len(dimensions.Streams)==0 || dimensions.Streams[0].Width<1 || dimensions.Streams[0].Height<1 { return Proposal{}, errors.New("converted folder artwork failed image validation") }
+	file, err := os.OpenFile(temp,os.O_RDWR,0)
+	if err != nil { return Proposal{}, err }
+	syncErr:=file.Sync(); closeErr:=file.Close()
+	if syncErr!=nil { return Proposal{},syncErr }; if closeErr!=nil { return Proposal{},closeErr }
+	mode:=os.FileMode(0644)
+	if p.ArtworkHadOriginal { mode=os.FileMode(p.ArtworkOriginalMode) }
+	if err:=os.Chmod(temp,mode); err!=nil { return Proposal{},err }
+	trackHash, err := fileSHA256(trackTarget)
+	if err != nil || trackHash != p.OriginalSHA { return Proposal{}, ErrConflict }
+	if p.ArtworkHadOriginal {
+		currentCoverHash, hashErr := fileSHA256(target)
+		if hashErr != nil || currentCoverHash != p.ArtworkOriginalSHA { return Proposal{}, ErrConflict }
+	} else if _, statErr := os.Lstat(target); statErr == nil {
+		return Proposal{}, ErrConflict
+	} else if !os.IsNotExist(statErr) { return Proposal{},statErr }
+	appliedHash, err := fileSHA256(temp)
+	if err != nil { return Proposal{},err }
+	if err := os.Rename(temp,target); err != nil { return Proposal{},fmt.Errorf("replace folder artwork atomically: %w",err) }
+	p.ArtworkAppliedSHA=appliedHash
+	p.AppliedSHA=p.OriginalSHA
+	p.Status="applied"
+	if err:=s.saveProposal(p); err!=nil {
+		var restoreErr error
+		if p.ArtworkHadOriginal {
+			restoreErr=copyAtomic(backupPath,target,os.FileMode(p.ArtworkOriginalMode))
+		} else {
+			restoreErr=os.Remove(target)
+			if os.IsNotExist(restoreErr) { restoreErr=nil }
+		}
+		if restoreErr!=nil { keepBackup=true; return Proposal{},fmt.Errorf("save artwork repair state: %v; emergency restore failed: %w",err,restoreErr) }
+		return Proposal{},fmt.Errorf("save artwork repair state; original artwork restored: %w",err)
+	}
+	keepBackup=true
+	return p,nil
 }
 
 func (s Service) Accept(id string) (Proposal, error) {
