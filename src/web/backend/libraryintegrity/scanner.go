@@ -62,7 +62,13 @@ type Report struct {
 	Duplicates      []DuplicateGroup `json:"duplicates"`
 }
 
-type artworkInfo struct {\n\tHasArtwork bool\n\tWidth int\n\tHeight int\n}\n\ntype fingerprintDocument struct {
+type artworkInfo struct {
+	HasArtwork bool
+	Width int
+	Height int
+}
+
+type fingerprintDocument struct {
 	Duration float64 `json:"duration"`
 	Fingerprint []uint32 `json:"fingerprint"`
 }
@@ -73,14 +79,13 @@ type probeDocument struct {
 		Tags     map[string]string `json:"tags"`
 	} `json:"format"`
 	Streams []struct {
-		CodecType  string `json:"codec_type"`
+		CodecType string `json:"codec_type"`
+		Width int `json:"width"`
+		Height int `json:"height"`
 		Disposition struct {
 			AttachedPic int `json:"attached_pic"`
-			Width int `json:"width"`
-			Height int `json:"height"`
 		} `json:"disposition"`
-	} `json:"streams"`
-}
+	} `json:"streams"`}
 
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
