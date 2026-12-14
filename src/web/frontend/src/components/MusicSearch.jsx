@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { downloadSearchedTracks, fetchSearchMetadataPreview, searchMusicTracks, uploadSearchArtwork } from '../lib/api'
+import { downloadSearchedTracks, fetchSearchMetadataPreview, searchMusicTracks, startReplayGain, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -37,6 +37,7 @@ export default function MusicSearch({ onBack }) {
   const [collapsed, setCollapsed] = useState({})
   const [loading, setLoading] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [runKind, setRunKind] = useState('download')
   const [activeTracks, setActiveTracks] = useState([])
   const [progress, setProgress] = useState({})
   const [outputLines, setOutputLines] = useState([])
@@ -267,6 +268,25 @@ export default function MusicSearch({ onBack }) {
     setMessage('Selected the first match for each search with results.')
   }
 
+  async function handleReplayGain() {
+    if (downloading) return
+    if (!window.confirm('Analyse the music library and write ReplayGain 2.0 tags? Existing tagged files will be skipped. Audio data will not be changed.')) return
+    setError('')
+    setMessage('')
+    setRunKind('replaygain')
+    setActiveTracks([])
+    setProgress({})
+    setOutputLines(current => [...current, 'Starting ReplayGain 2.0 analysis for this music library.'].slice(-500))
+    try {
+      await startReplayGain()
+      setDownloading(true)
+      setMessage('ReplayGain analysis started. Progress will appear in the output panel.')
+    } catch (err) {
+      setError(err.message || 'Could not start ReplayGain analysis.')
+      setOutputLines(current => [...current, 'Could not start ReplayGain analysis: ' + (err.message || 'unknown error')].slice(-500))
+    }
+  }
+
   async function handleDownload() {
     if (!selectedTracks.length || downloading) return
     if (selectedTracks.length > 100) {
@@ -275,6 +295,7 @@ export default function MusicSearch({ onBack }) {
     }
     setError('')
     setMessage('')
+    setRunKind('download')
     setActiveTracks(selectedTracks)
     setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
     setOutputLines(current => [...current, 'Queueing ' + selectedTracks.length + ' selected track(s) for download.'].slice(-500))
@@ -329,9 +350,9 @@ export default function MusicSearch({ onBack }) {
                 }
                 return next
               })
-              setMessage(exitCode === 0
-                ? 'Download run finished. Review each track status in the results below.'
-                : 'The download run encountered an error. Review the search output below.')
+              setMessage(runKind === 'replaygain'
+                ? (exitCode === 0 ? 'ReplayGain analysis completed. Track and album loudness tags have been written.' : 'ReplayGain analysis encountered an error. Review the search output below.')
+                : (exitCode === 0 ? 'Download run finished. Review each track status in the results below.' : 'The download run encountered an error. Review the search output below.'))
               setDownloading(false)
               return
             }
@@ -356,7 +377,7 @@ export default function MusicSearch({ onBack }) {
         }
         if (!controller.signal.aborted) {
           setDownloading(false)
-          setMessage('Download progress stream ended. Review the search output for the final result.')
+          setMessage(runKind === 'replaygain' ? 'ReplayGain output stream ended. Check the output for the final result.' : 'Download progress stream ended. Review the search output for the final result.')
         }
       } catch (err) {
         if (err.name !== 'AbortError') {
@@ -369,7 +390,7 @@ export default function MusicSearch({ onBack }) {
 
     followRun()
     return () => controller.abort()
-  }, [downloading, activeTracks])
+  }, [downloading, activeTracks, runKind])
 
   useEffect(() => {
     if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight
@@ -531,6 +552,17 @@ export default function MusicSearch({ onBack }) {
           </div>
           <button type="button" onClick={onBack} className="border border-[#333] rounded-full px-4 py-2 text-[12px] text-[#bbb] hover:text-white">Back</button>
         </div>
+
+        <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#292929] bg-[#171717] p-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-[#ddd]">Library loudness · ReplayGain 2.0</div>
+            <p className="mt-1 text-[10px] text-[#888]">Analyse albums and write playback loudness tags. Existing tagged tracks are skipped; audio is not re-encoded.</p>
+          </div>
+          <button type="button" onClick={handleReplayGain} disabled={downloading}
+            className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
+            {downloading && runKind === 'replaygain' ? 'Analysing library…' : 'Analyse library loudness'}
+          </button>
+        </section>
 
         <div className="flex gap-2 mb-4">
           <button type="button" onClick={() => changeMode('single')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'single' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Single track</button>
