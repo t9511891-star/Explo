@@ -368,6 +368,15 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 var featuredSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with)\s+`)
 var collaborationSeparator = regexp.MustCompile(`\s+(?:&|and)\s+`)
 
+var knownSingleArtistNames = map[string]struct{}{
+	"earth, wind & fire": {},
+	"simon & garfunkel": {},
+	"hall & oates": {},
+	"daryl hall & john oates": {},
+	"brooks & dunn": {},
+	"flotsam & jetsam": {},
+}
+
 func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 	artistTag = strings.TrimSpace(artistTag)
 	originalCredit = strings.TrimSpace(originalCredit)
@@ -379,17 +388,7 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 	}
 
 	var names []string
-	knownSingleArtistNames := map[string]struct{}{
-		"earth, wind & fire": {},
-		"simon & garfunkel": {},
-		"hall & oates": {},
-		"daryl hall & john oates": {},
-		"brooks & dunn": {},
-		"flotsam & jetsam": {},
-	}
-	if _, known := knownSingleArtistNames[strings.ToLower(artistTag)]; known {
-		names = []string{artistTag}
-	} else if strings.Contains(artistTag, ";") {
+	if strings.Contains(artistTag, ";") {
 		for _, name := range strings.Split(artistTag, ";") {
 			if name = strings.TrimSpace(name); name != "" {
 				names = append(names, name)
@@ -405,9 +404,21 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 		return nil
 	}
 
-	creditLower := strings.ToLower(originalCredit)
-	featured := strings.Contains(creditLower, "feat") || strings.Contains(creditLower, " ft.") || strings.Contains(creditLower, "featuring")
-	coPrimary := strings.Contains(originalCredit, "&") || regexp.MustCompile(`(?i)\s+and\s+`).MatchString(originalCredit)
+	primaryNames := make(map[string]struct{})
+	featuredNames := make(map[string]struct{})
+	if parts := featuredSeparator.Split(originalCredit, 2); len(parts) == 2 {
+		for _, name := range splitCollaborators(parts[0]) {
+			primaryNames[normalizeName(name)] = struct{}{}
+		}
+		for _, name := range splitCollaborators(parts[1]) {
+			featuredNames[normalizeName(name)] = struct{}{}
+		}
+	} else {
+		for _, name := range splitCollaborators(originalCredit) {
+			primaryNames[normalizeName(name)] = struct{}{}
+		}
+	}
+
 	out := make([]artistCredit, 0, len(names))
 	seen := make(map[string]struct{}, len(names))
 	for _, name := range names {
@@ -419,12 +430,13 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 			continue
 		}
 		seen[normalized] = struct{}{}
-		position := len(out)
 		role := "contributor"
-		if position == 0 || (coPrimary && !featured) {
+		if _, primary := primaryNames[normalized]; primary {
 			role = "primary"
-		} else if featured {
+		} else if _, featured := featuredNames[normalized]; featured {
 			role = "featured"
+		} else if len(out) == 0 {
+			role = "primary"
 		}
 		out = append(out, artistCredit{Name: name, Role: role})
 	}
@@ -432,6 +444,13 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 }
 
 func splitCollaborators(value string) []string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	if _, known := knownSingleArtistNames[strings.ToLower(value)]; known {
+		return []string{value}
+	}
 	parts := collaborationSeparator.Split(value, -1)
 	names := make([]string, 0, len(parts))
 	for _, part := range parts {
