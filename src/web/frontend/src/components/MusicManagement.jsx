@@ -1,3 +1,4 @@
+import { fetchMusicCatalog, fetchMusicCatalogScan, startMusicCatalogScan } from '../lib/api'
 import { useCallback, useEffect, useState } from 'react'
 
 const PAGE_SIZE = 50
@@ -33,15 +34,12 @@ export default function MusicManagement({ enabled = true }) {
     if (!enabled) return
     setLoading(true)
     try {
-      const params = new URLSearchParams({
+      const result = await fetchMusicCatalog({
         scope,
         search,
-        limit: String(PAGE_SIZE),
-        offset: String(offset),
+        limit: PAGE_SIZE,
+        offset,
       })
-      const response = await fetch(`/api/ui/music/catalog?${params.toString()}`)
-      if (!response.ok) throw new Error(await response.text() || 'Could not load music library')
-      const result = await response.json()
       setData(result)
       setError('')
     } catch (err) {
@@ -54,9 +52,7 @@ export default function MusicManagement({ enabled = true }) {
   const refreshScan = useCallback(async () => {
     if (!enabled) return
     try {
-      const response = await fetch('/api/ui/music/catalog/scan')
-      if (!response.ok) throw new Error(await response.text() || 'Could not load scan status')
-      const result = await response.json()
+      const result = await fetchMusicCatalogScan()
       setData(current => ({ ...current, scan: result.scan }))
     } catch (err) {
       setError(err.message || 'Could not load scan status')
@@ -81,8 +77,7 @@ export default function MusicManagement({ enabled = true }) {
     setScanLoading(true)
     setError('')
     try {
-      const response = await fetch('/api/ui/music/catalog/scan', { method: 'POST' })
-      if (!response.ok) throw new Error(await response.text() || 'Could not start library scan')
+      await startMusicCatalogScan()
       await refreshScan()
     } catch (err) {
       setError(err.message || 'Could not start library scan')
