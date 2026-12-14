@@ -105,13 +105,9 @@ export default function MusicSearch({ onBack }) {
       const incoming = (response.results || []).map(item => ({ ...item, searchMode: mode }))
       setResults(current => {
         const incomingQueries = new Set(incoming.map(item => item.query))
-        const previousByQuery = new Map(current.map(item => [item.query, item]))
         // Put this search batch first while replacing any older result for the
         // same query instead of leaving duplicate cards behind.
-        return [
-          ...incoming,
-          ...current.filter(item => !incomingQueries.has(item.query) && !previousByQuery.has(item.query) ? true : !incomingQueries.has(item.query)),
-        ]
+        return [...incoming, ...current.filter(item => !incomingQueries.has(item.query))]
       })
       setCollapsed(current => {
         const next = { ...current }
