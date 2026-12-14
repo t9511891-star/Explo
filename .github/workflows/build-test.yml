@@ -112,7 +112,7 @@ jobs:
     name: Publish and smoke-test ZimaOS deployment
     runs-on: ubuntu-latest
     needs: [go-tests, docker-build, zimaos-compose]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/multi-user-isolation'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/multi-user-isolation' || github.ref == 'refs/heads/feature/music-management-and-search')
     permissions:
       contents: read
       packages: write
