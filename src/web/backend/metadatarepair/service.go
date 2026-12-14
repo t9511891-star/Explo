@@ -393,15 +393,15 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 	if err != nil || resolved != dir { return "", errors.New("folder artwork directory must be canonical and must not be a symlink") }
 	entries, err := os.ReadDir(dir)
 	if err != nil { return "", err }
-	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { continue }
-		name := strings.ToLower(entry.Name())
-		ext := filepath.Ext(name)
-		base := strings.TrimSuffix(name,ext)
-		if (base!="cover" && base!="folder" && base!="front" && base!="album") || (ext!=".jpg" && ext!=".jpeg" && ext!=".png") { continue }
-		info, statErr := entry.Info()
-		if statErr != nil || !info.Mode().IsRegular() { return "", errors.New("existing folder artwork is not a regular file") }
-		return filepath.Join(dir,entry.Name()),nil
+	names := []string{"cover.jpg","cover.jpeg","cover.png","folder.jpg","folder.jpeg","folder.png","front.jpg","front.jpeg","front.png","album.jpg","album.jpeg","album.png"}
+	for _, wanted := range names {
+		for _, entry := range entries {
+			if !strings.EqualFold(entry.Name(),wanted) { continue }
+			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { return "", errors.New("existing folder artwork is not a regular file") }
+			info, statErr := entry.Info()
+			if statErr != nil || !info.Mode().IsRegular() { return "", errors.New("existing folder artwork is not a regular file") }
+			return filepath.Join(dir,entry.Name()),nil
+		}
 	}
 	return filepath.Join(dir,"cover.jpg"),nil
 }
