@@ -397,10 +397,10 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 	for _, wanted := range names {
 		for _, entry := range entries {
 			if !strings.EqualFold(entry.Name(),wanted) { continue }
-			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { return "", errors.New("existing folder artwork is not a regular file") }
-			info, statErr := entry.Info()
-			if statErr != nil || !info.Mode().IsRegular() { return "", errors.New("existing folder artwork is not a regular file") }
-			return filepath.Join(dir,entry.Name()),nil
+			candidate := filepath.Join(dir,entry.Name())
+			info, statErr := os.Lstat(candidate)
+			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("existing folder artwork is not a regular file") }
+			return candidate,nil
 		}
 	}
 	return filepath.Join(dir,"cover.jpg"),nil
