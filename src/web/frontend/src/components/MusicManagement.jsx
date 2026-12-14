@@ -1,23 +1,37 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogScan, startMusicCatalogScan } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan } from '../lib/api'
 
 const PAGE_SIZE = 50
 
 function formatDuration(milliseconds) {
-  if (!milliseconds || milliseconds < 0) return '—'
-  const seconds = Math.floor(milliseconds / 1000)
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
+  return seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '—'
 }
-
 function formatGain(value) {
-  if (value === undefined || value === null || value === 0) return '—'
-  return `${value > 0 ? '+' : ''}${Number(value).toFixed(2)} dB`
+  if (value === undefined || value === null || value === '') return '—'
+  return `${Number(value) > 0 ? '+' : ''}${Number(value).toFixed(2)} dB`
 }
-
 function buttonClass(active) {
   return `rounded-lg border px-3 py-2 text-sm transition-colors ${active
     ? 'border-white/20 bg-white/15 text-white'
     : 'border-transparent text-white/60 hover:bg-white/5 hover:text-white'}`
+}
+function DetailField({ label, value }) {
+  if (value === undefined || value === null || value === '') return null
+  return <div className="min-w-0 rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2">
+    <div className="text-[10px] uppercase tracking-wider text-white/40">{label}</div>
+    <div className="mt-1 break-words text-sm text-white/85">{String(value)}</div>
+  </div>
+}
+function TrackRow({ track, onOpen, nested = false }) {
+  return <button type="button" onClick={onOpen} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.05] ${nested ? 'bg-black/10' : ''}`}>
+    <span className="min-w-0">
+      <span className="block truncate text-sm font-medium text-white">{track.title}</span>
+      <span className="mt-1 block truncate text-xs text-white/55">{track.artistCredit || track.mainArtist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span>
+      {track.relativePath && <span className="mt-1 block truncate text-[11px] text-white/35">{track.relativePath}</span>}
+    </span>
+    <span className="shrink-0 text-xs text-white/50">{formatDuration(track.durationMs)}</span>
+  </button>
 }
 
 export default function MusicManagement({ enabled = true }) {
@@ -30,6 +44,10 @@ export default function MusicManagement({ enabled = true }) {
   const [loading, setLoading] = useState(false)
   const [scanLoading, setScanLoading] = useState(false)
   const [error, setError] = useState('')
+  const [detailCache, setDetailCache] = useState({})
+  const [detailLoading, setDetailLoading] = useState({})
+  const [expanded, setExpanded] = useState({})
+  const [activeDetail, setActiveDetail] = useState(null)
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -40,9 +58,7 @@ export default function MusicManagement({ enabled = true }) {
       setError('')
     } catch (err) {
       setError(err.message || 'Could not load music library')
-    } finally {
-      setLoading(false)
-    }
+    } finally { setLoading(false) }
   }, [enabled, view, scope, search, offset])
 
   const refreshScan = useCallback(async () => {
@@ -50,243 +66,214 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const result = await fetchMusicCatalogScan()
       setData(current => ({ ...current, scan: result.scan }))
-    } catch (err) {
-      setError(err.message || 'Could not load scan status')
-    }
+    } catch (err) { setError(err.message || 'Could not load scan status') }
   }, [enabled])
 
-  useEffect(() => {
-    load()
-  }, [load])
-
+  useEffect(() => { load() }, [load])
   useEffect(() => {
     const status = data.scan?.status
     if (status !== 'queued' && status !== 'running') return undefined
-    const timer = window.setInterval(() => {
-      load()
-      refreshScan()
-    }, 2500)
+    const timer = window.setInterval(() => { load(); refreshScan() }, 2500)
     return () => window.clearInterval(timer)
   }, [data.scan?.status, load, refreshScan])
 
-  const startScan = async () => {
-    setScanLoading(true)
-    setError('')
+  const getDetail = useCallback(async (kind, id) => {
+    const key = `${kind}:${id}`
+    if (detailCache[key]) return detailCache[key]
+    if (detailLoading[key]) return null
+    setDetailLoading(current => ({ ...current, [key]: true }))
     try {
-      await startMusicCatalogScan()
-      await refreshScan()
+      const result = await fetchMusicCatalogDetail(kind, id)
+      setDetailCache(current => ({ ...current, [key]: result }))
+      return result
     } catch (err) {
-      setError(err.message || 'Could not start library scan')
+      setError(err.message || 'Could not load music details')
+      return null
     } finally {
-      setScanLoading(false)
+      setDetailLoading(current => ({ ...current, [key]: false }))
     }
-  }
+  }, [detailCache, detailLoading])
 
-  const submitSearch = event => {
-    event.preventDefault()
-    setOffset(0)
-    setSearch(searchInput.trim())
+  const openDetail = async (kind, item) => {
+    const key = `${kind}:${item.id}`
+    setActiveDetail({ kind, item, loading: !detailCache[key], data: detailCache[key] || null })
+    const result = await getDetail(kind, item.id)
+    if (result) setActiveDetail({ kind, item, loading: false, data: result })
+    else setActiveDetail(current => current?.kind === kind && current?.item?.id === item.id ? { ...current, loading: false } : current)
   }
-
-  const changeView = nextView => {
-    setOffset(0)
-    setView(nextView)
+  const toggleExpanded = async (kind, id) => {
+    const key = `${kind}:${id}`
+    const opening = !expanded[key]
+    setExpanded(current => ({ ...current, [key]: opening }))
+    if (opening) await getDetail(kind, id)
   }
+  const startScan = async () => {
+    setScanLoading(true); setError('')
+    try { await startMusicCatalogScan(); await refreshScan() }
+    catch (err) { setError(err.message || 'Could not start library scan') }
+    finally { setScanLoading(false) }
+  }
+  const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()) }
+  const changeView = nextView => { setOffset(0); setView(nextView); setExpanded({}) }
 
   const scan = data.scan
   const scanning = scan?.status === 'queued' || scan?.status === 'running'
-  const progress = scan?.totalFiles > 0
-    ? Math.min(100, Math.round((scan.processedFiles / scan.totalFiles) * 100))
-    : 0
+  const progress = scan?.totalFiles > 0 ? Math.min(100, Math.round((scan.processedFiles / scan.totalFiles) * 100)) : 0
   const rows = view === 'albums' ? data.albums : view === 'artists' ? data.artists : data.tracks
   const viewLabel = view === 'albums' ? 'Albums' : view === 'artists' ? 'Artists' : 'Tracks'
 
-  if (!enabled) {
-    return (
-      <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
-        <span className="mx-auto mb-4 block text-4xl text-white/40">♫</span>
-        <h2 className="text-lg font-semibold text-white">Music catalogue unavailable</h2>
-        <p className="mt-2 text-sm text-white/60">
-          Music Management requires the tenant database catalogue, which is not enabled in this installation mode.
-        </p>
+  if (!enabled) return <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-8 text-center">
+    <span className="mx-auto mb-4 block text-4xl text-white/40">♫</span>
+    <h2 className="text-lg font-semibold text-white">Music catalogue unavailable</h2>
+    <p className="mt-2 text-sm text-white/60">Music Management requires the tenant database catalogue, which is not enabled in this installation mode.</p>
+  </div>
+
+  const detail = activeDetail?.data
+  const detailItem = detail?.item || activeDetail?.item
+  const detailTitle = detailItem?.title || detailItem?.name || activeDetail?.item?.title || activeDetail?.item?.name || 'Music details'
+
+  return <div className="space-y-6 text-white">
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <div className="flex items-center gap-2 text-white/50"><span className="text-base">♫</span><span className="text-xs font-medium uppercase tracking-[0.18em]">Your library</span></div>
+        <h1 className="mt-2 text-2xl font-semibold">Music Management</h1>
+        <p className="mt-1 text-sm text-white/55">Browse and organize the music stored in your personal library.</p>
       </div>
-    )
-  }
+      <button type="button" onClick={startScan} disabled={scanLoading || scanning} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50">
+        <span className={scanLoading || scanning ? 'animate-spin' : ''}>{scanLoading || scanning ? '↻' : '⌕'}</span>
+        {scanning ? 'Scanning library…' : scan?.status === 'completed' ? 'Scan library again' : 'Scan library'}
+      </button>
+    </div>
 
-  return (
-    <div className="space-y-6 text-white">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-white/50">
-            <span className="text-base">♫</span>
-            <span className="text-xs font-medium uppercase tracking-[0.18em]">Your library</span>
-          </div>
-          <h1 className="mt-2 text-2xl font-semibold">Music Management</h1>
-          <p className="mt-1 text-sm text-white/55">
-            Browse and organize the music stored in your personal library.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={startScan}
-          disabled={scanLoading || scanning}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <span className={scanLoading || scanning ? 'animate-spin' : ''}>{scanLoading || scanning ? '↻' : '⌕'}</span>
-          {scanning ? 'Scanning library…' : scan?.status === 'completed' ? 'Scan library again' : 'Scan library'}
-        </button>
+    {scan && <div className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium text-white">{scanning ? 'Library scan in progress' : scan.status === 'completed' ? 'Last library scan completed' : 'Last library scan failed'}</div>
+        <div className="text-xs text-white/50">{scan.processedFiles.toLocaleString()} / {scan.totalFiles.toLocaleString()} files</div>
       </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${progress}%` }} /></div>
+      {scan.error && <p className="mt-3 text-xs text-amber-200/80">{scan.error}</p>}
+    </div>}
 
-      {scan && (
-        <div className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm font-medium text-white">
-              {scanning ? 'Library scan in progress' : scan.status === 'completed' ? 'Last library scan completed' : 'Last library scan failed'}
-            </div>
-            <div className="text-xs text-white/50">
-              {scan.processedFiles.toLocaleString()} / {scan.totalFiles.toLocaleString()} files
-            </div>
-          </div>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${progress}%` }} />
-          </div>
-          {scan.error && <p className="mt-3 text-xs text-amber-200/80">{scan.error}</p>}
-        </div>
-      )}
+    {error && <div className="rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-100">{error}</div>}
 
-      {error && (
-        <div className="rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-100">
-          {error}
-        </div>
-      )}
-
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
+        <button type="button" className={buttonClass(view === 'tracks')} onClick={() => changeView('tracks')}>Tracks</button>
+        <button type="button" className={buttonClass(view === 'albums')} onClick={() => changeView('albums')}>Albums</button>
+        <button type="button" className={buttonClass(view === 'artists')} onClick={() => changeView('artists')}>Artists</button>
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
-          <button type="button" className={buttonClass(view === 'tracks')} onClick={() => changeView('tracks')}>Tracks</button>
-          <button type="button" className={buttonClass(view === 'albums')} onClick={() => changeView('albums')}>Albums</button>
-          <button type="button" className={buttonClass(view === 'artists')} onClick={() => changeView('artists')}>Artists</button>
+          <button type="button" className={buttonClass(scope === 'all')} onClick={() => { setOffset(0); setScope('all') }}>All music</button>
+          <button type="button" className={buttonClass(scope === 'curated')} onClick={() => { setOffset(0); setScope('curated') }}>Curated</button>
+          <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => { setOffset(0); setScope('non-curated') }}>Non-curated</button>
         </div>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
-            <button type="button" className={buttonClass(scope === 'all')} onClick={() => { setOffset(0); setScope('all') }}>All music</button>
-            <button type="button" className={buttonClass(scope === 'curated')} onClick={() => { setOffset(0); setScope('curated') }}>Curated</button>
-            <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => { setOffset(0); setScope('non-curated') }}>Non-curated</button>
+        <form onSubmit={submitSearch} className="flex w-full gap-2 sm:w-auto lg:max-w-md">
+          <div className="relative min-w-0 flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35">⌕</span>
+            <input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder={`Search ${viewLabel.toLowerCase()}`} className="w-full rounded-xl border border-white/10 bg-black/20 py-2.5 pl-9 pr-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/25" />
           </div>
-          <form onSubmit={submitSearch} className="flex w-full gap-2 sm:w-auto lg:max-w-md">
-            <div className="relative min-w-0 flex-1">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35">⌕</span>
-              <input
-                value={searchInput}
-                onChange={event => setSearchInput(event.target.value)}
-                placeholder={`Search ${viewLabel.toLowerCase()}`}
-                className="w-full rounded-xl border border-white/10 bg-black/20 py-2.5 pl-9 pr-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/25"
-              />
-            </div>
-            <button type="submit" className="rounded-xl border border-white/10 bg-white/10 px-4 text-sm text-white hover:bg-white/15">
-              Search
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/10">
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <span className="text-white/50">♫</span>
-            {viewLabel}
-            <span className="text-xs font-normal text-white/40">{data.total.toLocaleString()}</span>
-          </div>
-          <button type="button" onClick={load} disabled={loading} className="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white disabled:opacity-40" aria-label="Refresh library">
-            <span className={loading ? 'animate-spin' : ''}>↻</span>
-          </button>
-        </div>
-
-        {rows.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <span className="mx-auto mb-3 block text-3xl text-white/25">♫</span>
-            <p className="text-sm font-medium text-white/75">
-              {loading ? 'Loading your library…' : scanning ? 'Your music is being indexed…' : scan ? `No matching ${viewLabel.toLowerCase()} found` : 'Your library has not been indexed yet'}
-            </p>
-            <p className="mt-1 text-xs text-white/45">
-              {scan ? 'Try another search or scope, or scan the library again.' : 'Start a library scan to populate Music Management.'}
-            </p>
-          </div>
-        ) : view === 'tracks' ? (
-          <div className="divide-y divide-white/[0.06]">
-            {data.tracks.map(track => (
-              <div key={track.id} className="grid grid-cols-1 gap-2 px-4 py-3 transition hover:bg-white/[0.035] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-white">{track.title}</div>
-                  <div className="mt-1 truncate text-xs text-white/55">
-                    {track.artistCredit || track.mainArtist || 'Unknown artist'}
-                    {track.album ? ` · ${track.album}` : ''}
-                  </div>
-                  <div className="mt-1 truncate text-[11px] text-white/35">{track.relativePath}</div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-xs text-white/50 sm:justify-end">
-                  <span>{formatDuration(track.durationMs)}</span>
-                  <span>{track.bpm ? `${track.bpm} BPM` : 'BPM —'}</span>
-                  <span title="Track ReplayGain">Track RG {formatGain(track.replayGainTrackGain)}</span>
-                  <span title="Album ReplayGain">Album RG {formatGain(track.replayGainAlbumGain)}</span>
-                  <span className={track.curated ? 'text-emerald-300/80' : 'text-white/40'}>
-                    {track.curated ? 'Curated' : 'Non-curated'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : view === 'albums' ? (
-          <div className="divide-y divide-white/[0.06]">
-            {data.albums.map(album => (
-              <div key={album.id} className="grid grid-cols-1 gap-2 px-4 py-3 transition hover:bg-white/[0.035] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-white">{album.title}</div>
-                  <div className="mt-1 truncate text-xs text-white/55">
-                    {album.artistCredit || album.mainArtist || 'Unknown artist'}
-                    {album.releaseYear ? ` · ${album.releaseYear}` : ''}
-                  </div>
-                  <div className="mt-1 truncate text-[11px] text-white/35">{album.relativePath}</div>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-white/50 sm:justify-end">
-                  <span>{album.trackCount} tracks</span>
-                  <span className={album.curated ? 'text-emerald-300/80' : 'text-white/40'}>
-                    {album.curated ? 'Curated' : 'Non-curated'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="divide-y divide-white/[0.06]">
-            {data.artists.map(artist => (
-              <div key={artist.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition hover:bg-white/[0.035]">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-white">{artist.name}</div>
-                  {artist.sortName && artist.sortName !== artist.name && (
-                    <div className="mt-1 truncate text-xs text-white/40">{artist.sortName}</div>
-                  )}
-                </div>
-                <div className="flex items-center gap-3 text-xs text-white/50">
-                  <span>{artist.albumCount} albums</span>
-                  <span>{artist.trackCount} tracks</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {data.total > PAGE_SIZE && (
-          <div className="flex items-center justify-between border-t border-white/10 px-4 py-3">
-            <span className="text-xs text-white/45">
-              Showing {offset + 1}–{Math.min(offset + rows.length, data.total)} of {data.total.toLocaleString()}
-            </span>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Previous</button>
-              <button type="button" onClick={() => setOffset(offset + PAGE_SIZE)} disabled={offset + PAGE_SIZE >= data.total} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Next</button>
-            </div>
-          </div>
-        )}
+          <button type="submit" className="rounded-xl border border-white/10 bg-white/10 px-4 text-sm text-white hover:bg-white/15">Search</button>
+        </form>
       </div>
     </div>
-  )
+
+    <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/10">
+      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+        <div className="flex items-center gap-2 text-sm font-medium"><span className="text-white/50">♫</span>{viewLabel}<span className="text-xs font-normal text-white/40">{data.total.toLocaleString()}</span></div>
+        <button type="button" onClick={load} disabled={loading} className="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white disabled:opacity-40" aria-label="Refresh library"><span className={loading ? 'animate-spin' : ''}>↻</span></button>
+      </div>
+
+      {rows.length === 0 ? <div className="px-6 py-14 text-center">
+        <span className="mx-auto mb-3 block text-3xl text-white/25">♫</span>
+        <p className="text-sm font-medium text-white/75">{loading ? 'Loading your library…' : scanning ? 'Your music is being indexed…' : scan ? `No matching ${viewLabel.toLowerCase()} found` : 'Your library has not been indexed yet'}</p>
+        <p className="mt-1 text-xs text-white/45">{scan ? 'Try another search or scope, or scan the library again.' : 'Start a library scan to populate Music Management.'}</p>
+      </div> : view === 'tracks' ? <div className="divide-y divide-white/[0.06]">
+        {data.tracks.map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}
+      </div> : view === 'albums' ? <div className="divide-y divide-white/[0.06]">
+        {data.albums.map(album => {
+          const key = `album:${album.id}`
+          const child = detailCache[key]
+          return <div key={album.id}>
+            <div className="flex items-center gap-2 px-2">
+              <button type="button" aria-label={expanded[key] ? 'Collapse album tracks' : 'Expand album tracks'} onClick={() => toggleExpanded('album', album.id)} className="rounded-md p-2 text-white/45 hover:bg-white/10 hover:text-white">{expanded[key] ? '⌄' : '›'}</button>
+              <button type="button" onClick={() => openDetail('album', album)} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 text-left transition hover:bg-white/[0.035]">
+                <span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{album.title}</span><span className="mt-1 block truncate text-xs text-white/55">{album.artistCredit || album.mainArtist || 'Unknown artist'}{album.releaseYear ? ` · ${album.releaseYear}` : ''}</span><span className="mt-1 block truncate text-[11px] text-white/35">{album.relativePath}</span></span>
+                <span className="flex shrink-0 items-center gap-3 text-xs text-white/50"><span>{album.trackCount} tracks</span><span className={album.curated ? 'text-emerald-300/80' : 'text-white/40'}>{album.curated ? 'Curated' : 'Non-curated'}</span></span>
+              </button>
+            </div>
+            {expanded[key] && <div className="ml-8 border-l border-white/10">{detailLoading[key] ? <p className="px-4 py-3 text-xs text-white/45">Loading tracks…</p> : (child?.tracks || []).map(track => <TrackRow key={track.id} track={track} nested onOpen={() => openDetail('track', track)} />)}</div>}
+          </div>
+        })}
+      </div> : <div className="divide-y divide-white/[0.06]">
+        {data.artists.map(artist => {
+          const key = `artist:${artist.id}`
+          const child = detailCache[key]
+          return <div key={artist.id}>
+            <div className="flex items-center gap-2 px-2">
+              <button type="button" aria-label={expanded[key] ? 'Collapse artist albums' : 'Expand artist albums'} onClick={() => toggleExpanded('artist', artist.id)} className="rounded-md p-2 text-white/45 hover:bg-white/10 hover:text-white">{expanded[key] ? '⌄' : '›'}</button>
+              <button type="button" onClick={() => openDetail('artist', artist)} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 text-left transition hover:bg-white/[0.035]">
+                <span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{artist.name}</span>{artist.sortName && artist.sortName !== artist.name && <span className="mt-1 block truncate text-xs text-white/40">{artist.sortName}</span>}</span>
+                <span className="flex shrink-0 items-center gap-3 text-xs text-white/50"><span>{artist.albumCount} albums</span><span>{artist.trackCount} tracks</span></span>
+              </button>
+            </div>
+            {expanded[key] && <div className="ml-8 border-l border-white/10">
+              {detailLoading[key] ? <p className="px-4 py-3 text-xs text-white/45">Loading albums…</p> : (child?.albums || []).map(album => {
+                const albumKey = `album:${album.id}`
+                const albumDetail = detailCache[albumKey]
+                return <div key={album.id}>
+                  <div className="flex items-center gap-2 px-2">
+                    <button type="button" aria-label={expanded[albumKey] ? 'Collapse album tracks' : 'Expand album tracks'} onClick={() => toggleExpanded('album', album.id)} className="rounded-md p-2 text-white/45 hover:bg-white/10 hover:text-white">{expanded[albumKey] ? '⌄' : '›'}</button>
+                    <button type="button" onClick={() => openDetail('album', album)} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 text-left hover:bg-white/[0.035]">
+                      <span className="min-w-0"><span className="block truncate text-sm text-white/90">{album.title}</span><span className="mt-1 block truncate text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span>
+                    </button>
+                  </div>
+                  {expanded[albumKey] && <div className="ml-8 border-l border-white/10">{detailLoading[albumKey] ? <p className="px-4 py-3 text-xs text-white/45">Loading tracks…</p> : (albumDetail?.tracks || []).map(track => <TrackRow key={track.id} track={track} nested onOpen={() => openDetail('track', track)} />)}</div>}
+                </div>
+              })}
+            </div>}
+          </div>
+        })}
+      </div>}
+
+      {data.total > PAGE_SIZE && <div className="flex items-center justify-between border-t border-white/10 px-4 py-3">
+        <span className="text-xs text-white/45">Showing {offset + 1}–{Math.min(offset + rows.length, data.total)} of {data.total.toLocaleString()}</span>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Previous</button>
+          <button type="button" onClick={() => setOffset(offset + PAGE_SIZE)} disabled={offset + PAGE_SIZE >= data.total} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Next</button>
+        </div>
+      </div>}
+    </div>
+
+    {activeDetail && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setActiveDetail(null) }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="music-detail-title" className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#111817] shadow-2xl">
+        <header className="sticky top-0 flex items-start justify-between gap-4 border-b border-white/10 bg-[#111817] px-5 py-4">
+          <div><div className="text-[10px] uppercase tracking-[0.18em] text-white/40">{activeDetail.kind} details</div><h2 id="music-detail-title" className="mt-1 text-xl font-semibold text-white">{detailTitle}</h2></div>
+          <button type="button" onClick={() => setActiveDetail(null)} className="rounded-lg px-3 py-1.5 text-white/60 hover:bg-white/10 hover:text-white" aria-label="Close details">✕</button>
+        </header>
+        <div className="space-y-5 p-5">
+          {activeDetail.loading && !detail && <p className="text-sm text-white/50">Loading metadata…</p>}
+          {detail && activeDetail.kind === 'track' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <DetailField label="Title" value={detail.item.title} /><DetailField label="Artist credit" value={detail.item.artistCredit} />
+            <DetailField label="Main artist" value={detail.item.mainArtist} /><DetailField label="Album" value={detail.item.album} />
+            <DetailField label="Album artist" value={detail.item.albumArtistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} />
+            <DetailField label="Duration" value={formatDuration(detail.item.durationMs)} /><DetailField label="Track number" value={detail.item.trackNumber} />
+            <DetailField label="Disc number" value={detail.item.discNumber} /><DetailField label="BPM" value={detail.item.bpm} />
+            <DetailField label="Track ReplayGain" value={formatGain(detail.item.replayGainTrackGain)} /><DetailField label="Track peak" value={detail.item.replayGainTrackPeak} />
+            <DetailField label="Album ReplayGain" value={formatGain(detail.item.replayGainAlbumGain)} /><DetailField label="Album peak" value={detail.item.replayGainAlbumPeak} />
+            <DetailField label="MusicBrainz recording ID" value={detail.item.musicBrainzRecordingId} /><DetailField label="MusicBrainz track ID" value={detail.item.musicBrainzTrackId} />
+            <DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /><DetailField label="File path" value={detail.item.relativePath} />
+          </div>}
+          {detail && activeDetail.kind === 'album' && <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Album" value={detail.item.title} /><DetailField label="Album artist" value={detail.item.artistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} /><DetailField label="Track count" value={detail.item.trackCount} /><DetailField label="MusicBrainz release ID" value={detail.musicBrainzReleaseId} /><DetailField label="Release group ID" value={detail.musicBrainzReleaseGroupId} /><DetailField label="Folder" value={detail.item.relativePath} /><DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /></div>
+            <div><h3 className="mb-2 text-sm font-medium text-white">Tracks</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.tracks || []).map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}</div></div>
+          </div>}
+          {detail && activeDetail.kind === 'artist' && <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Artist" value={detail.item.name} /><DetailField label="Sort name" value={detail.item.sortName} /><DetailField label="MusicBrainz artist ID" value={detail.musicBrainzArtistId} /><DetailField label="Albums" value={detail.item.albumCount} /><DetailField label="Tracks" value={detail.item.trackCount} /></div>
+            <div><h3 className="mb-2 text-sm font-medium text-white">Albums</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.albums || []).map(album => <button key={album.id} type="button" onClick={() => openDetail('album', album)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.05]"><span className="min-w-0"><span className="block truncate text-sm text-white">{album.title}</span><span className="text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span><span className="text-xs text-white/40">View album</span></button>)}</div></div>
+          </div>}
+        </div>
+      </section>
+    </div>}
+  </div>
 }
