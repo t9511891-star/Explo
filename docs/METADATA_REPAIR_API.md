@@ -1,6 +1,6 @@
 # Metadata repair API
 
-This is the first Phase 3 backend slice. It provides tenant-scoped, review-first metadata repair for tracks already stored in a user's music directory. It does not scan or rewrite the whole library, and it does not add a music-management UI.
+Phase 3 now includes tenant-scoped, review-first metadata repair and a read-only library integrity scan. Scans never change or delete files. Metadata repair is exposed through the Music Search interface for tracks with missing tags.
 
 ## Safety model
 
@@ -82,6 +82,17 @@ Values are strings. An empty value requests that the corresponding tag be cleare
 
 The API response exposes the current/proposed tags, field-by-field changes, and status. Internal hashes and backup paths are never returned.
 
-## Runtime requirements and current scope
+### Library integrity scan
 
-The application image must provide `ffprobe` and `ffmpeg` on PATH. The current implementation supports metadata tag repair and the MusicBrainz suggestion path. Artwork repair/uploads, library-wide integrity reports, audio fingerprinting, and the user-facing review UI are still subsequent Phase 3 work.
+`POST /api/ui/library/integrity/scan` scans only the authenticated tenant's music root. It returns:
+- Audio files scanned and skipped, plus per-file inspection errors.
+- Tracks missing title, artist, or album tags.
+- Tracks without embedded artwork or a conventional cover image in their album directory.
+- Exact duplicates grouped by SHA-256.
+- Possible duplicate recordings where normalized title/artist and duration match. When `fpcalc` is available, Chromaprint is used to verify these candidates; a high similarity score is reported as an audio-fingerprint match. If fingerprint calculation is unavailable, the scanner only reports a lower-confidence metadata candidate when all fingerprints in that candidate group fail.
+
+The scan does not delete, move, tag, or rewrite files. Symlinks and non-regular files are skipped, and all reported paths are relative to the tenant music root. The current candidate pre-filter requires matching normalized title and artist, so audio-identical files with completely different metadata may not be grouped yet.
+
+## Runtime requirements and remaining scope
+
+The application image uses `ffprobe` and `ffmpeg` for metadata inspection and repair. Chromaprint's `fpcalc` is installed where the Alpine architecture package is available; the scanner falls back to explicitly labelled metadata-only candidates if fingerprinting cannot run. Existing-track artwork replacement and artwork-source selection are not yet part of the repair workflow. The integrity UI and metadata proposal/apply/accept/restore flow are available in Music Search.
