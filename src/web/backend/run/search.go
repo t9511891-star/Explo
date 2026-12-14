@@ -16,6 +16,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"explo/src/web/backend/catalog"
+	"explo/src/web/backend/tenant"
 )
 
 var youtubeMusicVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
@@ -184,7 +187,8 @@ func normalizeSearchQueries(queries []string) ([]string, error) {
 func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var body struct {
-		Tracks []SearchTrackResult `json:"tracks"`
+		Tracks                  []SearchTrackResult `json:"tracks"`
+		ConfirmPotentialMatches bool                 `json:"confirmPotentialMatches"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "invalid download request", http.StatusBadRequest)
@@ -206,6 +210,39 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 	if len(tracks) == 0 {
 		http.Error(w, "no unique tracks remain selected", http.StatusBadRequest)
 		return
+	}
+
+	// Tenant users get a metadata-based duplicate warning before a search
+	// download is queued. A confirmation only bypasses this warning; it never
+	// changes or removes existing library files.
+	if mr.cfg.MusicRoot != "" {
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			http.Error(w, "tenant music catalogue is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		selected := make([]catalog.SimilarTrackQuery, 0, len(tracks))
+		for _, track := range tracks {
+			selected = append(selected, catalog.SimilarTrackQuery{
+				Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+				Artists: track.Artists, Album: track.Album, DurationMS: int64(track.DurationMS),
+			})
+		}
+		potentialMatches, matchErr := catalog.FindPotentialMatches(r.Context(), env.ReadOnlyDB, selected)
+		if matchErr != nil {
+			slog.Error("search download: duplicate check failed", "err", matchErr)
+			http.Error(w, "could not check the existing music library for similar tracks", http.StatusInternalServerError)
+			return
+		}
+		if len(potentialMatches) > 0 && !body.ConfirmPotentialMatches {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error": "potentially similar tracks already exist in your library",
+				"potentialMatches": potentialMatches,
+			})
+			return
+		}
 	}
 
 	cacheDir := filepath.Join(mr.cfg.WebDataDir, "cache")
