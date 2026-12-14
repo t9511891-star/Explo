@@ -75,8 +75,8 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 		if track.DurationMS > 0 {
 			minimum := track.DurationMS * 80 / 100
 			maximum := track.DurationMS * 120 / 100
-			query += " AND (t.duration_ms = 0 OR t.duration_ms BETWEEN ? AND ?)"
-			args = append(args, minimum, maximum)
+			query += " AND (t.normalized_title = ? OR t.duration_ms = 0 OR t.duration_ms BETWEEN ? AND ?)"
+			args = append(args, title, minimum, maximum)
 		}
 		query += " ORDER BY CASE WHEN t.normalized_title = ? THEN 0 ELSE 1 END, t.track_id DESC LIMIT 200"
 		args = append(args, title)
