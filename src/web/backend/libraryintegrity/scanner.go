@@ -156,7 +156,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 				}
 			}
 			if len(matched)>1 {
-				unique := map[string]bool{}; groupTracks := make([]Track,0,len(matched)); for _, track := range matched { if !unique[track.Path] { unique[track.Path]=true; groupTracks=append(groupTracks,track) } }
+				unique := map[string]bool{}; groupTracks := make([]Track,0,len(matched)); for _, track := range matched { if !unique[track.Path] { unique[track.Path]=true; groupTracks=append(groupTracks,track) } }; sort.Slice(groupTracks,func(i,j int) bool { return groupTracks[i].Path < groupTracks[j].Path })
 				group := DuplicateGroup{Kind:"fingerprint", Confidence:bestScore, Basis:"Chromaprint audio fingerprint similarity", Tracks:groupTracks}
 				key := duplicateGroupKey(group)
 				if !seenDuplicateGroups[key] { seenDuplicateGroups[key]=true; report.Duplicates = append(report.Duplicates,group) }
@@ -175,7 +175,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	sort.Slice(report.MissingArtwork, func(i,j int) bool { return report.MissingArtwork[i].Path < report.MissingArtwork[j].Path })
 	sort.Slice(report.Duplicates, func(i,j int) bool {
 		if report.Duplicates[i].Kind != report.Duplicates[j].Kind { return report.Duplicates[i].Kind < report.Duplicates[j].Kind }
-		return report.Duplicates[i].Tracks[0].Path < report.Duplicates[j].Tracks[0].Path
+		return duplicateGroupKey(report.Duplicates[i]) < duplicateGroupKey(report.Duplicates[j])
 	})
 	return report, nil
 }
@@ -308,7 +308,10 @@ func duplicateGroupKey(group DuplicateGroup) string {
 }
 
 func durationClusters(tracks []Track, tolerance float64) [][]Track {
-	sort.Slice(tracks, func(i,j int) bool { return tracks[i].Duration < tracks[j].Duration })
+	sort.Slice(tracks, func(i,j int) bool {
+		if tracks[i].Duration != tracks[j].Duration { return tracks[i].Duration < tracks[j].Duration }
+		return tracks[i].Path < tracks[j].Path
+	})
 	parent := make([]int,len(tracks))
 	for i := range parent { parent[i]=i }
 	var find func(int) int
