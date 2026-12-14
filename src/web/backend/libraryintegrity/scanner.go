@@ -269,7 +269,7 @@ func (s Scanner) findFolderArtwork(ctx context.Context, root, dir string) artwor
 			if probeErr == nil && json.Unmarshal(output,&dimensions) == nil && len(dimensions.Streams)>0 {
 				return artworkInfo{HasArtwork:true,Width:dimensions.Streams[0].Width,Height:dimensions.Streams[0].Height}
 			}
-			return artworkInfo{}
+			continue
 		}
 	}
 	return artworkInfo{}
