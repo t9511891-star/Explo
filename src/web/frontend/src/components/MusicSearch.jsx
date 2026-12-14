@@ -136,7 +136,7 @@ export default function MusicSearch({ onBack }) {
   function selectedCover(track) {
     const options = trackOptions[track.videoId] || {}
     const preview = metadataPreview[track.videoId]?.preview
-    const choice = options.coverChoice || 'ytmusic'
+    const choice = options.coverChoice || (track.coverUrl ? 'ytmusic' : (preview?.coverUrl ? 'musicbrainz' : 'ytmusic'))
     if (choice === 'custom' && options.customCoverPath) return { coverUrl: '', coverPath: options.customCoverPath }
     if (choice === 'musicbrainz' && preview?.coverUrl) return { coverUrl: preview.coverUrl, coverPath: '' }
     return { coverUrl: track.coverUrl || '', coverPath: '' }
@@ -406,7 +406,7 @@ export default function MusicSearch({ onBack }) {
     const ytArea = imageArea(dimensions.ytmusic)
     const mbArea = imageArea(dimensions.musicbrainz)
     const automaticCover = mbArea > ytArea ? 'musicbrainz' : 'ytmusic'
-    const coverChoice = options.coverChoice || automaticCover
+    const coverChoice = options.coverChoice || (track.coverUrl ? automaticCover : (preview?.coverUrl ? 'musicbrainz' : 'ytmusic'))
     const selectedDimensions = coverChoice === 'custom' ? options.customCoverDimensions : (coverChoice === 'musicbrainz' ? dimensions.musicbrainz : dimensions.ytmusic)
     const nonLatinTitle = hasNonLatin(track.title)
     const nonLatinArtist = hasNonLatin(track.artist)
