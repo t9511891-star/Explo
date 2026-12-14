@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -66,7 +67,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
