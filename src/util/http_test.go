@@ -49,9 +49,14 @@ func TestCoverCacheIDPreservesKnownProviderIDs(t *testing.T) {
 		want string
 	}{
 		{
-			name: "Cover Art Archive",
+			name: "Cover Art Archive thumbnail",
 			url:  "https://coverartarchive.org/release/release-mbid/front-250",
 			want: "release-mbid-front-250",
+		},
+		{
+			name: "Cover Art Archive high-resolution image",
+			url:  "https://coverartarchive.org/release/release-mbid/12345-1200.jpg",
+			want: "release-mbid-12345-1200",
 		},
 		{
 			name: "Spotify",
