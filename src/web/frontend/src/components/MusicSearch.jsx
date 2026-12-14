@@ -16,7 +16,7 @@ function trackLabel(track) {
   return track.title + ' — ' + track.artist + (track.album ? ' · ' + track.album : '')
 }
 
-export default function MusicSearch({ onBack }) {
+export default function MusicSearch() {
   const [mode, setMode] = useState('single')
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
@@ -383,7 +383,7 @@ export default function MusicSearch({ onBack }) {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {selectedForQuery.length > 0 && <button type="button" onClick={() => clearSelection(result.query)} className="text-[11px] text-[#999] hover:text-white">Clear selection</button>}
-                    <button type="button" onClick={() => setCollapsed(current => ({ ...current, [result.query]: !current[result.query] }))}
+                    <button type="button" onClick={() => setCollapsedByMode(current => ({ ...current, [mode]: { ...(current[mode] || {}), [result.query]: !isCollapsed } }))}
                       aria-expanded={!isCollapsed} className="rounded-full border border-[#444] px-3 py-1.5 text-[11px] text-[#bbb] hover:text-white">
                       {isCollapsed ? 'Expand' : 'Collapse'}
                     </button>
