@@ -64,6 +64,7 @@ type indexedAudio struct {
 	MusicBrainzAlbumID   string
 	MusicBrainzGroupID   string
 	MusicBrainzArtistID  string
+	MusicBrainzAlbumArtistID string
 }
 
 func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID int64) error {
@@ -188,7 +189,7 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	for index, artist := range indexed.AlbumArtists {
 		mbid := ""
 		if index == 0 {
-			mbid = indexed.MusicBrainzArtistID
+			mbid = indexed.MusicBrainzAlbumArtistID
 		}
 		id, err := upsertArtist(ctx, env.WriteDB, artist.Name, mbid)
 		if err != nil {
@@ -346,6 +347,7 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
 		MusicBrainzArtistID: tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id"),
+		MusicBrainzAlbumArtistID: tagValue(tags, "musicbrainz_albumartistid", "musicbrainz_album_artist_id"),
 	}
 }
 
@@ -421,20 +423,15 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 		if err != sql.ErrNoRows {
 			return 0, err
 		}
-	}
-	var id int64
-	err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? ORDER BY artist_id LIMIT 1", normalized).Scan(&id)
-	if err == nil {
-		if musicBrainzID != "" {
-			_, err = db.ExecContext(ctx, "UPDATE music_artists SET musicbrainz_artist_id = ? WHERE artist_id = ? AND musicbrainz_artist_id IS NULL", musicBrainzID, id)
-			if err != nil {
-				return 0, err
-			}
+	} else {
+		var id int64
+		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? AND musicbrainz_artist_id IS NULL ORDER BY artist_id LIMIT 1", normalized).Scan(&id)
+		if err == nil {
+			return id, nil
 		}
-		return id, nil
-	}
-	if err != sql.ErrNoRows {
-		return 0, err
+		if err != sql.ErrNoRows {
+			return 0, err
+		}
 	}
 	result, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name, musicbrainz_artist_id) VALUES (?, ?, ?)", name, normalized, nullableString(musicBrainzID))
 	if err != nil {
@@ -448,7 +445,11 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 	if relativeDir == "." {
 		relativeDir = ""
 	}
-	pathHash := sha256.Sum256([]byte(relativeDir))
+	pathIdentity := relativeDir
+	if pathIdentity == "" {
+		pathIdentity = "__root_album__/" + normalizeName(indexed.Album) + "/" + normalizeName(indexed.AlbumArtistCredit)
+	}
+	pathHash := sha256.Sum256([]byte(pathIdentity))
 	var albumArtistID any
 	if len(artistIDs) > 0 {
 		albumArtistID = artistIDs[0]
