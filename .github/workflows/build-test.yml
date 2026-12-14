@@ -71,7 +71,7 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Validate one-file test deployment
+      - name: Validate the regular multi-user installation template
         run: docker compose -f docker-compose.multi-user.yaml config --quiet
       - name: Verify embedded bootstraps match their source
         run: |
