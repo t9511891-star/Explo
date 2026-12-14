@@ -27,6 +27,7 @@ import { ImportModal } from './ui/ImportModal'
 import { UpdateNotification } from './ui/UpdateNotification'
 import AdminUsers from './AdminUsers'
 import MusicSearch from './MusicSearch'
+import MusicManagement from './MusicManagement'
 import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
 
 const tabBtnCls = active =>
@@ -990,7 +991,7 @@ function LogsSection() {
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
 export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) {
-  const [activeTab, setActiveTab] = useState('run')
+  const [activeTab, setActiveTab] = useState('music-management')
   const [bgCover, setBgCover] = useState(null)
 
   useEffect(() => {
@@ -1038,6 +1039,7 @@ export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) 
           <header className="flex items-baseline gap-4 pt-5 pb-0 border-b border-ui-border mb-6">
             <span className="text-[16px] leading-none font-bold tracking-tight text-accent">Explo</span>
             <nav className="flex gap-0.5 items-baseline flex-1">
+              <button className={tabBtnCls(activeTab === 'music-management')} onClick={() => setActiveTab('music-management')}>Music Management</button>
               <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Explo</button>
               <button className={tabBtnCls(activeTab === 'search')} onClick={() => setActiveTab('search')}>Find Tracks</button>
               <button className={tabBtnCls(activeTab === 'config')} onClick={() => setActiveTab('config')}>Settings</button>
@@ -1061,6 +1063,7 @@ export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) 
             )}
           </header>
 
+          {activeTab === 'music-management' && <MusicManagement enabled={!authDisabled} />}
           {activeTab === 'run' && <HomeSection />}
           {activeTab === 'search' && <MusicSearch />}
           {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
