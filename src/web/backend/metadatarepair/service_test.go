@@ -166,3 +166,61 @@ func TestArtworkProposalRejectsPathsOutsidePrivateCoverCache(t *testing.T) {
 	if err := os.WriteFile(outside,[]byte("image"),0600); err != nil { t.Fatal(err) }
 	if _, err := s.CreateArtworkProposal(context.Background(),"song.mp3",outside); err == nil { t.Fatal("expected external artwork path to be rejected") }
 }
+
+
+func configureFolderArtworkTestTools(t *testing.T, s Service) string {
+	t.Helper()
+	probeScript := "#!/bin/sh\ncase \"$*\" in *select_streams*) printf '%s' '{\"streams\":[{\"width\":800,\"height\":800}]}' ;; *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;; esac\n"
+	if err := os.WriteFile(s.FFprobe,[]byte(probeScript),0700); err != nil { t.Fatal(err) }
+	ffmpegScript := "#!/bin/sh\ninput=''\nprevious=''\noutput=''\nfor arg in \"$@\"; do if [ \"$previous\" = '-i' ] && [ -z \"$input\" ]; then input=\"$arg\"; fi; previous=\"$arg\"; output=\"$arg\"; done\ncp \"$input\" \"$output\"\n"
+	if err := os.WriteFile(s.FFmpeg,[]byte(ffmpegScript),0700); err != nil { t.Fatal(err) }
+	coverDir:=filepath.Join(s.DataRoot,"cache","covers")
+	if err:=os.MkdirAll(coverDir,0700); err!=nil { t.Fatal(err) }
+	cover:=filepath.Join(coverDir,"new-cover.jpg")
+	if err:=os.WriteFile(cover,[]byte("new cover artwork"),0600); err!=nil { t.Fatal(err) }
+	return cover
+}
+
+func TestFolderArtworkFallbackRestoresPreviousCoverForOpus(t *testing.T) {
+	s:=testService(t)
+	coverSource:=configureFolderArtworkTestTools(t,s)
+	track:=filepath.Join(s.MusicRoot,"song.opus")
+	if err:=os.WriteFile(track,[]byte("original opus audio"),0600); err!=nil { t.Fatal(err) }
+	targetCover:=filepath.Join(s.MusicRoot,"cover.jpg")
+	originalCover:=[]byte("old folder cover")
+	if err:=os.WriteFile(targetCover,originalCover,0644); err!=nil { t.Fatal(err) }
+	proposal,err:=s.CreateArtworkProposal(context.Background(),"song.opus",coverSource)
+	if err!=nil { t.Fatal(err) }
+	if proposal.ArtworkMode!="folder" || !proposal.ArtworkHadOriginal { t.Fatalf("expected folder fallback with existing cover, got mode=%q hadOriginal=%v",proposal.ArtworkMode,proposal.ArtworkHadOriginal) }
+	applied,err:=s.Apply(context.Background(),proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if applied.Status!="applied" { t.Fatalf("expected applied status, got %q",applied.Status) }
+	if _,err:=os.Stat(applied.BackupPath); err!=nil { t.Fatalf("original folder cover backup missing: %v",err) }
+	got,err:=os.ReadFile(targetCover)
+	if err!=nil { t.Fatal(err) }
+	if string(got)!="new cover artwork" { t.Fatalf("expected new folder cover, got %q",got) }
+	restored,err:=s.Restore(proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if restored.Status!="restored" { t.Fatalf("expected restored status, got %q",restored.Status) }
+	got,err=os.ReadFile(targetCover)
+	if err!=nil { t.Fatal(err) }
+	if string(got)!=string(originalCover) { t.Fatal("folder artwork restore did not recover the original cover") }
+}
+
+func TestFolderArtworkFallbackCreatesCoverAndAcceptsForWAV(t *testing.T) {
+	s:=testService(t)
+	coverSource:=configureFolderArtworkTestTools(t,s)
+	track:=filepath.Join(s.MusicRoot,"song.wav")
+	if err:=os.WriteFile(track,[]byte("original wav audio"),0600); err!=nil { t.Fatal(err) }
+	targetCover:=filepath.Join(s.MusicRoot,"cover.jpg")
+	proposal,err:=s.CreateArtworkProposal(context.Background(),"song.wav",coverSource)
+	if err!=nil { t.Fatal(err) }
+	if proposal.ArtworkMode!="folder" || proposal.ArtworkHadOriginal { t.Fatalf("expected new folder cover mode, got %#v",proposal) }
+	applied,err:=s.Apply(context.Background(),proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if _,err:=os.Stat(targetCover); err!=nil { t.Fatalf("folder cover was not created: %v",err) }
+	accepted,err:=s.Accept(proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if accepted.Status!="accepted" { t.Fatalf("expected accepted status, got %q",accepted.Status) }
+	if _,err:=os.Stat(targetCover); err!=nil { t.Fatal("accepted folder cover was unexpectedly removed") }
+}
