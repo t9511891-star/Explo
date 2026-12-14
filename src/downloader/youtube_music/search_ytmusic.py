@@ -10,22 +10,31 @@ import sys
 from ytmusicapi import YTMusic
 
 def romanize_text(value):
-    """Return a readable Latin-script alternative when a supported converter exists."""
+    """Return a readable Latin-script alternative without changing source text."""
     value = (value or "").strip()
     if not value or value.isascii():
         return ""
-    # Japanese conversion preserves the source title separately.
-    if any("\\u3040" <= char <= "\\u30ff" or "\\u4e00" <= char <= "\\u9fff" for char in value):
+
+    has_kana = any("\\u3040" <= char <= "\\u30ff" for char in value)
+    has_cjk = any("\\u4e00" <= char <= "\\u9fff" for char in value)
+    language = ""
+    if has_cjk and not has_kana:
+        try:
+            from langdetect import detect
+            language = detect(value)
+        except Exception:
+            language = ""
+
+    if has_kana or (has_cjk and language.startswith("ja")) or (has_cjk and not language.startswith("zh")):
         try:
             from pykakasi import kakasi
-            converter = kakasi()
-            converted = " ".join(part["hepburn"] for part in converter.convert(value))
+            converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
             if converted.strip():
                 return converted.strip().title()
         except ImportError:
             pass
-    # Chinese pinyin is more readable than generic transliteration.
-    if any("\\u4e00" <= char <= "\\u9fff" for char in value):
+
+    if has_cjk and language.startswith("zh"):
         try:
             from pypinyin import lazy_pinyin
             converted = " ".join(lazy_pinyin(value, errors=lambda chars: chars))
@@ -33,6 +42,7 @@ def romanize_text(value):
                 return converted.strip().title()
         except ImportError:
             pass
+
     try:
         from unidecode import unidecode
         converted = unidecode(value).strip()
