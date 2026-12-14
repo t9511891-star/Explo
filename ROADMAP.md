@@ -147,7 +147,7 @@ Use a completely fresh, isolated test installation and fresh test data. Do not r
 
 ### Documentation follow-up
 
-Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-directory creation and the integrated image. The isolated ZimaOS template now uses the integrated image, host port 7292, and the server's AppID-specific Navidrome music path. Actual first-run, permissions, persistence and isolation checks remain pending on the ZimaOS server.
+Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-directory creation and the integrated image. The isolated ZimaOS template now uses the integrated image, host port 7292, and the explicit `explo-test` Navidrome music directory, independent of ZimaOS's generated internal AppID. Actual first-run, permissions, persistence and isolation checks remain pending on the ZimaOS server.
 
 ## Phase 3 — Metadata repair and library integrity
 
@@ -303,7 +303,7 @@ The unified approval queue was deliberately deferred until the existing discover
 
 ### Remaining work
 
-- [x] Update docker-compose.multi-user.yaml to use ghcr.io/t9511891-star/explo:integrated-phase3-music-management, host port 7292, and the isolated AppID-specific Navidrome music path.
+- [x] Update docker-compose.multi-user.yaml to use ghcr.io/t9511891-star/explo:integrated-phase3-music-management, host port 7292, and the explicit `/media/Internal HDD-Storage/Navidrome/explo-test` music path (independent of ZimaOS's generated AppID).
 - [x] Update the multi-user runtime test documentation for automatic music-folder provisioning and current persistent paths.
 - [ ] Perform a clean installation with a new isolated AppID.
 - [ ] Verify restart behaviour for Explo and MariaDB.
@@ -435,3 +435,4 @@ These constraints remain in force unless explicitly changed:
 
 - **2026-12-15 — Initial consolidated roadmap created.** Audited the integrated release branch and documented implemented functionality, automated checks, runtime testing still required, planned Music Management/playlist work, deployment follow-ups, MariaDB backup targets and project constraints.
 - **2026-12-15 — Integrated ZimaOS test template aligned.** Replaced the obsolete multi-user-test image with the integrated-phase3-music-management image; changed the isolated test port to 7292; aligned the music bind mount with /media/Internal HDD-Storage/Navidrome/$AppID; set the default container timezone to Europe/Amsterdam; corrected runtime instructions for automatic per-user music folders and documented the actual AppData backup location. ZimaOS runtime validation remains outstanding.
+- **2026-12-15 — Fix test music directory naming.** Replaced the Navidrome music bind mount's `$AppID` path with the explicit `/media/Internal HDD-Storage/Navidrome/explo-test` path. ZimaOS's generated `custom__...` identifier remains confined to private AppData paths and no longer appears in the music-library folder name. Updated the runtime guide; the existing test deployment must be recreated or its volume mapping changed to pick up the fix. Existing data must not be deleted or moved blindly.
