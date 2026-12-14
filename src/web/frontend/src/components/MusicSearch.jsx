@@ -987,6 +987,7 @@ export default function MusicSearch({ onBack }) {
                   </div>
                 </div>
               )}
+              {!!integrityReport.skipped_fingerprint_groups && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.skipped_fingerprint_groups} very large duplicate candidate group(s) were skipped to keep scanning resource usage bounded.</div>}
               {!!integrityReport.scan_errors?.length && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.scan_errors.length} file(s) could not be inspected. First: {integrityReport.scan_errors[0]}</div>}
             </div>
           )}
