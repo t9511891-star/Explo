@@ -6,7 +6,6 @@ import Login from './components/Login'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
 import AdminDashboard from './components/AdminDashboard'
-import MusicSearch from './components/MusicSearch'
 
 function PendingSetup({ onLogout }) {
   return (
@@ -80,6 +79,7 @@ export default function App() {
   const [bgLoaded, setBgLoaded] = useState(false)
   const [fadingOut, setFadingOut] = useState(false)
   const [authDisabled, setAuthDisabled] = useState(false)
+  const [tenantMode, setTenantMode] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
 
   useEffect(() => {
@@ -87,6 +87,7 @@ export default function App() {
       setIsFirstTime(status ? (!!status.first_admin_required || (auth.authenticated && !status.initial_setup_done)) : false)
       setFirstAdminRequired(!!status?.first_admin_required)
       setAuthDisabled(auth.authDisabled)
+      setTenantMode(!!auth.provisioningState)
       setIsAdmin(auth.role === 'admin')
       if (!auth.authenticated) {
         setView('login')
@@ -196,16 +197,12 @@ export default function App() {
   }
 
 
-  if (view === 'musicSearch') {
-    return <MusicSearch onBack={() => setView('settings')} />
-  }
-
   if (view === 'wizard') {
     return <Wizard config={config} envSources={envSources} bgUrl={bgUrl} bgLoaded={bgLoaded}
       onBgLoad={() => setBgLoaded(true)}
       onComplete={() => loadPersonalConfig(false).then(() => setView('settings'))} />
   }
 
-  return <Settings authDisabled={authDisabled} isAdmin={isAdmin} onWizard={() => setView('wizard')}
-    onSearch={() => setView('musicSearch')} onLogout={handleLogout} />
+  return <Settings authDisabled={authDisabled} tenantMode={tenantMode} isAdmin={isAdmin} onWizard={() => setView('wizard')}
+    onLogout={handleLogout} />
 }
