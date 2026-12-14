@@ -244,16 +244,16 @@ export default function MusicSearch({ onBack }) {
       })
       const hasMatches = incoming.some(item => item.tracks && item.tracks.length)
       const hasErrors = incoming.some(item => item.error)
-      if (!hasMatches && !hasErrors) {
-        setMessage('No song matches were found. Try a more specific title or include the artist.')
-      } else {
+      if (hasMatches) {
         setMessage('Search results added. Your previous selections have been kept.')
         // Clear only after a completed search has returned usable results;
         // selected tracks live independently and are intentionally retained.
-        if (hasMatches) {
-          if (mode === 'single') setSingleQuery('')
-          else setMultipleQueries('')
-        }
+        if (mode === 'single') setSingleQuery('')
+        else setMultipleQueries('')
+      } else if (hasErrors) {
+        setMessage('One or more searches failed. Your search text has been kept so you can retry.')
+      } else {
+        setMessage('No song matches were found. Try a more specific title or include the artist.')
       }
       for (const item of incoming) {
         if (item.error) setOutputLines(current => [...current, 'Search failed for "' + item.query + '": ' + item.error].slice(-500))
