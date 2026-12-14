@@ -616,6 +616,12 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	currentHash, err = fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.OriginalSHA { return Proposal{}, ErrConflict }
+	if p.ArtworkPath != "" {
+		cover, coverErr := s.safeArtwork(p.ArtworkPath)
+		if coverErr != nil { return Proposal{}, coverErr }
+		coverHash, hashErr := fileSHA256(cover)
+		if hashErr != nil || coverHash != p.ArtworkSHA { return Proposal{}, ErrConflict }
+	}
 	appliedHash, err := fileSHA256(temp)
 	if err != nil { return Proposal{}, err }
 	if err := os.Rename(temp, target); err != nil { return Proposal{}, fmt.Errorf("replace track atomically: %w", err) }
@@ -667,6 +673,8 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 	if output, runErr := cmd.CombinedOutput(); runErr != nil { return Proposal{}, fmt.Errorf("folder artwork conversion failed (original retained): %w: %s",runErr,strings.TrimSpace(string(output))) }
 	outInfo, err := os.Lstat(temp)
 	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size()==0 { return Proposal{}, errors.New("folder artwork conversion did not produce a valid image") }
+	coverHashAfter, hashErr := fileSHA256(cover)
+	if hashErr != nil || coverHashAfter != p.ArtworkSHA { return Proposal{}, ErrConflict }
 	probeCtx,cancel := context.WithTimeout(ctx,5*time.Second)
 	defer cancel()
 	probe := exec.CommandContext(probeCtx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",temp)
