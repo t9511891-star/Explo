@@ -218,6 +218,35 @@ export async function fetchLogs() {
 
 
 
+export async function fetchMusicCatalog({ view = 'tracks', scope = 'all', search = '', limit = 50, offset = 0 } = {}) {
+  const params = new URLSearchParams({ view, scope, search, limit: String(limit), offset: String(offset) })
+  const res = await apiFetch('/api/ui/music/catalog?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load music library')
+  return res.json()
+}
+
+export async function fetchMusicCatalogDetail(kind, id) {
+  const params = new URLSearchParams({ kind, id: String(id) })
+  const res = await apiFetch('/api/ui/music/catalog/detail?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load music details')
+  return res.json()
+}
+
+export async function fetchMusicCatalogScan() {
+  const res = await apiFetch('/api/ui/music/catalog/scan')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load scan status')
+  return res.json()
+}
+
+export async function startMusicCatalogScan() {
+  const res = await apiFetch('/api/ui/music/catalog/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not start library scan')
+  return res.json()
+}
+
+
+
+
 export async function refreshDiscoveryPlaylist(playlist) {
   const form = new FormData()
   form.set('playlist', playlist)
@@ -355,7 +384,7 @@ export async function searchMusicTracks(queries) {
   return res.json()
 }
 
-export async function downloadSearchedTracks(tracks) {
+export async function downloadSearchedTracks(tracks, confirmPotentialMatches = false) {
   // Search results are UI state. Send only the primitive fields accepted by
   // the backend instead of serializing whole result objects (which may gain
   // circular/non-JSON properties as the UI evolves).
@@ -377,10 +406,9 @@ export async function downloadSearchedTracks(tracks) {
   const res = await apiFetch('/api/ui/run/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tracks: payloadTracks }),
+    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches }),
   })
-  if (res.status === 409) throw new Error(await res.text())
-  if (!res.ok) throw new Error(await res.text())
+  if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; throw error }
   return res.json()
 }
 
