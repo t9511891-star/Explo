@@ -43,3 +43,18 @@ func TestNormalizeAndNearDuplicateKey(t *testing.T) {
 	clusters := durationClusters([]Track{a,b}, 3.0)
 	if len(clusters) != 1 || len(clusters[0]) != 2 { t.Fatal("duration matching should include candidates across a three-second bucket boundary") }
 }
+
+
+func TestFingerprintSimilarityHandlesOffsetAndSmallEncodingDifferences(t *testing.T) {
+	a := make([]uint32, 48)
+	b := make([]uint32, 48)
+	for i := range a { a[i] = uint32(i*7919 + 12345) }
+	copy(b[2:], a[:len(a)-2])
+	b[2] ^= 3
+	if score := fingerprintSimilarity(a,b); score < 0.95 {
+		t.Fatalf("expected high similarity for shifted fingerprints, got %.3f",score)
+	}
+	if score := fingerprintSimilarity(a,make([]uint32,48)); score > 0.80 {
+		t.Fatalf("expected unrelated fingerprints to score lower, got %.3f",score)
+	}
+}
