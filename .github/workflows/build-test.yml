@@ -72,19 +72,16 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Validate one-file test deployment
-        run: docker compose -f docker-compose.multi-user-test.yaml config --quiet
-      - name: Validate the isolated fresh-install template
-        run: docker compose -f docker-compose.multi-user-test-fresh.yaml config --quiet
+        run: docker compose -f docker-compose.multi-user.yaml config --quiet
       - name: Verify embedded bootstraps match their source
         run: |
           payload="$(base64 -w0 docker/multi-user-secrets-init.sh)"
-          grep -Fq "$payload" docker-compose.multi-user-test.yaml
-          grep -Fq "$payload" docker-compose.multi-user-test-fresh.yaml
+          grep -Fq "$payload" docker-compose.multi-user.yaml
       - name: Start the automatic secrets and MariaDB bootstrap
-        run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait mariadb
+        run: docker compose -f docker-compose.multi-user.yaml up -d --wait mariadb
       - name: Verify control database and provisioner account
         run: |
-          docker compose -f docker-compose.multi-user-test.yaml exec -T mariadb sh -ec '
+          docker compose -f docker-compose.multi-user.yaml exec -T mariadb sh -ec '
             . /run/explo-secrets/mariadb.env
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SHOW DATABASES" | grep -qx explo_control
             mariadb --protocol=socket -uroot -p"$MARIADB_ROOT_PASSWORD" -Nse "SELECT COUNT(*) FROM mysql.user WHERE user = 0x6578706c6f5f70726f766973696f6e6572" | grep -qx 1
@@ -93,7 +90,7 @@ jobs:
           '
       - name: Verify tenant provisioning through the restricted account
         run: |
-          docker compose -f docker-compose.multi-user-test.yaml exec -T mariadb sh -ec '
+          docker compose -f docker-compose.multi-user.yaml exec -T mariadb sh -ec '
             . /run/explo-secrets/mariadb.env
             mariadb --protocol=tcp -h 127.0.0.1 -uexplo_provisioner --password="$PROVISIONER_DB_PASSWORD" -e "CALL explo_control.provision_tenant(\"explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"explo_w_aaaaaaaaaaaaaaaaaaaaaa\", \"write-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz\", \"explo_r_aaaaaaaaaaaaaaaaaaaaaa\", \"read-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz\")"
             mariadb --protocol=tcp -h 127.0.0.1 -uexplo_w_aaaaaaaaaaaaaaaaaaaaaa --password="write-ci-secret-0123456789-abcdefghijklmnopqrstuvwxyz" explo_t_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -e "CREATE TABLE privilege_probe (value INT NOT NULL); INSERT INTO privilege_probe VALUES (1)"
@@ -105,10 +102,10 @@ jobs:
           '
       - name: Show bootstrap logs on failure
         if: failure()
-        run: docker compose -f docker-compose.multi-user-test.yaml logs secrets-init mariadb
+        run: docker compose -f docker-compose.multi-user.yaml logs secrets-init mariadb
       - name: Stop test database
         if: always()
-        run: docker compose -f docker-compose.multi-user-test.yaml down --volumes --remove-orphans
+        run: docker compose -f docker-compose.multi-user.yaml down --volumes --remove-orphans
 
   publish-multi-user-test:
     name: Publish and smoke-test ZimaOS deployment
@@ -139,7 +136,7 @@ jobs:
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           tags: ghcr.io/t9511891-star/explo:multi-user-test
       - name: Start the complete ZimaOS deployment
-        run: docker compose -f docker-compose.multi-user-test.yaml up -d --wait
+        run: docker compose -f docker-compose.multi-user.yaml up -d --wait
       - name: Verify the first-launch web interface
         run: |
           curl --retry 30 --retry-all-errors --retry-delay 2 --retry-max-time 60 -fsS http://127.0.0.1:7291/ -o /tmp/explo-first-launch.html
@@ -147,7 +144,7 @@ jobs:
           curl --retry 10 --retry-all-errors --retry-delay 2 --retry-max-time 30 -fsS http://127.0.0.1:7291/api/ui/setup-status | grep -q '"first_admin_required":true'
       - name: Show application logs on failure
         if: failure()
-        run: docker compose -f docker-compose.multi-user-test.yaml logs secrets-init mariadb explo
+        run: docker compose -f docker-compose.multi-user.yaml logs secrets-init mariadb explo
       - name: Stop the complete test deployment
         if: always()
-        run: docker compose -f docker-compose.multi-user-test.yaml down --volumes --remove-orphans
+        run: docker compose -f docker-compose.multi-user.yaml down --volumes --remove-orphans
