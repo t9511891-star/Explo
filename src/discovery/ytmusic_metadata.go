@@ -305,11 +305,13 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 		}
 		track.CleanTitle = title
 	}
-	if track.OriginalTitle != "" && track.TitleTranslated == "" {
-		track.TitleTranslated = preferredEnglishAlias(details.Aliases, track.OriginalTitle)
+	if track.TitleTranslated == "" {
+		originalTitle := firstNonEmptyMetadataAlternative(track.OriginalTitle, track.CleanTitle, track.Title)
+		track.TitleTranslated = preferredEnglishAlias(details.Aliases, originalTitle)
 	}
-	if len(details.ArtistCredit) > 0 && track.OriginalArtist != "" && track.ArtistTranslated == "" {
-		track.ArtistTranslated = preferredEnglishAlias(details.ArtistCredit[0].Artist.Aliases, track.OriginalArtist)
+	if len(details.ArtistCredit) > 0 && track.ArtistTranslated == "" {
+		originalArtist := firstNonEmptyMetadataAlternative(track.OriginalArtist, track.Artist)
+		track.ArtistTranslated = preferredEnglishAlias(details.ArtistCredit[0].Artist.Aliases, originalArtist)
 	}
 	if names, credit := musicBrainzArtistCredit(details.ArtistCredit); len(names) > 0 {
 		if track.OriginalArtist != "" {
