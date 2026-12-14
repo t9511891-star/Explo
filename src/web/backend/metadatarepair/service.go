@@ -263,6 +263,7 @@ func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artwor
 	if err != nil { return Proposal{}, err }
 	current, err := s.readTags(ctx, target)
 	if err != nil { return Proposal{}, err }
+	if afterReadHash, hashErr := fileSHA256(target); hashErr != nil || afterReadHash != originalHash { return Proposal{}, ErrConflict }
 	id, err := newID()
 	if err != nil { return Proposal{}, err }
 	proposal := Proposal{
@@ -359,7 +360,9 @@ func (s Service) safeArtwork(candidate string) (string,error) {
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("artwork must be uploaded to the tenant's private cover cache") }
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() == 0 { return "", errors.New("uploaded artwork is unavailable or unsafe") }
-	probe := exec.Command(s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
+	probeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	probe := exec.CommandContext(probeCtx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",path)
 	output, err := probe.Output()
 	if err != nil { return "", errors.New("uploaded artwork is not a readable image") }
 	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
