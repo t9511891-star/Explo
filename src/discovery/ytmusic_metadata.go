@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -157,7 +158,7 @@ func findMusicBrainzRecording(httpClient *util.HttpClient, track *models.Track) 
 	}
 	query := fmt.Sprintf(`recording:"%s" AND artist:"%s"`, track.Title, artist)
 	endpoint := "https://musicbrainz.org/ws/2/recording/?query=" + url.QueryEscape(query) + "&fmt=json&limit=10"
-	body, err := httpClient.MakeRequest("GET", endpoint, nil, nil)
+	body, err := makeMusicBrainzRequest(context.Background(), httpClient, endpoint)
 	if err != nil {
 		return "", err
 	}
@@ -216,9 +217,13 @@ func bestMusicBrainzSearchResult(candidates []mbRecordingSearchResult, track *mo
 }
 
 func fetchMusicBrainzRecording(httpClient *util.HttpClient, mbid string) (*mbRecordingDetails, error) {
+	return fetchMusicBrainzRecordingContext(context.Background(), httpClient, mbid)
+}
+
+func fetchMusicBrainzRecordingContext(ctx context.Context, httpClient *util.HttpClient, mbid string) (*mbRecordingDetails, error) {
 	endpoint := "https://musicbrainz.org/ws/2/recording/" + url.PathEscape(mbid) +
 		"?inc=artists+releases+artist-credits+tags+isrcs+media+release-groups&fmt=json"
-	body, err := httpClient.MakeRequest("GET", endpoint, nil, nil)
+	body, err := makeMusicBrainzRequest(ctx, httpClient, endpoint)
 	if err != nil {
 		return nil, err
 	}
