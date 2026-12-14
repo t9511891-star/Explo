@@ -36,7 +36,7 @@ RUN apk add --no-cache \
     rsgain
 
 # Install ytmusicapi in the container
-RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9 pykakasi==2.3.0 pypinyin==0.55.0
+RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9 pykakasi==2.3.0 pypinyin==0.55.0 Unidecode==1.4.0
 
 # Create user to set PUID/PGID values
 RUN useradd -ms /bin/sh explo
