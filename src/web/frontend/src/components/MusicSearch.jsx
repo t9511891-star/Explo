@@ -483,6 +483,8 @@ export default function MusicSearch({ onBack }) {
                   artist: track.artist,
                   album: track.album || '',
                   duration_ms: track.durationMs ? String(track.durationMs) : '',
+                  title_romanized: track.titleRomanized || '',
+                  artist_romanized: track.artistRomanized || '',
                   video_id: track.videoId,
                   result_type: track.resultType || '',
                 }).filter(([, value]) => value).map(([key, value]) => (
