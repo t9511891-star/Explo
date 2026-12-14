@@ -150,7 +150,7 @@ func compareSimilarTrack(selected SimilarTrackQuery, existing similarTrackCandid
 	artistScore := 0.0
 	if selectedArtist != "" && (selectedArtist == existingMainArtist || selectedArtist == existingCredit) {
 		artistScore = 1
-	} else if selectedArtist != "" && (strings.Contains(existingCredit, selectedArtist) || strings.Contains(selectedArtist, existingMainArtist)) {
+	} else if selectedArtist != "" && (strings.Contains(existingCredit, selectedArtist) || (existingMainArtist != "" && strings.Contains(selectedArtist, existingMainArtist))) {
 		artistScore = 0.85
 	} else {
 		for _, name := range selected.Artists {
