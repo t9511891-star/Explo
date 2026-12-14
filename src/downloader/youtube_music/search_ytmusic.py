@@ -9,6 +9,10 @@ import json
 import sys
 from ytmusicapi import YTMusic
 
+_japanese_tokenizer = None
+_japanese_converter = None
+
+
 def romanize_text(value):
     """Return a readable Latin-script alternative without changing source text."""
     value = (value or "").strip()
@@ -27,13 +31,17 @@ def romanize_text(value):
 
     if has_kana or (has_cjk and language.startswith("ja")) or (has_cjk and not language.startswith("zh")):
         try:
-            from janome.tokenizer import Tokenizer
-            from pykakasi import kakasi
-            converter = kakasi()
+            global _japanese_tokenizer, _japanese_converter
+            if _japanese_tokenizer is None:
+                from janome.tokenizer import Tokenizer
+                _japanese_tokenizer = Tokenizer()
+            if _japanese_converter is None:
+                from pykakasi import kakasi
+                _japanese_converter = kakasi()
             words = []
-            for token in Tokenizer().tokenize(value):
+            for token in _japanese_tokenizer.tokenize(value):
                 reading = token.reading if token.reading and token.reading != "*" else token.surface
-                romanized = "".join(part["hepburn"] for part in converter.convert(reading)).strip()
+                romanized = "".join(part["hepburn"] for part in _japanese_converter.convert(reading)).strip()
                 if romanized:
                     words.append(romanized)
             converted = " ".join(words)
