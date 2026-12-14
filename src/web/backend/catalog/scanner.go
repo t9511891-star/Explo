@@ -387,19 +387,7 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 		return nil
 	}
 
-	var names []string
-	if strings.Contains(artistTag, ";") {
-		for _, name := range strings.Split(artistTag, ";") {
-			if name = strings.TrimSpace(name); name != "" {
-				names = append(names, name)
-			}
-		}
-	} else if parts := featuredSeparator.Split(artistTag, 2); len(parts) == 2 {
-		names = append(names, splitCollaborators(parts[0])...)
-		names = append(names, splitCollaborators(parts[1])...)
-	} else {
-		names = splitCollaborators(artistTag)
-	}
+	names := splitArtistNames(artistTag)
 	if len(names) == 0 {
 		return nil
 	}
@@ -407,14 +395,14 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 	primaryNames := make(map[string]struct{})
 	featuredNames := make(map[string]struct{})
 	if parts := featuredSeparator.Split(originalCredit, 2); len(parts) == 2 {
-		for _, name := range splitCollaborators(parts[0]) {
+		for _, name := range splitArtistNames(parts[0]) {
 			primaryNames[normalizeName(name)] = struct{}{}
 		}
-		for _, name := range splitCollaborators(parts[1]) {
+		for _, name := range splitArtistNames(parts[1]) {
 			featuredNames[normalizeName(name)] = struct{}{}
 		}
 	} else {
-		for _, name := range splitCollaborators(originalCredit) {
+		for _, name := range splitArtistNames(originalCredit) {
 			primaryNames[normalizeName(name)] = struct{}{}
 		}
 	}
@@ -441,6 +429,20 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 		out = append(out, artistCredit{Name: name, Role: role})
 	}
 	return out
+}
+
+func splitArtistNames(value string) []string {
+	var names []string
+	for _, segment := range strings.Split(value, ";") {
+		segment = strings.TrimSpace(segment)
+		if segment == "" {
+			continue
+		}
+		for _, part := range featuredSeparator.Split(segment, -1) {
+			names = append(names, splitCollaborators(part)...)
+		}
+	}
+	return names
 }
 
 func splitCollaborators(value string) []string {
