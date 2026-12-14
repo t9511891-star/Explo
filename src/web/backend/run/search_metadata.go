@@ -33,6 +33,14 @@ func (mr *ManualRun) HandleSearchMetadataPreview(w http.ResponseWriter, r *http.
 		http.Error(w, "invalid metadata preview request", http.StatusBadRequest)
 		return
 	}
+	input.Title = strings.TrimSpace(input.Title)
+	input.Artist = strings.TrimSpace(input.Artist)
+	input.Album = strings.TrimSpace(input.Album)
+	if len([]rune(input.Title)) > 300 || len([]rune(input.Artist)) > 300 || len([]rune(input.Album)) > 300 ||
+		input.DurationMS < 0 || input.DurationMS > 24*60*60*1000 {
+		http.Error(w, "metadata preview fields exceed supported limits", http.StatusBadRequest)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	result, err := discovery.LookupMusicBrainzPreview(ctx, util.NewHttp(util.HttpClientConfig{Timeout:20}), input.Title, input.Artist, input.Album, input.DurationMS)
