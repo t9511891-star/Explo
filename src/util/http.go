@@ -138,7 +138,10 @@ func coverCacheID(rawURL string) string {
 	host := strings.ToLower(u.Hostname())
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if host == "coverartarchive.org" && len(parts) >= 2 {
-		return parts[len(parts)-2]
+		// Cover Art Archive exposes multiple resolutions under the same
+		// release ID (front, front-500, front-1200). Keep variants separate
+		// so selecting a larger image cannot reuse a stale smaller cached file.
+		return parts[len(parts)-2] + "-" + parts[len(parts)-1]
 	}
 	if strings.Contains(host, "scdn.co") || strings.Contains(host, "spotifycdn.com") {
 		if len(parts) > 0 && parts[len(parts)-1] != "" {
