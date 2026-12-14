@@ -827,8 +827,11 @@ func (c *Lidarr) MoveDownload(srcDir, destDir, albumPath string, track *models.T
 		albumTrack := c.addMetadatafromCache(albumMeta, file)
 
 		if err := moveTrack(srcFile, destDir, &albumTrack, "", c.Cfg.KeepPermissions); err != nil {
-        return fmt.Errorf("failed to move track: %w", err)
-    }
+			return fmt.Errorf("failed to move track: %w", err)
+		}
+		if strconv.Itoa(file.Track.ID) == track.ID {
+			track.File = albumTrack.File
+		}
 	}
 	c.CacheMu.Lock()
 	album.Moved = true
