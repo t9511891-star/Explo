@@ -23,7 +23,7 @@ ARG VERSION=dev
 RUN go test ./...
 RUN GOOS=linux GOARCH=$TARGETARCH go build -ldflags "-X explo/src/config.Version=${VERSION}" -o explo ./src/main/
 
-FROM python:3.12-alpine
+FROM python:3.12-alpine3.24
 
 # Install runtime deps: libc compat, ffmpeg, yt-dlp, tzdata, shadow for user management, su-exec for user switching
 RUN apk add --no-cache \
@@ -32,7 +32,8 @@ RUN apk add --no-cache \
     tzdata \
     shadow \
     su-exec \
-    mariadb-client
+    mariadb-client \
+    rsgain
 
 # Install ytmusicapi in the container
 RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9 pykakasi==2.3.0 pypinyin==0.55.0
