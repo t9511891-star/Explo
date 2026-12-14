@@ -6,7 +6,6 @@ import Login from './components/Login'
 import Wizard from './components/Wizard'
 import Settings from './components/Settings'
 import AdminDashboard from './components/AdminDashboard'
-import MusicSearch from './components/MusicSearch'
 
 function PendingSetup({ onLogout }) {
   return (
@@ -196,10 +195,6 @@ export default function App() {
   }
 
 
-  if (view === 'musicSearch') {
-    return <MusicSearch onBack={() => setView('settings')} />
-  }
-
   if (view === 'wizard') {
     return <Wizard config={config} envSources={envSources} bgUrl={bgUrl} bgLoaded={bgLoaded}
       onBgLoad={() => setBgLoaded(true)}
@@ -207,5 +202,5 @@ export default function App() {
   }
 
   return <Settings authDisabled={authDisabled} isAdmin={isAdmin} onWizard={() => setView('wizard')}
-    onSearch={() => setView('musicSearch')} onLogout={handleLogout} />
+    onLogout={handleLogout} />
 }
