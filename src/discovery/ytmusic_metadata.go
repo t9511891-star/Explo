@@ -263,7 +263,7 @@ func bestMusicBrainzCoverArtURL(images []mbCoverArtArchiveImage) string {
 	return ""
 }
 
-func firstNonEmpty(values ...string) string {
+func firstNonEmptyMetadataAlternative(values ...string) string {
 	for _, value := range values {
 		if value = strings.TrimSpace(value); value != "" { return value }
 	}
@@ -283,7 +283,7 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if title := strings.TrimSpace(details.Title); title != "" {
 		if track.OriginalTitle != "" {
 			track.Title = track.OriginalTitle
-			if suffix := firstNonEmpty(track.TitleRomanized, track.TitleTranslated, track.TitleAlternative); suffix != "" {
+			if suffix := firstNonEmptyMetadataAlternative(track.TitleRomanized, track.TitleTranslated, track.TitleAlternative); suffix != "" {
 				track.Title += " - " + suffix
 			}
 		} else {
@@ -294,7 +294,7 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	if names, credit := musicBrainzArtistCredit(details.ArtistCredit); len(names) > 0 {
 		if track.OriginalArtist != "" {
 			track.Artist = track.OriginalArtist
-			if suffix := firstNonEmpty(track.ArtistRomanized, track.ArtistTranslated, track.ArtistAlternative); suffix != "" {
+			if suffix := firstNonEmptyMetadataAlternative(track.ArtistRomanized, track.ArtistTranslated, track.ArtistAlternative); suffix != "" {
 				track.Artist += " - " + suffix
 			}
 		} else {
