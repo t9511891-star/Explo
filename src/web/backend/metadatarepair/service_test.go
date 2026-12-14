@@ -243,3 +243,23 @@ func TestFolderArtworkRestoreRemovesNewCoverWhenNoOriginalExisted(t *testing.T) 
 	if restored.Status!="restored" { t.Fatalf("expected restored status, got %q",restored.Status) }
 	if _,err:=os.Stat(targetCover); !os.IsNotExist(err) { t.Fatalf("new folder cover should be removed on restore, got %v",err) }
 }
+
+
+func TestFolderArtworkAcceptRemovesRollbackBackup(t *testing.T) {
+	s:=testService(t)
+	coverSource:=configureFolderArtworkTestTools(t,s)
+	track:=filepath.Join(s.MusicRoot,"song.opus")
+	if err:=os.WriteFile(track,[]byte("original opus audio"),0600); err!=nil { t.Fatal(err) }
+	targetCover:=filepath.Join(s.MusicRoot,"cover.jpg")
+	if err:=os.WriteFile(targetCover,[]byte("old folder cover"),0644); err!=nil { t.Fatal(err) }
+	proposal,err:=s.CreateArtworkProposal(context.Background(),"song.opus",coverSource)
+	if err!=nil { t.Fatal(err) }
+	applied,err:=s.Apply(context.Background(),proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	backup:=applied.BackupPath
+	if _,err:=os.Stat(backup); err!=nil { t.Fatalf("expected rollback backup before acceptance: %v",err) }
+	accepted,err:=s.Accept(proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if accepted.Status!="accepted" { t.Fatalf("expected accepted status, got %q",accepted.Status) }
+	if _,err:=os.Stat(backup); !os.IsNotExist(err) { t.Fatalf("rollback backup should be removed after acceptance, got %v",err) }
+}
