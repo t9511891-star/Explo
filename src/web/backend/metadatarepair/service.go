@@ -121,7 +121,7 @@ func metadataTag(field, extension string) string {
 			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
 			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
-			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED",
+			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED", "title_alternative":"TITLE_ALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTIST_ROMANIZED", "artist_translated":"ARTIST_TRANSLATED", "artist_alternative":"ARTIST_ALTERNATIVE",
 		}
 	}
 	if tag, ok := overrides[field]; ok { return tag }
