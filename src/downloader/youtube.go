@@ -189,6 +189,7 @@ func (c *Youtube) GetTrack(track *models.Track) error {
 
 	track.Present = fetchAndSaveVideo(ctx, *c, track)
 	if track.Present {
+		track.Downloaded = true
 		slog.Info("download finished", "service", "youtube", "track", track.File)
 		return nil
 	}
