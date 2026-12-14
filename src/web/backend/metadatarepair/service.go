@@ -374,6 +374,45 @@ func (s Service) SuggestArtwork(ctx context.Context, relativePath string) (disco
 	return discovery.LookupMusicBrainzPreview(ctx,util.NewHttp(util.HttpClientConfig{Timeout:20}),current["title"],current["artist"],current["album"],duration)
 }
 
+func supportsEmbeddedArtwork(extension string) bool {
+	switch strings.ToLower(extension) {
+	case ".mp3", ".flac", ".m4a", ".m4b", ".mp4":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
+	root, err := filepath.Abs(s.MusicRoot)
+	if err != nil { return "", err }
+	dir := filepath.Dir(trackTarget)
+	rel, err := filepath.Rel(root,dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("folder artwork directory is outside the tenant music root") }
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || resolved != dir { return "", errors.New("folder artwork directory must be canonical and must not be a symlink") }
+	names := []string{"cover.jpg","cover.jpeg","cover.png","cover.webp","folder.jpg","folder.jpeg","folder.png","folder.webp","front.jpg","front.jpeg","front.png","front.webp","album.jpg","album.jpeg","album.png","album.webp"}
+	for _, name := range names {
+		candidate := filepath.Join(dir,name)
+		info, statErr := os.Lstat(candidate)
+		if os.IsNotExist(statErr) { continue }
+		if statErr != nil { return "", statErr }
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("existing folder artwork is not a regular file") }
+		return candidate,nil
+	}
+	return filepath.Join(dir,"cover.jpg"),nil
+}
+
+func (s Service) safeFolderArtworkTarget(relativeTrackPath, candidate string) (string,error) {
+	track, err := s.safeTarget(relativeTrackPath)
+	if err != nil { return "", err }
+	expected, err := s.folderArtworkTarget(track)
+	if err != nil { return "", err }
+	cleanCandidate, err := filepath.Abs(filepath.Clean(candidate))
+	if err != nil || cleanCandidate != expected { return "", errors.New("folder artwork target changed after the proposal was created") }
+	return expected,nil
+}
+
 func (s Service) safeArtwork(candidate string) (string,error) {
 	if !filepath.IsAbs(candidate) { return "", errors.New("artwork path must be an absolute private-cache path") }
 	root, err := filepath.Abs(s.DataRoot)
