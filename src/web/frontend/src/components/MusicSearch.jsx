@@ -485,7 +485,7 @@ export default function MusicSearch({ onBack }) {
                   album: track.album || '',
                   album_id: track.albumId || '',
                   release_year: track.year || '',
-                  explicit: track.isExplicit ? 'Yes' : '',
+                  explicit: track.isExplicit ? 'Yes' : 'No',
                   duration_ms: track.durationMs ? String(track.durationMs) : '',
                   title_romanized: track.titleRomanized || '',
                   artist_romanized: track.artistRomanized || '',
