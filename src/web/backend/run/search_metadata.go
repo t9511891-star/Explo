@@ -74,15 +74,36 @@ func (mr *ManualRun) HandleSearchArtworkUpload(w http.ResponseWriter, r *http.Re
 	default: http.Error(w, "only JPEG, PNG and WebP artwork is supported", http.StatusBadRequest); return
 	}
 	_ = header
-	dir := filepath.Join(mr.cfg.WebDataDir, "cache", "covers")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		http.Error(w, "could not prepare private artwork storage", http.StatusInternalServerError)
+	root, err := filepath.Abs(filepath.Clean(mr.cfg.WebDataDir))
+	if err != nil {
+		http.Error(w, "private data directory is unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if err := os.Chmod(dir, 0700); err != nil {
-		http.Error(w, "could not secure private artwork storage", http.StatusInternalServerError)
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil || resolvedRoot != root {
+		http.Error(w, "private data directory must be canonical", http.StatusForbidden)
 		return
 	}
+	// Create/check each path component separately so a pre-existing symlink
+	// cannot redirect tenant artwork outside the user's private data root.
+	for _, relative := range []string{"cache", filepath.Join("cache", "covers")} {
+		dirPath := filepath.Join(root, relative)
+		if err := os.Mkdir(dirPath, 0700); err != nil && !os.IsExist(err) {
+			http.Error(w, "could not prepare private artwork storage", http.StatusInternalServerError)
+			return
+		}
+		info, statErr := os.Lstat(dirPath)
+		resolved, resolveErr := filepath.EvalSymlinks(dirPath)
+		if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || resolveErr != nil || resolved != dirPath {
+			http.Error(w, "private artwork storage must not contain symlinks", http.StatusForbidden)
+			return
+		}
+		if err := os.Chmod(dirPath, 0700); err != nil {
+			http.Error(w, "could not secure private artwork storage", http.StatusInternalServerError)
+			return
+		}
+	}
+	dir := filepath.Join(root, "cache", "covers")
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		http.Error(w, "could not allocate artwork name", http.StatusInternalServerError)
@@ -120,8 +141,12 @@ func (mr *ManualRun) HandleSearchArtworkUpload(w http.ResponseWriter, r *http.Re
 func validateUploadedCoverPath(dataRoot, candidate string) error {
 	if candidate == "" { return nil }
 	dir := filepath.Join(dataRoot, "cache", "covers")
-	root, err := filepath.Abs(dir)
+	root, err := filepath.Abs(filepath.Clean(dataRoot))
 	if err != nil { return err }
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil || resolvedRoot != root { return fmt.Errorf("private data directory must be canonical") }
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil || resolvedDir != dir { return fmt.Errorf("custom artwork storage must not contain symlinks") }
 	path, err := filepath.Abs(filepath.Clean(candidate))
 	if err != nil { return err }
 	rel, err := filepath.Rel(root, path)
