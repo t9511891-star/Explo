@@ -15,8 +15,8 @@ def romanize_text(value):
     if not value or value.isascii():
         return ""
 
-    has_kana = any("\\u3040" <= char <= "\\u30ff" for char in value)
-    has_cjk = any("\\u4e00" <= char <= "\\u9fff" for char in value)
+    has_kana = any("\u3040" <= char <= "\u30ff" for char in value)
+    has_cjk = any("\u4e00" <= char <= "\u9fff" for char in value)
     language = ""
     if has_cjk and not has_kana:
         try:
