@@ -746,7 +746,7 @@ export default function MusicSearch({ onBack }) {
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.files_scanned}</div><div className="text-[9px] text-[#888]">Audio files scanned</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_metadata?.length || 0}</div><div className="text-[9px] text-[#888]">Missing metadata</div></div>
-                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Missing artwork</div></div>
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Artwork issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
               </div>
               {!!integrityReport.missing_metadata?.length && (
@@ -797,7 +797,7 @@ export default function MusicSearch({ onBack }) {
               )}
               {!!integrityReport.missing_artwork?.length && (
                 <div className="mt-4">
-                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Tracks missing artwork</div>
+                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</div>
                   <div className="space-y-2">
                     {integrityReport.missing_artwork.map(track => {
                       const suggestion = artworkSuggestionByPath[track.path]
@@ -806,6 +806,7 @@ export default function MusicSearch({ onBack }) {
                       return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : 'No embedded or folder artwork found'}</div>
                         {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
                           className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
                         {suggestion?.coverUrl && !proposal && <div className="mt-3 flex flex-wrap items-center gap-3">
