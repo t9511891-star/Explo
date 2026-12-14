@@ -29,7 +29,6 @@ export default function MusicSearch({ onBack }) {
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
   const [results, setResults] = useState([])
-  const [selectedByQuery, setSelectedByQuery] = useState({})
   const [selectedTracksById, setSelectedTracksById] = useState({})
   const [trackOptions, setTrackOptions] = useState({})
   const [metadataPreview, setMetadataPreview] = useState({})
@@ -45,6 +44,7 @@ export default function MusicSearch({ onBack }) {
   const outputRef = useRef(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
@@ -62,14 +62,7 @@ export default function MusicSearch({ onBack }) {
   const [directManualOpen, setDirectManualOpen] = useState(false)
   const [directManualValues, setDirectManualValues] = useState({})
 
-  const selectedTracks = useMemo(() => {
-    const seen = new Set()
-    return Object.values(selectedByQuery).flatMap(videoId => {
-      if (!videoId || seen.has(videoId) || !selectedTracksById[videoId]) return []
-      seen.add(videoId)
-      return [selectedTracksById[videoId]]
-    })
-  }, [selectedByQuery, selectedTracksById])
+  const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
 
   function updateTrackOption(videoId, patch) {
     setTrackOptions(current => ({ ...current, [videoId]: { ...(current[videoId] || {}), ...patch } }))
@@ -191,46 +184,40 @@ export default function MusicSearch({ onBack }) {
     })
   }
 
-  function selectTrack(query, track) {
+  function selectTrack(_query, track) {
     initializeTrackOptions(track)
-    const previousID = selectedByQuery[query]
-    const next = { ...selectedByQuery, [query]: track.videoId }
-    setSelectedByQuery(next)
+    setPotentialMatches([])
+    setMessage('')
     setSelectedTracksById(current => {
-      const copy = { ...current, [track.videoId]: track }
-      if (previousID && previousID !== track.videoId && !Object.values(next).includes(previousID)) {
-        delete copy[previousID]
-      }
-      return copy
+      const next = { ...current }
+      if (next[track.videoId]) delete next[track.videoId]
+      else next[track.videoId] = track
+      return next
     })
   }
 
   function clearSelection(query) {
-    const previousID = selectedByQuery[query]
-    const next = { ...selectedByQuery }
-    delete next[query]
-    setSelectedByQuery(next)
-    if (previousID && !Object.values(next).includes(previousID)) {
-      setSelectedTracksById(current => {
-        const copy = { ...current }
-        delete copy[previousID]
-        return copy
-      })
-    }
+    setPotentialMatches([])
+    setMessage('')
+    const result = results.find(item => item.query === query)
+    if (!result) return
+    const resultIDs = new Set((result.tracks || []).map(track => track.videoId))
+    setSelectedTracksById(current => Object.fromEntries(Object.entries(current).filter(([id]) => !resultIDs.has(id))))
   }
 
   function removeSelectedTrack(videoId) {
-    const next = Object.fromEntries(Object.entries(selectedByQuery).filter(([, id]) => id !== videoId))
-    setSelectedByQuery(next)
+    setPotentialMatches([])
+    setMessage('')
     setSelectedTracksById(current => {
-      const copy = { ...current }
-      delete copy[videoId]
-      return copy
+      const next = { ...current }
+      delete next[videoId]
+      return next
     })
   }
 
   function changeMode(nextMode) {
     setMode(nextMode)
+    setPotentialMatches([])
     setError('')
     setMessage('')
     // Results and selected tracks intentionally survive mode changes.
@@ -290,18 +277,17 @@ export default function MusicSearch({ onBack }) {
 
   function selectFirstMatches() {
     const additions = {}
-    const trackAdditions = {}
     for (const result of results) {
       if (result.searchMode === 'multiple' && result.tracks && result.tracks.length) {
         const first = result.tracks[0]
-        additions[result.query] = first.videoId
-        trackAdditions[first.videoId] = first
+        additions[first.videoId] = first
         initializeTrackOptions(first)
       }
     }
     if (!Object.keys(additions).length) return
-    setSelectedByQuery(current => ({ ...current, ...additions }))
-    setSelectedTracksById(current => ({ ...current, ...trackAdditions }))
+    setPotentialMatches([])
+    setMessage('')
+    setSelectedTracksById(current => ({ ...current, ...additions }))
     setMessage('Selected the first match for each search with results.')
   }
 
@@ -528,25 +514,32 @@ export default function MusicSearch({ onBack }) {
     }
   }
 
-  async function handleDownload() {
+  async function handleDownload(confirmPotentialMatches = false) {
     if (!selectedTracks.length || downloading) return
     if (selectedTracks.length > 100) {
       setError('Select no more than 100 tracks for one download batch.')
       return
     }
+    if (!confirmPotentialMatches) setPotentialMatches([])
     setError('')
     setMessage('')
-    setRunKind('download')
-    setActiveTracks(selectedTracks)
-    setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
-    setOutputLines(current => [...current, 'Queueing ' + selectedTracks.length + ' selected track(s) for download.'].slice(-500))
     try {
-      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload))
+      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches)
+      setPotentialMatches([])
+      setRunKind('download')
+      setActiveTracks(selectedTracks)
+      setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
+      setOutputLines(current => [...current, 'Queueing ' + selectedTracks.length + ' selected track(s) for download.'].slice(-500))
       setDownloading(true)
       setMessage('Queued ' + response.selected + ' track(s) for download.' +
         (response.duplicates_removed ? ' Removed ' + response.duplicates_removed + ' duplicate selection(s).' : ''))
     } catch (err) {
       setProgress({})
+      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatches(err.potentialMatches)
+        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        return
+      }
       setError(err.message || 'Could not start the download.')
       setOutputLines(current => [...current, 'Could not start download: ' + (err.message || 'unknown error')].slice(-500))
     }
@@ -683,7 +676,7 @@ export default function MusicSearch({ onBack }) {
     return (
       <div key={track.videoId} className="space-y-2">
         <div className={'flex items-center gap-3 rounded-lg border p-2.5 ' + (chosen ? 'border-accent/70 bg-accent/5' : 'border-[#2a2a2a]')}>
-          <input type="radio" name={'match-' + query} checked={!!chosen}
+          <input type="checkbox" checked={!!chosen}
             onChange={() => selectTrack(query, track)}
             aria-label={'Select ' + track.title + ' by ' + track.artist} className="accent-[#1ed760]" />
           <div className="w-12 h-12 shrink-0 rounded overflow-hidden bg-[#222]">
@@ -1052,6 +1045,44 @@ export default function MusicSearch({ onBack }) {
         {error && <p role="alert" className="mt-4 text-[12px] text-[#ef8585]">{error}</p>}
         {message && <p role="status" className="mt-2 text-[12px] text-[#b8c99e]">{message}</p>}
 
+        {potentialMatches.length > 0 && (
+          <section role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-4">
+            <div className="text-[13px] font-semibold text-amber-100">Possible similar tracks already in your library</div>
+            <p className="mt-1 text-[11px] leading-relaxed text-amber-100/70">
+              These matches are based on title, artist and duration metadata. They are warnings, not confirmed duplicates. Existing files will not be changed.
+            </p>
+            <div className="mt-3 space-y-3">
+              {potentialMatches.map((match, index) => (
+                <div key={match.existingTrackId + '-' + index} className="rounded-lg border border-white/10 bg-black/20 p-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-white/40">Selected result</div>
+                      <div className="mt-1 truncate text-[12px] font-semibold text-white">{match.selectedTitle}</div>
+                      <div className="mt-1 truncate text-[11px] text-white/65">{match.selectedArtist}{match.selectedAlbum ? ' · ' + match.selectedAlbum : ''}</div>
+                      <div className="mt-1 text-[10px] text-white/40">{durationLabel(match.selectedDurationMs)}</div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-white/40">Already in your library</div>
+                      <div className="mt-1 truncate text-[12px] font-semibold text-white">{match.existingTitle}</div>
+                      <div className="mt-1 truncate text-[11px] text-white/65">{match.existingArtist}{match.existingAlbum ? ' · ' + match.existingAlbum : ''}</div>
+                      <div className="mt-1 text-[10px] text-white/40">{durationLabel(match.existingDurationMs)}</div>
+                      {match.existingRelativePath && <div className="mt-1 break-all text-[10px] text-white/35">{match.existingRelativePath}</div>}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-[10px]">
+                    <span className="rounded-full bg-amber-300/10 px-2 py-1 text-amber-100">{match.confidence} · {Math.round(match.similarity * 100)}%</span>
+                    <span className="text-white/55">{match.reason}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
+              <button type="button" onClick={() => handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
+            </div>
+          </section>
+        )}
+
         {results.length > 0 && (
           <div className="mt-6">
             <div className="flex items-center justify-between gap-4">
@@ -1100,9 +1131,8 @@ export default function MusicSearch({ onBack }) {
 
         <div className="mt-4 space-y-3">
           {results.map(result => {
-            const selectedID = selectedByQuery[result.query]
-            const selectedTrack = selectedTracksById[selectedID]
-            const previewTrack = selectedTrack || (result.tracks || [])[0]
+            const selectedForQuery = (result.tracks || []).filter(track => !!selectedTracksById[track.videoId])
+            const previewTrack = selectedForQuery[0] || (result.tracks || [])[0]
             const isCollapsed = !!collapsed[result.query]
             return (
               <section key={result.query} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
@@ -1112,11 +1142,11 @@ export default function MusicSearch({ onBack }) {
                     <h2 className="mt-1 truncate text-[14px] font-semibold">{result.query}</h2>
                     <div className="mt-1 flex items-center gap-2 text-[11px] text-[#999]">
                       {previewTrack?.coverUrl && <img src={previewTrack.coverUrl} alt="" className="h-7 w-7 rounded object-cover" />}
-                      <span className="min-w-0 truncate">{selectedTrack ? 'Selected: ' + trackLabel(selectedTrack) : previewTrack ? 'First match: ' + trackLabel(previewTrack) : result.error || 'No matches'}</span>
+                      <span className="min-w-0 truncate">{selectedForQuery.length ? selectedForQuery.length + ' track(s) selected' : previewTrack ? 'First match: ' + trackLabel(previewTrack) : result.error || 'No matches'}</span>
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {selectedID && <button type="button" onClick={() => clearSelection(result.query)} className="text-[11px] text-[#999] hover:text-white">Clear selection</button>}
+                    {selectedForQuery.length > 0 && <button type="button" onClick={() => clearSelection(result.query)} className="text-[11px] text-[#999] hover:text-white">Clear selection</button>}
                     <button type="button" onClick={() => setCollapsed(current => ({ ...current, [result.query]: !current[result.query] }))}
                       aria-expanded={!isCollapsed} className="rounded-full border border-[#444] px-3 py-1.5 text-[11px] text-[#bbb] hover:text-white">
                       {isCollapsed ? 'Expand' : 'Collapse'}
@@ -1127,10 +1157,7 @@ export default function MusicSearch({ onBack }) {
                   <div className="mt-3 space-y-2">
                     {result.error && <p className="text-[12px] text-[#ef8585]">{result.error}</p>}
                     {!result.error && (!result.tracks || result.tracks.length === 0) && <p className="text-[12px] text-[#777]">No song matches found.</p>}
-                    {(result.tracks || []).map(track => renderTrack(track, result.query, selectedID === track.videoId))}
-                    {selectedTrack && !(result.tracks || []).some(track => track.videoId === selectedID) && (
-                      <div className="rounded-lg border border-accent/40 px-3 py-2 text-[11px] text-[#bbb]">Previously selected result retained: {trackLabel(selectedTrack)}</div>
-                    )}
+                    {(result.tracks || []).map(track => renderTrack(track, result.query, !!selectedTracksById[track.videoId]))}
                   </div>
                 )}
               </section>
