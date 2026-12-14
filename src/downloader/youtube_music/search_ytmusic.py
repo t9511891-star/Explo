@@ -34,11 +34,11 @@ def high_resolution_thumbnail_url(url, size=1480):
     if not any(host in url.lower() for host in ("googleusercontent.com", "ggpht.com")):
         return url
 
-    match = re.search(r"=w\\d+-h\\d+([^?]*)", url)
+    match = re.search(r"=w\d+-h\d+([^?]*)", url)
     if match:
         return url[:match.start()] + f"=w{size}-h{size}" + match.group(1)
 
-    match = re.search(r"=s\\d+", url)
+    match = re.search(r"=s\d+", url)
     if match:
         return url[:match.start()] + f"=s{size}" + url[match.end():]
 
