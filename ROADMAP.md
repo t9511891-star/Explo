@@ -1,0 +1,436 @@
+# Explo Development Roadmap
+
+> **Last reviewed:** 2026-12-15  
+> **Repository:** t9511891-star/Explo  
+> **Baseline branch:** release/integrated-phase3-music-management  
+> **Baseline commit:** 326a4451e79f005e73a9ffef0720a5c4a72806d0
+
+This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
+
+## Status definitions
+
+- **Implemented** — implementation exists in the repository. This does not imply complete end-to-end verification.
+- **Automated checks present** — tests or CI exercise at least part of the feature.
+- **Runtime testing required** — the feature still needs to be exercised in a real deployment or against representative user data.
+- **Partial / planned** — only part of the intended capability exists, or further implementation is required.
+- **Deferred / excluded** — intentionally not part of the current implementation priority.
+
+A successful CI run verifies only the jobs that actually ran. It does not prove that every user journey, provider integration, media format, deployment environment, or recovery scenario works.
+
+## Roadmap maintenance rules
+
+This file must be updated whenever development changes the project's scope or status. This is a required part of implementation work, not optional documentation cleanup.
+
+1. When a feature is added, record it under the correct phase and identify whether it is implemented, automatically tested, and/or awaiting runtime testing.
+2. When a feature is changed, update its description, dependencies, test requirements, and status where relevant.
+3. When a feature is removed, remove it from active work and record the removal or rationale in the change log. Do not silently leave obsolete requirements marked as active.
+4. When a feature is deferred, explicitly mark it deferred and preserve the reason if known.
+5. When tests are added, pass, fail, or are completed manually, update the testing checklist and status. Never mark runtime testing complete solely because unit tests or CI passed.
+6. When a phase's scope changes, update both its phase section and the consolidated status table.
+7. Update the reviewed date and add a concise entry to the change log.
+8. New development branches must be based on the complete previous integrated branch, preserving all previously implemented features. The roadmap must travel with that integrated history.
+9. Before starting a new feature, review this roadmap against the current repository so existing functionality is not reimplemented and outstanding work is not lost.
+
+The person implementing a change is responsible for updating this document in the same change/PR/commit whenever practical. If implementation is performed in multiple steps, update the roadmap as soon as the feature's status or scope changes materially.
+
+---
+
+## Current repository and release baseline
+
+The current integrated baseline is branch release/integrated-phase3-music-management at commit 326a4451e79f005e73a9ffef0720a5c4a72806d0.
+
+The integrated CI workflow checks frontend build, Go tests, Docker build, Compose/database bootstrap and tenant provisioning validation, plus integrated image publishing. The successful run reviewed for this baseline is [GitHub Actions run 49414217456](https://github.com/t9511891-star/Explo/actions/runs/49414217456).
+
+The CI result does not replace the real ZimaOS first-install, multi-user, music-library, provider, or backup-restore test plans below.
+
+The integrated image tag is:
+
+    ghcr.io/t9511891-star/explo:integrated-phase3-music-management
+
+**Deployment-template follow-up:** the inspected docker-compose.multi-user.yaml still referenced ghcr.io/t9511891-star/explo:multi-user-test. Update the template to the intended integrated image tag before using it as the integrated release deployment template. Keep MariaDB pinned to the version validated by the project (currently 11.4.14); do not silently change it to whatever happens to be latest at deployment time.
+
+**Documentation follow-up:** docs/MULTI_USER_RUNTIME_TEST.md needs review against the current automatic music-directory creation and current image/tag setup. Do not use its older manual music-root instructions as the authoritative current setup flow.
+
+## Phase 1 — Discovery and music acquisition
+
+**Status: implementation largely present; provider and end-to-end runtime testing remains.**
+
+### Implemented functionality identified in the repository
+
+- ListenBrainz discovery support remains available.
+- YouTube Music authenticated discovery and recommendation integration.
+- Daily Jams, Weekly Jams and Weekly Exploration playlist experiences.
+- Fresh Releases discovery.
+- YouTube Music manual track search, including single and multiple queries.
+- Reviewed search-result selection before acquisition.
+- Similar-track checks against the existing library, with confirmation for potential matches.
+- Search-result metadata preview and artwork selection.
+- Custom artwork upload for search/download workflows.
+- Romanisation, translation and manual metadata input support in the search flow.
+- YouTube and Soulseek download paths.
+- Lidarr integration for album acquisition.
+- Existing Apple Music, ListenBrainz and Spotify playlist import paths.
+- Playlist caching, artwork caching and scheduled refresh support.
+- Metadata enrichment and tagging in the download pipeline.
+- BPM and ReplayGain processing/tagging support.
+- Artist blacklist filtering.
+- Links from supported discovery results to YouTube Music listings.
+
+### Runtime test checklist
+
+- [ ] Verify ListenBrainz playlist-based discovery with a real account.
+- [ ] Verify ListenBrainz API-based discovery.
+- [ ] Verify YouTube Music authentication, recommendation retrieval and persistence after restart.
+- [ ] Verify configurable recommendation rows and optional Dutch music filtering.
+- [ ] Verify Daily Jams, Weekly Jams and Weekly Exploration generation and presentation.
+- [ ] Verify Fresh Releases matching and acquisition.
+- [ ] Verify Apple Music playlist importing.
+- [ ] Verify ListenBrainz playlist importing.
+- [ ] Verify existing Spotify playlist importing.
+- [ ] Verify scheduled custom-playlist refresh and replacement behaviour.
+- [ ] Verify YouTube downloads.
+- [ ] Verify Soulseek downloads.
+- [ ] Verify Lidarr album acquisition.
+- [ ] Verify duplicate/similar-track checks during acquisition.
+- [ ] Verify metadata enrichment and artwork embedding on representative audio formats.
+- [ ] Verify BPM and ReplayGain analysis/tagging.
+- [ ] Verify playlist publishing and synchronization with the connected music server, especially Navidrome/Subsonic.
+
+### Outstanding / deferred
+
+- Navidrome/Subsonic playlist synchronization requires a dedicated end-to-end verification pass; do not mark it complete based only on the presence of playlist-related code.
+- New Spotify discovery integration is deferred. Preserve existing Spotify playlist import functionality.
+- Avoid expanding Soulseek and Lidarr functionality without a demonstrated need.
+
+## Phase 2 — Multi-user architecture, provisioning and onboarding
+
+**Status: core implementation and automated coverage present; complete ZimaOS runtime journey remains unverified.**
+
+### Implemented functionality identified in the repository
+
+- First-launch administrator creation and authentication.
+- Administrator/user separation and administrator management functions.
+- Ordinary-user creation and provisioning workflow.
+- User activation and deactivation handling.
+- Provisioning status tracking and recoverable provisioning steps.
+- Temporary-password and first-login password-change handling.
+- Per-user tenant identity and session-based tenant resolution.
+- Separate tenant MariaDB databases.
+- Separate tenant database write and read-only accounts.
+- Encrypted tenant database credentials.
+- Separate tenant data and music roots.
+- Automatic personal music directory setup, including curated and non-curated areas.
+- Tenant-specific configuration, cache, logs and background-job tags/ownership.
+- Restrictions intended to prevent one tenant accessing another tenant's resources.
+- Initial verified tenant database backup during provisioning.
+
+### Runtime test checklist
+
+Use a completely fresh, isolated test installation and fresh test data. Do not reuse or alter either existing production Explo installation.
+
+- [ ] Start with an empty first-run environment.
+- [ ] Create the first administrator.
+- [ ] Confirm the administrator does not receive an ordinary user's personal tenant/music environment.
+- [ ] Create an ordinary user through the administrator interface.
+- [ ] Verify provisioning completes and status is accurate.
+- [ ] Log in as the ordinary user and complete the personal setup flow.
+- [ ] Verify personal music directories are created automatically.
+- [ ] Create a second ordinary user and verify a separate database, data root and music root.
+- [ ] Verify users cannot access one another's music, settings, credentials, database records, cache, logs or jobs.
+- [ ] Verify ordinary users cannot access administrator-only functions.
+- [ ] Restart the application and verify account, configuration and data persistence.
+- [ ] Verify tenant background jobs are restored and remain isolated.
+- [ ] Disable one account and verify access is blocked without disrupting another account.
+- [ ] Re-enable the account and verify its existing data remains available.
+- [ ] Exercise provisioning failure and safe retry/recovery.
+- [ ] Verify no setup operation changes the other production Explo installations.
+
+### Documentation follow-up
+
+Review docs/MULTI_USER_RUNTIME_TEST.md against the current setup implementation. Its old manual music-root selection instructions are not authoritative if automatic directory creation is the current behaviour. Update the image reference and all test steps to match the integrated Compose template.
+
+## Phase 3 — Metadata repair and library integrity
+
+**Status: implementation present; real-library and media-format testing remains.**
+
+### Implemented functionality identified in the repository
+
+- Existing-track metadata repair suggestions using the enrichment/metadata lookup pipeline.
+- Metadata preview before applying a proposed repair.
+- Manual metadata repair input and preview.
+- Apply, accept and restore/reject repair workflow.
+- Backup and verification safeguards around metadata repair.
+- Checks intended to detect changes/conflicts to a source file during repair.
+- Artwork suggestions from supported metadata/artwork providers.
+- Custom artwork upload and artwork proposal workflow.
+- Artwork backup and restoration path.
+- Original-language title preservation with romanised and translated alternatives in the search/metadata workflow.
+- Read-only library integrity scanning.
+- Detection/reporting for missing metadata and artwork, low-resolution/unreadable artwork, exact duplicates and potential similar recordings.
+- Optional fingerprint-based matching when the required fingerprint utility is available.
+
+The integrity scanner is intended to report findings, not automatically delete, move or rewrite files.
+
+### Runtime test checklist
+
+- [ ] Run a scan against a representative real music library.
+- [ ] Verify missing metadata detection.
+- [ ] Verify missing, unreadable and low-resolution artwork detection.
+- [ ] Verify exact duplicate detection.
+- [ ] Verify potential similar-track reporting and confidence distinctions.
+- [ ] Verify fingerprint matching when the optional dependency is installed.
+- [ ] Repair an existing track using a suggested metadata match.
+- [ ] Manually correct metadata.
+- [ ] Replace artwork using a provider suggestion.
+- [ ] Replace artwork using an uploaded image.
+- [ ] Test embedded artwork on MP3 and FLAC.
+- [ ] Test folder-artwork handling for formats where embedded artwork is unsuitable or unsupported, including representative Opus/Ogg/WAV files.
+- [ ] Test Japanese and Chinese metadata while preserving original script.
+- [ ] Reject a proposed repair and restore the original.
+- [ ] Verify the backup remains available until the repair is accepted.
+- [ ] Simulate a failed operation and verify the original file remains intact.
+- [ ] Verify that a file changed externally during the workflow is not silently overwritten.
+
+## Phase 4 — Music Management
+
+**Status: initial catalogue and browse/inspection implementation present; editing and curation capabilities remain incomplete.**
+
+### Implemented functionality identified in the repository
+
+- Tenant music-catalogue schema and migrations.
+- Catalogue indexing for tracks, albums and artists.
+- Relationships between tracks, albums and artists.
+- File path and hash information in the catalogue.
+- Catalogue browsing endpoints and UI.
+- Tracks, Albums and Artists views.
+- Catalogue search and paginated browsing.
+- All, Curated and Non-curated scopes/filters.
+- Track, album and artist detail/inspection views.
+- Catalogue scan status/progress.
+- BPM and ReplayGain information in detail-oriented views rather than cluttering the main lists.
+
+### Planned functionality still to implement or verify
+
+- [ ] Curate and un-curate individual tracks.
+- [ ] Curate and un-curate albums.
+- [ ] Define and implement artist-level curation behaviour where appropriate.
+- [ ] Edit existing track metadata from Music Management.
+- [ ] Edit album metadata.
+- [ ] Edit artist metadata.
+- [ ] Replace existing artwork from Music Management.
+- [ ] Ratings and favourites.
+- [ ] User-defined tags.
+- [ ] Bulk metadata operations.
+- [ ] Bulk curation operations.
+- [ ] Bulk artwork operations.
+- [ ] Better handling of missing, moved or unavailable catalogue entries.
+- [ ] Reliable catalogue updates after files are renamed, moved, added, removed or modified.
+- [ ] Ensure Music Management actions use the same safe metadata/artwork backup and restore pipeline as the repair workflow.
+
+### Runtime test checklist
+
+- [ ] Index a real library and compare the catalogue with the files on disk.
+- [ ] Verify track/album/artist relationships.
+- [ ] Verify All, Curated and Non-curated views.
+- [ ] Verify search, pagination and detail views.
+- [ ] Verify BPM and ReplayGain details.
+- [ ] Verify catalogue behaviour after adding, removing, moving and modifying files.
+- [ ] After implementation, verify every edit/curation/bulk action against actual files and catalogue state.
+
+## Phase 5 — Playlist management and discovery review
+
+**Status: playlist import/cache/refresh and manual search workflows present; unified review and saved-playlist behaviour need further work and testing.**
+
+### Implemented functionality identified in the repository
+
+- Built-in discovery playlist presentation and caching.
+- Custom playlist metadata storage.
+- Apple Music playlist import.
+- Spotify playlist import.
+- ListenBrainz playlist import.
+- Custom playlist artwork caching.
+- Scheduled refresh jobs for custom playlists.
+- Manual YouTube Music search for one or multiple tracks.
+- Search-result metadata and artwork review.
+- Similar-track warnings before acquisition.
+- Reviewed search downloads enter the normal download workflow.
+
+### Remaining work
+
+**Saved Jams and playlist persistence**
+
+- [ ] Verify Saved Jams behaviour and persistence across restarts.
+- [ ] Preserve previous Daily Jams and Weekly Jams as intended.
+- [ ] Ensure refreshes do not unintentionally destroy saved playlists.
+- [ ] Improve playlist history and management.
+
+**Unified discovery review**
+
+- [ ] Design a unified discovery review dashboard.
+- [ ] Present recommendations from supported discovery providers consistently.
+- [ ] Allow users to approve or reject individual recommendations.
+- [ ] Feed manual search results into a consistent review/acquisition flow where appropriate.
+- [ ] Provide the planned daily approval queue.
+- [ ] Keep acquisition behind explicit approval rather than automatically downloading unreviewed recommendations.
+
+**Navidrome/Subsonic**
+
+- [ ] Verify playlist creation.
+- [ ] Verify updates to existing playlists.
+- [ ] Verify replacement behaviour.
+- [ ] Verify playlist artwork publishing.
+- [ ] Verify saved playlist preservation.
+- [ ] Provide useful synchronization status and error reporting.
+
+The unified approval queue was deliberately deferred until the existing discovery, download and playlist flows have been tested. Do not treat it as a prerequisite for the current runtime testing.
+
+## Phase 6 — Deployment, reliability and multi-instance operation
+
+**Status: Docker/Compose and CI foundations present; integrated deployment template and actual ZimaOS verification remain.**
+
+### Implemented functionality identified in the repository
+
+- Docker image build.
+- Multi-user Compose deployment template.
+- MariaDB 11.4.14 service configuration.
+- Persistent MariaDB storage.
+- Persistent application configuration and data paths.
+- Secrets/bootstrap initialization and persistent secret storage.
+- Restricted database provisioning account.
+- Tenant database provisioning validation in CI.
+- Integrated image publishing workflow for supported architectures.
+- Existing Helm chart material in the repository.
+
+### Remaining work
+
+- [ ] Update docker-compose.multi-user.yaml from the old multi-user-test image to the intended integrated image tag.
+- [ ] Review and correct the multi-user runtime test documentation.
+- [ ] Perform a clean installation with a new isolated AppID.
+- [ ] Verify restart behaviour for Explo and MariaDB.
+- [ ] Verify database, configuration, music and secret persistence.
+- [ ] Verify image update behaviour and database migrations.
+- [ ] Verify recovery after application-container failure.
+- [ ] Verify recovery after MariaDB failure.
+- [ ] Verify one tenant's failure does not disrupt another tenant.
+- [ ] Verify scheduled jobs recover after restart.
+- [ ] Test on the actual ZimaOS server.
+- [ ] Confirm the test deployment does not interfere with existing production Explo instances.
+- [ ] Make running multiple independent Explo installations straightforward through separate AppIDs, ports, paths and secrets.
+
+Multi-user support inside one Explo deployment and multiple independent Explo deployments are separate requirements. Preserve both.
+
+## Phase 7 — MariaDB catalogue operations and backup/recovery
+
+**Status: tenant database/catalogue foundation and initial verified backup implementation present; complete operational backup policy and restore validation remain.**
+
+### Implemented functionality identified in the repository
+
+- Separate control-plane database.
+- Separate tenant catalogue databases.
+- Tenant-specific write and read-only database accounts.
+- Encrypted tenant database credentials.
+- Tenant migrations and initial music catalogue schema.
+- Track, album, artist and playlist catalogue structures.
+- Catalogue scan-related records.
+- Initial verified tenant database backup during provisioning.
+- Current backup copy and timestamped backup snapshots in the backup implementation.
+- Age-based snapshot pruning support.
+
+### Remaining work
+
+- [ ] Verify catalogue consistency over repeated scans.
+- [ ] Improve/verify stable identity handling when tracks are moved or renamed.
+- [ ] Verify recovery after interrupted scans.
+- [ ] Verify schema migration behaviour during application upgrades.
+- [ ] Test restoring a tenant database from a backup.
+- [ ] Test recovery after an interrupted or failed restore.
+- [ ] Verify backup isolation between tenants and independent installations.
+- [ ] Implement and verify the final scheduled backup and retention policy.
+
+### Required backup policy
+
+The agreed target policy is:
+
+| Item | Target |
+|---|---|
+| Current backup | Updated hourly |
+| Weekly snapshots | Retain five |
+| Verification | Verify backups and demonstrate restoration |
+| Rotation | Safely remove old snapshots |
+| Failure handling | Preserve the last known-good backup |
+| Isolation | Keep each tenant/installation's backup data separate |
+
+The repository currently has initial verified backup and snapshot/retention mechanisms, but the inspected implementation does not by itself establish that the full hourly schedule and five-weekly-snapshot policy are complete. Treat those as outstanding until scheduling, retention and restore tests prove them.
+
+The test installation's intended backup location is /media/Internal HDD-Storage/Navidrome/explo-test/database. Confirm the actual configured persistent path before using it; never assume a path on a production installation.
+
+A backup is not considered reliable merely because a dump file exists. Successful restoration is the acceptance criterion.
+
+## Phase 8 — Final integration, regression and release acceptance
+
+**Status: future milestone.**
+
+- [ ] Review all phases for regressions.
+- [ ] Verify all implemented features exist together on one integrated branch.
+- [ ] Verify the branch contains the complete history/features of the previous integrated baseline.
+- [ ] Test clean first installation.
+- [ ] Test complete administrator and multi-user onboarding.
+- [ ] Test discovery and downloads.
+- [ ] Test playlist import, refresh, preservation and synchronization.
+- [ ] Test metadata repair and restoration.
+- [ ] Test library integrity scanning.
+- [ ] Test Music Management browsing and all implemented editing/curation features.
+- [ ] Test backup, restore and recovery.
+- [ ] Test application upgrades and database migrations.
+- [ ] Review configuration defaults and secret handling.
+- [ ] Review tenant isolation and authorization boundaries.
+- [ ] Remove obsolete setup paths and misleading documentation.
+- [ ] Verify final ZimaOS Compose template and published image.
+- [ ] Produce final installation, upgrade and recovery instructions.
+
+Release readiness requires both automated checks and documented runtime acceptance tests. Passing CI alone is insufficient.
+
+---
+
+## Deliberate project constraints and exclusions
+
+These constraints remain in force unless explicitly changed:
+
+- Existing production Explo installations must remain untouched during development and testing. Use a fresh isolated deployment.
+- New phase branches must be based on the complete previous integrated branch; never start a phase from an older branch that omits completed work.
+- Metadata and artwork repairs must be review-first. Do not silently overwrite existing user data.
+- Preserve backups until the user accepts a repair; restore safely on rejection or failure.
+- Duplicate detection must be conservative. Never automatically delete suspected duplicates.
+- Preserve original Japanese and Chinese text when adding romanised or translated metadata.
+- Audio files remain on disk; MariaDB stores catalogue and management information rather than replacing the audio library.
+- Discovery acquisition should use the planned explicit review/approval workflow.
+- New Spotify discovery integration is deferred; preserve existing Spotify playlist import.
+- Avoid unnecessary expansion of Soulseek and Lidarr integrations.
+- Do not introduce a floating MariaDB latest tag. Keep the tested version pinned and change it deliberately.
+
+## Consolidated status
+
+| Phase | Subject | Repository status | Main remaining milestone |
+|---|---|---|---|
+| 1 | Discovery and acquisition | Implemented, runtime testing pending | Provider, download and playlist-sync testing |
+| 2 | Multi-user and onboarding | Core implementation present | Full fresh ZimaOS user-flow and isolation testing |
+| 3 | Metadata repair and integrity | Implementation present | Real-library and media-format testing |
+| 4 | Music Management | Partial | Editing, curation, ratings/tags and bulk actions |
+| 5 | Playlists and discovery review | Partial | Saved Jams, approval workflow and Navidrome verification |
+| 6 | Deployment and reliability | Partial | Integrated YAML and ZimaOS runtime validation |
+| 7 | MariaDB and backups | Partial | Scheduled policy, retention and restore validation |
+| 8 | Final release | Future | Full regression and acceptance testing |
+
+## Immediate next actions
+
+1. Update the multi-user Compose template to use the integrated release image and align its configuration with the current implementation.
+2. Correct the outdated multi-user runtime test documentation.
+3. Start isolated ZimaOS testing with first administrator creation, ordinary-user provisioning and two-user isolation.
+4. Test library scanning, Music Management and metadata repair against representative real files.
+5. Use the results to update this roadmap before expanding the next feature set.
+
+---
+
+## Change log
+
+- **2026-12-15 — Initial consolidated roadmap created.** Audited the integrated release branch and documented implemented functionality, automated checks, runtime testing still required, planned Music Management/playlist work, deployment follow-ups, MariaDB backup targets and project constraints.
