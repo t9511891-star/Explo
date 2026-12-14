@@ -9,6 +9,37 @@ import json
 import sys
 from ytmusicapi import YTMusic
 
+def romanize_text(value):
+    """Return a readable Latin-script alternative when a supported converter exists."""
+    value = (value or "").strip()
+    if not value or value.isascii():
+        return ""
+    # Japanese conversion preserves the source title separately.
+    if any("\\u3040" <= char <= "\\u30ff" or "\\u4e00" <= char <= "\\u9fff" for char in value):
+        try:
+            from pykakasi import kakasi
+            converter = kakasi()
+            converted = " ".join(part["hepburn"] for part in converter.convert(value))
+            if converted.strip():
+                return converted.strip()
+        except ImportError:
+            pass
+    # Chinese pinyin is more readable than generic transliteration.
+    if any("\\u4e00" <= char <= "\\u9fff" for char in value):
+        try:
+            from pypinyin import lazy_pinyin
+            converted = " ".join(lazy_pinyin(value, errors=lambda chars: chars))
+            if converted.strip():
+                return converted.strip()
+        except ImportError:
+            pass
+    try:
+        from unidecode import unidecode
+        converted = unidecode(value).strip()
+        return converted if converted and converted.lower() != value.lower() else ""
+    except ImportError:
+        return ""
+
 
 def duration_milliseconds(value):
     """Convert YouTube Music's H:MM:SS / M:SS duration into milliseconds."""
@@ -52,6 +83,8 @@ def normalize_result(item):
         "album": album.get("name", "") if isinstance(album, dict) else "",
         "durationMs": duration_milliseconds(item.get("duration")),
         "coverUrl": best_thumbnail(item),
+        "titleRomanized": romanize_text(item.get("title", "")),
+        "artistRomanized": romanize_text(" & ".join(artists)),
         "resultType": item.get("resultType", ""),
     }
 
