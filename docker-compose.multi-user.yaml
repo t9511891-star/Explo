@@ -1,7 +1,7 @@
 # ZimaOS-specific isolated test deployment for the integrated Explo multi-user build.
-# Use a unique ZimaOS AppID (for example: explo-test); never reuse a production AppID.
+# ZimaOS may assign an internal custom AppID; do not expose that generated name in the music library.
 # Persistent AppData is stored under /DATA/AppData/$AppID.
-# The music directory is isolated under the server's Navidrome storage tree.
+# This test deployment always uses the explicit Navidrome music directory explo-test.
 # This template is tailored to the current ZimaOS server layout and is not portable as-is.
 
 services:
@@ -70,7 +70,7 @@ services:
       - "/DATA/AppData/$AppID/config:/opt/explo/config"
       - "/DATA/AppData/$AppID/data:/opt/explo/data"
       - "/DATA/AppData/$AppID/secrets:/run/explo-secrets:ro"
-      - "/media/Internal HDD-Storage/Navidrome/$AppID:/music"
+      - "/media/Internal HDD-Storage/Navidrome/explo-test:/music"
     healthcheck:
       test:
         - CMD
