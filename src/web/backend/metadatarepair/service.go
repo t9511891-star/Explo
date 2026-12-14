@@ -9,6 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -270,6 +274,59 @@ func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artwor
 	if _, err := s.ensurePrivateDir(filepath.Join("metadata-repairs","proposals")); err != nil { return Proposal{}, err }
 	if err := s.saveProposal(proposal); err != nil { return Proposal{}, err }
 	return proposal,nil
+}
+
+// CreateArtworkURLProposal downloads artwork only from the Cover Art Archive
+// and its archive.org image host, validates it, and creates the same rollback-safe
+// proposal used for user-uploaded covers.
+func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (Proposal, error) {
+	parsed, err := url.Parse(strings.TrimSpace(artworkURL))
+	if err != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" {
+		return Proposal{}, errors.New("artwork URL must be a secure Cover Art Archive image URL")
+	}
+	client := &http.Client{Timeout:20*time.Second, CheckRedirect:func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || req.URL.Scheme != "https" || !allowedArtworkHost(req.URL.Hostname()) || req.URL.User != nil || req.URL.Port() != "" {
+			return errors.New("artwork redirect is not allowed")
+		}
+		return nil
+	}}
+	req, err := http.NewRequestWithContext(ctx,http.MethodGet,parsed.String(),nil)
+	if err != nil { return Proposal{}, err }
+	response, err := client.Do(req)
+	if err != nil { return Proposal{}, fmt.Errorf("download Cover Art Archive image: %w",err) }
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK { return Proposal{}, fmt.Errorf("Cover Art Archive returned HTTP %d",response.StatusCode) }
+	contentType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	ext := ""
+	switch contentType { case "image/jpeg": ext=".jpg"; case "image/png": ext=".png"; case "image/webp": ext=".webp"; default: return Proposal{}, errors.New("Cover Art Archive returned an unsupported image type") }
+	data, err := io.ReadAll(io.LimitReader(response.Body,(10<<20)+1))
+	if err != nil || len(data)==0 || len(data)>10<<20 { return Proposal{}, errors.New("Cover Art Archive image is empty or exceeds 10 MiB") }
+	dir, err := s.ensurePrivateDir(filepath.Join("cache","covers"))
+	if err != nil { return Proposal{}, err }
+	id, err := newID()
+	if err != nil { return Proposal{}, err }
+	path := filepath.Join(dir,"repair-"+id+ext)
+	file, err := os.OpenFile(path,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600)
+	if err != nil { return Proposal{}, err }
+	_, writeErr := file.Write(data)
+	if writeErr == nil { writeErr = file.Sync() }
+	closeErr := file.Close()
+	if writeErr != nil { _=os.Remove(path); return Proposal{}, writeErr }
+	if closeErr != nil { _=os.Remove(path); return Proposal{}, closeErr }
+	proposal, err := s.CreateArtworkProposal(ctx,relativePath,path)
+	if err != nil { _=os.Remove(path); return Proposal{}, err }
+	return proposal,nil
+}
+
+func allowedArtworkHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "coverartarchive.org" || strings.HasSuffix(host,".coverartarchive.org") || strings.HasSuffix(host,".archive.org") {
+		ips, err := net.LookupIP(host)
+		if err != nil || len(ips)==0 { return false }
+		for _, ip := range ips { if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() { return false } }
+		return true
+	}
+	return false
 }
 
 // SuggestArtwork performs a read-only MusicBrainz/Cover Art Archive lookup for
