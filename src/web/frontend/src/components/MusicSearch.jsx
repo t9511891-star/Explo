@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -50,6 +50,8 @@ export default function MusicSearch({ onBack }) {
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
   const [repairLoading, setRepairLoading] = useState({})
+  const [manualRepairOpen, setManualRepairOpen] = useState({})
+  const [manualRepairValues, setManualRepairValues] = useState({})
   const [artworkSuggestionByPath, setArtworkSuggestionByPath] = useState({})
   const [artworkProposalByPath, setArtworkProposalByPath] = useState({})
   const [artworkRepairLoading, setArtworkRepairLoading] = useState({})
@@ -385,6 +387,26 @@ export default function MusicSearch({ onBack }) {
       setIntegrityError(trackPath + ': ' + (err.message || 'Artwork repair action failed.'))
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [trackPath]: false }))
+    }
+  }
+
+  async function handleManualRepair(track) {
+    const values = manualRepairValues[track.path] || {}
+    const metadata = Object.fromEntries(['title','artist','album'].filter(key => String(values[key] || '').trim()).map(key => [key, String(values[key]).trim()]))
+    if (!Object.keys(metadata).length) {
+      setIntegrityError(track.path + ': Enter at least one metadata value.')
+      return
+    }
+    setRepairLoading(current => ({ ...current, [track.path]: true }))
+    setIntegrityError('')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
+      setRepairByPath(current => ({ ...current, [track.path]: proposal }))
+      setManualRepairOpen(current => ({ ...current, [track.path]: false }))
+    } catch (err) {
+      setIntegrityError(track.path + ': ' + (err.message || 'Could not create manual metadata proposal.'))
+    } finally {
+      setRepairLoading(current => ({ ...current, [track.path]: false }))
     }
   }
 
@@ -738,8 +760,22 @@ export default function MusicSearch({ onBack }) {
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">Missing: {track.missing_fields.join(', ')}</div>
-                        {!proposal && <button type="button" onClick={() => handleSuggestRepair(track)} disabled={busy}
-                          className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Looking up metadata…' : 'Find metadata proposal'}</button>}
+                        {!proposal && <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => handleSuggestRepair(track)} disabled={busy}
+                            className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Looking up metadata…' : 'Find metadata proposal'}</button>
+                          <button type="button" onClick={() => {
+                            setManualRepairOpen(current => ({ ...current, [track.path]: !current[track.path] }))
+                            setManualRepairValues(current => ({ ...current, [track.path]: current[track.path] || { title:track.title || '', artist:track.artist || '', album:track.album || '' } }))
+                          }} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Enter metadata manually</button>
+                        </div>}
+                        {!proposal && manualRepairOpen[track.path] && <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          {['title','artist','album'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
+                            <input value={manualRepairValues[track.path]?.[field] || ''} onChange={event => setManualRepairValues(current => ({ ...current, [track.path]: { ...(current[track.path] || {}), [field]:event.target.value } }))}
+                              className="mt-1 w-full rounded border border-[#444] bg-[#171717] px-2 py-2 text-[11px] normal-case text-white" />
+                          </label>)}
+                          <div className="sm:col-span-3"><button type="button" onClick={() => handleManualRepair(track)} disabled={busy}
+                            className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing preview…' : 'Preview manual changes'}</button></div>
+                        </div>}
                         {proposal && <div className="mt-3 border-t border-[#333] pt-2">
                           <div className="text-[10px] uppercase tracking-wider text-[#999]">Proposal · {proposal.status}</div>
                           <div className="mt-2 space-y-1">
