@@ -307,7 +307,7 @@ func (s Service) SuggestMetadata(ctx context.Context, relativePath string) (map[
 	}
 	discovery.EnrichYTMusicMetadata(util.NewHttp(util.HttpClientConfig{Timeout: 10}), []*models.Track{track})
 	suggested := map[string]string{
-		"title": track.Title, "artist": track.Artist, "album": track.Album,
+		"title": track.Title, "title_translated": track.TitleTranslated, "artist": track.Artist, "artist_translated": track.ArtistTranslated, "album": track.Album,
 		"album_artist": track.AlbumArtist, "artist_sort": track.ArtistSort,
 		"date": track.OriginalDate, "genre": track.Genres,
 		"track": strconv.Itoa(track.TrackNumber), "track_total": strconv.Itoa(track.TrackTotal),
