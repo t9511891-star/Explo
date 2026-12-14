@@ -822,7 +822,7 @@ export default function MusicSearch({ onBack }) {
             <p className="mt-1 text-[10px] text-[#888]">Enter a path relative to your private music folder. This works without scanning the whole library.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <input value={directTrackPath} onChange={event => { setDirectTrackPath(event.target.value); setDirectTrackProposal(null); setDirectManualOpen(false); setDirectManualValues({}) }}
-                placeholder="Artist/Album/Track.flac" className="min-w-[220px] flex-1 rounded border border-[#444] bg-[#101010] px-3 py-2 text-[11px] text-white" />
+                placeholder="Artist/Album/Track.flac" onBlur={() => setDirectTrackPath(current => current.trim())} className="min-w-[220px] flex-1 rounded border border-[#444] bg-[#101010] px-3 py-2 text-[11px] text-white" />
               <button type="button" onClick={handleDirectTrackSuggest} disabled={directTrackLoading || !directTrackPath.trim()}
                 className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">{directTrackLoading ? 'Preparing…' : 'Find metadata'}</button>
               <button type="button" onClick={() => handleSuggestExistingArtwork({ path:directTrackPath.trim() })} disabled={directTrackLoading || artworkRepairLoading[directTrackPath] || !directTrackPath.trim()}
