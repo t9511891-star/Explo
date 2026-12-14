@@ -29,6 +29,10 @@ type Track struct {
 	Title         string   `json:"title,omitempty"`
 	Artist        string   `json:"artist,omitempty"`
 	Album         string   `json:"album,omitempty"`
+	Date          string   `json:"date,omitempty"`
+	Genre         string   `json:"genre,omitempty"`
+	TrackNumber   string   `json:"track_number,omitempty"`
+	DiscNumber    string   `json:"disc_number,omitempty"`
 	Duration      float64  `json:"duration,omitempty"`
 	Size          int64    `json:"size"`
 	SHA256        string   `json:"sha256"`
@@ -181,9 +185,9 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string) (Trac
 	if err := json.Unmarshal(output, &probe); err != nil { return Track{}, fmt.Errorf("parse audio metadata: %w", err) }
 	tags := map[string]string{}
 	for key, value := range probe.Format.Tags { tags[strings.ToLower(key)] = strings.TrimSpace(value) }
-	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid")}
+	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid")}
 	if duration, parseErr := fmt.Sscanf(probe.Format.Duration, "%f", &item.Duration); parseErr != nil || duration != 1 { item.Duration = 0 }
-	for field, value := range map[string]string{"title":item.Title,"artist":item.Artist,"album":item.Album} {
+	for field, value := range map[string]string{"title":item.Title,"artist":item.Artist,"album":item.Album,"date":item.Date,"genre":item.Genre,"track":item.TrackNumber,"disc":item.DiscNumber} {
 		if value == "" { item.MissingFields = append(item.MissingFields, field) }
 	}
 	for _, stream := range probe.Streams {
