@@ -6,6 +6,7 @@ on:
       - feature/ytmusic-discovery
       - feature/multi-user-isolation
       - feature/phase-3-metadata-repair
+      - release/integrated-phase3-music-management
   pull_request:
     branches:
       - dev
@@ -107,6 +108,34 @@ jobs:
       - name: Stop test database
         if: always()
         run: docker compose -f docker-compose.multi-user.yaml down --volumes --remove-orphans
+
+  music-management-integration-check:
+    name: Verify integrated release branch
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/release/integrated-phase3-music-management'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: src/web/frontend/package-lock.json
+      - name: Build frontend assets
+        working-directory: src/web/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run integrated Go tests
+        run: go test ./...
+      - name: Build integrated Docker image
+        run: docker build --tag explo:integrated-ci .
 
   publish-multi-user-test:
     name: Publish and smoke-test ZimaOS deployment
