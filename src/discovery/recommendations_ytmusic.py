@@ -177,6 +177,24 @@ def is_dutch_filtered(music, item, mode, artist_cache):
     return False
 
 
+def high_resolution_thumbnail_url(url, size=1480):
+    """Ask Google's image CDN for a larger square image when it supports resizing."""
+    if not isinstance(url, str) or not url:
+        return url or ""
+    if not any(host in url.lower() for host in ("googleusercontent.com", "ggpht.com")):
+        return url
+
+    match = re.search(r"=w\d+-h\d+([^?]*)", url)
+    if match:
+        return url[:match.start()] + f"=w{size}-h{size}" + match.group(1)
+
+    match = re.search(r"=s\d+", url)
+    if match:
+        return url[:match.start()] + f"=s{size}" + url[match.end():]
+
+    return url + f"=s{size}"
+
+
 def best_thumbnail(item):
     thumbnails = item.get("thumbnails") or []
     if not thumbnails:
@@ -185,7 +203,7 @@ def best_thumbnail(item):
         thumbnails,
         key=lambda value: (value.get("width", 0), value.get("height", 0)),
     )
-    return thumbnail.get("url", "")
+    return high_resolution_thumbnail_url(thumbnail.get("url", ""))
 
 
 def duration_milliseconds(item, music=None):
