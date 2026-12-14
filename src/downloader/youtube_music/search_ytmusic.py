@@ -21,7 +21,7 @@ def romanize_text(value):
             converter = kakasi()
             converted = " ".join(part["hepburn"] for part in converter.convert(value))
             if converted.strip():
-                return converted.strip()
+                return converted.strip().title()
         except ImportError:
             pass
     # Chinese pinyin is more readable than generic transliteration.
@@ -30,7 +30,7 @@ def romanize_text(value):
             from pypinyin import lazy_pinyin
             converted = " ".join(lazy_pinyin(value, errors=lambda chars: chars))
             if converted.strip():
-                return converted.strip()
+                return converted.strip().title()
         except ImportError:
             pass
     try:
