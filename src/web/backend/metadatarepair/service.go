@@ -447,7 +447,7 @@ func (s Service) safeArtwork(candidate string) (string,error) {
 	output, err := probe.Output()
 	if err != nil { return "", errors.New("uploaded artwork is not a readable image") }
 	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
-	if err := json.Unmarshal(output,&dimensions); err != nil || len(dimensions.Streams)==0 || dimensions.Streams[0].Width<1 || dimensions.Streams[0].Height<1 || dimensions.Streams[0].Width>12000 || dimensions.Streams[0].Height>12000 { return "", errors.New("uploaded artwork has invalid image dimensions") }
+	if err := json.Unmarshal(output,&dimensions); err != nil || len(dimensions.Streams)==0 || dimensions.Streams[0].Width<1 || dimensions.Streams[0].Height<1 || dimensions.Streams[0].Width>12000 || dimensions.Streams[0].Height>12000 || int64(dimensions.Streams[0].Width)*int64(dimensions.Streams[0].Height)>50000000 { return "", errors.New("uploaded artwork has invalid image dimensions") }
 	return path,nil
 }
 
@@ -690,7 +690,7 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 	probe := exec.CommandContext(probeCtx,s.ffprobePath(),"-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",temp)
 	output, err := probe.Output()
 	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
-	if err != nil || json.Unmarshal(output,&dimensions)!=nil || len(dimensions.Streams)==0 || dimensions.Streams[0].Width<1 || dimensions.Streams[0].Height<1 { return Proposal{}, errors.New("converted folder artwork failed image validation") }
+	if err != nil || json.Unmarshal(output,&dimensions)!=nil || len(dimensions.Streams)==0 || dimensions.Streams[0].Width<1 || dimensions.Streams[0].Height<1 || dimensions.Streams[0].Width>12000 || dimensions.Streams[0].Height>12000 || int64(dimensions.Streams[0].Width)*int64(dimensions.Streams[0].Height)>50000000 { return Proposal{}, errors.New("converted folder artwork failed image validation") }
 	file, err := os.OpenFile(temp,os.O_RDWR,0)
 	if err != nil { return Proposal{}, err }
 	syncErr:=file.Sync(); closeErr:=file.Close()
