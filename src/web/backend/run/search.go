@@ -16,6 +16,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"explo/src/web/backend/catalog"
+	"explo/src/web/backend/tenant"
 )
 
 var youtubeMusicVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
@@ -114,9 +117,12 @@ func (mr *ManualRun) HandleSearchTracks(w http.ResponseWriter, r *http.Request) 
 			track.Title = strings.TrimSpace(track.Title)
 			track.Artist = strings.TrimSpace(track.Artist)
 			track.MainArtist = strings.TrimSpace(track.MainArtist)
-			if track.MainArtist == "" {
-				track.MainArtist = track.Artist
+			track.Artists = normalizeArtistNames(track.Artists)
+			if len(track.Artists) == 0 {
+				if track.MainArtist != "" { track.Artists = []string{track.MainArtist} } else if track.Artist != "" { track.Artists = []string{track.Artist} }
 			}
+			if track.MainArtist == "" && len(track.Artists) > 0 { track.MainArtist = track.Artists[0] }
+			if track.Artist == "" && len(track.Artists) > 0 { track.Artist = strings.Join(track.Artists, " & ") }
 			if track.VideoID == "" || track.Title == "" || track.Artist == "" {
 				continue
 			}
@@ -167,6 +173,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var body struct {
 		Tracks []SearchTrackResult `json:"tracks"`
+		ConfirmPotentialMatches bool `json:"confirmPotentialMatches"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "invalid download request", http.StatusBadRequest)
@@ -188,6 +195,35 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 	if len(tracks) == 0 {
 		http.Error(w, "no unique tracks remain selected", http.StatusBadRequest)
 		return
+	}
+
+	// Tenant users receive a non-destructive warning before queuing a result
+	// that resembles something already indexed in their private library.
+	if mr.cfg.MusicRoot != "" {
+		env, err := tenant.FromContext(r.Context())
+		if err != nil {
+			http.Error(w, "tenant music catalogue is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		selected := make([]catalog.SimilarTrackQuery, 0, len(tracks))
+		for _, track := range tracks {
+			selected = append(selected, catalog.SimilarTrackQuery{
+				Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+				Artists: track.Artists, Album: track.Album, DurationMS: int64(track.DurationMS),
+			})
+		}
+		potentialMatches, matchErr := catalog.FindPotentialMatches(r.Context(), env.ReadOnlyDB, selected)
+		if matchErr != nil {
+			slog.Error("search download: duplicate check failed", "err", matchErr)
+			http.Error(w, "could not check the existing music library for similar tracks", http.StatusInternalServerError)
+			return
+		}
+		if len(potentialMatches) > 0 && !body.ConfirmPotentialMatches {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "potentially similar tracks already exist in your library", "potentialMatches": potentialMatches})
+			return
+		}
 	}
 
 	dataRoot, err := filepath.Abs(filepath.Clean(mr.cfg.WebDataDir))
@@ -227,6 +263,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		Title      string `json:"title"`
 		Artist     string `json:"artist"`
 		MainArtist string `json:"mainArtist"`
+		Artists []string `json:"artists,omitempty"`
 		Release    string `json:"release"`
 		CoverURL   string `json:"coverUrl"`
 		CoverPath string `json:"coverPath,omitempty"`
@@ -248,7 +285,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 			return
 		}
 		cache.Tracks = append(cache.Tracks, cachedTrack{
-			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist, Artists: track.Artists,
 			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
 			TitleSuffix: track.TitleSuffix, TitleSuffixType: track.TitleSuffixType,
@@ -348,9 +385,10 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		if track.MusicBrainzTrackID != "" && !musicBrainzID.MatchString(track.MusicBrainzTrackID) {
 			return nil, 0, fmt.Errorf("a selected result has an invalid MusicBrainz recording ID")
 		}
-		if track.MainArtist == "" {
-			track.MainArtist = track.Artist
-		}
+		track.Artists = normalizeArtistNames(track.Artists)
+		if len(track.Artists) == 0 { if track.MainArtist != "" { track.Artists = []string{track.MainArtist} } else if track.Artist != "" { track.Artists = []string{track.Artist} } }
+		if track.MainArtist == "" && len(track.Artists) > 0 { track.MainArtist = track.Artists[0] }
+		if track.Artist == "" && len(track.Artists) > 0 { track.Artist = strings.Join(track.Artists, " & ") }
 		if track.CoverURL != "" && !isAllowedSearchArtworkURL(track.CoverURL) {
 			return nil, 0, fmt.Errorf("a selected result contains an unsupported artwork URL")
 		}
@@ -376,4 +414,19 @@ func isAllowedSearchArtworkURL(raw string) bool {
 		host == "ggpht.com" || strings.HasSuffix(host, ".ggpht.com") ||
 		host == "ytimg.com" || strings.HasSuffix(host, ".ytimg.com") ||
 		host == "coverartarchive.org" || strings.HasSuffix(host, ".coverartarchive.org")
+}
+
+
+func normalizeArtistNames(input []string) []string {
+	seen := make(map[string]struct{}, len(input))
+	artists := make([]string, 0, len(input))
+	for _, artist := range input {
+		artist = strings.TrimSpace(artist)
+		if artist == "" { continue }
+		key := strings.ToLower(artist)
+		if _, exists := seen[key]; exists { continue }
+		seen[key] = struct{}{}
+		artists = append(artists, artist)
+	}
+	return artists
 }
