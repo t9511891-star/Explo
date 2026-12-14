@@ -17,7 +17,7 @@ function trackLabel(track) {
 }
 
 function hasNonLatin(value) {
-  return /[^\u0000-\u024f]/u.test(value || '')
+  return /[^\p{Script=Latin}\p{P}\p{N}\p{Z}\p{S}\p{M}]/u.test(value || '')
 }
 
 function imageArea(dimensions) {
