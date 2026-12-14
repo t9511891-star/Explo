@@ -225,3 +225,21 @@ func TestFolderArtworkFallbackCreatesCoverAndAcceptsForWAV(t *testing.T) {
 	if accepted.Status!="accepted" { t.Fatalf("expected accepted status, got %q",accepted.Status) }
 	if _,err:=os.Stat(targetCover); err!=nil { t.Fatal("accepted folder cover was unexpectedly removed") }
 }
+
+
+func TestFolderArtworkRestoreRemovesNewCoverWhenNoOriginalExisted(t *testing.T) {
+	s:=testService(t)
+	coverSource:=configureFolderArtworkTestTools(t,s)
+	track:=filepath.Join(s.MusicRoot,"song.opus")
+	if err:=os.WriteFile(track,[]byte("original opus audio"),0600); err!=nil { t.Fatal(err) }
+	targetCover:=filepath.Join(s.MusicRoot,"cover.jpg")
+	proposal,err:=s.CreateArtworkProposal(context.Background(),"song.opus",coverSource)
+	if err!=nil { t.Fatal(err) }
+	applied,err:=s.Apply(context.Background(),proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if _,err:=os.Stat(targetCover); err!=nil { t.Fatalf("folder cover was not created: %v",err) }
+	restored,err:=s.Restore(proposal.ID)
+	if err!=nil { t.Fatal(err) }
+	if restored.Status!="restored" { t.Fatalf("expected restored status, got %q",restored.Status) }
+	if _,err:=os.Stat(targetCover); !os.IsNotExist(err) { t.Fatalf("new folder cover should be removed on restore, got %v",err) }
+}
