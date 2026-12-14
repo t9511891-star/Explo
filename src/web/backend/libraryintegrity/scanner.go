@@ -134,40 +134,98 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		}
 	}
 	fingerprints := map[string][]uint32{}
-	fingerprintFailures := map[string]bool{}
+	fingerprintLoaded := map[string]bool{}
 	seenDuplicateGroups := map[string]bool{}
+	skippedClusters := map[string]bool{}
 	for _, tracks := range nearGroups {
 		for _, cluster := range durationClusters(tracks, 15.0) {
 			filtered := make([]Track, 0, len(cluster))
 			seenHashes := map[string]bool{}
-			for _, track := range cluster { if !seenHashes[track.SHA256] { seenHashes[track.SHA256] = true; filtered = append(filtered, track) } }
-			if len(filtered) < 2 { continue }
-			if len(filtered) > 100 { report.SkippedFingerprintGroups++; continue }
-			matched := make([]Track, 0, len(filtered))
-			bestScore := 0.0
+			for _, track := range cluster {
+				if !seenHashes[track.SHA256] {
+					seenHashes[track.SHA256] = true
+					filtered = append(filtered, track)
+				}
+			}
+			if len(filtered) < 2 {
+				continue
+			}
+			clusterKey := duplicateGroupKey(DuplicateGroup{Kind: "candidate", Tracks: filtered})
+			if len(filtered) > 100 {
+				if !skippedClusters[clusterKey] {
+					report.SkippedFingerprintGroups++
+					skippedClusters[clusterKey] = true
+				}
+				continue
+			}
+
+			for _, track := range filtered {
+				if fingerprintLoaded[track.Path] {
+					continue
+				}
+				fingerprintLoaded[track.Path] = true
+				fingerprint, fingerprintErr := s.audioFingerprint(ctx, filepath.Join(root, filepath.FromSlash(track.Path)))
+				if fingerprintErr == nil {
+					fingerprints[track.Path] = fingerprint
+				}
+			}
+
+			verifiedEdges := make([]componentEdge, 0)
+			possibleEdges := make([]componentEdge, 0)
 			for i := 0; i < len(filtered); i++ {
-				for j := i+1; j < len(filtered); j++ {
-					left, okLeft := fingerprints[filtered[i].Path]
-					if !okLeft && !fingerprintFailures[filtered[i].Path] { left, _ = s.audioFingerprint(ctx, filepath.Join(root, filepath.FromSlash(filtered[i].Path))); fingerprints[filtered[i].Path] = left; fingerprintFailures[filtered[i].Path] = len(left)==0 }
-					right, okRight := fingerprints[filtered[j].Path]
-					if !okRight && !fingerprintFailures[filtered[j].Path] { right, _ = s.audioFingerprint(ctx, filepath.Join(root, filepath.FromSlash(filtered[j].Path))); fingerprints[filtered[j].Path] = right; fingerprintFailures[filtered[j].Path] = len(right)==0 }
-					if len(left)>0 && len(right)>0 {
-						score := fingerprintSimilarity(left,right)
-						if score >= 0.86 { if len(matched)==0 { matched=append(matched,filtered[i]) }; matched=append(matched,filtered[j]); if score>bestScore { bestScore=score } }
+				for j := i + 1; j < len(filtered); j++ {
+					left, leftOK := fingerprints[filtered[i].Path]
+					right, rightOK := fingerprints[filtered[j].Path]
+					if leftOK && rightOK {
+						score := fingerprintSimilarity(left, right)
+						if score >= 0.86 {
+							verifiedEdges = append(verifiedEdges, componentEdge{left: i, right: j, score: score})
+						}
+					} else if sameRecordingMetadata(filtered[i], filtered[j]) {
+						possibleEdges = append(possibleEdges, componentEdge{left: i, right: j, score: 0.65})
 					}
 				}
 			}
-			if len(matched)>1 {
-				unique := map[string]bool{}; groupTracks := make([]Track,0,len(matched)); for _, track := range matched { if !unique[track.Path] { unique[track.Path]=true; groupTracks=append(groupTracks,track) } }; sort.Slice(groupTracks,func(i,j int) bool { return groupTracks[i].Path < groupTracks[j].Path })
-				group := DuplicateGroup{Kind:"fingerprint", Confidence:bestScore, Basis:"Chromaprint audio fingerprint similarity", Tracks:groupTracks}
+
+			for _, component := range edgeComponents(len(filtered), verifiedEdges) {
+				if len(component) < 2 {
+					continue
+				}
+				componentTracks := make([]Track, 0, len(component))
+				inComponent := make(map[int]bool, len(component))
+				for _, index := range component {
+					componentTracks = append(componentTracks, filtered[index])
+					inComponent[index] = true
+				}
+				confidence := 1.0
+				for _, edge := range verifiedEdges {
+					if inComponent[edge.left] && inComponent[edge.right] && edge.score < confidence {
+						confidence = edge.score
+					}
+				}
+				sort.Slice(componentTracks, func(i, j int) bool { return componentTracks[i].Path < componentTracks[j].Path })
+				group := DuplicateGroup{Kind: "fingerprint", Confidence: confidence, Basis: "Chromaprint audio fingerprint similarity; every track is connected by verified matching fingerprint evidence", Tracks: componentTracks}
 				key := duplicateGroupKey(group)
-				if !seenDuplicateGroups[key] { seenDuplicateGroups[key]=true; report.Duplicates = append(report.Duplicates,group) }
-			} else {
-				fingerprintUnavailable := false; for _, track := range filtered { if fingerprintFailures[track.Path] { fingerprintUnavailable=true; break } }
-				if fingerprintUnavailable {
-					group := DuplicateGroup{Kind:"possible", Confidence:0.65, Basis:"matching normalized title, artist, ISRC or MusicBrainz recording ID and duration within 15 seconds; one or more audio fingerprints could not be calculated", Tracks:filtered}
-					key := duplicateGroupKey(group)
-					if !seenDuplicateGroups[key] { seenDuplicateGroups[key]=true; report.Duplicates = append(report.Duplicates,group) }
+				if !seenDuplicateGroups[key] {
+					seenDuplicateGroups[key] = true
+					report.Duplicates = append(report.Duplicates, group)
+				}
+			}
+
+			for _, component := range edgeComponents(len(filtered), possibleEdges) {
+				if len(component) < 2 {
+					continue
+				}
+				componentTracks := make([]Track, 0, len(component))
+				for _, index := range component {
+					componentTracks = append(componentTracks, filtered[index])
+				}
+				sort.Slice(componentTracks, func(i, j int) bool { return componentTracks[i].Path < componentTracks[j].Path })
+				group := DuplicateGroup{Kind: "possible", Confidence: 0.65, Basis: "matching normalized title and artist, ISRC, or MusicBrainz recording ID with duration within 15 seconds; audio fingerprint could not be calculated for at least one track", Tracks: componentTracks}
+				key := duplicateGroupKey(group)
+				if !seenDuplicateGroups[key] {
+					seenDuplicateGroups[key] = true
+					report.Duplicates = append(report.Duplicates, group)
 				}
 			}
 		}
@@ -344,6 +402,73 @@ func (s Scanner) audioFingerprint(ctx context.Context, path string) ([]uint32, e
 func (s Scanner) fpcalcPath() string {
 	if strings.TrimSpace(s.FPCalc) != "" { return s.FPCalc }
 	return "fpcalc"
+}
+
+type componentEdge struct {
+	left  int
+	right int
+	score float64
+}
+
+func edgeComponents(size int, edges []componentEdge) [][]int {
+	parent := make([]int, size)
+	for i := range parent {
+		parent[i] = i
+	}
+	var find func(int) int
+	find = func(value int) int {
+		if parent[value] != value {
+			parent[value] = find(parent[value])
+		}
+		return parent[value]
+	}
+	for _, edge := range edges {
+		left, right := find(edge.left), find(edge.right)
+		if left != right {
+			parent[right] = left
+		}
+	}
+	groups := make(map[int][]int)
+	for i := 0; i < size; i++ {
+		root := find(i)
+		groups[root] = append(groups[root], i)
+	}
+	components := make([][]int, 0, len(groups))
+	for _, component := range groups {
+		if len(component) > 1 {
+			components = append(components, component)
+		}
+	}
+	sort.Slice(components, func(i, j int) bool {
+		return components[i][0] < components[j][0]
+	})
+	return components
+}
+
+func sameRecordingMetadata(a, b Track) bool {
+	if a.Duration <= 0 || b.Duration <= 0 || absFloat(a.Duration-b.Duration) > 15 {
+		return false
+	}
+	if a.MusicBrainzTrackID != "" && strings.EqualFold(a.MusicBrainzTrackID, b.MusicBrainzTrackID) {
+		return true
+	}
+	normalizeISRC := func(value string) string {
+		return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "-", ""))
+	}
+	if isrc := normalizeISRC(a.ISRC); isrc != "" && isrc == normalizeISRC(b.ISRC) {
+		return true
+	}
+	return normalize(a.Title) != "" &&
+		normalize(a.Title) == normalize(b.Title) &&
+		normalize(a.Artist) != "" &&
+		normalize(a.Artist) == normalize(b.Artist)
+}
+
+func absFloat(value float64) float64 {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func fingerprintSimilarity(a, b []uint32) float64 {
