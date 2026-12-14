@@ -102,7 +102,7 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 1 WHERE last_seen_scan_id IS NULL OR last_seen_scan_id <> ?", scanID); err != nil {
 			return fmt.Errorf("mark missing catalogue tracks: %w", err)
 		}
-		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums SET is_missing = 1 WHERE last_seen_scan_id IS NULL OR last_seen_scan_id <> ?", scanID); err != nil {
+		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums a SET is_missing = 1 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.album_id = a.album_id AND t.is_missing = 0)"); err != nil {
 			return fmt.Errorf("mark missing catalogue albums: %w", err)
 		}
 	}
@@ -164,6 +164,18 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 	relative = filepath.ToSlash(relative)
 	pathHash := sha256.Sum256([]byte(relative))
+	curated := isCuratedPath(relative)
+	var existingID int64
+	var existingSize int64
+	var existingModified sql.NullTime
+	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, file_size, file_modified_at FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingSize, &existingModified)
+	if existingErr == nil && existingSize == info.Size() && existingModified.Valid && existingModified.Time.UTC().UnixMicro() == info.ModTime().UTC().UnixMicro() {
+		_, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 0, curated = ?, last_seen_scan_id = ? WHERE track_id = ?", curated, scanID, existingID)
+		return err
+	}
+	if existingErr != nil && existingErr != sql.ErrNoRows {
+		return fmt.Errorf("check existing catalogue track: %w", existingErr)
+	}
 	fileHash, err := hashFile(ctx, path)
 	if err != nil {
 		return fmt.Errorf("hash audio file: %w", err)
@@ -201,7 +213,6 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		albumArtistIDs = append(albumArtistIDs, id)
 	}
 
-	curated := isCuratedPath(relative)
 	var albumID any
 	if indexed.Album != "" {
 		id, err := upsertAlbum(ctx, env, scanID, relative, indexed, albumArtistIDs, curated)
