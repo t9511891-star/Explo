@@ -453,7 +453,7 @@ export default function MusicSearch({ onBack }) {
             {(options[typeKey] || 'none') !== 'none' && (
               <input value={options[suffixKey] || ''} onChange={event => updateTrackOption(track.videoId, { [suffixKey]: event.target.value })}
                 maxLength={300} placeholder="Readable text after the hyphen"
-                className="min-w-[220px] flex-1 rounded-lg border border-[#444] bg-[#101010] px-3 py-2 text-[12px] text-white" />
+                className={'min-w-[180px] flex-1 rounded-lg border border-[#444] bg-[#101010] text-white ' + (options[typeKey] === 'manual' ? 'px-2 py-1 text-[10px]' : 'px-3 py-2 text-[12px]')} />
             )}
           </div>
           <div className="sm:col-start-2 text-[10px] text-[#777]">Original retained: {original}</div>
