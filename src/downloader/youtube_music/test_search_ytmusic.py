@@ -1,6 +1,6 @@
 import unittest
 
-from search_ytmusic import best_thumbnail, duration_milliseconds, normalize_result
+from search_ytmusic import best_thumbnail, duration_milliseconds, high_resolution_thumbnail_url, normalize_result
 
 
 class SearchYouTubeMusicTests(unittest.TestCase):
@@ -16,6 +16,17 @@ class SearchYouTubeMusicTests(unittest.TestCase):
             {"url": "https://example.test/large", "width": 500, "height": 500},
         ]}
         self.assertEqual(best_thumbnail(item), "https://example.test/large")
+
+    def test_google_thumbnail_requests_higher_resolution(self):
+        url = "https://lh3.googleusercontent.com/cover=w120-h120-l90-rj"
+        self.assertEqual(
+            high_resolution_thumbnail_url(url),
+            "https://lh3.googleusercontent.com/cover=w1480-h1480-l90-rj",
+        )
+
+    def test_non_google_thumbnail_url_is_unchanged(self):
+        url = "https://example.test/cover.jpg"
+        self.assertEqual(high_resolution_thumbnail_url(url), url)
 
     def test_normalize_result_preserves_artist_album_and_video_id(self):
         result = normalize_result({
