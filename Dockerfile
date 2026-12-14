@@ -30,6 +30,7 @@ RUN apk add --no-cache \
     libc6-compat \
     ffmpeg \
     tzdata \
+    aubio \
     shadow \
     su-exec \
     mariadb-client \
@@ -60,6 +61,8 @@ RUN rsgain --version
 # Chromaprint enables audio-level duplicate verification. Keep the image buildable
 # on architectures where Alpine does not publish the package for this branch.
 RUN if apk add --no-cache chromaprint; then fpcalc -version; else echo "Chromaprint unavailable for this architecture; metadata-based duplicate candidates remain available."; fi
+
+RUN command -v aubiotrack && command -v rsgain && command -v ffprobe
 
 # Install ytmusicapi in the container
 RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9 pykakasi==2.3.0 pypinyin==0.55.0 Unidecode==1.4.0 janome==0.5.0
