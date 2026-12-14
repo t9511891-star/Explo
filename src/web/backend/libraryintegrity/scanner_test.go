@@ -23,6 +23,7 @@ func TestScanFindsMissingMetadataArtworkAndExactDuplicates(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if report.FilesScanned != 2 { t.Fatalf("expected 2 files scanned, got %d",report.FilesScanned) }
 	if len(report.MissingMetadata)!=2 || len(report.MissingMetadata[0].MissingFields)<4 { t.Fatalf("expected optional metadata gaps to be reported, got %#v",report.MissingMetadata) }
+	if report.MissingMetadata[0].MissingFields[0] != "date" { t.Fatalf("expected stable sorted metadata fields, got %#v",report.MissingMetadata[0].MissingFields) }
 	if len(report.Duplicates) != 1 || report.Duplicates[0].Kind != "exact" { t.Fatalf("expected exact duplicate group, got %#v",report.Duplicates) }
 	if len(report.MissingArtwork) != 2 { t.Fatalf("expected missing artwork findings, got %d",len(report.MissingArtwork)) }
 }
