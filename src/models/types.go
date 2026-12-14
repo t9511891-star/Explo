@@ -18,6 +18,12 @@ type Track struct {
 	ReleaseType               string
 	CleanTitle                string // Title as returned by LB
 	Title                     string // Title as built in listenbrainz.go
+	OriginalTitle             string // Original-script title retained when a readable suffix is selected
+	TitleRomanized            string
+	TitleTranslated           string
+	OriginalArtist            string
+	ArtistRomanized           string
+	ArtistTranslated          string
 	File                      string // File name
 	Size                      int    // File size
 	Present                   bool   // is track present in the system or not
