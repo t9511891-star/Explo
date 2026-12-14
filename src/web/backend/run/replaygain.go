@@ -2,6 +2,7 @@ package run
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,11 +38,22 @@ func (mr *ManualRun) HandleReplayGain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "music-library directory is unavailable", http.StatusBadRequest)
 		return
 	}
+	// Do not let a recursive analyzer follow a library symlink into another
+	// user's files or outside the allocated music directory.
+	if err := filepath.WalkDir(absolute, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil { return walkErr }
+		if entry.Type()&os.ModeSymlink != 0 { return os.ErrPermission }
+		return nil
+	}); err != nil {
+		http.Error(w, "ReplayGain scan refused: the music library contains an unreadable or symlinked path", http.StatusForbidden)
+		return
+	}
 
 	// RSGain Easy Mode assumes one album per directory. Explo's managed layout
 	// uses artist/album folders, so album gain is valid and enabled by default.
 	// -S avoids re-analysing files that already have ReplayGain track tags.
-	args := []string{"easy", "-S", "-m", "MAX", absolute}
+	// Two worker threads keep the default load modest on shared servers.
+	args := []string{"easy", "-S", "-m", "2", absolute}
 	if err := mr.startExternalCommand("rsgain", args, nil); err != nil {
 		if err == errRunAlreadyStarted {
 			http.Error(w, "another Explo run is already in progress", http.StatusConflict)
