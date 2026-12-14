@@ -38,6 +38,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 	type cachedTrack struct {
 		Title      string `json:"title"`
 		Artist     string `json:"artist"`
+		Artists    []string `json:"artists,omitempty"`
 		MainArtist string `json:"mainArtist"`
 		Release    string `json:"release"`
 		CoverURL   string `json:"coverUrl"`
@@ -91,7 +92,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		displayTitle := t.Title
 		displayArtist := t.Artist
 		metadata := &models.Track{
-			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, MainArtist: mainArtist,
+			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, Artists: t.Artists, MainArtist: mainArtist,
 			OriginalTitle: t.Title, OriginalArtist: t.Artist,
 			Album: t.Release, CoverURL: t.CoverURL, CoverPath: t.CoverPath,
 			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
