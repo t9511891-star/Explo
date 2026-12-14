@@ -22,10 +22,12 @@ type Track struct {
 	TitleRomanized            string
 	TitleTranslated           string
 	TitleAlternative          string
+	TitleDisplaySuffix        string
 	OriginalArtist            string
 	ArtistRomanized           string
 	ArtistTranslated          string
 	ArtistAlternative         string
+	ArtistDisplaySuffix       string
 	File                      string // File name
 	Size                      int    // File size
 	Present                   bool   // is track present in the system or not
