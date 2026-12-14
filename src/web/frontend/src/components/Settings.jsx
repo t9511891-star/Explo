@@ -990,7 +990,7 @@ function LogsSection() {
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
-export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) {
+export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, onLogout }) {
   const [activeTab, setActiveTab] = useState('music-management')
   const [bgCover, setBgCover] = useState(null)
 
@@ -1063,7 +1063,7 @@ export default function Settings({ authDisabled, isAdmin, onWizard, onLogout }) 
             )}
           </header>
 
-          {activeTab === 'music-management' && <MusicManagement enabled={!authDisabled} />}
+          {activeTab === 'music-management' && <MusicManagement enabled={!!tenantMode} />}
           {activeTab === 'run' && <HomeSection />}
           {activeTab === 'search' && <MusicSearch />}
           {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
