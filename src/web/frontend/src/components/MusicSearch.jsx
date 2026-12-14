@@ -274,6 +274,7 @@ export default function MusicSearch() {
 
   return (
     <div className="text-white">
+      <div className="max-w-[980px] mx-auto">
       <div className="mb-6">
         <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
         <h1 className="text-[28px] font-bold mt-2">Find Tracks<span className="text-accent">.</span></h1>
