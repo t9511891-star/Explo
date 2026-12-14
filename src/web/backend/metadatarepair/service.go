@@ -75,7 +75,7 @@ func (s Service) lockOperations() func() {
 }
 
 var allowedFields = map[string]string{
-	"title": "title", "original_title": "originaltitle", "title_romanized": "titleromanized", "title_translated": "titletranslated", "language": "language", "artist": "artist", "album": "album",
+	"title": "title", "original_title": "originaltitle", "title_romanized": "titleromanized", "title_translated": "titletranslated", "title_alternative": "titlealternative", "original_artist": "originalartist", "artist_romanized": "artistromanized", "artist_translated": "artisttranslated", "artist_alternative": "artistalternative", "language": "language", "artist": "artist", "album": "album",
 	"album_artist": "album_artist", "artist_sort": "artist-sort",
 	"date": "date", "original_date": "originaldate", "original_year": "originalyear",
 	"genre": "genre", "track": "track", "track_total": "tracktotal",
@@ -131,6 +131,11 @@ func metadataTag(field, extension string) string {
 func metadataTagAliases(field string) []string {
 	switch field {
 	case "original_title": return []string{"originaltitle", "original_title"}
+	case "title_alternative": return []string{"titlealternative", "title_alternative"}
+	case "original_artist": return []string{"originalartist", "original_artist"}
+	case "artist_romanized": return []string{"artistromanized", "artist_romanized"}
+	case "artist_translated": return []string{"artisttranslated", "artist_translated"}
+	case "artist_alternative": return []string{"artistalternative", "artist_alternative"}
 	case "title_romanized": return []string{"titleromanized", "title_romanized"}
 	case "title_translated": return []string{"titletranslated", "title_translated"}
 	case "album_artist": return []string{"album_artist", "albumartist"}
