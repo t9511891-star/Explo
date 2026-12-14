@@ -482,6 +482,7 @@ func moveTrack(srcFile, destDir string, track *models.Track, _ string, keepPerms
 	if err := moveFile(srcFile, dstFile, keepPerms); err != nil {
 		return err
 	}
+	track.Downloaded = true
 
 	srcDir := filepath.Dir(srcFile)
 	isEmpty, err := isDirEmpty(srcDir)
