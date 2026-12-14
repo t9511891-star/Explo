@@ -264,3 +264,38 @@ func durationClusters(tracks []Track, tolerance float64) [][]Track {
 	for _,group:=range groupsByRoot { if len(group)>1 { groups=append(groups,group) } }
 	return groups
 }
+
+
+func (s Scanner) audioFingerprint(ctx context.Context, path string) ([]uint32, error) {
+	cmd := exec.CommandContext(ctx, s.fpcalcPath(), "-raw", "-json", "-length", "120", path)
+	output, err := cmd.Output()
+	if err != nil { return nil, fmt.Errorf("calculate audio fingerprint: %w", err) }
+	var result fingerprintDocument
+	if err := json.Unmarshal(output, &result); err != nil { return nil, fmt.Errorf("parse audio fingerprint: %w", err) }
+	if len(result.Fingerprint) < 20 { return nil, errors.New("audio fingerprint is too short") }
+	return result.Fingerprint, nil
+}
+
+func (s Scanner) fpcalcPath() string {
+	if strings.TrimSpace(s.FPCalc) != "" { return s.FPCalc }
+	return "fpcalc"
+}
+
+func fingerprintSimilarity(a, b []uint32) float64 {
+	if len(a) < 20 || len(b) < 20 { return 0 }
+	best := 0.0
+	for offset := -8; offset <= 8; offset++ {
+		matches, compared := 0.0, 0
+		for i := range a {
+			j := i + offset
+			if j < 0 || j >= len(b) { continue }
+			matches += 1.0 - float64(bits.OnesCount32(a[i]^b[j]))/32.0
+			compared++
+		}
+		if compared >= 20 {
+			score := matches/float64(compared)
+			if score > best { best = score }
+		}
+	}
+	return best
+}
