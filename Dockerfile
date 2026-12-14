@@ -32,8 +32,25 @@ RUN apk add --no-cache \
     tzdata \
     shadow \
     su-exec \
-    mariadb-client \
-    rsgain
+    mariadb-client
+
+# Alpine packages RSGain for the main server architectures. The v3.24
+# community repository does not publish an armv7 binary yet, so build the
+# upstream BSD-licensed tool from source on that legacy target.
+RUN if [ "$(apk --print-arch)" = "armv7" ]; then \
+      apk add --no-cache --virtual .rsgain-build-deps \
+        build-base cmake git pkgconf ffmpeg-dev taglib-dev \
+        libebur128-dev inih-dev fmt-dev zlib-dev \
+      && git clone --depth 1 --branch v3.8 https://github.com/complexlogic/rsgain.git /tmp/rsgain \
+      && cmake -S /tmp/rsgain -B /tmp/rsgain/build \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+      && cmake --build /tmp/rsgain/build --parallel 2 \
+      && cmake --install /tmp/rsgain/build \
+      && apk del .rsgain-build-deps \
+      && rm -rf /tmp/rsgain; \
+    else \
+      apk add --no-cache rsgain; \
+    fi
 
 # Install ytmusicapi in the container
 RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9 pykakasi==2.3.0 pypinyin==0.55.0 Unidecode==1.4.0 janome==0.5.0
