@@ -142,6 +142,7 @@ export default function App() {
     setIsFirstTime(status ? (!!status.first_admin_required || !status.initial_setup_done) : false)
     setFirstAdminRequired(!!status?.first_admin_required)
     setIsAdmin(auth.role === 'admin')
+    setTenantMode(!!auth.provisioningState)
     if (auth.mustChangePassword) {
       setView('passwordChange')
       return
