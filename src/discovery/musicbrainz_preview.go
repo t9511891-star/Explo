@@ -5,11 +5,37 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"explo/src/models"
 	"explo/src/util"
 )
+
+var musicBrainzRequestMu sync.Mutex
+var musicBrainzLastRequest time.Time
+
+// makeMusicBrainzRequest serializes all MusicBrainz calls in this process and
+// spaces them by at least one second, including parallel UI previews.
+func makeMusicBrainzRequest(ctx context.Context, client *util.HttpClient, endpoint string) ([]byte, error) {
+	musicBrainzRequestMu.Lock()
+	defer musicBrainzRequestMu.Unlock()
+	if !musicBrainzLastRequest.IsZero() {
+		wait := time.Second - time.Since(musicBrainzLastRequest)
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	body, err := makeMusicBrainzRequest(ctx, client, endpoint)
+	musicBrainzLastRequest = time.Now()
+	return body, err
+}
 
 // MusicBrainzPreview is a read-only metadata lookup for the manual search UI.
 // It deliberately does not call EnrichYTMusicMetadata or modify a track.
@@ -36,14 +62,7 @@ func LookupMusicBrainzPreview(ctx context.Context, client *util.HttpClient, titl
 	id := bestMusicBrainzSearchResult(response.Recordings, track)
 	if id == "" { return MusicBrainzPreview{Found:false}, nil }
 
-	// MusicBrainz rate-limits requests to one per second. Keep this explicit
-	// read-only lookup within that limit before requesting recording details.
-	timer := time.NewTimer(time.Second)
-	select {
-	case <-ctx.Done(): timer.Stop(); return MusicBrainzPreview{}, ctx.Err()
-	case <-timer.C:
-	}
-	details, err := fetchMusicBrainzRecording(client, id)
+	details, err := fetchMusicBrainzRecordingContext(ctx, client, id)
 	if err != nil { return MusicBrainzPreview{}, err }
 	out := MusicBrainzPreview{Found:true, RecordingID:id, Metadata:map[string]string{}}
 	put := func(key, value string) { if strings.TrimSpace(value) != "" { out.Metadata[key] = strings.TrimSpace(value) } }
