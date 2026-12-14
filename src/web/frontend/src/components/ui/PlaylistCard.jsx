@@ -396,7 +396,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
                   cursor: running ? 'default' : 'pointer',
                 }}
               >
-                {running ? 'Starting…' : 'Download all'}
+                {running ? 'Starting…' : playlist.startsWith('custom-') ? 'Sync playlist' : 'Download all'}
               </button>
             </>
           )}
