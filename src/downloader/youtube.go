@@ -310,8 +310,8 @@ func saveVideo(c Youtube, track *models.Track, stream *goutubedl.DownloadResult)
 		"loglevel": "error",
 	}
 
-	if c.Cfg.EmbedCoverArt && track.CoverURL != "" {
-		if track.CoverPath == "" {
+	if c.Cfg.EmbedCoverArt && (track.CoverURL != "" || track.CoverPath != "") {
+		if track.CoverPath == "" && track.CoverURL != "" {
 			_, track.CoverPath = util.DownloadCover(track.CoverURL, c.Cfg.CoversDir)
 		}
 		if info, err := os.Stat(track.CoverPath); err == nil && info.Size() > 0 {
