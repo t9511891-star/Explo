@@ -87,6 +87,25 @@ func EstimateBPMFromBeatTimestamps(timestamps []float64) int {
 	return bpm
 }
 
+// ReadBPMTag reads an existing BPM/TBPM tag so analysis does not overwrite
+// a tempo value already embedded in the downloaded recording.
+func ReadBPMTag(path string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-show_entries", "format_tags=BPM,TBPM", "-of", "default=noprint_wrappers=1:nokey=1", path)
+	output, err := cmd.Output()
+	if err != nil {
+		return 0, fmt.Errorf("could not read existing BPM metadata: %w", err)
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		value, parseErr := strconv.Atoi(strings.TrimSpace(line))
+		if parseErr == nil && value > 0 {
+			return value, nil
+		}
+	}
+	return 0, nil
+}
+
 // BPMMetadataTag returns the metadata key appropriate for the file container.
 func BPMMetadataTag(path string, bpm int) string {
 	if bpm <= 0 {
