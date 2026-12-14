@@ -223,6 +223,13 @@ export async function fetchMusicCatalog({ view = 'tracks', scope = 'all', search
   return res.json()
 }
 
+export async function fetchMusicCatalogDetail(kind, id) {
+  const params = new URLSearchParams({ kind, id: String(id) })
+  const res = await apiFetch('/api/ui/music/catalog/detail?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load music details')
+  return res.json()
+}
+
 export async function fetchMusicCatalogScan() {
   const res = await apiFetch('/api/ui/music/catalog/scan')
   if (!res.ok) throw new Error(await res.text() || 'Could not load scan status')
