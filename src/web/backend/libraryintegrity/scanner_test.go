@@ -78,3 +78,19 @@ func TestScanUsesChromaprintToVerifyPossibleDuplicates(t *testing.T) {
 	if len(report.Duplicates)!=1 || report.Duplicates[0].Kind!="fingerprint" { t.Fatalf("expected verified fingerprint duplicate group, got %#v",report.Duplicates) }
 	if report.Duplicates[0].Confidence < 0.99 { t.Fatalf("expected near-perfect fingerprint confidence, got %.3f",report.Duplicates[0].Confidence) }
 }
+
+
+func TestScanFlagsLowResolutionFolderArtwork(t *testing.T) {
+	root := t.TempDir()
+	album := filepath.Join(root,"music","Artist","Album")
+	if err := os.MkdirAll(album,0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(album,"song.mp3"),[]byte("audio"),0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(album,"cover.jpg"),[]byte("image"),0600); err != nil { t.Fatal(err) }
+	ffprobe := filepath.Join(root,"ffprobe")
+	script := "#!/bin/sh\ncase \"$*\" in *select_streams*) printf '%s' '{\"streams\":[{\"width\":320,\"height\":320}]}' ;; *) printf '%s' '{\"format\":{\"duration\":\"180.0\",\"tags\":{\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Album\",\"date\":\"2020\",\"genre\":\"Rock\",\"track\":\"1\",\"disc\":\"1\"}},\"streams\":[{\"codec_type\":\"audio\",\"disposition\":{\"attached_pic\":0}}]}' ;; esac\n"
+	if err := os.WriteFile(ffprobe,[]byte(script),0700); err != nil { t.Fatal(err) }
+	report, err := (Scanner{MusicRoot:filepath.Join(root,"music"),FFprobe:ffprobe}).Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(report.MissingArtwork)!=1 || report.MissingArtwork[0].ArtworkIssue!="low_resolution" { t.Fatalf("expected low-resolution artwork finding, got %#v",report.MissingArtwork) }
+	if report.MissingArtwork[0].ArtworkWidth!=320 || report.MissingArtwork[0].ArtworkHeight!=320 { t.Fatalf("expected measured artwork dimensions, got %dx%d",report.MissingArtwork[0].ArtworkWidth,report.MissingArtwork[0].ArtworkHeight) }
+}
