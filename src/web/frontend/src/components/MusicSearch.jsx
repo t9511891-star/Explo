@@ -35,6 +35,7 @@ export default function MusicSearch() {
   const outputRef = useRef(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [potentialMatches, setPotentialMatches] = useState([])
 
   const selectedTracks = useMemo(
     () => Object.values(selectedTracksById),
@@ -42,6 +43,7 @@ export default function MusicSearch() {
   )
 
   function selectTrack(_query, track) {
+    setPotentialMatches([])
     setSelectedTracksByMode(current => {
       const nextForMode = { ...(current[mode] || {}) }
       if (nextForMode[track.videoId]) {
@@ -54,6 +56,7 @@ export default function MusicSearch() {
   }
 
   function clearSelection(query) {
+    setPotentialMatches([])
     const result = results.find(item => item.query === query)
     if (!result) return
     setSelectedTracksByMode(current => {
@@ -64,6 +67,7 @@ export default function MusicSearch() {
   }
 
   function removeSelectedTrack(videoId) {
+    setPotentialMatches([])
     setSelectedTracksByMode(current => {
       const nextForMode = { ...(current[mode] || {}) }
       delete nextForMode[videoId]
@@ -136,6 +140,7 @@ export default function MusicSearch() {
       }
     }
     if (!Object.keys(additions).length) return
+    setPotentialMatches([])
     setSelectedTracksByMode(current => ({
       ...current,
       multiple: { ...(current.multiple || {}), ...additions },
@@ -143,24 +148,31 @@ export default function MusicSearch() {
     setMessage('Selected the first match for each search with results.')
   }
 
-  async function handleDownload() {
+  async function handleDownload(confirmPotentialMatches = false) {
     if (!selectedTracks.length || downloading) return
     if (selectedTracks.length > 100) {
       setError('Select no more than 100 tracks for one download batch.')
       return
     }
+    if (!confirmPotentialMatches) setPotentialMatches([])
     setError('')
     setMessage('')
-    setActiveTracks(selectedTracks)
-    setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
-    setOutputLines(current => [...current, 'Queueing ' + selectedTracks.length + ' selected track(s) for download.'].slice(-500))
     try {
-      const response = await downloadSearchedTracks(selectedTracks)
+      const response = await downloadSearchedTracks(selectedTracks, confirmPotentialMatches)
+      setPotentialMatches([])
+      setActiveTracks(selectedTracks)
+      setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
+      setOutputLines(current => [...current, 'Queueing ' + selectedTracks.length + ' selected track(s) for download.'].slice(-500))
       setDownloading(true)
       setMessage('Queued ' + response.selected + ' track(s) for download.' +
         (response.duplicates_removed ? ' Removed ' + response.duplicates_removed + ' duplicate selection(s).' : ''))
     } catch (err) {
       setProgress({})
+      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatches(err.potentialMatches)
+        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        return
+      }
       setError(err.message || 'Could not start the download.')
       setOutputLines(current => [...current, 'Could not start download: ' + (err.message || 'unknown error')].slice(-500))
     }
@@ -324,6 +336,44 @@ export default function MusicSearch() {
 
         {error && <p role="alert" className="mt-4 text-[12px] text-[#ef8585]">{error}</p>}
         {message && <p role="status" className="mt-2 text-[12px] text-[#b8c99e]">{message}</p>}
+
+        {potentialMatches.length > 0 && (
+          <section role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-4">
+            <div className="text-[13px] font-semibold text-amber-100">Possible similar tracks already in your library</div>
+            <p className="mt-1 text-[11px] leading-relaxed text-amber-100/70">
+              These matches are based on title, artist and duration metadata. They are warnings, not confirmed duplicates. Existing files will not be changed.
+            </p>
+            <div className="mt-3 space-y-3">
+              {potentialMatches.map((match, index) => (
+                <div key={match.existingTrackId + '-' + index} className="rounded-lg border border-white/10 bg-black/20 p-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-white/40">Selected result</div>
+                      <div className="mt-1 truncate text-[12px] font-semibold text-white">{match.selectedTitle}</div>
+                      <div className="mt-1 truncate text-[11px] text-white/65">{match.selectedArtist}{match.selectedAlbum ? ' · ' + match.selectedAlbum : ''}</div>
+                      <div className="mt-1 text-[10px] text-white/40">{durationLabel(match.selectedDurationMs)}</div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] uppercase tracking-wider text-white/40">Already in your library</div>
+                      <div className="mt-1 truncate text-[12px] font-semibold text-white">{match.existingTitle}</div>
+                      <div className="mt-1 truncate text-[11px] text-white/65">{match.existingArtist}{match.existingAlbum ? ' · ' + match.existingAlbum : ''}</div>
+                      <div className="mt-1 text-[10px] text-white/40">{durationLabel(match.existingDurationMs)}</div>
+                      {match.existingRelativePath && <div className="mt-1 break-all text-[10px] text-white/35">{match.existingRelativePath}</div>}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-[10px]">
+                    <span className="rounded-full bg-amber-300/10 px-2 py-1 text-amber-100">{match.confidence} · {Math.round(match.similarity * 100)}%</span>
+                    <span className="text-white/55">{match.reason}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setPotentialMatches([])} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
+              <button type="button" onClick={() => handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
+            </div>
+          </section>
+        )}
 
         {results.length > 0 && (
           <div className="mt-6">
