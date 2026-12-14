@@ -57,6 +57,8 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, metadatarepair.ErrConflict), errors.Is(err, metadatarepair.ErrState):
 		status = http.StatusConflict
+	case strings.Contains(err.Error(), "download Cover Art Archive image"), strings.Contains(err.Error(), "Cover Art Archive returned HTTP"):
+		status = http.StatusBadGateway
 	case strings.Contains(err.Error(), "unsupported metadata field"),
 		strings.Contains(err.Error(), "artwork path"),
 		strings.Contains(err.Error(), "artwork directory"),
