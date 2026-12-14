@@ -809,12 +809,12 @@ export default function MusicSearch({ onBack }) {
                         <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
                         {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
                           className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
-                        {suggestion?.coverUrl && !proposal && <div className="mt-3 flex flex-wrap items-center gap-3">
+                        {suggestion?.coverUrl && <div className="mt-3 flex flex-wrap items-center gap-3">
                           <img src={suggestion.coverUrl} alt="Suggested MusicBrainz cover" className="h-20 w-20 rounded object-cover" />
                           <div className="min-w-[150px] flex-1">
                             <div className="text-[10px] text-[#bbb]">{suggestion.metadata?.album || 'MusicBrainz cover suggestion'}</div>
-                            <button type="button" onClick={() => handleUseSuggestedArtwork(track)} disabled={busy}
-                              className="mt-2 rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing…' : 'Use MusicBrainz artwork'}</button>
+                            {!proposal && (<button type="button" onClick={() => handleUseSuggestedArtwork(track)} disabled={busy}
+                              className="mt-2 rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing…' : 'Use MusicBrainz artwork'}</button>)}
                           </div>
                         </div>}
                         {!proposal && <label className="mt-2 inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] hover:text-white">
