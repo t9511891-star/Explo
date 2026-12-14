@@ -292,6 +292,7 @@ export default function MusicSearch() {
         <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
         <h1 className="text-[28px] font-bold mt-2">Find Tracks<span className="text-accent">.</span></h1>
         <p className="text-[13px] text-[#999] mt-2">Find the right recording before adding it to your library.</p>
+        <p className="text-[11px] text-[#777] mt-1">Similar-track warnings use your indexed library. Run a scan in Music Management before downloading if you have not scanned it yet.</p>
       </div>
 
         <div className="flex gap-2 mb-4">
