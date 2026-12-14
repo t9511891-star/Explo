@@ -36,7 +36,8 @@ RUN apk add --no-cache \
     libebur128 \
     fmt \
     inih \
-    taglib
+    taglib \
+    chromaprint
 
 # Alpine packages RSGain for the main server architectures. The v3.24
 # community repository does not publish an armv7 binary yet, so build the
@@ -55,7 +56,7 @@ RUN if [ "$(apk --print-arch)" = "armv7" ]; then \
     else \
       apk add --no-cache rsgain; \
     fi
-RUN rsgain --version
+RUN rsgain --version && fpcalc -version
 
 # Install ytmusicapi in the container
 RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9 pykakasi==2.3.0 pypinyin==0.55.0 Unidecode==1.4.0 janome==0.5.0
