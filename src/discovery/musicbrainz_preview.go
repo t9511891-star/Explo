@@ -1,0 +1,90 @@
+package discovery
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"explo/src/util"
+)
+
+// MusicBrainzPreview is a read-only metadata lookup for the manual search UI.
+// It deliberately does not call EnrichYTMusicMetadata or modify a track.
+type MusicBrainzPreview struct {
+	Found    bool              `json:"found"`
+	RecordingID string         `json:"recordingId,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+	CoverURL string            `json:"coverUrl,omitempty"`
+}
+
+func LookupMusicBrainzPreview(ctx context.Context, client *util.HttpClient, title, artist, album string, durationMS int) (MusicBrainzPreview, error) {
+	title = strings.TrimSpace(title)
+	artist = strings.TrimSpace(artist)
+	if client == nil || title == "" || artist == "" {
+		return MusicBrainzPreview{}, fmt.Errorf("title and artist are required")
+	}
+	track := &models.Track{Title:title, CleanTitle:title, Artist:artist, MainArtist:artist, Album:strings.TrimSpace(album), Duration:durationMS}
+	query := fmt.Sprintf(`recording:"%s" AND artist:"%s"`, title, artist)
+	endpoint := "https://musicbrainz.org/ws/2/recording/?query=" + url.QueryEscape(query) + "&fmt=json&limit=10"
+	body, err := client.MakeRequest("GET", endpoint, nil, nil)
+	if err != nil { return MusicBrainzPreview{}, err }
+	var response mbRecordingSearchResponse
+	if err := util.ParseResp(body, &response); err != nil { return MusicBrainzPreview{}, err }
+	id := bestMusicBrainzSearchResult(response.Recordings, track)
+	if id == "" { return MusicBrainzPreview{Found:false}, nil }
+
+	// MusicBrainz rate-limits requests to one per second. Keep this explicit
+	// read-only lookup within that limit before requesting recording details.
+	timer := time.NewTimer(time.Second)
+	select {
+	case <-ctx.Done(): timer.Stop(); return MusicBrainzPreview{}, ctx.Err()
+	case <-timer.C:
+	}
+	details, err := fetchMusicBrainzRecording(client, id)
+	if err != nil { return MusicBrainzPreview{}, err }
+	out := MusicBrainzPreview{Found:true, RecordingID:id, Metadata:map[string]string{}}
+	put := func(key, value string) { if strings.TrimSpace(value) != "" { out.Metadata[key] = strings.TrimSpace(value) } }
+	put("title", details.Title)
+	_, credit := musicBrainzArtistCredit(details.ArtistCredit)
+	put("artist", credit)
+	put("date", details.FirstReleaseDate)
+	if details.Length > 0 { put("duration_ms", fmt.Sprintf("%d", details.Length)) }
+	if len(details.ISRCs)>0 { put("isrc", strings.Join(details.ISRCs, "; ")) }
+	put("genre", musicBrainzGenres(details.Tags, 10))
+	if len(details.ArtistCredit)>0 {
+		put("musicbrainz_artist_id", details.ArtistCredit[0].Artist.ID)
+		put("artist_sort", details.ArtistCredit[0].Artist.SortName)
+	}
+	if release := chooseMusicBrainzRelease(details.Releases, album, details.ID); release != nil {
+		put("album", release.Title)
+		put("musicbrainz_album_id", release.ID)
+		put("release_country", release.Country)
+		put("release_status", release.Status)
+		put("release_type", release.ReleaseGroup.PrimaryType)
+		put("musicbrainz_release_group_id", release.ReleaseGroup.ID)
+		if len(release.ArtistCredit)>0 {
+			_, albumArtist := musicBrainzArtistCredit(release.ArtistCredit)
+			put("album_artist", albumArtist)
+		}
+		for _, medium := range release.Media {
+			for _, item := range medium.Tracks {
+				if item.Recording.ID == details.ID || item.ID == details.ID {
+					if item.Position>0 { put("track_number", fmt.Sprintf("%d",item.Position)) }
+					if medium.TrackCount>0 { put("track_total",fmt.Sprintf("%d",medium.TrackCount)) }
+					if medium.Position>0 { put("disc_number",fmt.Sprintf("%d",medium.Position)) }
+					if medium.Format!="" { put("media",medium.Format) }
+					put("musicbrainz_release_track_id",item.ID)
+					break
+				}
+			}
+		}
+		// Cover Art Archive is independent from the enrichment pipeline. A
+		// single explicit lookup happens only when the user opens this panel.
+		cover, coverErr := fetchMusicBrainzCoverArt(client, release.ID)
+		if coverErr == nil { out.CoverURL = cover }
+	}
+	put("musicbrainz_track_id", details.ID)
+	return out,nil
+}
