@@ -391,14 +391,17 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 	if err != nil || rel == ".." || strings.HasPrefix(rel,".."+string(filepath.Separator)) { return "", errors.New("folder artwork directory is outside the tenant music root") }
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil || resolved != dir { return "", errors.New("folder artwork directory must be canonical and must not be a symlink") }
-	names := []string{"cover.jpg","cover.jpeg","cover.png","folder.jpg","folder.jpeg","folder.png","front.jpg","front.jpeg","front.png","album.jpg","album.jpeg","album.png"}
-	for _, name := range names {
-		candidate := filepath.Join(dir,name)
-		info, statErr := os.Lstat(candidate)
-		if os.IsNotExist(statErr) { continue }
-		if statErr != nil { return "", statErr }
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("existing folder artwork is not a regular file") }
-		return candidate,nil
+	entries, err := os.ReadDir(dir)
+	if err != nil { return "", err }
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { continue }
+		name := strings.ToLower(entry.Name())
+		ext := filepath.Ext(name)
+		base := strings.TrimSuffix(name,ext)
+		if (base!="cover" && base!="folder" && base!="front" && base!="album") || (ext!=".jpg" && ext!=".jpeg" && ext!=".png") { continue }
+		info, statErr := entry.Info()
+		if statErr != nil || !info.Mode().IsRegular() { return "", errors.New("existing folder artwork is not a regular file") }
+		return filepath.Join(dir,entry.Name()),nil
 	}
 	return filepath.Join(dir,"cover.jpg"),nil
 }
