@@ -21,9 +21,11 @@ type Track struct {
 	OriginalTitle             string // Original-script title retained when a readable suffix is selected
 	TitleRomanized            string
 	TitleTranslated           string
+	TitleAlternative          string
 	OriginalArtist            string
 	ArtistRomanized           string
 	ArtistTranslated          string
+	ArtistAlternative         string
 	File                      string // File name
 	Size                      int    // File size
 	Present                   bool   // is track present in the system or not
