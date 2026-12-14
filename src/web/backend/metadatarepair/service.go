@@ -548,6 +548,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	if p.Status != "pending" { return Proposal{}, ErrState }
 	target, err := s.safeTarget(p.Path)
 	if err != nil { return Proposal{}, err }
+	if p.ArtworkMode == "folder" { return s.acceptFolderArtwork(p,target) }
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.OriginalSHA { return Proposal{}, ErrConflict }
@@ -722,6 +723,22 @@ func (s Service) Accept(id string) (Proposal, error) {
 	return p, nil
 }
 
+func (s Service) acceptFolderArtwork(p Proposal, trackTarget string) (Proposal,error) {
+	trackHash, err := fileSHA256(trackTarget)
+	if err != nil { return Proposal{},err }
+	if trackHash != p.OriginalSHA { return Proposal{},ErrConflict }
+	target, err := s.safeFolderArtworkTarget(p.Path,p.ArtworkTargetPath)
+	if err != nil { return Proposal{},err }
+	coverHash, err := fileSHA256(target)
+	if err != nil || coverHash != p.ArtworkAppliedSHA { return Proposal{},ErrConflict }
+	p.Status="accepted"
+	if err:=s.saveProposal(p); err!=nil { return Proposal{},err }
+	if p.BackupPath!="" {
+		if err:=os.Remove(p.BackupPath); err!=nil && !os.IsNotExist(err) { return p,fmt.Errorf("artwork accepted but backup cleanup failed: %w",err) }
+	}
+	return p,nil
+}
+
 func (s Service) Restore(id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
@@ -731,6 +748,7 @@ func (s Service) Restore(id string) (Proposal, error) {
 	if p.Status != "applied" { return Proposal{}, ErrState }
 	target, err := s.safeTarget(p.Path)
 	if err != nil { return Proposal{}, err }
+	if p.ArtworkMode == "folder" { return s.restoreFolderArtwork(p,target) }
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
 	if err != nil { return Proposal{}, err }
 	backup := filepath.Join(backupDir, p.ID+filepath.Ext(target))
@@ -755,6 +773,42 @@ func (s Service) Restore(id string) (Proposal, error) {
 	if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("original restored but backup cleanup failed: %w", err) }
 	return p, nil
+}
+
+func (s Service) restoreFolderArtwork(p Proposal, trackTarget string) (Proposal,error) {
+	trackHash, err := fileSHA256(trackTarget)
+	if err != nil { return Proposal{},err }
+	if trackHash != p.OriginalSHA { return Proposal{},ErrConflict }
+	target, err := s.safeFolderArtworkTarget(p.Path,p.ArtworkTargetPath)
+	if err != nil { return Proposal{},err }
+	currentHash, hashErr := fileSHA256(target)
+	if os.IsNotExist(hashErr) && !p.ArtworkHadOriginal {
+		p.Status="restored"
+		if err:=s.saveProposal(p); err!=nil { return Proposal{},err }
+		return p,nil
+	}
+	if hashErr != nil { return Proposal{},hashErr }
+	if p.ArtworkHadOriginal && currentHash == p.ArtworkOriginalSHA {
+		p.Status="restored"
+		if err:=s.saveProposal(p); err!=nil { return Proposal{},err }
+		if p.BackupPath!="" { _=os.Remove(p.BackupPath) }
+		return p,nil
+	}
+	if currentHash != p.ArtworkAppliedSHA { return Proposal{},ErrConflict }
+	if p.ArtworkHadOriginal {
+		backupInfo, err := os.Lstat(p.BackupPath)
+		if err != nil { return Proposal{},fmt.Errorf("original folder artwork backup unavailable: %w",err) }
+		if !backupInfo.Mode().IsRegular() || backupInfo.Mode()&os.ModeSymlink != 0 { return Proposal{},errors.New("original folder artwork backup is not a regular file") }
+		backupHash, err := fileSHA256(p.BackupPath)
+		if err != nil || backupHash != p.ArtworkOriginalSHA { return Proposal{},errors.New("original folder artwork backup failed integrity verification") }
+		if err:=copyAtomic(p.BackupPath,target,os.FileMode(p.ArtworkOriginalMode)); err!=nil { return Proposal{},err }
+	} else {
+		if err:=os.Remove(target); err!=nil && !os.IsNotExist(err) { return Proposal{},err }
+	}
+	p.Status="restored"
+	if err:=s.saveProposal(p); err!=nil { return Proposal{},fmt.Errorf("folder artwork restored but proposal state could not be saved: %w",err) }
+	if p.BackupPath!="" { if err:=os.Remove(p.BackupPath); err!=nil && !os.IsNotExist(err) { return p,fmt.Errorf("folder artwork restored but backup cleanup failed: %w",err) } }
+	return p,nil
 }
 
 func (s Service) safeTarget(relative string) (string, error) {
