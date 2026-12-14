@@ -285,6 +285,20 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 	})
 }
 
+var musicBrainzID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func validateReadableSuffix(value, kind string) error {
+	value = strings.TrimSpace(value)
+	if len([]rune(value)) > 300 || strings.ContainsAny(value, "\x00\r\n") {
+		return fmt.Errorf("text must be 300 characters or fewer and contain no control line breaks")
+	}
+	if kind != "" && kind != "romanized" && kind != "romanised" && kind != "translated" && kind != "manual" {
+		return fmt.Errorf("unsupported alternative type")
+	}
+	if value == "" && kind != "" { return fmt.Errorf("alternative type requires text") }
+	return nil
+}
+
 func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, int, error) {
 	seenIDs := make(map[string]bool, len(input))
 	result := make([]SearchTrackResult, 0, len(input))
@@ -304,6 +318,11 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		}
 		if track.DurationMS < 0 || track.DurationMS > 24*60*60*1000 {
 			return nil, 0, fmt.Errorf("a selected result has an invalid duration")
+		}
+		if err := validateReadableSuffix(track.TitleSuffix, track.TitleSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid title alternative: %w", err) }
+		if err := validateReadableSuffix(track.ArtistSuffix, track.ArtistSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid artist alternative: %w", err) }
+		if track.MusicBrainzTrackID != "" && !musicBrainzID.MatchString(track.MusicBrainzTrackID) {
+			return nil, 0, fmt.Errorf("a selected result has an invalid MusicBrainz recording ID")
 		}
 		if track.MainArtist == "" {
 			track.MainArtist = track.Artist
