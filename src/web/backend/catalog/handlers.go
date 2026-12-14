@@ -25,10 +25,32 @@ type TrackSummary struct {
 	CoverPath           string  `json:"coverPath,omitempty"`
 }
 
+type AlbumSummary struct {
+	ID           int64  `json:"id"`
+	Title        string `json:"title"`
+	ArtistCredit string `json:"artistCredit"`
+	MainArtist   string `json:"mainArtist"`
+	RelativePath string `json:"relativePath"`
+	Curated      bool   `json:"curated"`
+	ReleaseYear  int    `json:"releaseYear"`
+	TrackCount   int    `json:"trackCount"`
+	CoverPath    string `json:"coverPath,omitempty"`
+}
+
+type ArtistSummary struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	SortName   string `json:"sortName"`
+	TrackCount int    `json:"trackCount"`
+	AlbumCount int    `json:"albumCount"`
+}
+
 type ListResponse struct {
-	Tracks []TrackSummary `json:"tracks"`
-	Total  int             `json:"total"`
-	Scan   *ScanStatus     `json:"scan"`
+	Tracks  []TrackSummary  `json:"tracks,omitempty"`
+	Albums  []AlbumSummary  `json:"albums,omitempty"`
+	Artists []ArtistSummary `json:"artists,omitempty"`
+	Total   int              `json:"total"`
+	Scan    *ScanStatus      `json:"scan"`
 }
 
 func (m *Manager) HandleStartScan(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
@@ -54,6 +76,14 @@ func (m *Manager) HandleScanStatus(w http.ResponseWriter, r *http.Request, env t
 }
 
 func (m *Manager) HandleListTracks(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("view"))) {
+	case "albums":
+		m.HandleListAlbums(w, r, env)
+		return
+	case "artists":
+		m.HandleListArtists(w, r, env)
+		return
+	}
 	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
 	if scope == "" {
 		scope = "all"
