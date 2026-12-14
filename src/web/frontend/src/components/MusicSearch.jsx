@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -50,6 +50,9 @@ export default function MusicSearch({ onBack }) {
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
   const [repairLoading, setRepairLoading] = useState({})
+  const [artworkSuggestionByPath, setArtworkSuggestionByPath] = useState({})
+  const [artworkProposalByPath, setArtworkProposalByPath] = useState({})
+  const [artworkRepairLoading, setArtworkRepairLoading] = useState({})
 
   const selectedTracks = useMemo(() => {
     const seen = new Set()
@@ -319,6 +322,69 @@ export default function MusicSearch({ onBack }) {
       setIntegrityError(track.path + ': ' + (err.message || 'Could not create metadata proposal.'))
     } finally {
       setRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleSuggestExistingArtwork(track) {
+    setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
+    setIntegrityError('')
+    try {
+      const suggestion = await suggestExistingTrackArtwork(track.path)
+      setArtworkSuggestionByPath(current => ({ ...current, [track.path]: suggestion }))
+      if (!suggestion.found || !suggestion.coverUrl) setIntegrityError(track.path + ': MusicBrainz did not return a cover image for this recording.')
+    } catch (err) {
+      setIntegrityError(track.path + ': ' + (err.message || 'Artwork lookup failed.'))
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleUseSuggestedArtwork(track) {
+    const suggestion = artworkSuggestionByPath[track.path]
+    if (!suggestion?.coverUrl) return
+    setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
+    setIntegrityError('')
+    try {
+      const proposal = await createExistingTrackArtworkURLProposal(track.path, suggestion.coverUrl)
+      setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
+    } catch (err) {
+      setIntegrityError(track.path + ': ' + (err.message || 'Could not prepare artwork replacement.'))
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleUploadExistingArtwork(track, file) {
+    if (!file) return
+    setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
+    setIntegrityError('')
+    try {
+      const uploaded = await uploadSearchArtwork(file)
+      const proposal = await createExistingTrackArtworkProposal(track.path, uploaded.coverPath)
+      setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
+    } catch (err) {
+      setIntegrityError(track.path + ': ' + (err.message || 'Could not upload artwork.'))
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleArtworkRepairDecision(trackPath, action) {
+    const proposal = artworkProposalByPath[trackPath]
+    if (!proposal) return
+    setArtworkRepairLoading(current => ({ ...current, [trackPath]: true }))
+    setIntegrityError('')
+    try {
+      const updated = action === 'apply'
+        ? await applyTrackMetadataRepair(proposal.id)
+        : action === 'accept'
+          ? await acceptTrackMetadataRepair(proposal.id)
+          : await restoreTrackMetadataRepair(proposal.id)
+      setArtworkProposalByPath(current => ({ ...current, [trackPath]: updated }))
+    } catch (err) {
+      setIntegrityError(trackPath + ': ' + (err.message || 'Artwork repair action failed.'))
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [trackPath]: false }))
     }
   }
 
@@ -693,7 +759,48 @@ export default function MusicSearch({ onBack }) {
                   </div>
                 </div>
               )}
-              {!!integrityReport.missing_artwork?.length && <div className="mt-4 text-[10px] text-[#aaa]">Artwork missing from {integrityReport.missing_artwork.length} track(s). Artwork repair for existing files is the next step; this scan does not modify covers.</div>}
+              {!!integrityReport.missing_artwork?.length && (
+                <div className="mt-4">
+                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Tracks missing artwork</div>
+                  <div className="space-y-2">
+                    {integrityReport.missing_artwork.map(track => {
+                      const suggestion = artworkSuggestionByPath[track.path]
+                      const proposal = artworkProposalByPath[track.path]
+                      const busy = !!artworkRepairLoading[track.path]
+                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
+                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
+                          className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
+                        {suggestion?.coverUrl && !proposal && <div className="mt-3 flex flex-wrap items-center gap-3">
+                          <img src={suggestion.coverUrl} alt="Suggested MusicBrainz cover" className="h-20 w-20 rounded object-cover" />
+                          <div className="min-w-[150px] flex-1">
+                            <div className="text-[10px] text-[#bbb]">{suggestion.metadata?.album || 'MusicBrainz cover suggestion'}</div>
+                            <button type="button" onClick={() => handleUseSuggestedArtwork(track)} disabled={busy}
+                              className="mt-2 rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing…' : 'Use MusicBrainz artwork'}</button>
+                          </div>
+                        </div>}
+                        {!proposal && <label className="mt-2 inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] hover:text-white">
+                          Upload custom artwork
+                          <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={busy} onChange={event => handleUploadExistingArtwork(track,event.target.files?.[0])} />
+                        </label>}
+                        {proposal && <div className="mt-3 border-t border-[#333] pt-2">
+                          <div className="text-[10px] uppercase tracking-wider text-[#999]">Artwork proposal · {proposal.status}</div>
+                          <div className="mt-2 text-[10px] text-[#bbb]">Replace the embedded cover image for this track. The original file is backed up before applying.</div>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {proposal.status === 'pending' && <button type="button" onClick={() => handleArtworkRepairDecision(track.path,'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Applying…' : 'Apply artwork'}</button>}
+                            {proposal.status === 'applied' && <>
+                              <button type="button" onClick={() => handleArtworkRepairDecision(track.path,'accept')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept artwork</button>
+                              <button type="button" onClick={() => handleArtworkRepairDecision(track.path,'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
+                            </>}
+                            {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
+                          </div>
+                        </div>}
+                      </div>
+                    })}
+                  </div>
+                </div>
+              )}
               {!!integrityReport.duplicates?.length && (
                 <div className="mt-4">
                   <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
