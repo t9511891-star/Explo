@@ -153,6 +153,13 @@ func (mr *ManualRun) startRun(args []string) error {
 }
 
 func (mr *ManualRun) startRunWithEnv(args []string, overrides map[string]string) error {
+	return mr.startExternalCommand(mr.cfg.ExploPath, args, overrides)
+}
+
+func (mr *ManualRun) startExternalCommand(program string, args []string, overrides map[string]string) error {
+	if strings.TrimSpace(program) == "" {
+		return errors.New("external command is not configured")
+	}
 	if mr.cfg.MusicRoot != "" {
 		if !tenantPathWithin(mr.cfg.MusicRoot, mr.cfg.MusicRoot) {
 			return errors.New("tenant music root is no longer a safe canonical directory")
@@ -173,7 +180,7 @@ func (mr *ManualRun) startRunWithEnv(args []string, overrides map[string]string)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, mr.cfg.ExploPath, args...)
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Env = mergeEnvironment(buildRunEnv(mr.cfg), overrides)
 
 	pr, pw, err := os.Pipe()
