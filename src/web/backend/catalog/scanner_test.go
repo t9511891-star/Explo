@@ -1,0 +1,113 @@
+package catalog
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestParseArtistCreditPreservesMainAndSecondaryArtists(t *testing.T) {
+	tests := []struct {
+		name string
+		artistTag string
+		credit string
+		wantNames []string
+		wantRoles []string
+	}{
+		{
+			name: "YouTube Music collaboration",
+			artistTag: "aiobahn 81; DEMONDICE",
+			credit: "aiobahn 81 & DEMONDICE",
+			wantNames: []string{"aiobahn 81", "DEMONDICE"},
+			wantRoles: []string{"primary", "primary"},
+		},
+		{
+			name: "featured artist",
+			artistTag: "Artist A; Artist B",
+			credit: "Artist A feat. Artist B",
+			wantNames: []string{"Artist A", "Artist B"},
+			wantRoles: []string{"primary", "featured"},
+		},
+		{
+			name: "credit-only feature",
+			artistTag: "",
+			credit: "Artist A featuring Artist B",
+			wantNames: []string{"Artist A", "Artist B"},
+			wantRoles: []string{"primary", "featured"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := parseArtistCredit(test.artistTag, test.credit)
+			if len(got) != len(test.wantNames) {
+				t.Fatalf("got %d artists, want %d: %#v", len(got), len(test.wantNames), got)
+			}
+			for index := range got {
+				if got[index].Name != test.wantNames[index] || got[index].Role != test.wantRoles[index] {
+					t.Fatalf("artist %d = %#v, want name=%q role=%q", index, got[index], test.wantNames[index], test.wantRoles[index])
+				}
+			}
+		})
+	}
+}
+
+func TestParseAudioTagsExtractsBPMReplayGainAndMusicBrainz(t *testing.T) {
+	probe := audioProbe{}
+	probe.Format.Duration = "210.5"
+	got := parseAudioTags(map[string]string{
+		"title": "Demons Shot",
+		"artist": "aiobahn 81; DEMONDICE",
+		"artist_credit": "aiobahn 81 & DEMONDICE",
+		"album": "Demons Shot",
+		"bpm": "128",
+		"replaygain_track_gain": "-7.25 dB",
+		"replaygain_track_peak": "0.987654",
+		"musicbrainz_trackid": "track-id",
+		"musicbrainz_recordingid": "recording-id",
+	}, "01 - Demons Shot.mp3", probe)
+	if got.BPM != 128 || got.DurationMS != 210500 {
+		t.Fatalf("BPM/duration = %d/%d, want 128/210500", got.BPM, got.DurationMS)
+	}
+	if got.TrackGain == nil || *got.TrackGain != -7.25 || got.TrackPeak == nil || *got.TrackPeak != 0.987654 {
+		t.Fatalf("ReplayGain values were not parsed: gain=%v peak=%v", got.TrackGain, got.TrackPeak)
+	}
+	if got.MusicBrainzTrackID != "track-id" || got.MusicBrainzRecording != "recording-id" {
+		t.Fatalf("MusicBrainz identifiers were not parsed: %#v", got)
+	}
+}
+
+func TestCollectAudioFilesSkipsHiddenAndNonAudioFiles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "non-curated", "Artist", "Album"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".cache"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		filepath.Join("non-curated", "Artist", "Album", "track.mp3"),
+		filepath.Join("non-curated", "Artist", "Album", "cover.jpg"),
+		filepath.Join(".cache", "ignored.flac"),
+	} {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := collectAudioFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || filepath.Base(files[0]) != "track.mp3" {
+		t.Fatalf("audio files = %#v, want only track.mp3", files)
+	}
+}
+
+func TestIsCuratedPath(t *testing.T) {
+	if !isCuratedPath("curated/Artist/Album/track.flac") {
+		t.Fatal("curated path was not recognized")
+	}
+	if isCuratedPath("non-curated/Artist/Album/track.flac") {
+		t.Fatal("non-curated path was recognized as curated")
+	}
+}
