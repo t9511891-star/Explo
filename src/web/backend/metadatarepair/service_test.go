@@ -186,7 +186,7 @@ func TestFolderArtworkFallbackRestoresPreviousCoverForOpus(t *testing.T) {
 	coverSource:=configureFolderArtworkTestTools(t,s)
 	track:=filepath.Join(s.MusicRoot,"song.opus")
 	if err:=os.WriteFile(track,[]byte("original opus audio"),0600); err!=nil { t.Fatal(err) }
-	targetCover:=filepath.Join(s.MusicRoot,"cover.jpg")
+	targetCover:=filepath.Join(s.MusicRoot,"folder.png")
 	originalCover:=[]byte("old folder cover")
 	if err:=os.WriteFile(targetCover,originalCover,0644); err!=nil { t.Fatal(err) }
 	proposal,err:=s.CreateArtworkProposal(context.Background(),"song.opus",coverSource)
