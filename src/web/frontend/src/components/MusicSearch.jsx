@@ -646,18 +646,23 @@ export default function MusicSearch({ onBack }) {
               <div className="mt-3 rounded-xl border border-accent/30 bg-[#171717] p-3">
                 <div className="mb-2 text-[11px] uppercase tracking-[1.5px] text-[#999]">Selected for download</div>
                 <div className="space-y-2">
-                  {selectedTracks.map(track => (
+                  {selectedTracks.map(track => {
+                    const options = trackOptions[track.videoId] || {}
+                    const displayTitle = options.titleSuffix ? track.title + ' - ' + options.titleSuffix : track.title
+                    const displayArtist = options.artistSuffix ? track.artist + ' - ' + options.artistSuffix : track.artist
+                    return (
                     <div key={track.videoId} className="flex items-center gap-3 rounded-lg bg-[#101010] px-3 py-2">
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[12px] font-medium">{track.title}</div>
-                        <div className="truncate text-[10px] text-[#999]">{track.artist}{track.album ? ' · ' + track.album : ''}</div>
+                        <div className="truncate text-[12px] font-medium">{displayTitle}</div>
+                        <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
                       <button type="button" onClick={() => {
                         removeSelectedTrack(track.videoId)
                       }} className="shrink-0 text-[11px] text-[#999] hover:text-white">Remove</button>
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </div>
             )}
