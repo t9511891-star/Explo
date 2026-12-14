@@ -216,8 +216,8 @@ export async function fetchLogs() {
   return res.text()
 }
 
-export async function fetchMusicCatalog({ scope = 'all', search = '', limit = 50, offset = 0 } = {}) {
-  const params = new URLSearchParams({ scope, search, limit: String(limit), offset: String(offset) })
+export async function fetchMusicCatalog({ view = 'tracks', scope = 'all', search = '', limit = 50, offset = 0 } = {}) {
+  const params = new URLSearchParams({ view, scope, search, limit: String(limit), offset: String(offset) })
   const res = await apiFetch('/api/ui/music/catalog?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not load music library')
   return res.json()
