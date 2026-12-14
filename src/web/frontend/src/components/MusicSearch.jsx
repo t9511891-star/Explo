@@ -62,7 +62,21 @@ export default function MusicSearch({ onBack }) {
     const current = trackOptions[track.videoId] || {}
     const opening = !current.expanded
     updateTrackOption(track.videoId, { expanded: opening })
-    if (!opening || metadataPreview[track.videoId]?.loaded || metadataPreview[track.videoId]?.loading) return
+    if (!opening) return
+    if ((hasNonLatin(track.title) && track.titleRomanized) || (hasNonLatin(track.artist) && track.artistRomanized)) {
+      setTrackOptions(currentOptions => {
+        const previous = currentOptions[track.videoId] || {}
+        return {
+          ...currentOptions,
+          [track.videoId]: {
+            ...previous,
+            ...(hasNonLatin(track.title) && track.titleRomanized && !previous.titleSuffix ? { titleSuffix: track.titleRomanized, titleSuffixType: 'romanized' } : {}),
+            ...(hasNonLatin(track.artist) && track.artistRomanized && !previous.artistSuffix ? { artistSuffix: track.artistRomanized, artistSuffixType: 'romanized' } : {}),
+          },
+        }
+      })
+    }
+    if (metadataPreview[track.videoId]?.loaded || metadataPreview[track.videoId]?.loading) return
     setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { loading: true } }))
     try {
       const preview = await fetchSearchMetadataPreview(track)
