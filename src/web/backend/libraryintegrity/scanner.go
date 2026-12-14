@@ -53,7 +53,12 @@ type Report struct {
 	Duplicates      []DuplicateGroup `json:"duplicates"`
 }
 
-type fingerprintDocument struct {\n\tDuration float64 `json:"duration"`\n\tFingerprint []uint32 `json:"fingerprint"`\n}\n\ntype probeDocument struct {
+type fingerprintDocument struct {
+	Duration float64 `json:"duration"`
+	Fingerprint []uint32 `json:"fingerprint"`
+}
+
+type probeDocument struct {
 	Format struct {
 		Duration string            `json:"duration"`
 		Tags     map[string]string `json:"tags"`
