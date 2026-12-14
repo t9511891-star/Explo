@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS music_artists (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (artist_id),
-    UNIQUE KEY uq_music_artists_normalized_name (normalized_name),
+    KEY idx_music_artists_normalized_name (normalized_name),
     UNIQUE KEY uq_music_artists_musicbrainz_id (musicbrainz_artist_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS music_albums (
     title VARCHAR(512) NOT NULL,
     normalized_title VARCHAR(512) NOT NULL,
     album_artist_id BIGINT UNSIGNED NULL,
+    album_artist_credit VARCHAR(1024) NOT NULL DEFAULT '',
     musicbrainz_release_id CHAR(36) NULL,
     musicbrainz_release_group_id CHAR(36) NULL,
     release_year SMALLINT UNSIGNED NULL,
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS music_tracks (
     normalized_title VARCHAR(512) NOT NULL,
     album_id BIGINT UNSIGNED NULL,
     main_artist_id BIGINT UNSIGNED NULL,
+    artist_credit VARCHAR(1024) NOT NULL DEFAULT '',
     relative_path VARCHAR(1024) NOT NULL,
     path_hash BINARY(32) NOT NULL,
     file_hash BINARY(32) NULL,
