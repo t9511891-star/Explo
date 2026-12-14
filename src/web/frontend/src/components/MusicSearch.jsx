@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { downloadSearchedTracks, searchMusicTracks } from '../lib/api'
+import { downloadSearchedTracks, fetchSearchMetadataPreview, searchMusicTracks, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -16,6 +16,14 @@ function trackLabel(track) {
   return track.title + ' — ' + track.artist + (track.album ? ' · ' + track.album : '')
 }
 
+function hasNonLatin(value) {
+  return /[^\\u0000-\\u024f]/u.test(value || '')
+}
+
+function imageArea(dimensions) {
+  return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
+}
+
 export default function MusicSearch({ onBack }) {
   const [mode, setMode] = useState('single')
   const [singleQuery, setSingleQuery] = useState('')
@@ -23,6 +31,9 @@ export default function MusicSearch({ onBack }) {
   const [results, setResults] = useState([])
   const [selectedByQuery, setSelectedByQuery] = useState({})
   const [selectedTracksById, setSelectedTracksById] = useState({})
+  const [trackOptions, setTrackOptions] = useState({})
+  const [metadataPreview, setMetadataPreview] = useState({})
+  const [imageDimensions, setImageDimensions] = useState({})
   const [collapsed, setCollapsed] = useState({})
   const [loading, setLoading] = useState(false)
   const [downloading, setDownloading] = useState(false)
@@ -42,6 +53,93 @@ export default function MusicSearch({ onBack }) {
       return [selectedTracksById[videoId]]
     })
   }, [selectedByQuery, selectedTracksById])
+
+  function updateTrackOption(videoId, patch) {
+    setTrackOptions(current => ({ ...current, [videoId]: { ...(current[videoId] || {}), ...patch } }))
+  }
+
+  async function toggleTrackDetails(track) {
+    const current = trackOptions[track.videoId] || {}
+    const opening = !current.expanded
+    updateTrackOption(track.videoId, { expanded: opening })
+    if (!opening || metadataPreview[track.videoId]?.loaded || metadataPreview[track.videoId]?.loading) return
+    setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { loading: true } }))
+    try {
+      const preview = await fetchSearchMetadataPreview(track)
+      setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { loaded: true, preview } }))
+      const artistSort = preview.metadata?.artist_sort || ''
+      if (hasNonLatin(track.artist) && artistSort && !hasNonLatin(artistSort) && artistSort.toLowerCase() !== track.artist.toLowerCase()) {
+        setTrackOptions(currentState => ({
+          ...currentState,
+          [track.videoId]: {
+            ...(currentState[track.videoId] || {}),
+            artistSuffix: (currentState[track.videoId] || {}).artistSuffix || artistSort,
+            artistSuffixType: (currentState[track.videoId] || {}).artistSuffixType || 'romanized',
+          },
+        }))
+      }
+    } catch (err) {
+      setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { error: err.message || 'Metadata lookup failed.' } }))
+    }
+  }
+
+  function handleArtworkImageLoad(videoId, source, event) {
+    const dimensions = { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }
+    setImageDimensions(current => {
+      const next = { ...current, [videoId]: { ...(current[videoId] || {}), [source]: dimensions } }
+      const options = trackOptions[videoId] || {}
+      if (!options.coverManuallySelected) {
+        const ytArea = imageArea(next[videoId].ytmusic)
+        const mbArea = imageArea(next[videoId].musicbrainz)
+        const best = mbArea > ytArea ? 'musicbrainz' : 'ytmusic'
+        setTrackOptions(currentOptions => ({
+          ...currentOptions,
+          [videoId]: { ...(currentOptions[videoId] || {}), coverChoice: best },
+        }))
+      }
+      return next
+    })
+  }
+
+  async function handleArtworkUpload(track, file) {
+    if (!file) return
+    try {
+      const uploaded = await uploadSearchArtwork(file)
+      updateTrackOption(track.videoId, {
+        customCoverPath: uploaded.coverPath,
+        customCoverName: file.name,
+        coverChoice: 'custom',
+        coverManuallySelected: true,
+      })
+      setMessage('Custom cover art uploaded for ' + track.title + '.')
+    } catch (err) {
+      setError(err.message || 'Could not upload custom cover art.')
+    }
+  }
+
+  function selectedCover(track) {
+    const options = trackOptions[track.videoId] || {}
+    const preview = metadataPreview[track.videoId]?.preview
+    const choice = options.coverChoice || 'ytmusic'
+    if (choice === 'custom' && options.customCoverPath) return { coverUrl: '', coverPath: options.customCoverPath }
+    if (choice === 'musicbrainz' && preview?.coverUrl) return { coverUrl: preview.coverUrl, coverPath: '' }
+    return { coverUrl: track.coverUrl || '', coverPath: '' }
+  }
+
+  function prepareTrackForDownload(track) {
+    const options = trackOptions[track.videoId] || {}
+    const preview = metadataPreview[track.videoId]?.preview
+    const cover = selectedCover(track)
+    return {
+      ...track,
+      ...cover,
+      titleSuffix: options.titleSuffix || '',
+      titleSuffixType: options.titleSuffixType || '',
+      artistSuffix: options.artistSuffix || '',
+      artistSuffixType: options.artistSuffixType || '',
+      musicBrainzTrackId: preview?.recordingId || '',
+    }
+  }
 
   function selectTrack(query, track) {
     const previousID = selectedByQuery[query]
@@ -167,7 +265,7 @@ export default function MusicSearch({ onBack }) {
     setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
     setOutputLines(current => [...current, 'Queueing ' + selectedTracks.length + ' selected track(s) for download.'].slice(-500))
     try {
-      const response = await downloadSearchedTracks(selectedTracks)
+      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload))
       setDownloading(true)
       setMessage('Queued ' + response.selected + ' track(s) for download.' +
         (response.duplicates_removed ? ' Removed ' + response.duplicates_removed + ' duplicate selection(s).' : ''))
@@ -265,21 +363,127 @@ export default function MusicSearch({ onBack }) {
 
   function renderTrack(track, query, chosen) {
     const state = progress[track.videoId]
+    const options = trackOptions[track.videoId] || {}
+    const previewState = metadataPreview[track.videoId] || {}
+    const preview = previewState.preview
+    const dimensions = imageDimensions[track.videoId] || {}
+    const ytArea = imageArea(dimensions.ytmusic)
+    const mbArea = imageArea(dimensions.musicbrainz)
+    const automaticCover = mbArea > ytArea ? 'musicbrainz' : 'ytmusic'
+    const coverChoice = options.coverChoice || automaticCover
+    const selectedDimensions = coverChoice === 'musicbrainz' ? dimensions.musicbrainz : dimensions.ytmusic
+    const nonLatinTitle = hasNonLatin(track.title)
+    const nonLatinArtist = hasNonLatin(track.artist)
+    const renderAlternativeEditor = (kind, label, original) => {
+      const suffixKey = kind + 'Suffix'
+      const typeKey = kind + 'SuffixType'
+      return (
+        <div className="mt-3 grid gap-2 sm:grid-cols-[150px_1fr] sm:items-center">
+          <label className="text-[11px] text-[#aaa]">{label}</label>
+          <div className="flex flex-wrap gap-2">
+            <select value={options[typeKey] || 'none'} onChange={event => updateTrackOption(track.videoId, { [typeKey]: event.target.value, [suffixKey]: event.target.value === 'none' ? '' : (options[suffixKey] || '') })}
+              className="rounded-lg border border-[#444] bg-[#101010] px-2 py-2 text-[11px] text-white">
+              <option value="none">Keep original only</option>
+              <option value="romanized">Romanisation</option>
+              <option value="translated">Translation</option>
+              <option value="manual">Manual alternative</option>
+            </select>
+            {(options[typeKey] || 'none') !== 'none' && (
+              <input value={options[suffixKey] || ''} onChange={event => updateTrackOption(track.videoId, { [suffixKey]: event.target.value })}
+                maxLength={300} placeholder="Readable text after the hyphen"
+                className="min-w-[220px] flex-1 rounded-lg border border-[#444] bg-[#101010] px-3 py-2 text-[12px] text-white" />
+            )}
+          </div>
+          <div className="sm:col-start-2 text-[10px] text-[#777]">Original retained: {original}</div>
+        </div>
+      )
+    }
     return (
-      <div key={track.videoId} className={'flex items-center gap-3 rounded-lg border p-2.5 ' + (chosen ? 'border-accent/70 bg-accent/5' : 'border-[#2a2a2a]')}>
-        <input type="radio" name={'match-' + query} checked={!!chosen}
-          onChange={() => selectTrack(query, track)}
-          aria-label={'Select ' + track.title + ' by ' + track.artist} className="accent-[#1ed760]" />
-        <div className="w-12 h-12 shrink-0 rounded overflow-hidden bg-[#222]">
-          {track.coverUrl ? <img src={track.coverUrl} alt="" loading="lazy" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[#777]">♪</div>}
+      <div key={track.videoId} className="space-y-2">
+        <div className={'flex items-center gap-3 rounded-lg border p-2.5 ' + (chosen ? 'border-accent/70 bg-accent/5' : 'border-[#2a2a2a]')}>
+          <input type="radio" name={'match-' + query} checked={!!chosen}
+            onChange={() => selectTrack(query, track)}
+            aria-label={'Select ' + track.title + ' by ' + track.artist} className="accent-[#1ed760]" />
+          <div className="w-12 h-12 shrink-0 rounded overflow-hidden bg-[#222]">
+            {track.coverUrl ? <img src={track.coverUrl} alt="" loading="lazy" className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-[#777]">♪</div>}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium truncate">{track.title}</div>
+            <div className="text-[11px] text-[#999] truncate mt-0.5">{track.artist}{track.album ? ' · ' + track.album : ''}{durationLabel(track.durationMs) ? ' · ' + durationLabel(track.durationMs) : ''}</div>
+          </div>
+          {state && <span className="text-[10px] text-[#b8c99e] shrink-0">{state}</span>}
+          <a href={'https://music.youtube.com/watch?v=' + encodeURIComponent(track.videoId)} target="_blank" rel="noreferrer"
+            className="text-[11px] text-[#aaa] hover:text-white shrink-0">YouTube Music ↗</a>
+          <button type="button" onClick={() => toggleTrackDetails(track)} aria-expanded={!!options.expanded}
+            className="shrink-0 rounded-full border border-[#444] px-3 py-1.5 text-[10px] text-[#bbb] hover:text-white">
+            {options.expanded ? 'Hide details' : 'Metadata & cover'}
+          </button>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-medium truncate">{track.title}</div>
-          <div className="text-[11px] text-[#999] truncate mt-0.5">{track.artist}{track.album ? ' · ' + track.album : ''}{durationLabel(track.durationMs) ? ' · ' + durationLabel(track.durationMs) : ''}</div>
-        </div>
-        {state && <span className="text-[10px] text-[#b8c99e] shrink-0">{state}</span>}
-        <a href={'https://music.youtube.com/watch?v=' + encodeURIComponent(track.videoId)} target="_blank" rel="noreferrer"
-          className="text-[11px] text-[#aaa] hover:text-white shrink-0">YouTube Music ↗</a>
+        {options.expanded && (
+          <div className="rounded-lg border border-[#333] bg-[#121212] p-3">
+            <div className="text-[10px] uppercase tracking-[1.5px] text-[#888]">Provider metadata · no enrichment run</div>
+            {previewState.loading && <p className="mt-2 text-[11px] text-[#999]">Checking MusicBrainz…</p>}
+            {previewState.error && <p className="mt-2 text-[11px] text-[#ef8585]">{previewState.error}</p>}
+            {preview && (
+              <div className="mt-2">
+                {preview.found ? (
+                  <>
+                    <div className="text-[11px] font-semibold text-[#ddd]">MusicBrainz recording found</div>
+                    <div className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                      {Object.entries(preview.metadata || {}).map(([key, value]) => (
+                        <div key={key} className="flex min-w-0 gap-2 text-[10px]">
+                          <span className="shrink-0 text-[#777]">{key.replaceAll('_', ' ')}</span>
+                          <span className="min-w-0 break-words text-[#bbb]">{value}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {preview.recordingId && <a className="mt-2 inline-block text-[10px] text-[#9fc6b0] hover:text-white" href={'https://musicbrainz.org/recording/' + preview.recordingId} target="_blank" rel="noreferrer">Open MusicBrainz recording ↗</a>}
+                  </>
+                ) : <p className="text-[11px] text-[#888]">No exact MusicBrainz recording match was found. YouTube Music metadata remains available.</p>}
+              </div>
+            )}
+            {(nonLatinTitle || nonLatinArtist) && (
+              <div className="mt-3 border-t border-[#2b2b2b] pt-3">
+                <div className="text-[11px] font-semibold text-[#ddd]">Readable title and artist alternatives</div>
+                {nonLatinTitle && renderAlternativeEditor('title', 'Track title', track.title)}
+                {nonLatinArtist && renderAlternativeEditor('artist', 'Artist', track.artist)}
+                <p className="mt-2 text-[10px] text-[#777]">The original script stays in the tags. The selected alternative is appended after a hyphen, for example: 最低界隈 - Saitei Kaiwai.</p>
+              </div>
+            )}
+            <div className="mt-3 border-t border-[#2b2b2b] pt-3">
+              <div className="text-[11px] font-semibold text-[#ddd]">Cover artwork</div>
+              <div className="mt-2 flex flex-wrap items-end gap-3">
+                {track.coverUrl && <div className="flex flex-col gap-1">
+                  <img src={track.coverUrl} alt="YouTube Music artwork" onLoad={event => handleArtworkImageLoad(track.videoId, 'ytmusic', event)} className="h-20 w-20 rounded object-cover" />
+                  <span className="text-[9px] text-[#888]">YouTube Music {dimensions.ytmusic ? dimensions.ytmusic.width + '×' + dimensions.ytmusic.height : '· dimensions loading'}</span>
+                </div>}
+                {preview?.coverUrl && <div className="flex flex-col gap-1">
+                  <img src={preview.coverUrl} alt="MusicBrainz artwork" onLoad={event => handleArtworkImageLoad(track.videoId, 'musicbrainz', event)} className="h-20 w-20 rounded object-cover" />
+                  <span className="text-[9px] text-[#888]">MusicBrainz {dimensions.musicbrainz ? dimensions.musicbrainz.width + '×' + dimensions.musicbrainz.height : '· dimensions loading'}</span>
+                </div>}
+                {options.customCoverPath && <div className="flex flex-col gap-1">
+                  <span className="flex h-20 w-20 items-center justify-center rounded bg-[#222] text-[10px] text-[#aaa]">Custom</span>
+                  <span className="max-w-[120px] truncate text-[9px] text-[#888]">{options.customCoverName || 'Uploaded artwork'}</span>
+                </div>}
+                <div className="min-w-[190px] flex-1">
+                  <label className="block text-[10px] text-[#aaa]">Artwork source</label>
+                  <select value={coverChoice} onChange={event => updateTrackOption(track.videoId, { coverChoice: event.target.value, coverManuallySelected: true })}
+                    className="mt-1 w-full rounded-lg border border-[#444] bg-[#101010] px-2 py-2 text-[11px] text-white">
+                    {track.coverUrl && <option value="ytmusic">YouTube Music</option>}
+                    {preview?.coverUrl && <option value="musicbrainz">MusicBrainz</option>}
+                    {options.customCoverPath && <option value="custom">Custom upload</option>}
+                  </select>
+                  <div className="mt-1 text-[10px] text-[#777]">{options.customCoverPath && coverChoice === 'custom' ? 'Custom artwork selected' : selectedDimensions ? selectedDimensions.width + '×' + selectedDimensions.height + ' pixels' : 'Image dimensions loading'}</div>
+                </div>
+                <label className="cursor-pointer rounded-full border border-[#444] px-3 py-2 text-[10px] text-[#bbb] hover:text-white">
+                  Upload custom cover
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={event => handleArtworkUpload(track, event.target.files?.[0])} />
+                </label>
+              </div>
+              <p className="mt-2 text-[10px] text-[#777]">Largest image is selected automatically; YouTube Music wins when both images have equal dimensions. This lookup does not run metadata enrichment.</p>
+            </div>
+          </div>
+        )}
       </div>
     )
   }
