@@ -94,7 +94,7 @@ The API response exposes the current/proposed tags, field-by-field changes, and 
 `POST /api/ui/library/integrity/scan` scans only the authenticated tenant's music root. It returns:
 - Audio files scanned and skipped, plus per-file inspection errors.
 - Tracks missing title, artist, album, date, genre, track-number, or disc-number tags.
-- Tracks without embedded artwork or a conventional cover image in their album directory, plus embedded/folder artwork whose measured width or height is below 500 pixels.
+- Tracks without embedded artwork or a conventional cover image in their album directory, plus unreadable artwork and embedded/folder artwork whose measured width or height is below 500 pixels.
 - Exact duplicates grouped by SHA-256.
 - Possible duplicate recordings where normalized title, artist, ISRC, or MusicBrainz recording ID provides a candidate match and duration is within 15 seconds. When `fpcalc` is available, Chromaprint is used to verify these candidates; a high similarity score is reported as an audio-fingerprint match. If one or more fingerprints in a candidate group cannot be calculated, the scanner reports a lower-confidence metadata candidate rather than treating it as fingerprint-confirmed.
 
