@@ -40,13 +40,20 @@ func TestBuildFFmpegMetadataPreservesIndividualArtists(t *testing.T) {
 		Artist: "aiobahn 81 & DEMONDICE",
 		Artists: []string{"aiobahn 81", "DEMONDICE"},
 	})
+	artistFound := false
+	creditFound := false
 	for _, tag := range metadata {
-		if strings.HasPrefix(tag, "artist=") && tag != "artist=aiobahn 81; DEMONDICE" {
-			t.Fatalf("artist metadata = %q", tag)
+		if tag == "artist=aiobahn 81; DEMONDICE" {
+			artistFound = true
 		}
 		if tag == "ARTIST_CREDIT=aiobahn 81 & DEMONDICE" {
-			return
+			creditFound = true
 		}
 	}
-	t.Fatal("original artist credit metadata was not written")
+	if !artistFound {
+		t.Fatal("individual artist names were not written")
+	}
+	if !creditFound {
+		t.Fatal("original artist credit was not preserved")
+	}
 }
