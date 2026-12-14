@@ -226,7 +226,8 @@ export default function MusicManagement({ enabled = true }) {
                 <div className="flex flex-wrap items-center gap-3 text-xs text-white/50 sm:justify-end">
                   <span>{formatDuration(track.durationMs)}</span>
                   <span>{track.bpm ? `${track.bpm} BPM` : 'BPM —'}</span>
-                  <span title="Track ReplayGain">{formatGain(track.replayGainTrackGain)}</span>
+                  <span title="Track ReplayGain">Track RG {formatGain(track.replayGainTrackGain)}</span>
+                  <span title="Album ReplayGain">Album RG {formatGain(track.replayGainAlbumGain)}</span>
                   <span className={track.curated ? 'text-emerald-300/80' : 'text-white/40'}>
                     {track.curated ? 'Curated' : 'Non-curated'}
                   </span>
