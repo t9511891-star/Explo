@@ -95,3 +95,41 @@ func TestScanFlagsLowResolutionFolderArtwork(t *testing.T) {
 	if len(report.MissingArtwork)!=1 || report.MissingArtwork[0].ArtworkIssue!="low_resolution" { t.Fatalf("expected low-resolution artwork finding, got %#v",report.MissingArtwork) }
 	if report.MissingArtwork[0].ArtworkWidth!=320 || report.MissingArtwork[0].ArtworkHeight!=320 { t.Fatalf("expected measured artwork dimensions, got %dx%d",report.MissingArtwork[0].ArtworkWidth,report.MissingArtwork[0].ArtworkHeight) }
 }
+
+func TestEdgeComponentsKeepIndependentFingerprintPairsSeparate(t *testing.T) {
+	edges := []componentEdge{
+		{left: 0, right: 1, score: 0.99},
+		{left: 2, right: 3, score: 0.97},
+	}
+	components := edgeComponents(4, edges)
+	if len(components) != 2 {
+		t.Fatalf("expected two independent fingerprint groups, got %#v", components)
+	}
+	if len(components[0]) != 2 || components[0][0] != 0 || components[0][1] != 1 {
+		t.Fatalf("unexpected first fingerprint group: %#v", components[0])
+	}
+	if len(components[1]) != 2 || components[1][0] != 2 || components[1][1] != 3 {
+		t.Fatalf("unexpected second fingerprint group: %#v", components[1])
+	}
+}
+
+func TestSameRecordingMetadataRequiresMatchingRecordingEvidence(t *testing.T) {
+	a := Track{Title: "Song", Artist: "Artist One", Duration: 180, ISRC: "USABC1234567"}
+	b := Track{Title: "Song", Artist: "Artist Two", Duration: 181}
+	if sameRecordingMetadata(a, b) {
+		t.Fatal("same title and duration must not make different artists possible duplicates")
+	}
+	b.ISRC = "US-ABC-1234567"
+	if !sameRecordingMetadata(a, b) {
+		t.Fatal("matching normalized ISRC should identify a possible same recording")
+	}
+	b.ISRC = ""
+	b.Artist = "artist one"
+	if !sameRecordingMetadata(a, b) {
+		t.Fatal("matching normalized title, artist, and duration should identify a possible same recording")
+	}
+	b.Duration = 200
+	if sameRecordingMetadata(a, b) {
+		t.Fatal("recordings outside the duration tolerance must not be grouped")
+	}
+}
