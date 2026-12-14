@@ -842,7 +842,7 @@ export default function MusicSearch({ onBack }) {
                   <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
                   <div className="space-y-2">
                     {integrityReport.duplicates.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
-                      <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
+                      <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
                       {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {track.path}</div>)}
                     </div>)}
