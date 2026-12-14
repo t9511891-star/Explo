@@ -48,6 +48,7 @@ def normalize_result(item):
         "videoId": item.get("videoId", ""),
         "title": item.get("title", ""),
         "artist": " & ".join(artists),
+        "artists": artists,
         "mainArtist": artists[0] if artists else "",
         "album": album.get("name", "") if isinstance(album, dict) else "",
         "durationMs": duration_milliseconds(item.get("duration")),
