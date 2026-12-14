@@ -152,8 +152,11 @@ func collectAudioFiles(root string) ([]string, error) {
 
 func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, path string) error {
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("audio file is not a regular file: %w", err)
+	if err != nil {
+		return fmt.Errorf("stat audio file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("audio path is not a regular file")
 	}
 	relative, err := filepath.Rel(env.MusicRoot, path)
 	if err != nil || relative == "." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -344,7 +347,7 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		AlbumPeak: parseFloatPointer(tagValue(tags, "replaygain_album_peak")),
 		MusicBrainzTrackID: tagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id"),
 		MusicBrainzRecording: tagValue(tags, "musicbrainz_recordingid", "musicbrainz_recording_id"),
-		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_releaseid"),
+		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_album_id", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
 		MusicBrainzArtistID: tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id"),
 		MusicBrainzAlbumArtistID: tagValue(tags, "musicbrainz_albumartistid", "musicbrainz_album_artist_id"),
