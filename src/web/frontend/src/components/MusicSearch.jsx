@@ -17,7 +17,7 @@ function trackLabel(track) {
 }
 
 function hasNonLatin(value) {
-  return /[^\\u0000-\\u024f]/u.test(value || '')
+  return /[^\u0000-\u024f]/u.test(value || '')
 }
 
 function imageArea(dimensions) {
@@ -424,6 +424,24 @@ export default function MusicSearch({ onBack }) {
             <div className="text-[10px] uppercase tracking-[1.5px] text-[#888]">Provider metadata · no enrichment run</div>
             {previewState.loading && <p className="mt-2 text-[11px] text-[#999]">Checking MusicBrainz…</p>}
             {previewState.error && <p className="mt-2 text-[11px] text-[#ef8585]">{previewState.error}</p>}
+            <div className="mt-2 rounded-lg bg-[#0c0c0c] p-2">
+              <div className="text-[10px] font-semibold text-[#bbb]">YouTube Music result</div>
+              <div className="mt-1 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                {Object.entries({
+                  title: track.title,
+                  artist: track.artist,
+                  album: track.album || '',
+                  duration_ms: track.durationMs ? String(track.durationMs) : '',
+                  video_id: track.videoId,
+                  result_type: track.resultType || '',
+                }).filter(([, value]) => value).map(([key, value]) => (
+                  <div key={key} className="flex min-w-0 gap-2 text-[10px]">
+                    <span className="shrink-0 text-[#777]">{key.replaceAll('_', ' ')}</span>
+                    <span className="min-w-0 break-words text-[#bbb]">{value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
             {preview && (
               <div className="mt-2">
                 {preview.found ? (
