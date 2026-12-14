@@ -13,7 +13,7 @@ This is a fresh test installation, not an update to either existing production E
 
 ## Prepare the isolated server paths
 
-The template uses these persistent paths when the AppID is `explo-test`:
+The template uses these persistent paths. ZimaOS may assign a generated internal AppID for AppData; the music-library directory is deliberately fixed to the readable name `explo-test`:
 
 | Purpose | Host path |
 |---|---|
@@ -38,8 +38,8 @@ The MariaDB backup created during each user's provisioning is stored beneath tha
 ## Import and start
 
 1. Import `docker-compose.multi-user.yaml` into ZimaOS as a **new application**.
-2. Set its AppID to `explo-test`. If ZimaOS assigns a different AppID, use that exact value when checking the generated paths.
-3. Confirm that the template's host paths resolve under `/DATA/AppData/<AppID>` and `/media/Internal HDD-Storage/Navidrome/<AppID>`.
+2. Set its AppID to `explo-test`. ZimaOS may still assign a generated internal AppID for `/DATA/AppData`; this must not change the fixed music-library directory name `explo-test`.
+3. Confirm that private application paths resolve under `/DATA/AppData/<AppID>` and that the music bind mount is exactly `/media/Internal HDD-Storage/Navidrome/explo-test:/music`, regardless of the internal AppID ZimaOS assigns.
 4. Confirm host port `7292` is unused. If it is occupied, change both the Explo port mapping and the `x-casaos.port_map` value to the same free host port. Keep the container port `7288`.
 5. Start the application and wait for MariaDB's health check and the Explo container's health check to pass.
 6. Open `http://<server-address>:7292`.
