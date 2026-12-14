@@ -56,6 +56,7 @@ type Report struct {
 	ScannedAt       string           `json:"scanned_at"`
 	FilesScanned    int              `json:"files_scanned"`
 	FilesSkipped    int              `json:"files_skipped"`
+	SkippedFingerprintGroups int `json:"skipped_fingerprint_groups,omitempty"`
 	ScanErrors      []string         `json:"scan_errors,omitempty"`
 	MissingMetadata []Track          `json:"missing_metadata"`
 	MissingArtwork  []Track          `json:"missing_artwork"`
@@ -141,6 +142,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			seenHashes := map[string]bool{}
 			for _, track := range cluster { if !seenHashes[track.SHA256] { seenHashes[track.SHA256] = true; filtered = append(filtered, track) } }
 			if len(filtered) < 2 { continue }
+			if len(filtered) > 100 { report.SkippedFingerprintGroups++; continue }
 			matched := make([]Track, 0, len(filtered))
 			bestScore := 0.0
 			for i := 0; i < len(filtered); i++ {
