@@ -233,6 +233,7 @@ export default function MusicSearch({ onBack }) {
       return
     }
     setLoading(true)
+    setPotentialMatches([])
     setError('')
     setMessage('')
     setOutputLines(current => [...current, 'Searching YouTube Music: ' + queries.join(' · ')].slice(-500))
