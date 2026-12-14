@@ -305,6 +305,10 @@ export default function MusicSearch({ onBack }) {
     setIntegrityError('')
     setIntegrityReport(null)
     setRepairByPath({})
+    setArtworkSuggestionByPath({})
+    setArtworkProposalByPath({})
+    setCustomArtworkPreviewByPath({})
+    setArtworkRepairLoading({})
     try {
       const report = await scanLibraryIntegrity()
       setIntegrityReport(report)
