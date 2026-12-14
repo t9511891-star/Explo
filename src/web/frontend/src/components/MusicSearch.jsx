@@ -55,6 +55,7 @@ export default function MusicSearch({ onBack }) {
   const [artworkSuggestionByPath, setArtworkSuggestionByPath] = useState({})
   const [artworkProposalByPath, setArtworkProposalByPath] = useState({})
   const [artworkRepairLoading, setArtworkRepairLoading] = useState({})
+  const [customArtworkPreviewByPath, setCustomArtworkPreviewByPath] = useState({})
 
   const selectedTracks = useMemo(() => {
     const seen = new Set()
@@ -361,8 +362,15 @@ export default function MusicSearch({ onBack }) {
     setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
     setIntegrityError('')
     try {
+      const preview = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(new Error('Could not preview the selected artwork.'))
+        reader.readAsDataURL(file)
+      })
       const uploaded = await uploadSearchArtwork(file)
       const proposal = await createExistingTrackArtworkProposal(track.path, uploaded.coverPath)
+      setCustomArtworkPreviewByPath(current => ({ ...current, [track.path]: { src: preview, width: uploaded.width, height: uploaded.height } }))
       setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
     } catch (err) {
       setIntegrityError(track.path + ': ' + (err.message || 'Could not upload artwork.'))
@@ -809,6 +817,7 @@ export default function MusicSearch({ onBack }) {
                         <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
                         {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
                           className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
+                        {customArtworkPreviewByPath[track.path] && <div className="mt-3 flex items-center gap-3"><img src={customArtworkPreviewByPath[track.path].src} alt="Uploaded artwork preview" className="h-20 w-20 rounded object-cover" /><div className="text-[10px] text-[#bbb]">Custom artwork · {customArtworkPreviewByPath[track.path].width}×{customArtworkPreviewByPath[track.path].height}</div></div>}
                         {suggestion?.coverUrl && <div className="mt-3 flex flex-wrap items-center gap-3">
                           <img src={suggestion.coverUrl} alt="Suggested MusicBrainz cover" className="h-20 w-20 rounded object-cover" />
                           <div className="min-w-[150px] flex-1">
