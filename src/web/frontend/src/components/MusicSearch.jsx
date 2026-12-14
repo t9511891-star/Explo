@@ -806,7 +806,7 @@ export default function MusicSearch({ onBack }) {
                       return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
-                        <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : 'No embedded or folder artwork found'}</div>
+                        <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
                         {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
                           className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
                         {suggestion?.coverUrl && !proposal && <div className="mt-3 flex flex-wrap items-center gap-3">
