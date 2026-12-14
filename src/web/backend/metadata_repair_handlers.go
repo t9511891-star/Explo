@@ -102,9 +102,15 @@ func (s *Server) handleMetadataRepairArtworkPreview(w http.ResponseWriter, r *ht
 	var input struct {
 		Path string `json:"path"`
 		ArtworkPath string `json:"artwork_path"`
+		ArtworkURL string `json:"artwork_url"`
 	}
 	if err := decodeMetadataRepairBody(w,r,&input); err != nil { http.Error(w,"invalid artwork repair request",http.StatusBadRequest); return }
-	proposal, err := service.CreateArtworkProposal(r.Context(),input.Path,input.ArtworkPath)
+	var proposal metadatarepair.Proposal
+	if strings.TrimSpace(input.ArtworkURL) != "" {
+		proposal, err = service.CreateArtworkURLProposal(r.Context(),input.Path,input.ArtworkURL)
+	} else {
+		proposal, err = service.CreateArtworkProposal(r.Context(),input.Path,input.ArtworkPath)
+	}
 	if err != nil { writeMetadataRepairError(w,err); return }
 	w.Header().Set("Content-Type","application/json")
 	w.WriteHeader(http.StatusCreated)
