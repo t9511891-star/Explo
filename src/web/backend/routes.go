@@ -178,6 +178,7 @@ func (s *Server) registerRunRoutes() {
 	s.mux.Handle("POST /api/ui/search/metadata", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleSearchMetadataPreview })))
 	s.mux.Handle("POST /api/ui/search/artwork", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleSearchArtworkUpload })))
 	s.mux.Handle("POST /api/ui/run/search", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleDownloadSearchedTracks })))
+	s.mux.Handle("POST /api/ui/library/replaygain", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleReplayGain })))
 	s.mux.Handle("GET /api/ui/run/events", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleRunEvents })))
 	s.mux.Handle("POST /api/ui/run/stop", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleStopRun })))
 	s.mux.Handle("GET /api/ui/run/status", s.auth(s.runHandler(func(mr *run.ManualRun) http.HandlerFunc { return mr.HandleRunStatus })))
