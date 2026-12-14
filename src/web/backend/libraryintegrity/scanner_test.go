@@ -40,7 +40,7 @@ func TestNormalizeAndNearDuplicateKey(t *testing.T) {
 	if normalize("Song (Live!)") != "song live" { t.Fatalf("unexpected normalized value %q",normalize("Song (Live!)")) }
 	a := Track{Title:"Song",Artist:"Artist",Duration:180.1}
 	b := Track{Title:"song",Artist:"artist",Duration:181.0}
-	if nearDuplicateBaseKey(a) != nearDuplicateBaseKey(b) { t.Fatal("similar metadata should share a candidate group") }
+	if len(nearDuplicateKeys(a)) < 2 || nearDuplicateKeys(a)[1] != nearDuplicateKeys(b)[1] { t.Fatal("similar metadata should share a candidate group") }
 	c := Track{Title:"Song",Artist:"Artist",Duration:183.0}
 	clusters := durationClusters([]Track{a,b,c}, 3.0)
 	if len(clusters) != 1 || len(clusters[0]) != 3 { t.Fatal("duration matching should group transitive candidates within three seconds") }
