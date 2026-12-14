@@ -20,6 +20,7 @@ import (
 	"explo/src/config"
 	"explo/src/web"
 	"explo/src/web/backend/app"
+	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/run"
 	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/jobs"
@@ -46,6 +47,7 @@ type Server struct {
 	cronJobs       *jobs.Jobs
 	manualRun      *run.ManualRun
 	customPlaylist *playlist.Playlist
+	catalogManager *catalog.Manager
 	controlDB *sql.DB
 	persistentAuth *auth.PersistentAuth
 	startupErr error
@@ -100,6 +102,7 @@ func NewServer(cfg config.ServerConfig) *Server {
 		cronJobs:       cronJobs,
 		manualRun:      manualRun,
 		customPlaylist: playlist,
+		catalogManager: catalog.NewManager(),
 	}
 
 	if cfg.ControlDBDSN != "" {
@@ -212,6 +215,9 @@ func (s *Server) stopTenantRuns() {
 func (s *Server) Shutdown(ctx context.Context) error {
 	if s == nil {
 		return nil
+	}
+	if s.catalogManager != nil {
+		s.catalogManager.StopAll()
 	}
 	s.tenantJobsMu.Lock()
 	s.shuttingDown = true
