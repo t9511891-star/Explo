@@ -56,6 +56,11 @@ export default function MusicSearch({ onBack }) {
   const [artworkProposalByPath, setArtworkProposalByPath] = useState({})
   const [artworkRepairLoading, setArtworkRepairLoading] = useState({})
   const [customArtworkPreviewByPath, setCustomArtworkPreviewByPath] = useState({})
+  const [directTrackPath, setDirectTrackPath] = useState('')
+  const [directTrackProposal, setDirectTrackProposal] = useState(null)
+  const [directTrackLoading, setDirectTrackLoading] = useState(false)
+  const [directManualOpen, setDirectManualOpen] = useState(false)
+  const [directManualValues, setDirectManualValues] = useState({})
 
   const selectedTracks = useMemo(() => {
     const seen = new Set()
@@ -298,6 +303,63 @@ export default function MusicSearch({ onBack }) {
     setSelectedByQuery(current => ({ ...current, ...additions }))
     setSelectedTracksById(current => ({ ...current, ...trackAdditions }))
     setMessage('Selected the first match for each search with results.')
+  }
+
+  async function handleDirectTrackSuggest() {
+    const path = directTrackPath.trim()
+    if (!path) {
+      setIntegrityError('Enter a path relative to your music folder.')
+      return
+    }
+    setDirectTrackLoading(true)
+    setIntegrityError('')
+    try {
+      const proposal = await suggestTrackMetadataRepair(path)
+      setDirectTrackProposal(proposal)
+      setDirectManualOpen(false)
+    } catch (err) {
+      setIntegrityError(path + ': ' + (err.message || 'Could not prepare metadata repair.'))
+    } finally {
+      setDirectTrackLoading(false)
+    }
+  }
+
+  async function handleDirectManualRepair() {
+    const path = directTrackPath.trim()
+    const metadata = Object.fromEntries(['title','artist','album','date','genre','track','disc'].filter(key => String(directManualValues[key] || '').trim()).map(key => [key, String(directManualValues[key]).trim()]))
+    if (!path || !Object.keys(metadata).length) {
+      setIntegrityError('Enter a track path and at least one metadata value.')
+      return
+    }
+    setDirectTrackLoading(true)
+    setIntegrityError('')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(path, metadata)
+      setDirectTrackProposal(proposal)
+      setDirectManualOpen(false)
+    } catch (err) {
+      setIntegrityError(path + ': ' + (err.message || 'Could not create manual metadata proposal.'))
+    } finally {
+      setDirectTrackLoading(false)
+    }
+  }
+
+  async function handleDirectRepairDecision(action) {
+    if (!directTrackProposal) return
+    setDirectTrackLoading(true)
+    setIntegrityError('')
+    try {
+      const updated = action === 'apply'
+        ? await applyTrackMetadataRepair(directTrackProposal.id)
+        : action === 'accept'
+          ? await acceptTrackMetadataRepair(directTrackProposal.id)
+          : await restoreTrackMetadataRepair(directTrackProposal.id)
+      setDirectTrackProposal(updated)
+    } catch (err) {
+      setIntegrityError(directTrackPath + ': ' + (err.message || 'Metadata repair action failed.'))
+    } finally {
+      setDirectTrackLoading(false)
+    }
   }
 
   async function handleIntegrityScan() {
@@ -754,6 +816,41 @@ export default function MusicSearch({ onBack }) {
               className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
               {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
             </button>
+          </div>
+          <div className="mt-3 border-t border-[#333] pt-3">
+            <div className="text-[11px] font-semibold text-[#ddd]">Repair one existing track</div>
+            <p className="mt-1 text-[10px] text-[#888]">Enter a path relative to your private music folder. This works without scanning the whole library.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <input value={directTrackPath} onChange={event => { setDirectTrackPath(event.target.value); setDirectTrackProposal(null) }}
+                placeholder="Artist/Album/Track.flac" className="min-w-[220px] flex-1 rounded border border-[#444] bg-[#101010] px-3 py-2 text-[11px] text-white" />
+              <button type="button" onClick={handleDirectTrackSuggest} disabled={directTrackLoading || !directTrackPath.trim()}
+                className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">{directTrackLoading ? 'Preparing…' : 'Find metadata'}</button>
+              <button type="button" onClick={() => setDirectManualOpen(current => !current)} disabled={!directTrackPath.trim()}
+                className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">Manual edit</button>
+            </div>
+            {directManualOpen && <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {['title','artist','album','date','genre','track','disc'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
+                <input value={directManualValues[field] || ''} onChange={event => setDirectManualValues(current => ({ ...current, [field]:event.target.value }))}
+                  className="mt-1 w-full rounded border border-[#444] bg-[#101010] px-2 py-2 text-[11px] normal-case text-white" />
+              </label>)}
+              <div className="sm:col-span-3"><button type="button" onClick={handleDirectManualRepair} disabled={directTrackLoading}
+                className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Preview manual changes</button></div>
+            </div>}
+            {directTrackProposal && <div className="mt-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+              <div className="text-[10px] uppercase tracking-wider text-[#999]">Track proposal · {directTrackProposal.status}</div>
+              <div className="mt-1 break-all text-[10px] text-[#888]">{directTrackProposal.path}</div>
+              <div className="mt-2 space-y-1">
+                {(directTrackProposal.changes || []).map(change => <div key={change.field} className="text-[10px] text-[#bbb]"><span className="text-[#888]">{change.field}:</span> {change.current || '—'} <span className="text-[#777]">→</span> <span className="text-white">{change.proposed || '—'}</span></div>)}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {directTrackProposal.status === 'pending' && <button type="button" onClick={() => handleDirectRepairDecision('apply')} disabled={directTrackLoading} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Apply with backup</button>}
+                {directTrackProposal.status === 'applied' && <>
+                  <button type="button" onClick={() => handleDirectRepairDecision('accept')} disabled={directTrackLoading} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept result</button>
+                  <button type="button" onClick={() => handleDirectRepairDecision('restore')} disabled={directTrackLoading} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
+                </>}
+                {['accepted','restored'].includes(directTrackProposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {directTrackProposal.status}.</span>}
+              </div>
+            </div>}
           </div>
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
           {integrityReport && (
