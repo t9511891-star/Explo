@@ -44,12 +44,12 @@ RUN set -eu; \
     mkdir -p "$test_dir/album"; \
     ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=3" -metadata title="Single Track" -metadata artist="Explo" -c:a libmp3lame -b:a 128k "$test_dir/single.mp3"; \
     rsgain custom -s i "$test_dir/single.mp3" >/dev/null 2>&1; \
-    test -n "$(ffprobe -v error -show_entries format_tags=REPLAYGAIN_TRACK_GAIN -of default=noprint_wrappers=1:nokey=1 "$test_dir/single.mp3")"; \
+    ffprobe -v error -show_entries format_tags -of default=noprint_wrappers=1 "$test_dir/single.mp3" | grep -qi 'replaygain_track_gain='; \
     for track in 1 2; do \
       ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=$((440 + track * 20)):duration=3" -metadata title="Track $track" -metadata artist="Explo" -metadata album="ReplayGain Smoke Test" -c:a libmp3lame -b:a 128k "$test_dir/album/track-$track.mp3"; \
     done; \
     rsgain easy -q "$test_dir/album" >/dev/null 2>&1; \
-    test -n "$(ffprobe -v error -show_entries format_tags=REPLAYGAIN_ALBUM_GAIN -of default=noprint_wrappers=1:nokey=1 "$test_dir/album/track-1.mp3")"; \
+    ffprobe -v error -show_entries format_tags -of default=noprint_wrappers=1 "$test_dir/album/track-1.mp3" | grep -qi 'replaygain_album_gain='; \
     rm -rf "$test_dir"
 RUN pip install --no-cache-dir ytmusicapi==1.12.4 yt-dlp langdetect==1.0.9
 
