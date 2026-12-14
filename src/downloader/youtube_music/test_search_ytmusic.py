@@ -29,6 +29,7 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         })
         self.assertEqual(result["videoId"], "abcdefghijk")
         self.assertEqual(result["artist"], "Artist One & Artist Two")
+        self.assertEqual(result["artists"], ["Artist One", "Artist Two"])
         self.assertEqual(result["mainArtist"], "Artist One")
         self.assertEqual(result["album"], "Example Album")
         self.assertEqual(result["durationMs"], 241000)
