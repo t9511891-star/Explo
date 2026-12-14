@@ -38,6 +38,7 @@ func (s *Server) registerRoutes() {
 	s.registerSettingRoutes()
 	s.registerPlaylistRoutes()
 	s.registerRunRoutes()
+	s.registerMetadataRepairRoutes()
 	s.registerMiscRoutes()
 
 }

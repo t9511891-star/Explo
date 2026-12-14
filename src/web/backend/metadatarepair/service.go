@@ -1,0 +1,601 @@
+package metadatarepair
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"explo/src/discovery"
+	"explo/src/models"
+	"explo/src/util"
+	"explo/src/web/backend/tenant"
+)
+
+var (
+	ErrNotFound = errors.New("metadata repair proposal not found")
+	ErrConflict = errors.New("track changed after the proposal was created")
+	ErrState    = errors.New("metadata repair proposal is not in the required state")
+)
+
+type Service struct {
+	MusicRoot string
+	DataRoot  string
+	FFmpeg    string
+	FFprobe   string
+}
+
+type Change struct {
+	Field   string `json:"field"`
+	Current string `json:"current"`
+	Proposed string `json:"proposed"`
+}
+
+type Proposal struct {
+	ID          string            `json:"id"`
+	Path        string            `json:"path"`
+	Current     map[string]string `json:"current"`
+	Proposed    map[string]string `json:"proposed"`
+	Changes     []Change          `json:"changes"`
+	Status      string            `json:"status"`
+	CreatedAt   string            `json:"created_at"`
+	OriginalSHA string            `json:"_original_sha256"`
+	AppliedSHA  string            `json:"_applied_sha256"`
+	OriginalMode uint32           `json:"_original_mode"`
+	BackupPath  string            `json:"_backup_path,omitempty"`
+}
+
+type probeResult struct {
+	Format struct {
+		Tags map[string]string `json:"tags"`
+		Duration string `json:"duration"`
+	} `json:"format"`
+}
+
+var operationLocks sync.Map
+
+func (s Service) lockOperations() func() {
+	value, _ := operationLocks.LoadOrStore(filepath.Clean(s.DataRoot), &sync.Mutex{})
+	lock := value.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
+}
+
+var allowedFields = map[string]string{
+	"title": "title", "original_title": "originaltitle", "title_romanized": "titleromanized", "title_translated": "titletranslated", "language": "language", "artist": "artist", "album": "album",
+	"album_artist": "album_artist", "artist_sort": "artist-sort",
+	"date": "date", "original_date": "originaldate", "original_year": "originalyear",
+	"genre": "genre", "track": "track", "track_total": "tracktotal",
+	"disc": "disc", "disc_total": "disctotal", "media": "media",
+	"release_type": "releasetype", "release_status": "releasestatus",
+	"musicbrainz_track_id": "musicbrainz_track_id",
+	"musicbrainz_album_id": "musicbrainz_album_id",
+	"musicbrainz_artist_id": "musicbrainz_artist_id",
+	"musicbrainz_album_artist_id": "musicbrainz_album_artist_id",
+	"musicbrainz_release_group_id": "musicbrainz_release_group_id",
+	"musicbrainz_release_track_id": "musicbrainz_release_track_id",
+	"composer": "composer", "comment": "comment",
+}
+
+func metadataTag(field, extension string) string {
+	ext := strings.ToLower(strings.TrimPrefix(extension, "."))
+	overrides := map[string]string{}
+	switch ext {
+	case "mp3":
+		overrides = map[string]string{
+			"media":"TMED", "release_type":"MusicBrainz Album Type", "release_status":"MusicBrainz Album Status",
+			"musicbrainz_track_id":"MusicBrainz Track Id", "musicbrainz_album_id":"MusicBrainz Album Id",
+			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id",
+			"musicbrainz_release_group_id":"MusicBrainz Release Group Id", "musicbrainz_release_track_id":"MusicBrainz Release Track Id",
+			"track_total":"Tracktotal", "disc_total":"Disctotal",
+			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED",
+		}
+	case "flac", "opus":
+		overrides = map[string]string{
+			"album_artist":"albumartist", "artist_sort":"artistsort", "media":"Media",
+			"release_type":"ReleaseType", "release_status":"ReleaseStatus",
+			"musicbrainz_track_id":"MusicBrainz_TrackId", "musicbrainz_album_id":"MusicBrainz_AlbumId",
+			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
+			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
+			"track_total":"Tracktotal", "disc_total":"Disctotal",
+			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED",
+		}
+	case "ape", "wv", "mpc":
+		overrides = map[string]string{
+			"album_artist":"albumartist", "artist_sort":"artistsort", "media":"Media",
+			"release_type":"MusicBrainz_AlbumType", "release_status":"MusicBrainz_AlbumStatus",
+			"musicbrainz_track_id":"MusicBrainz_TrackId", "musicbrainz_album_id":"MusicBrainz_AlbumId",
+			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
+			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
+			"track_total":"Tracktotal", "disc_total":"Disctotal",
+			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED",
+		}
+	}
+	if tag, ok := overrides[field]; ok { return tag }
+	return allowedFields[field]
+}
+
+func metadataTagAliases(field string) []string {
+	switch field {
+	case "original_title": return []string{"originaltitle", "original_title"}
+	case "title_romanized": return []string{"titleromanized", "title_romanized"}
+	case "title_translated": return []string{"titletranslated", "title_translated"}
+	case "album_artist": return []string{"album_artist", "albumartist"}
+	case "artist_sort": return []string{"artist-sort", "artistsort"}
+	case "original_date": return []string{"originaldate", "original_date"}
+	case "original_year": return []string{"originalyear", "original_year"}
+	case "track_total": return []string{"tracktotal", "track_total"}
+	case "disc_total": return []string{"disctotal", "disc_total"}
+	case "media": return []string{"tmed", "media"}
+	case "release_type": return []string{"musicbrainz album type", "releasetype", "musicbrainz_albumtype"}
+	case "release_status": return []string{"musicbrainz album status", "releasestatus", "musicbrainz_albumstatus"}
+	case "musicbrainz_track_id": return []string{"musicbrainz track id", "musicbrainz_trackid"}
+	case "musicbrainz_album_id": return []string{"musicbrainz album id", "musicbrainz_albumid"}
+	case "musicbrainz_artist_id": return []string{"musicbrainz artist id", "musicbrainz_artistid"}
+	case "musicbrainz_album_artist_id": return []string{"musicbrainz album artist id", "musicbrainz_albumartistid"}
+	case "musicbrainz_release_group_id": return []string{"musicbrainz release group id", "musicbrainz_releasegroupid"}
+	case "musicbrainz_release_track_id": return []string{"musicbrainz release track id", "musicbrainz_releasetrackid"}
+	default: return []string{allowedFields[field]}
+	}
+}
+
+func (s Service) validateRoots() error {
+	if !filepath.IsAbs(s.MusicRoot) || !filepath.IsAbs(s.DataRoot) {
+		return errors.New("tenant music and data roots must be absolute paths")
+	}
+	for _, root := range []string{s.MusicRoot, s.DataRoot} {
+		resolved, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return fmt.Errorf("resolve tenant root: %w", err)
+		}
+		absolute, err := filepath.Abs(root)
+		if err != nil || resolved != absolute {
+			return errors.New("tenant roots must be canonical directories")
+		}
+		info, err := os.Stat(absolute)
+		if err != nil || !info.IsDir() {
+			return errors.New("tenant root is not a directory")
+		}
+	}
+	return nil
+}
+
+func (s Service) ensurePrivateDir(relative string) (string, error) {
+	if err := s.validateRoots(); err != nil { return "", err }
+	dir, err := tenant.ResolveWithinRoot(s.DataRoot, relative)
+	if err != nil { return "", err }
+	if err := os.MkdirAll(dir, 0700); err != nil { return "", err }
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil { return "", err }
+	absolute, err := filepath.Abs(dir)
+	if err != nil || resolved != absolute { return "", errors.New("repair storage directory must not contain symlinks") }
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("repair storage path is not a private directory") }
+	if err := os.Chmod(dir, 0700); err != nil { return "", err }
+	return dir, nil
+}
+
+func (s Service) proposalDir() string { return filepath.Join(s.DataRoot, "metadata-repairs", "proposals") }
+func (s Service) backupDir() string   { return filepath.Join(s.DataRoot, "metadata-repairs", "backups") }
+
+func (s Service) CreateProposal(ctx context.Context, relativePath string, proposed map[string]string) (Proposal, error) {
+	if err := s.validateRoots(); err != nil { return Proposal{}, err }
+	if len(proposed) == 0 { return Proposal{}, errors.New("at least one metadata field is required") }
+	if len(proposed) > len(allowedFields) { return Proposal{}, errors.New("too many metadata fields") }
+
+	cleaned := make(map[string]string, len(proposed))
+	for field, value := range proposed {
+		field = strings.ToLower(strings.TrimSpace(field))
+		if _, ok := allowedFields[field]; !ok { return Proposal{}, fmt.Errorf("unsupported metadata field: %s", field) }
+		if strings.ContainsRune(value, 0) || len(value) > 4096 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s", field) }
+		cleaned[field] = strings.TrimSpace(value)
+	}
+	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relativePath)
+	if err != nil { return Proposal{}, fmt.Errorf("invalid track path: %w", err) }
+	info, err := os.Lstat(target)
+	if err != nil { return Proposal{}, fmt.Errorf("inspect track: %w", err) }
+	if !info.Mode().IsRegular() { return Proposal{}, errors.New("track must be a regular file, not a symlink or special file") }
+	hash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return Proposal{}, err }
+	afterProbeHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	if afterProbeHash != hash { return Proposal{}, ErrConflict }
+
+	id, err := newID()
+	if err != nil { return Proposal{}, err }
+	changes := make([]Change, 0, len(cleaned))
+	for field, value := range cleaned {
+		old := current[field]
+		if old != value { changes = append(changes, Change{Field: field, Current: old, Proposed: value}) }
+	}
+	if len(changes) == 0 { return Proposal{}, errors.New("the proposed metadata does not change the existing tags") }
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Field < changes[j].Field })
+
+	proposal := Proposal{
+		ID: id, Path: filepath.Clean(relativePath), Current: current, Proposed: cleaned,
+		Changes: changes, Status: "pending", CreatedAt: nowUTC(),
+		OriginalSHA: hash, OriginalMode: uint32(info.Mode().Perm()),
+	}
+	if _, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "proposals")); err != nil { return Proposal{}, err }
+	if err := s.saveProposal(proposal); err != nil { return Proposal{}, err }
+	return proposal, nil
+}
+
+// SuggestProposal binds provider enrichment to the exact file version that was
+// inspected. A file changed during enrichment never receives a stale proposal.
+func (s Service) SuggestProposal(ctx context.Context, relativePath string) (Proposal, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return Proposal{}, err }
+	beforeHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	suggested, err := s.SuggestMetadata(ctx, relativePath)
+	if err != nil { return Proposal{}, err }
+	afterHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	if afterHash != beforeHash { return Proposal{}, ErrConflict }
+	proposal, err := s.CreateProposal(ctx, relativePath, suggested)
+	if err != nil { return Proposal{}, err }
+	if proposal.OriginalSHA != afterHash {
+		if dir, dirErr := s.ensurePrivateDir(filepath.Join("metadata-repairs", "proposals")); dirErr == nil {
+			_ = os.Remove(filepath.Join(dir, proposal.ID+".json"))
+		}
+		return Proposal{}, ErrConflict
+	}
+	return proposal, nil
+}
+
+// SuggestMetadata runs the existing MusicBrainz enrichment pipeline against an
+// already-owned track and returns candidate tags. It never writes to the file.
+func (s Service) SuggestMetadata(ctx context.Context, relativePath string) (map[string]string, error) {
+	if err := s.validateRoots(); err != nil { return nil, err }
+	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relativePath)
+	if err != nil { return nil, fmt.Errorf("invalid track path: %w", err) }
+	info, err := os.Lstat(target)
+	if err != nil { return nil, err }
+	if !info.Mode().IsRegular() { return nil, errors.New("track must be a regular file, not a symlink or special file") }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return nil, err }
+	track := &models.Track{
+		Title: current["title"], CleanTitle: current["title"],
+		Artist: current["artist"], MainArtist: current["artist"],
+		Album: current["album"], AlbumArtist: current["album_artist"],
+		ArtistSort: current["artist_sort"], OriginalDate: current["date"],
+		Genres: current["genre"],
+		TrackNumber: parseLeadingInt(current["track"]), TrackTotal: parseTrailingInt(current["track"]),
+		DiscNumber: parseLeadingInt(current["disc"]), DiscTotal: parseTrailingInt(current["disc"]),
+		
+		
+		
+		
+		
+		ReleaseType: current["release_type"], ReleaseStatus: current["release_status"],
+		Media: current["media"],
+	}
+	if year := strings.TrimSpace(current["original_year"]); year != "" {
+		track.OriginalYear, _ = strconv.Atoi(year)
+	} else if len(track.OriginalDate) >= 4 {
+		track.OriginalYear, _ = strconv.Atoi(track.OriginalDate[:4])
+	}
+	probe := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", target)
+	if duration, probeErr := probe.Output(); probeErr == nil {
+		if seconds, parseErr := strconv.ParseFloat(strings.TrimSpace(string(duration)), 64); parseErr == nil && seconds > 0 {
+			track.Duration = int(seconds * 1000)
+		}
+	}
+	if strings.TrimSpace(track.Title) == "" || strings.TrimSpace(track.Artist) == "" {
+		return nil, errors.New("track needs a title and artist before metadata enrichment")
+	}
+	discovery.EnrichYTMusicMetadata(util.NewHttp(util.HttpClientConfig{Timeout: 10}), []*models.Track{track})
+	suggested := map[string]string{
+		"title": track.Title, "artist": track.Artist, "album": track.Album,
+		"album_artist": track.AlbumArtist, "artist_sort": track.ArtistSort,
+		"date": track.OriginalDate, "genre": track.Genres,
+		"track": strconv.Itoa(track.TrackNumber), "track_total": strconv.Itoa(track.TrackTotal),
+		"disc": strconv.Itoa(track.DiscNumber), "disc_total": strconv.Itoa(track.DiscTotal),
+		"original_year": strconv.Itoa(track.OriginalYear), "media": track.Media,
+		"release_type": track.ReleaseType, "release_status": track.ReleaseStatus,
+		"musicbrainz_track_id": track.MusicBrainzTrackID,
+		"musicbrainz_album_id": track.MusicBrainzAlbumID,
+		"musicbrainz_artist_id": track.MusicBrainzArtistID,
+		"musicbrainz_album_artist_id": track.MusicBrainzAlbumArtistID,
+		"musicbrainz_release_group_id": track.MusicBrainzReleaseGroupID,
+		"musicbrainz_release_track_id": track.MusicBrainzReleaseTrackID,
+	}
+	// Keep Japanese/Chinese source titles intact when MusicBrainz offers a
+	// Latin-script form. Store the latter as an optional romanised title instead.
+	if hasCJK(current["title"]) && !hasCJK(track.Title) && strings.TrimSpace(track.Title) != "" {
+		suggested["title"] = current["title"]
+		if strings.TrimSpace(current["original_title"]) == "" { suggested["original_title"] = current["title"] }
+		suggested["title_romanized"] = track.Title
+	}
+	for key, value := range suggested { if strings.TrimSpace(value) == "" || value == "0" { delete(suggested, key) } }
+	if len(suggested) == 0 { return nil, errors.New("metadata provider did not return a usable match") }
+	return suggested, nil
+}
+
+func (s Service) GetProposal(id string) (Proposal, error) {
+	if !validID(id) { return Proposal{}, ErrNotFound }
+	return s.loadProposal(id)
+}
+
+func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
+	unlock := s.lockOperations()
+	defer unlock()
+	p, err := s.loadProposal(id)
+	if err != nil { return Proposal{}, err }
+	if p.Status != "pending" { return Proposal{}, ErrState }
+	target, err := s.safeTarget(p.Path)
+	if err != nil { return Proposal{}, err }
+	currentHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	if currentHash != p.OriginalSHA { return Proposal{}, ErrConflict }
+
+	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
+	if err != nil { return Proposal{}, err }
+	ext := filepath.Ext(target)
+	backup := filepath.Join(backupDir, p.ID+ext)
+	if err := copyExclusive(target, backup, 0600); err != nil { return Proposal{}, fmt.Errorf("create original-file backup: %w", err) }
+	backupHash, err := fileSHA256(backup)
+	if err != nil || backupHash != p.OriginalSHA {
+		_ = os.Remove(backup)
+		if err != nil { return Proposal{}, fmt.Errorf("verify original-file backup: %w", err) }
+		return Proposal{}, ErrConflict
+	}
+	keepBackup := false
+	defer func() { if !keepBackup { _ = os.Remove(backup) } }()
+	p.BackupPath = backup
+
+	temp := filepath.Join(filepath.Dir(target), "."+strings.TrimSuffix(filepath.Base(target), ext)+".repair-"+p.ID+ext)
+	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("repair temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
+	defer os.Remove(temp)
+	args := []string{"-nostdin", "-v", "error", "-i", target, "-map", "0", "-c", "copy", "-map_metadata", "0"}
+	for field, value := range p.Proposed {
+		args = append(args, "-metadata", metadataTag(field, filepath.Ext(target))+"="+value)
+	}
+	args = append(args, "-y", temp)
+	cmd := exec.CommandContext(ctx, s.ffmpegPath(), args...)
+	if output, runErr := cmd.CombinedOutput(); runErr != nil {
+		return Proposal{}, fmt.Errorf("metadata remux failed (original retained): %w: %s", runErr, strings.TrimSpace(string(output)))
+	}
+	outInfo, err := os.Lstat(temp)
+	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size() == 0 {
+		return Proposal{}, errors.New("metadata remux did not produce a valid output file")
+	}
+	out, err := os.OpenFile(temp, os.O_RDWR, 0)
+	if err != nil { return Proposal{}, err }
+	syncErr := out.Sync()
+	closeErr := out.Close()
+	if syncErr != nil { return Proposal{}, syncErr }
+	if closeErr != nil { return Proposal{}, closeErr }
+	if err := os.Chmod(temp, os.FileMode(p.OriginalMode)); err != nil { return Proposal{}, err }
+
+	// Detect external edits while FFmpeg was reading the source.
+	currentHash, err = fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	if currentHash != p.OriginalSHA { return Proposal{}, ErrConflict }
+	appliedHash, err := fileSHA256(temp)
+	if err != nil { return Proposal{}, err }
+	if err := os.Rename(temp, target); err != nil { return Proposal{}, fmt.Errorf("replace track atomically: %w", err) }
+	p.AppliedSHA = appliedHash
+	p.Status = "applied"
+	if err := s.saveProposal(p); err != nil {
+		// If the manifest cannot be persisted, put the original back rather than
+		// leave a changed file with no durable rollback record.
+		if restoreErr := copyAtomic(backup, target, os.FileMode(p.OriginalMode)); restoreErr != nil {
+			keepBackup = true
+			return Proposal{}, fmt.Errorf("save repair state: %v; emergency restore failed: %w", err, restoreErr)
+		}
+		return Proposal{}, fmt.Errorf("save repair state; original restored: %w", err)
+	}
+	keepBackup = true
+	return p, nil
+}
+
+func (s Service) Accept(id string) (Proposal, error) {
+	unlock := s.lockOperations()
+	defer unlock()
+	p, err := s.loadProposal(id)
+	if err != nil { return Proposal{}, err }
+	if p.Status != "applied" { return Proposal{}, ErrState }
+	target, err := s.safeTarget(p.Path)
+	if err != nil { return Proposal{}, err }
+	currentHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	if currentHash != p.AppliedSHA { return Proposal{}, ErrConflict }
+	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
+	if err != nil { return Proposal{}, err }
+	backup := filepath.Join(backupDir, p.ID+filepath.Ext(target))
+	p.Status = "accepted"
+	if err := s.saveProposal(p); err != nil { return Proposal{}, err }
+	// Once accepted, the rollback copy is no longer needed. A failed cleanup
+	// only leaves a harmless private backup behind.
+	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("repair accepted but backup cleanup failed: %w", err) }
+	return p, nil
+}
+
+func (s Service) Restore(id string) (Proposal, error) {
+	unlock := s.lockOperations()
+	defer unlock()
+	p, err := s.loadProposal(id)
+	if err != nil { return Proposal{}, err }
+	if p.Status == "restored" { return p, nil }
+	if p.Status != "applied" { return Proposal{}, ErrState }
+	target, err := s.safeTarget(p.Path)
+	if err != nil { return Proposal{}, err }
+	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
+	if err != nil { return Proposal{}, err }
+	backup := filepath.Join(backupDir, p.ID+filepath.Ext(target))
+	currentHash, err := fileSHA256(target)
+	if err != nil { return Proposal{}, err }
+	if currentHash != p.AppliedSHA {
+		if currentHash == p.OriginalSHA {
+			p.Status = "restored"
+			if err := s.saveProposal(p); err != nil { return Proposal{}, err }
+			return p, nil
+		}
+		return Proposal{}, ErrConflict
+	}
+	backupInfo, err := os.Lstat(backup)
+	if err != nil { return Proposal{}, fmt.Errorf("original backup unavailable: %w", err) }
+	if !backupInfo.Mode().IsRegular() || backupInfo.Mode()&os.ModeSymlink != 0 { return Proposal{}, errors.New("original backup is not a regular file") }
+	backupHash, err := fileSHA256(backup)
+	if err != nil { return Proposal{}, fmt.Errorf("original backup unavailable: %w", err) }
+	if backupHash != p.OriginalSHA { return Proposal{}, errors.New("original backup failed integrity verification") }
+	if err := copyAtomic(backup, target, os.FileMode(p.OriginalMode)); err != nil { return Proposal{}, err }
+	p.Status = "restored"
+	if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
+	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("original restored but backup cleanup failed: %w", err) }
+	return p, nil
+}
+
+func (s Service) safeTarget(relative string) (string, error) {
+	if err := s.validateRoots(); err != nil { return "", err }
+	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relative)
+	if err != nil { return "", err }
+	info, err := os.Lstat(target)
+	if err != nil { return "", err }
+	if !info.Mode().IsRegular() { return "", errors.New("track is no longer a regular file") }
+	return target, nil
+}
+
+func (s Service) readTags(ctx context.Context, target string) (map[string]string, error) {
+	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format_tags", "-of", "json", target)
+	output, err := cmd.Output()
+	if err != nil { return nil, fmt.Errorf("read existing audio tags: %w", err) }
+	var result probeResult
+	if err := json.Unmarshal(output, &result); err != nil { return nil, fmt.Errorf("parse audio tags: %w", err) }
+	tags := make(map[string]string, len(result.Format.Tags))
+	for key, value := range result.Format.Tags { tags[strings.ToLower(key)] = value }
+	current := make(map[string]string, len(allowedFields))
+	for field := range allowedFields {
+		for _, alias := range metadataTagAliases(field) {
+			if value, ok := tags[strings.ToLower(alias)]; ok { current[field] = value; break }
+		}
+	}
+	return current, nil
+}
+
+func hasCJK(value string) bool {
+	for _, r := range value {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) { return true }
+	}
+	return false
+}
+
+func parseLeadingInt(value string) int {
+	part, _, _ := strings.Cut(strings.TrimSpace(value), "/")
+	number, _ := strconv.Atoi(part)
+	return number
+}
+
+func parseTrailingInt(value string) int {
+	_, total, ok := strings.Cut(strings.TrimSpace(value), "/")
+	if !ok { return 0 }
+	number, _ := strconv.Atoi(total)
+	return number
+}
+
+func (s Service) ffmpegPath() string { if s.FFmpeg != "" { return s.FFmpeg }; return "ffmpeg" }
+func (s Service) ffprobePath() string { if s.FFprobe != "" { return s.FFprobe }; return "ffprobe" }
+
+func (s Service) loadProposal(id string) (Proposal, error) {
+	if !validID(id) { return Proposal{}, ErrNotFound }
+	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "proposals"))
+	if err != nil { return Proposal{}, err }
+	proposalPath := filepath.Join(dir, id+".json")
+	info, err := os.Lstat(proposalPath)
+	if err != nil { if os.IsNotExist(err) { return Proposal{}, ErrNotFound }; return Proposal{}, err }
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return Proposal{}, ErrNotFound }
+	data, err := os.ReadFile(proposalPath)
+	if err != nil { if os.IsNotExist(err) { return Proposal{}, ErrNotFound }; return Proposal{}, err }
+	var p Proposal
+	if err := json.Unmarshal(data, &p); err != nil { return Proposal{}, fmt.Errorf("proposal record is invalid: %w", err) }
+	if p.ID != id { return Proposal{}, ErrNotFound }
+	return p, nil
+}
+
+func (s Service) saveProposal(p Proposal) error {
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil { return err }
+	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "proposals"))
+	if err != nil { return err }
+	file, err := os.CreateTemp(dir, ".proposal-*.tmp")
+	if err != nil { return err }
+	name := file.Name()
+	defer os.Remove(name)
+	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
+	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
+	if err := file.Sync(); err != nil { _ = file.Close(); return err }
+	if err := file.Close(); err != nil { return err }
+	return os.Rename(name, filepath.Join(dir, p.ID+".json"))
+}
+
+func newID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil { return "", err }
+	return hex.EncodeToString(raw[:]), nil
+}
+func validID(id string) bool {
+	if len(id) != 32 { return false }
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+func nowUTC() string { return timeNow().UTC().Format("2006-01-02T15:04:05.000000000Z") }
+
+// timeNow is kept behind a variable so tests can make proposal timestamps deterministic.
+var timeNow = func() time.Time { return time.Now() }
+
+func fileSHA256(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil { return "", err }
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil { return "", err }
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func copyExclusive(source, destination string, mode os.FileMode) error {
+	in, err := os.Open(source)
+	if err != nil { return err }
+	defer in.Close()
+	out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil { return err }
+	_, copyErr := io.Copy(out, in)
+	if copyErr == nil { copyErr = out.Sync() }
+	closeErr := out.Close()
+	if copyErr != nil { _ = os.Remove(destination); return copyErr }
+	if closeErr != nil { _ = os.Remove(destination); return closeErr }
+	return os.Chmod(destination, mode)
+}
+
+func copyAtomic(source, destination string, mode os.FileMode) error {
+	temp, err := os.CreateTemp(filepath.Dir(destination), ".restore-*.tmp")
+	if err != nil { return err }
+	tempName := temp.Name()
+	defer os.Remove(tempName)
+	in, err := os.Open(source)
+	if err != nil { _ = temp.Close(); return err }
+	_, copyErr := io.Copy(temp, in)
+	_ = in.Close()
+	if copyErr == nil { copyErr = temp.Sync() }
+	closeErr := temp.Close()
+	if copyErr != nil { return copyErr }
+	if closeErr != nil { return closeErr }
+	if err := os.Chmod(tempName, mode); err != nil { return err }
+	return os.Rename(tempName, destination)
+}

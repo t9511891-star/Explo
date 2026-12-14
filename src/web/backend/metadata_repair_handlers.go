@@ -1,0 +1,139 @@
+package backend
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"explo/src/web/backend/metadatarepair"
+	"explo/src/web/backend/tenant"
+)
+
+type metadataRepairPreviewRequest struct {
+	Path     string            `json:"path"`
+	Metadata map[string]string `json:"metadata"`
+}
+
+type metadataRepairResponse struct {
+	ID        string            `json:"id"`
+	Path      string            `json:"path"`
+	Current   map[string]string `json:"current"`
+	Proposed  map[string]string `json:"proposed"`
+	Changes   []metadatarepair.Change `json:"changes"`
+	Status    string            `json:"status"`
+	CreatedAt string            `json:"created_at"`
+}
+
+func publicMetadataRepair(p metadatarepair.Proposal) metadataRepairResponse {
+	return metadataRepairResponse{
+		ID: p.ID, Path: p.Path, Current: p.Current, Proposed: p.Proposed,
+		Changes: p.Changes, Status: p.Status, CreatedAt: p.CreatedAt,
+	}
+}
+
+func (s *Server) metadataRepairService(r *http.Request) (metadatarepair.Service, error) {
+	env, err := tenant.FromContext(r.Context())
+	if err != nil { return metadatarepair.Service{}, err }
+	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot}, nil
+}
+
+func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil { return err }
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("request must contain exactly one JSON object")
+	}
+	return nil
+}
+
+func writeMetadataRepairError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, metadatarepair.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, metadatarepair.ErrConflict), errors.Is(err, metadatarepair.ErrState):
+		status = http.StatusConflict
+	case strings.Contains(err.Error(), "unsupported metadata field"),
+		strings.Contains(err.Error(), "at least one metadata field"),
+		strings.Contains(err.Error(), "does not change"),
+		strings.Contains(err.Error(), "invalid value"),
+		strings.Contains(err.Error(), "invalid track path"),
+		strings.Contains(err.Error(), "track must be"),
+		strings.Contains(err.Error(), "track needs a title and artist"):
+		status = http.StatusBadRequest
+	}
+	http.Error(w, err.Error(), status)
+}
+
+func (s *Server) handleMetadataRepairSuggest(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid repair request", http.StatusBadRequest); return }
+	proposal, err := service.SuggestProposal(r.Context(), input.Path)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairPreview(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input metadataRepairPreviewRequest
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid repair request", http.StatusBadRequest); return }
+	proposal, err := service.CreateProposal(r.Context(), input.Path, input.Metadata)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairGet(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	proposal, err := service.GetProposal(r.PathValue("id"))
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairApply(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	proposal, err := service.Apply(r.Context(), r.PathValue("id"))
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	proposal, err := service.Accept(r.PathValue("id"))
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	proposal, err := service.Restore(r.PathValue("id"))
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) registerMetadataRepairRoutes() {
+	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
+	s.mux.Handle("GET /api/ui/metadata/repair/{id}", s.auth(s.handleMetadataRepairGet))
+	s.mux.Handle("POST /api/ui/metadata/repair/{id}/apply", s.auth(s.handleMetadataRepairApply))
+	s.mux.Handle("POST /api/ui/metadata/repair/{id}/accept", s.auth(s.handleMetadataRepairAccept))
+	s.mux.Handle("POST /api/ui/metadata/repair/{id}/restore", s.auth(s.handleMetadataRepairRestore))
+}
