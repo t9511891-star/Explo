@@ -157,7 +157,23 @@ export default function MusicSearch({ onBack }) {
     }
   }
 
+  function initializeTrackOptions(track) {
+    if (!track) return
+    setTrackOptions(current => {
+      const previous = current[track.videoId] || {}
+      return {
+        ...current,
+        [track.videoId]: {
+          ...previous,
+          ...(hasNonLatin(track.title) && track.titleRomanized && !previous.titleSuffix ? { titleSuffix: track.titleRomanized, titleSuffixType: 'romanized' } : {}),
+          ...(hasNonLatin(track.artist) && track.artistRomanized && !previous.artistSuffix ? { artistSuffix: track.artistRomanized, artistSuffixType: 'romanized' } : {}),
+        },
+      }
+    })
+  }
+
   function selectTrack(query, track) {
+    initializeTrackOptions(track)
     const previousID = selectedByQuery[query]
     const next = { ...selectedByQuery, [query]: track.videoId }
     setSelectedByQuery(next)
@@ -261,6 +277,7 @@ export default function MusicSearch({ onBack }) {
         const first = result.tracks[0]
         additions[result.query] = first.videoId
         trackAdditions[first.videoId] = first
+        initializeTrackOptions(first)
       }
     }
     if (!Object.keys(additions).length) return
