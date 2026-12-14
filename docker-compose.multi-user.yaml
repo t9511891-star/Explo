@@ -1,7 +1,8 @@
-# ZimaOS-specific deployment template for a regular Explo multi-user installation.
-# This file uses ZimaOS AppData/media path conventions and ZimaOS app metadata.
-# It may not install or behave as intended on other Docker/Compose platforms.
-# Replace the ZimaOS host paths below if your ZimaOS storage layout differs.
+# ZimaOS-specific isolated test deployment for the integrated Explo multi-user build.
+# Use a unique ZimaOS AppID (for example: explo-test); never reuse a production AppID.
+# Persistent AppData is stored under /DATA/AppData/$AppID.
+# The music directory is isolated under the server's Navidrome storage tree.
+# This template is tailored to the current ZimaOS server layout and is not portable as-is.
 
 services:
   # Create credentials and the MariaDB initialization script in persistent AppData.
@@ -43,7 +44,7 @@ services:
       retries: 20
 
   explo:
-    image: ghcr.io/t9511891-star/explo:multi-user-test
+    image: ghcr.io/t9511891-star/explo:integrated-phase3-music-management
     links:
       - mariadb
     restart: unless-stopped
@@ -53,7 +54,7 @@ services:
       mariadb:
         condition: service_healthy
     ports:
-      - "7291:7288"
+      - "7292:7288"
     environment:
       WEB_UI: "true"
       WEB_ADDR: ":7288"
@@ -69,7 +70,7 @@ services:
       - "/DATA/AppData/$AppID/config:/opt/explo/config"
       - "/DATA/AppData/$AppID/data:/opt/explo/data"
       - "/DATA/AppData/$AppID/secrets:/run/explo-secrets:ro"
-      - "/DATA/Media/Music/$AppID:/music"
+      - "/media/Internal HDD-Storage/Navidrome/$AppID:/music"
     healthcheck:
       test:
         - CMD
@@ -84,12 +85,12 @@ services:
 x-casaos:
   hostname: ""
   icon: https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@gh-pages/apps/navidrome/assets/icon.svg
-  id: explo-multi-user
+  id: explo-multi-user-test
   index: /
   main: explo
-  port_map: "7291"
+  port_map: "7292"
   scheme: http
   title:
-    custom: Explo Multi-user
-    en_US: Explo Multi-user
+    custom: Explo Multi-user Test
+    en_US: Explo Multi-user Test
   version: "0.1.0"
