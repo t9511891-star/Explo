@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { downloadSearchedTracks, fetchSearchMetadataPreview, searchMusicTracks, startReplayGain, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -45,6 +45,11 @@ export default function MusicSearch({ onBack }) {
   const outputRef = useRef(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [integrityReport, setIntegrityReport] = useState(null)
+  const [integrityLoading, setIntegrityLoading] = useState(false)
+  const [integrityError, setIntegrityError] = useState('')
+  const [repairByPath, setRepairByPath] = useState({})
+  const [repairLoading, setRepairLoading] = useState({})
 
   const selectedTracks = useMemo(() => {
     const seen = new Set()
@@ -287,6 +292,56 @@ export default function MusicSearch({ onBack }) {
     setSelectedByQuery(current => ({ ...current, ...additions }))
     setSelectedTracksById(current => ({ ...current, ...trackAdditions }))
     setMessage('Selected the first match for each search with results.')
+  }
+
+  async function handleIntegrityScan() {
+    setIntegrityLoading(true)
+    setIntegrityError('')
+    setIntegrityReport(null)
+    setRepairByPath({})
+    try {
+      const report = await scanLibraryIntegrity()
+      setIntegrityReport(report)
+    } catch (err) {
+      setIntegrityError(err.message || 'Library integrity scan failed.')
+    } finally {
+      setIntegrityLoading(false)
+    }
+  }
+
+  async function handleSuggestRepair(track) {
+    setRepairLoading(current => ({ ...current, [track.path]: true }))
+    setIntegrityError('')
+    try {
+      const proposal = await suggestTrackMetadataRepair(track.path)
+      setRepairByPath(current => ({ ...current, [track.path]: proposal }))
+    } catch (err) {
+      setIntegrityError(track.path + ': ' + (err.message || 'Could not create metadata proposal.'))
+    } finally {
+      setRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleRepairDecision(trackPath, action) {
+    const proposal = repairByPath[trackPath]
+    if (!proposal) return
+    setRepairLoading(current => ({ ...current, [trackPath]: true }))
+    setIntegrityError('')
+    try {
+      const updated = action === 'apply'
+        ? await applyTrackMetadataRepair(proposal.id)
+        : action === 'accept'
+          ? await acceptTrackMetadataRepair(proposal.id)
+          : await restoreTrackMetadataRepair(proposal.id)
+      setRepairByPath(current => ({ ...current, [trackPath]: updated }))
+      if (action === 'accept' || action === 'restore') {
+        setIntegrityReport(null)
+      }
+    } catch (err) {
+      setIntegrityError(trackPath + ': ' + (err.message || 'Metadata repair action failed.'))
+    } finally {
+      setRepairLoading(current => ({ ...current, [trackPath]: false }))
+    }
   }
 
   async function handleReplayGain() {
@@ -585,6 +640,76 @@ export default function MusicSearch({ onBack }) {
           </div>
           <button type="button" onClick={onBack} className="border border-[#333] rounded-full px-4 py-2 text-[12px] text-[#bbb] hover:text-white">Back</button>
         </div>
+
+        <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-semibold text-[#ddd]">Library integrity & metadata repair</div>
+              <p className="mt-1 text-[10px] text-[#888]">Scan your private music folder for missing tags or artwork and duplicate candidates. Nothing is changed or deleted by a scan.</p>
+            </div>
+            <button type="button" onClick={handleIntegrityScan} disabled={integrityLoading}
+              className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
+              {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
+            </button>
+          </div>
+          {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
+          {integrityReport && (
+            <div className="mt-4 border-t border-[#333] pt-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.files_scanned}</div><div className="text-[9px] text-[#888]">Audio files scanned</div></div>
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_metadata?.length || 0}</div><div className="text-[9px] text-[#888]">Missing metadata</div></div>
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Missing artwork</div></div>
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
+              </div>
+              {!!integrityReport.missing_metadata?.length && (
+                <div className="mt-4">
+                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</div>
+                  <div className="space-y-2">
+                    {integrityReport.missing_metadata.map(track => {
+                      const proposal = repairByPath[track.path]
+                      const busy = !!repairLoading[track.path]
+                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
+                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        <div className="mt-1 text-[10px] text-[#c5a77a]">Missing: {track.missing_fields.join(', ')}</div>
+                        {!proposal && <button type="button" onClick={() => handleSuggestRepair(track)} disabled={busy}
+                          className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Looking up metadata…' : 'Find metadata proposal'}</button>}
+                        {proposal && <div className="mt-3 border-t border-[#333] pt-2">
+                          <div className="text-[10px] uppercase tracking-wider text-[#999]">Proposal · {proposal.status}</div>
+                          <div className="mt-2 space-y-1">
+                            {(proposal.changes || []).map(change => <div key={change.field} className="text-[10px] text-[#bbb]"><span className="text-[#888]">{change.field}:</span> {change.current || '—'} <span className="text-[#777]">→</span> <span className="text-white">{change.proposed || '—'}</span></div>)}
+                          </div>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {proposal.status === 'pending' && <button type="button" onClick={() => handleRepairDecision(track.path, 'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Applying…' : 'Apply with backup'}</button>}
+                            {proposal.status === 'applied' && <>
+                              <button type="button" onClick={() => handleRepairDecision(track.path, 'accept')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept result</button>
+                              <button type="button" onClick={() => handleRepairDecision(track.path, 'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
+                            </>}
+                            {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
+                          </div>
+                        </div>}
+                      </div>
+                    })}
+                  </div>
+                </div>
+              )}
+              {!!integrityReport.missing_artwork?.length && <div className="mt-4 text-[10px] text-[#aaa]">Artwork missing from {integrityReport.missing_artwork.length} track(s). Artwork repair for existing files is the next step; this scan does not modify covers.</div>}
+              {!!integrityReport.duplicates?.length && (
+                <div className="mt-4">
+                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
+                  <div className="space-y-2">
+                    {integrityReport.duplicates.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
+                      <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
+                      {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {track.path}</div>)}
+                    </div>)}
+                  </div>
+                </div>
+              )}
+              {!!integrityReport.scan_errors?.length && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.scan_errors.length} file(s) could not be inspected. First: {integrityReport.scan_errors[0]}</div>}
+            </div>
+          )}
+        </section>
 
         <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="min-w-0 flex-1">
