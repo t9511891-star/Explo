@@ -365,7 +365,17 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 	}
 
 	var names []string
-	if strings.Contains(artistTag, ";") {
+	knownSingleArtistNames := map[string]struct{}{
+		"earth, wind & fire": {},
+		"simon & garfunkel": {},
+		"hall & oates": {},
+		"daryl hall & john oates": {},
+		"brooks & dunn": {},
+		"flotsam & jetsam": {},
+	}
+	if _, known := knownSingleArtistNames[strings.ToLower(artistTag)]; known {
+		names = []string{artistTag}
+	} else if strings.Contains(artistTag, ";") {
 		for _, name := range strings.Split(artistTag, ";") {
 			if name = strings.TrimSpace(name); name != "" {
 				names = append(names, name)
@@ -385,7 +395,16 @@ func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
 	featured := strings.Contains(creditLower, "feat") || strings.Contains(creditLower, " ft.") || strings.Contains(creditLower, "featuring")
 	coPrimary := strings.Contains(originalCredit, "&") || regexp.MustCompile(`(?i)\s+and\s+`).MatchString(originalCredit)
 	out := make([]artistCredit, 0, len(names))
+	seen := make(map[string]struct{}, len(names))
 	for index, name := range names {
+		normalized := normalizeName(name)
+		if normalized == "" {
+			continue
+		}
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
 		role := "contributor"
 		if index == 0 || (coPrimary && !featured) {
 			role = "primary"
@@ -418,14 +437,15 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 		var id int64
 		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id = ? LIMIT 1", musicBrainzID).Scan(&id)
 		if err == nil {
-			return id, nil
+			_, updateErr := db.ExecContext(ctx, "UPDATE music_artists SET name = ?, normalized_name = ? WHERE artist_id = ?", name, normalized, id)
+			return id, updateErr
 		}
 		if err != sql.ErrNoRows {
 			return 0, err
 		}
 	} else {
 		var id int64
-		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? AND musicbrainz_artist_id IS NULL ORDER BY artist_id LIMIT 1", normalized).Scan(&id)
+		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? ORDER BY artist_id LIMIT 1", normalized).Scan(&id)
 		if err == nil {
 			return id, nil
 		}
