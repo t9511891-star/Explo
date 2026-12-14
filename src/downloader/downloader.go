@@ -254,7 +254,7 @@ func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 	}
 	for _, path := range singleFiles {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-		cmd := exec.CommandContext(ctx, "rsgain", "custom", "-s", "i", "-q", path)
+		cmd := exec.CommandContext(ctx, "rsgain", "custom", "-s", "i", path)
 		output, err := cmd.CombinedOutput()
 		cancel()
 		if err != nil {
