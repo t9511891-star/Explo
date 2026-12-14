@@ -3,6 +3,9 @@ package backend
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,7 +42,7 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 
 	musicRoot := t.TempDir()
 	manager := catalog.NewManager()
-	scanID, err := manager.StartScan(tenant.Environment{
+	env := tenant.Environment{
 		UserID: "catalogue-test-user",
 		Username: "catalogue-test",
 		DatabaseName: "catalogue_test",
@@ -47,7 +50,8 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		DataRoot: filepath.Join(musicRoot, "data"),
 		WriteDB: db,
 		ReadOnlyDB: db,
-	})
+	}
+	scanID, err := manager.StartScan(env)
 	if err != nil {
 		t.Fatalf("start empty music catalogue scan: %v", err)
 	}
@@ -103,6 +107,9 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO music_album_artists (album_id, artist_id, artist_role, position) VALUES (?, ?, 'primary', 0)", albumID, mainArtistID); err != nil {
+		t.Fatal(err)
+	}
 
 	trackPathHash := make([]byte, 32)
 	trackPathHash[0] = 2
@@ -124,5 +131,37 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	}
 	if artistCount != 2 {
 		t.Fatalf("track has %d artist relationships; want 2", artistCount)
+	}
+
+	albumsRecorder := httptest.NewRecorder()
+	manager.HandleListAlbums(albumsRecorder, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog?view=albums", nil), env)
+	if albumsRecorder.Code != http.StatusOK {
+		t.Fatalf("album catalogue endpoint returned %d: %s", albumsRecorder.Code, albumsRecorder.Body.String())
+	}
+	var albumsResponse struct {
+		Albums []catalog.AlbumSummary `json:"albums"`
+		Total int `json:"total"`
+	}
+	if err := json.NewDecoder(albumsRecorder.Body).Decode(&albumsResponse); err != nil {
+		t.Fatalf("decode album catalogue response: %v", err)
+	}
+	if albumsResponse.Total != 1 || len(albumsResponse.Albums) != 1 || albumsResponse.Albums[0].TrackCount != 1 {
+		t.Fatalf("album catalogue response = %#v; want one album with one track", albumsResponse)
+	}
+
+	artistsRecorder := httptest.NewRecorder()
+	manager.HandleListArtists(artistsRecorder, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog?view=artists", nil), env)
+	if artistsRecorder.Code != http.StatusOK {
+		t.Fatalf("artist catalogue endpoint returned %d: %s", artistsRecorder.Code, artistsRecorder.Body.String())
+	}
+	var artistsResponse struct {
+		Artists []catalog.ArtistSummary `json:"artists"`
+		Total int `json:"total"`
+	}
+	if err := json.NewDecoder(artistsRecorder.Body).Decode(&artistsResponse); err != nil {
+		t.Fatalf("decode artist catalogue response: %v", err)
+	}
+	if artistsResponse.Total != 2 || len(artistsResponse.Artists) != 2 {
+		t.Fatalf("artist catalogue response = %#v; want both primary and featured artists", artistsResponse)
 	}
 }
