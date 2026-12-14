@@ -77,6 +77,7 @@ export default function MusicSearch() {
 
   function changeMode(nextMode) {
     setMode(nextMode)
+    setPotentialMatches([])
     setError('')
     setMessage('')
     // Results and selected tracks intentionally survive mode changes.
