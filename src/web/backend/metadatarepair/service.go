@@ -406,11 +406,20 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 func (s Service) safeFolderArtworkTarget(relativeTrackPath, candidate string) (string,error) {
 	track, err := s.safeTarget(relativeTrackPath)
 	if err != nil { return "", err }
-	expected, err := s.folderArtworkTarget(track)
-	if err != nil { return "", err }
-	cleanCandidate, err := filepath.Abs(filepath.Clean(candidate))
-	if err != nil || cleanCandidate != expected { return "", errors.New("folder artwork target changed after the proposal was created") }
-	return expected,nil
+	dir := filepath.Dir(track)
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil || resolvedDir != dir { return "", errors.New("folder artwork directory must be canonical and must not be a symlink") }
+	path, err := filepath.Abs(filepath.Clean(candidate))
+	if err != nil || filepath.Dir(path) != dir { return "", errors.New("folder artwork target must remain beside the track") }
+	allowed := map[string]bool{
+		"cover.jpg":true,"cover.jpeg":true,"folder.jpg":true,"folder.jpeg":true,
+		"front.jpg":true,"front.jpeg":true,"album.jpg":true,"album.jpeg":true,
+	}
+	if !allowed[strings.ToLower(filepath.Base(path))] { return "", errors.New("folder artwork target has an unsupported filename") }
+	info, statErr := os.Lstat(path)
+	if statErr == nil && (!info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) { return "", errors.New("folder artwork target is not a regular file") }
+	if statErr != nil && !os.IsNotExist(statErr) { return "", statErr }
+	return path,nil
 }
 
 func (s Service) safeArtwork(candidate string) (string,error) {
@@ -782,19 +791,20 @@ func (s Service) restoreFolderArtwork(p Proposal, trackTarget string) (Proposal,
 	target, err := s.safeFolderArtworkTarget(p.Path,p.ArtworkTargetPath)
 	if err != nil { return Proposal{},err }
 	currentHash, hashErr := fileSHA256(target)
-	if os.IsNotExist(hashErr) && !p.ArtworkHadOriginal {
+	targetMissing := os.IsNotExist(hashErr)
+	if targetMissing && !p.ArtworkHadOriginal {
 		p.Status="restored"
 		if err:=s.saveProposal(p); err!=nil { return Proposal{},err }
 		return p,nil
 	}
-	if hashErr != nil { return Proposal{},hashErr }
+	if hashErr != nil && !targetMissing { return Proposal{},hashErr }
 	if p.ArtworkHadOriginal && currentHash == p.ArtworkOriginalSHA {
 		p.Status="restored"
 		if err:=s.saveProposal(p); err!=nil { return Proposal{},err }
 		if p.BackupPath!="" { _=os.Remove(p.BackupPath) }
 		return p,nil
 	}
-	if currentHash != p.ArtworkAppliedSHA { return Proposal{},ErrConflict }
+	if !targetMissing && currentHash != p.ArtworkAppliedSHA { return Proposal{},ErrConflict }
 	if p.ArtworkHadOriginal {
 		backupInfo, err := os.Lstat(p.BackupPath)
 		if err != nil { return Proposal{},fmt.Errorf("original folder artwork backup unavailable: %w",err) }
