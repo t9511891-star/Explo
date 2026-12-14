@@ -223,7 +223,9 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	}
 	if !item.HasArtwork {
 		item.ArtworkIssue = "missing"
-	} else if (item.ArtworkWidth > 0 && item.ArtworkWidth < 500) || (item.ArtworkHeight > 0 && item.ArtworkHeight < 500) {
+	} else if item.ArtworkWidth < 1 || item.ArtworkHeight < 1 {
+		item.ArtworkIssue = "unreadable"
+	} else if item.ArtworkWidth < 500 || item.ArtworkHeight < 500 {
 		item.ArtworkIssue = "low_resolution"
 	}
 	return item, nil
@@ -262,7 +264,7 @@ func (s Scanner) findFolderArtwork(ctx context.Context, root, dir string) artwor
 		if probeErr == nil && json.Unmarshal(output,&dimensions) == nil && len(dimensions.Streams)>0 {
 			return artworkInfo{HasArtwork:true,Width:dimensions.Streams[0].Width,Height:dimensions.Streams[0].Height}
 		}
-		return artworkInfo{HasArtwork:true}
+		return artworkInfo{}
 	}
 	return artworkInfo{}
 }
