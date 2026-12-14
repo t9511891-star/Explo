@@ -833,6 +833,7 @@ func (c *Lidarr) MoveDownload(srcDir, destDir, albumPath string, track *models.T
 	c.CacheMu.Lock()
 	album.Moved = true
 	c.CacheMu.Unlock()
+	track.Downloaded = true
 
 	return nil
 }
