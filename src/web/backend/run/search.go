@@ -28,6 +28,12 @@ type SearchTrackResult struct {
 	Album     string `json:"album"`
 	DurationMS int `json:"durationMs"`
 	CoverURL  string `json:"coverUrl"`
+	CoverPath string `json:"coverPath,omitempty"`
+	TitleSuffix string `json:"titleSuffix,omitempty"`
+	TitleSuffixType string `json:"titleSuffixType,omitempty"`
+	ArtistSuffix string `json:"artistSuffix,omitempty"`
+	ArtistSuffixType string `json:"artistSuffixType,omitempty"`
+	MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 	ResultType string `json:"resultType,omitempty"`
 }
 
@@ -197,18 +203,31 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		MainArtist string `json:"mainArtist"`
 		Release    string `json:"release"`
 		CoverURL   string `json:"coverUrl"`
+		CoverPath string `json:"coverPath,omitempty"`
 		YoutubeID  string `json:"youtubeId"`
 		DurationMS int    `json:"durationMs"`
 		StrictMatch bool `json:"strictMatch"`
+		TitleSuffix string `json:"titleSuffix,omitempty"`
+		TitleSuffixType string `json:"titleSuffixType,omitempty"`
+		ArtistSuffix string `json:"artistSuffix,omitempty"`
+		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
+		MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 	}
 	cache := struct {
 		Tracks []cachedTrack `json:"tracks"`
 	}{Tracks: make([]cachedTrack, 0, len(tracks))}
 	for _, track := range tracks {
+		if err := validateUploadedCoverPath(mr.cfg.WebDataDir, track.CoverPath); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		cache.Tracks = append(cache.Tracks, cachedTrack{
 			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
-			Release: track.Album, CoverURL: track.CoverURL,
+			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
+			TitleSuffix: track.TitleSuffix, TitleSuffixType: track.TitleSuffixType,
+			ArtistSuffix: track.ArtistSuffix, ArtistSuffixType: track.ArtistSuffixType,
+			MusicBrainzTrackID: track.MusicBrainzTrackID,
 		})
 	}
 	data, err := json.Marshal(cache)
@@ -310,5 +329,6 @@ func isAllowedSearchArtworkURL(raw string) bool {
 	host := strings.ToLower(u.Hostname())
 	return host == "googleusercontent.com" || strings.HasSuffix(host, ".googleusercontent.com") ||
 		host == "ggpht.com" || strings.HasSuffix(host, ".ggpht.com") ||
-		host == "ytimg.com" || strings.HasSuffix(host, ".ytimg.com")
+		host == "ytimg.com" || strings.HasSuffix(host, ".ytimg.com") ||
+		host == "coverartarchive.org" || strings.HasSuffix(host, ".coverartarchive.org")
 }
