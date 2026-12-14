@@ -139,6 +139,7 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 	albumDirs := make(map[string]struct{})
 	singleFiles := make([]string, 0)
+	processedBPMDirs := make(map[string]struct{})
 	replayGainEnabled := c.Cfg.ReplayGainEnabled
 	replayGainAvailable := false
 	if replayGainEnabled {
@@ -178,17 +179,51 @@ func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 			continue
 		}
 
-		if bpmAvailable && track.BPM == 0 {
-			bpm, detectErr := util.DetectBPM(path)
-			if detectErr != nil {
-				slog.Warn("BPM detection failed", "title", track.Title, "path", path, "err", detectErr)
-			} else if bpm > 0 {
-				track.BPM = bpm
-				if tag := util.BPMMetadataTag(path, bpm); tag != "" {
-					if writeErr := overwriteMetadata([]string{tag}, path); writeErr != nil {
-						slog.Warn("could not write detected BPM metadata", "title", track.Title, "bpm", bpm, "err", writeErr)
-					} else {
-						slog.Info("detected and tagged track tempo", "title", track.Title, "bpm", bpm)
+		if bpmAvailable {
+			bpmPaths := []string{path}
+			albumDir := filepath.Dir(path)
+			if strings.TrimSpace(track.Album) != "" {
+				if _, processed := processedBPMDirs[albumDir]; processed {
+					if existing, readErr := util.ReadBPMTag(path); readErr == nil && existing > 0 {
+						track.BPM = existing
+					}
+					bpmPaths = nil
+				} else {
+					processedBPMDirs[albumDir] = struct{}{}
+					bpmPaths = audioFilesInDirectory(albumDir)
+				}
+			}
+			for _, bpmPath := range bpmPaths {
+				bpm := 0
+				if bpmPath == path && track.BPM > 0 {
+					bpm = track.BPM
+				} else {
+					existing, readErr := util.ReadBPMTag(bpmPath)
+					if readErr != nil {
+						slog.Debug("could not inspect existing BPM tag", "path", bpmPath, "err", readErr)
+					} else if existing > 0 {
+						bpm = existing
+						if bpmPath == path {
+							track.BPM = existing
+						}
+					}
+				}
+				if bpm == 0 {
+					detected, detectErr := util.DetectBPM(bpmPath)
+					if detectErr != nil {
+						slog.Warn("BPM detection failed", "title", track.Title, "path", bpmPath, "err", detectErr)
+						continue
+					}
+					bpm = detected
+					if bpmPath == path {
+						track.BPM = bpm
+					}
+				}
+				if tag := util.BPMMetadataTag(bpmPath, bpm); tag != "" {
+					if writeErr := overwriteMetadata([]string{tag}, bpmPath); writeErr != nil {
+						slog.Warn("could not write BPM metadata", "path", bpmPath, "bpm", bpm, "err", writeErr)
+					} else if bpm > 0 {
+						slog.Info("detected and tagged track tempo", "path", bpmPath, "bpm", bpm)
 					}
 				}
 			}
@@ -228,6 +263,27 @@ func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 			slog.Info("ReplayGain track tags written", "path", path)
 		}
 	}
+}
+
+func audioFilesInDirectory(directory string) []string {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		slog.Warn("could not list album files for audio analysis", "directory", directory, "err", err)
+		return nil
+	}
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		path := filepath.Join(directory, entry.Name())
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".mp3", ".flac", ".opus", ".ogg", ".m4a", ".aac", ".wav", ".ape", ".wv", ".mpc":
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }
 
 func (c *DownloadClient) needsDownloadDir() bool {
