@@ -25,7 +25,11 @@ type SearchTrackResult struct {
 	Title     string `json:"title"`
 	Artist    string `json:"artist"`
 	MainArtist string `json:"mainArtist"`
+	Artists []string `json:"artists,omitempty"`
 	Album     string `json:"album"`
+	AlbumID string `json:"albumId,omitempty"`
+	Year string `json:"year,omitempty"`
+	IsExplicit bool `json:"isExplicit,omitempty"`
 	DurationMS int `json:"durationMs"`
 	CoverURL  string `json:"coverUrl"`
 	TitleRomanized string `json:"titleRomanized,omitempty"`
