@@ -46,6 +46,7 @@ type Report struct {
 	FilesScanned    int              `json:"files_scanned"`
 	FilesSkipped    int              `json:"files_skipped"`
 	ScanErrors      []string         `json:"scan_errors,omitempty"`
+	Tracks          []Track          `json:"tracks"`
 	MissingMetadata []Track          `json:"missing_metadata"`
 	MissingArtwork  []Track          `json:"missing_artwork"`
 	Duplicates      []DuplicateGroup `json:"duplicates"`
@@ -67,7 +68,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), Tracks: []Track{}, MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
@@ -95,6 +96,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			return nil
 		}
 		report.FilesScanned++
+		report.Tracks = append(report.Tracks, item)
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if !item.HasArtwork { report.MissingArtwork = append(report.MissingArtwork, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
