@@ -51,9 +51,6 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
 		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
-		TitleSuffixType string `json:"titleSuffixType,omitempty"`
-		ArtistSuffix string `json:"artistSuffix,omitempty"`
-		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
 	}
 	type cacheFile struct {
 		Tracks []cachedTrack `json:"tracks"`
