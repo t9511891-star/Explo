@@ -196,7 +196,7 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return Track{}, errors.New("not a regular audio file") }
 	hash, err := hashFile(path)
 	if err != nil { return Track{}, err }
-	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_type:stream_disposition=attached_pic", "-of", "json", path)
+	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_type,width,height:stream_disposition=attached_pic", "-of", "json", path)
 	output, err := cmd.Output()
 	if err != nil { return Track{}, fmt.Errorf("read audio metadata: %w", err) }
 	var probe probeDocument
