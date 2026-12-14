@@ -208,6 +208,7 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	for field, value := range map[string]string{"title":item.Title,"artist":item.Artist,"album":item.Album,"date":item.Date,"genre":item.Genre,"track":item.TrackNumber,"disc":item.DiscNumber} {
 		if value == "" { item.MissingFields = append(item.MissingFields, field) }
 	}
+	sort.Strings(item.MissingFields)
 	for _, stream := range probe.Streams {
 		if stream.CodecType == "video" && stream.Disposition.AttachedPic == 1 {
 			item.HasArtwork = true
@@ -235,7 +236,7 @@ func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { 
 
 func isAudio(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".mp3",".flac",".m4a",".mp4",".aac",".ogg",".opus",".wav",".aiff",".aif",".ape",".wv",".mpc": return true
+	case ".mp3",".flac",".m4a",".m4b",".mp4",".aac",".mp2",".ogg",".oga",".opus",".wav",".aiff",".aif",".ape",".wv",".mpc",".wma",".dsf",".dff": return true
 	default: return false
 	}
 }
