@@ -1,13 +1,16 @@
 /**
  * Settings.jsx
  *
- * Main app view after initial setup. Three tabs: Home, Settings, Logs.
+ * Main app view after initial setup. Top-level sections:
+ * Music Management, Explo, Find Tracks, Settings, and Logs.
  * Each section fetches its own data directly from the API — no prop-drilling.
  *
  * Sections:
- *   HomeSection    — scheduled playlists, manual run, live output
- *   ConfigSection  — personal settings, wizard re-run, reset
- *   LogsSection    — full server log viewer
+ *   MusicManagement — tenant music catalogue and library browser
+ *   HomeSection     — scheduled playlists, manual run, live output (Explo tab)
+ *   MusicSearch     — single-track and multi-track search (Find Tracks tab)
+ *   ConfigSection   — personal settings, wizard re-run, reset
+ *   LogsSection     — full server log viewer
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
