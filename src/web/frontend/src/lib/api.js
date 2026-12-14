@@ -367,6 +367,12 @@ export async function downloadSearchedTracks(tracks) {
     album: typeof track.album === 'string' ? track.album : '',
     durationMs: Number.isFinite(track.durationMs) ? track.durationMs : 0,
     coverUrl: typeof track.coverUrl === 'string' ? track.coverUrl : '',
+    coverPath: typeof track.coverPath === 'string' ? track.coverPath : '',
+    titleSuffix: typeof track.titleSuffix === 'string' ? track.titleSuffix : '',
+    titleSuffixType: typeof track.titleSuffixType === 'string' ? track.titleSuffixType : '',
+    artistSuffix: typeof track.artistSuffix === 'string' ? track.artistSuffix : '',
+    artistSuffixType: typeof track.artistSuffixType === 'string' ? track.artistSuffixType : '',
+    musicBrainzTrackId: typeof track.musicBrainzTrackId === 'string' ? track.musicBrainzTrackId : '',
   }))
   const res = await apiFetch('/api/ui/run/search', {
     method: 'POST',
