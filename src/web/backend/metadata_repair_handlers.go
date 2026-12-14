@@ -58,6 +58,10 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 	case errors.Is(err, metadatarepair.ErrConflict), errors.Is(err, metadatarepair.ErrState):
 		status = http.StatusConflict
 	case strings.Contains(err.Error(), "unsupported metadata field"),
+		strings.Contains(err.Error(), "artwork path"),
+		strings.Contains(err.Error(), "artwork directory"),
+		strings.Contains(err.Error(), "artwork must"),
+		strings.Contains(err.Error(), "uploaded artwork"),
 		strings.Contains(err.Error(), "at least one metadata field"),
 		strings.Contains(err.Error(), "does not change"),
 		strings.Contains(err.Error(), "invalid value"),
@@ -77,6 +81,32 @@ func (s *Server) handleMetadataRepairSuggest(w http.ResponseWriter, r *http.Requ
 	proposal, err := service.SuggestProposal(r.Context(), input.Path)
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairArtworkSuggest(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w,r,&input); err != nil { http.Error(w,"invalid artwork suggestion request",http.StatusBadRequest); return }
+	preview, err := service.SuggestArtwork(r.Context(),input.Path)
+	if err != nil { writeMetadataRepairError(w,err); return }
+	w.Header().Set("Content-Type","application/json")
+	_ = json.NewEncoder(w).Encode(preview)
+}
+
+func (s *Server) handleMetadataRepairArtworkPreview(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct {
+		Path string `json:"path"`
+		ArtworkPath string `json:"artwork_path"`
+	}
+	if err := decodeMetadataRepairBody(w,r,&input); err != nil { http.Error(w,"invalid artwork repair request",http.StatusBadRequest); return }
+	proposal, err := service.CreateArtworkProposal(r.Context(),input.Path,input.ArtworkPath)
+	if err != nil { writeMetadataRepairError(w,err); return }
+	w.Header().Set("Content-Type","application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
@@ -132,6 +162,8 @@ func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Requ
 func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
+	s.mux.Handle("POST /api/ui/metadata/repair/artwork/suggest", s.auth(s.handleMetadataRepairArtworkSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/artwork/preview", s.auth(s.handleMetadataRepairArtworkPreview))
 	s.mux.Handle("GET /api/ui/metadata/repair/{id}", s.auth(s.handleMetadataRepairGet))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/apply", s.auth(s.handleMetadataRepairApply))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/accept", s.auth(s.handleMetadataRepairAccept))
