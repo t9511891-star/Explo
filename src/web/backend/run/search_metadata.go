@@ -147,16 +147,16 @@ func (mr *ManualRun) HandleSearchArtworkUpload(w http.ResponseWriter, r *http.Re
 
 func validateUploadedCoverPath(dataRoot, candidate string) error {
 	if candidate == "" { return nil }
-	dir := filepath.Join(dataRoot, "cache", "covers")
 	root, err := filepath.Abs(filepath.Clean(dataRoot))
 	if err != nil { return err }
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil || resolvedRoot != root { return fmt.Errorf("private data directory must be canonical") }
+	dir := filepath.Join(root, "cache", "covers")
 	resolvedDir, err := filepath.EvalSymlinks(dir)
 	if err != nil || resolvedDir != dir { return fmt.Errorf("custom artwork storage must not contain symlinks") }
 	path, err := filepath.Abs(filepath.Clean(candidate))
 	if err != nil { return err }
-	rel, err := filepath.Rel(root, path)
+	rel, err := filepath.Rel(dir, path)
 	if err != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
 		return fmt.Errorf("custom artwork must be uploaded through the artwork control")
 	}
