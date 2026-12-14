@@ -190,9 +190,29 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		return
 	}
 
-	cacheDir := filepath.Join(mr.cfg.WebDataDir, "cache")
-	if err := os.MkdirAll(cacheDir, 0700); err != nil {
+	dataRoot, err := filepath.Abs(filepath.Clean(mr.cfg.WebDataDir))
+	if err != nil {
+		http.Error(w, "private data directory is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(dataRoot)
+	if err != nil || resolvedRoot != dataRoot {
+		http.Error(w, "private data directory must be canonical", http.StatusForbidden)
+		return
+	}
+	cacheDir := filepath.Join(dataRoot, "cache")
+	if err := os.Mkdir(cacheDir, 0700); err != nil && !os.IsExist(err) {
 		http.Error(w, "could not prepare the private download queue", http.StatusInternalServerError)
+		return
+	}
+	cacheInfo, statErr := os.Lstat(cacheDir)
+	resolvedCache, resolveErr := filepath.EvalSymlinks(cacheDir)
+	if statErr != nil || !cacheInfo.IsDir() || cacheInfo.Mode()&os.ModeSymlink != 0 || resolveErr != nil || resolvedCache != cacheDir {
+		http.Error(w, "private download cache must not contain symlinks", http.StatusForbidden)
+		return
+	}
+	if err := os.Chmod(cacheDir, 0700); err != nil {
+		http.Error(w, "could not secure the private download queue", http.StatusInternalServerError)
 		return
 	}
 	randomID := make([]byte, 12)
