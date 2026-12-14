@@ -481,7 +481,11 @@ export default function MusicSearch({ onBack }) {
                 {Object.entries({
                   title: track.title,
                   artist: track.artist,
+                  artists: track.artists?.join(' & ') || '',
                   album: track.album || '',
+                  album_id: track.albumId || '',
+                  release_year: track.year || '',
+                  explicit: track.isExplicit ? 'Yes' : '',
                   duration_ms: track.durationMs ? String(track.durationMs) : '',
                   title_romanized: track.titleRomanized || '',
                   artist_romanized: track.artistRomanized || '',
