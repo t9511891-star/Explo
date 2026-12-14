@@ -1,6 +1,6 @@
 import unittest
 
-from search_ytmusic import best_thumbnail, duration_milliseconds, normalize_result
+from search_ytmusic import best_thumbnail, duration_milliseconds, normalize_result, romanize_text
 
 
 class SearchYouTubeMusicTests(unittest.TestCase):
@@ -16,6 +16,10 @@ class SearchYouTubeMusicTests(unittest.TestCase):
             {"url": "https://example.test/large", "width": 500, "height": 500},
         ]}
         self.assertEqual(best_thumbnail(item), "https://example.test/large")
+
+    def test_romanize_text_handles_japanese_and_chinese(self):
+        self.assertEqual(romanize_text("最低界隈"), "Saitei Kaiwai")
+        self.assertEqual(romanize_text("最低界隈"), "Saitei Kaiwai")
 
     def test_normalize_result_preserves_artist_album_and_video_id(self):
         result = normalize_result({
@@ -33,6 +37,8 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(result["album"], "Example Album")
         self.assertEqual(result["durationMs"], 241000)
         self.assertEqual(result["coverUrl"], "https://example.test/cover")
+        self.assertIn("titleRomanized", result)
+        self.assertIn("artistRomanized", result)
 
 
 if __name__ == "__main__":
