@@ -113,6 +113,8 @@ type DownloadConfig struct {
 	Lidarr            Lidarr
 	ExcludeLocal      bool
 	DownloadLimiter   int      `env:"DOWNLOAD_LIMITER" env-default:"1"` // rate limit download operations
+	AnalyzeBPM        bool     `env:"ANALYZE_BPM" env-default:"true"`
+	ReplayGainEnabled bool     `env:"REPLAYGAIN_ENABLED" env-default:"true"`
 	OverwriteMetadata bool     `env:"OVERWRITE_METADATA" env-default:"false"` // overwrite metadata when migrating downloads
 	KeepPermissions   bool     `env:"KEEP_PERMISSIONS" env-default:"true"` // keep original file permissions when migrating download
 	RenameTrack       bool     `env:"RENAME_TRACK" env-default:"false"`    // Rename track in {title}-{artist} format
@@ -208,7 +210,7 @@ type Listenbrainz struct {
 	UserToken              string `env:"LISTENBRAINZ_USER_TOKEN"`
 	ImportPlaylist         string
 	SingleArtist           bool   `env:"SINGLE_ARTIST" env-default:"true"`
-	CoverArtSize           string `env:"COVER_ART_SIZE" env-default:"250"`
+	CoverArtSize           string `env:"COVER_ART_SIZE" env-default:"1200"`
 	FreshReleaseDays       int    `env:"FRESH_RELEASES_DAYS" env-default:"30"`
 	FreshReleaseLimit      int    `env:"FRESH_RELEASES_MAX_RELEASES" env-default:"8"`
 }
