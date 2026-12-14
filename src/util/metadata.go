@@ -13,6 +13,14 @@ import (
 
 type metadataTags struct {
 	Title             string
+	OriginalTitle     string
+	TitleRomanized    string
+	TitleTranslated   string
+	TitleAlternative  string
+	OriginalArtist    string
+	ArtistRomanized   string
+	ArtistTranslated  string
+	ArtistAlternative string
 	Album             string
 	Artist            string
 	AlbumArtist       string
@@ -66,6 +74,14 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 
 	metadata = addStringTag(metadata, tags.Artist, artist)
 	metadata = addStringTag(metadata, tags.Title, track.Title)
+	metadata = addStringTag(metadata, tags.OriginalTitle, track.OriginalTitle)
+	metadata = addStringTag(metadata, tags.TitleRomanized, track.TitleRomanized)
+	metadata = addStringTag(metadata, tags.TitleTranslated, track.TitleTranslated)
+	metadata = addStringTag(metadata, tags.TitleAlternative, track.TitleAlternative)
+	metadata = addStringTag(metadata, tags.OriginalArtist, track.OriginalArtist)
+	metadata = addStringTag(metadata, tags.ArtistRomanized, track.ArtistRomanized)
+	metadata = addStringTag(metadata, tags.ArtistTranslated, track.ArtistTranslated)
+	metadata = addStringTag(metadata, tags.ArtistAlternative, track.ArtistAlternative)
 	metadata = addStringTag(metadata, tags.Album, track.Album)
 	metadata = addStringTag(metadata, tags.AlbumArtist, track.AlbumArtist)
 	metadata = addStringTag(metadata, tags.ArtistSort, track.ArtistSort)
@@ -99,6 +115,8 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 func basicTags() metadataTags {
 	return metadataTags{
 		Title:       "title",
+		OriginalTitle: "ORIGINALTITLE", TitleRomanized: "TITLEROMANIZED", TitleTranslated: "TITLETRANSLATED", TitleAlternative: "TITLEALTERNATIVE",
+		OriginalArtist: "ORIGINALARTIST", ArtistRomanized: "ARTISTROMANIZED", ArtistTranslated: "ARTISTTRANSLATED", ArtistAlternative: "ARTISTALTERNATIVE",
         Album:       "album",
         Artist:      "artist",
         AlbumArtist: "album_artist",
@@ -112,6 +130,8 @@ func basicTags() metadataTags {
 func id3Tags() metadataTags {
 	return metadataTags{
 		Title:          "title",
+		OriginalTitle: "ORIGINALTITLE", TitleRomanized: "TITLEROMANIZED", TitleTranslated: "TITLETRANSLATED", TitleAlternative: "TITLEALTERNATIVE",
+		OriginalArtist: "ORIGINALARTIST", ArtistRomanized: "ARTISTROMANIZED", ArtistTranslated: "ARTISTTRANSLATED", ArtistAlternative: "ARTISTALTERNATIVE",
 		Album:          "album",
 		Artist:         "artist",
 		AlbumArtist:    "album_artist",
@@ -137,6 +157,8 @@ func id3Tags() metadataTags {
 func vorbisTags() metadataTags {
 	return metadataTags{
 		Title:          "title",
+		OriginalTitle: "ORIGINALTITLE", TitleRomanized: "TITLE_ROMANIZED", TitleTranslated: "TITLE_TRANSLATED", TitleAlternative: "TITLE_ALTERNATIVE",
+		OriginalArtist: "ORIGINALARTIST", ArtistRomanized: "ARTIST_ROMANIZED", ArtistTranslated: "ARTIST_TRANSLATED", ArtistAlternative: "ARTIST_ALTERNATIVE",
 		Album:          "album",
 		Artist:         "artist",
 		AlbumArtist:    "albumartist",
