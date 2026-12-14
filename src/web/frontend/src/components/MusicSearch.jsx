@@ -960,7 +960,7 @@ export default function MusicSearch({ onBack }) {
                         </label>}
                         {proposal && <div className="mt-3 border-t border-[#333] pt-2">
                           <div className="text-[10px] uppercase tracking-wider text-[#999]">Artwork proposal · {proposal.status}</div>
-                          <div className="mt-2 text-[10px] text-[#bbb]">Replace the embedded cover image for this track. The original file is backed up before applying.</div>
+                          <div className="mt-2 text-[10px] text-[#bbb]">Replace {proposal.changes?.[0]?.proposed || 'cover artwork'}. The original remains recoverable until you accept.</div>
                           <div className="mt-3 flex flex-wrap gap-2">
                             {proposal.status === 'pending' && <button type="button" onClick={() => handleArtworkRepairDecision(track.path,'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Applying…' : 'Apply artwork'}</button>}
                             {proposal.status === 'applied' && <>
