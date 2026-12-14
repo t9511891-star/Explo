@@ -35,6 +35,14 @@ type mbArtist struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	SortName string `json:"sort-name"`
+	Aliases []mbAlias `json:"aliases"`
+}
+
+type mbAlias struct {
+	Name string `json:"name"`
+	Locale string `json:"locale"`
+	Type string `json:"type"`
+	Primary bool `json:"primary"`
 }
 
 type mbRecordingDetails struct {
@@ -44,6 +52,7 @@ type mbRecordingDetails struct {
 	FirstReleaseDate string          `json:"first-release-date"`
 	ISRCs            []string        `json:"isrcs"`
 	Tags             []mbTag         `json:"tags"`
+	Aliases []mbAlias `json:"aliases"`
 	ArtistCredit     []mbArtistCredit `json:"artist-credit"`
 	Releases         []ytMBRelease     `json:"releases"`
 }
@@ -222,7 +231,7 @@ func fetchMusicBrainzRecording(httpClient *util.HttpClient, mbid string) (*mbRec
 
 func fetchMusicBrainzRecordingContext(ctx context.Context, httpClient *util.HttpClient, mbid string) (*mbRecordingDetails, error) {
 	endpoint := "https://musicbrainz.org/ws/2/recording/" + url.PathEscape(mbid) +
-		"?inc=artists+releases+artist-credits+tags+isrcs+media+release-groups&fmt=json"
+		"?inc=artists+releases+artist-credits+tags+isrcs+media+release-groups+aliases&fmt=json"
 	body, err := makeMusicBrainzRequest(ctx, httpClient, endpoint)
 	if err != nil {
 		return nil, err
