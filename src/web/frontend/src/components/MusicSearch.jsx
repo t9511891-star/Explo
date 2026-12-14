@@ -392,7 +392,7 @@ export default function MusicSearch({ onBack }) {
 
   async function handleManualRepair(track) {
     const values = manualRepairValues[track.path] || {}
-    const metadata = Object.fromEntries(['title','artist','album'].filter(key => String(values[key] || '').trim()).map(key => [key, String(values[key]).trim()]))
+    const metadata = Object.fromEntries(['title','artist','album','date','genre','track','disc'].filter(key => String(values[key] || '').trim()).map(key => [key, String(values[key]).trim()]))
     if (!Object.keys(metadata).length) {
       setIntegrityError(track.path + ': Enter at least one metadata value.')
       return
@@ -765,11 +765,11 @@ export default function MusicSearch({ onBack }) {
                             className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Looking up metadata…' : 'Find metadata proposal'}</button>
                           <button type="button" onClick={() => {
                             setManualRepairOpen(current => ({ ...current, [track.path]: !current[track.path] }))
-                            setManualRepairValues(current => ({ ...current, [track.path]: current[track.path] || { title:track.title || '', artist:track.artist || '', album:track.album || '' } }))
+                            setManualRepairValues(current => ({ ...current, [track.path]: current[track.path] || { title:track.title || '', artist:track.artist || '', album:track.album || '', date:track.date || '', genre:track.genre || '', track:track.track_number || '', disc:track.disc_number || '' } }))
                           }} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Enter metadata manually</button>
                         </div>}
                         {!proposal && manualRepairOpen[track.path] && <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          {['title','artist','album'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
+                          {['title','artist','album','date','genre','track','disc'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
                             <input value={manualRepairValues[track.path]?.[field] || ''} onChange={event => setManualRepairValues(current => ({ ...current, [track.path]: { ...(current[track.path] || {}), [field]:event.target.value } }))}
                               className="mt-1 w-full rounded border border-[#444] bg-[#171717] px-2 py-2 text-[11px] normal-case text-white" />
                           </label>)}
