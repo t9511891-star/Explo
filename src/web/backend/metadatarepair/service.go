@@ -399,7 +399,8 @@ func (s Service) folderArtworkTarget(trackTarget string) (string,error) {
 			if !strings.EqualFold(entry.Name(),wanted) { continue }
 			candidate := filepath.Join(dir,entry.Name())
 			info, statErr := os.Lstat(candidate)
-			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("existing folder artwork is not a regular file") }
+			if statErr != nil { return "", statErr }
+			if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { continue }
 			return candidate,nil
 		}
 	}
