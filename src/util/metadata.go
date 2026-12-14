@@ -101,15 +101,15 @@ func buildMetadata(track models.Track, tags metadataTags) []string {
 func basicTags() metadataTags {
 	return metadataTags{
 		Title:       "title",
-        Album:       "album",
-        Artist:      "artist",
-        AlbumArtist: "album_artist",
-        ArtistSort:  "artist-sort",
-        Date:        "date",
-        TrackNumber: "track",
-        DiscNumber:  "disc",
+		Album:       "album",
+		Artist:      "artist",
+		AlbumArtist: "album_artist",
+		ArtistSort:  "artist-sort",
+		Date:        "date",
+		TrackNumber: "track",
+		DiscNumber:  "disc",
 		BPM:         "BPM",
-    }
+	}
 }
 
 func id3Tags() metadataTags {
@@ -133,9 +133,7 @@ func id3Tags() metadataTags {
 		TrackNumber:    "track",
 		TrackTotal:     "Tracktotal",
 		DiscNumber:     "disc",
-		BPM:            "BPM",
 		DiscTotal:      "Disctotal",
-		BPM:            "BPM",
 		BPM:            "TBPM",
 	}
 }
@@ -162,6 +160,7 @@ func vorbisTags() metadataTags {
 		TrackTotal:     "Tracktotal",
 		DiscNumber:     "discnumber",
 		DiscTotal:      "Disctotal",
+		BPM:            "BPM",
 	}
 }
 
@@ -185,6 +184,7 @@ func apeTags() metadataTags {
 		OriginalYear:   "originalyear",
 		TrackNumber:    "track",
 		DiscNumber:     "disc",
+		BPM:            "BPM",
 	}
 }
 
