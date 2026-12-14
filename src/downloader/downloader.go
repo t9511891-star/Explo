@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -132,8 +133,103 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 		}
 	}
 
+	c.processDownloadedAudio(*tracks)
 	filterLocalTracks(tracks, false)
 }
+func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
+	albumDirs := make(map[string]struct{})
+	singleFiles := make([]string, 0)
+	replayGainEnabled := c.Cfg.ReplayGainEnabled
+	replayGainAvailable := false
+	if replayGainEnabled {
+		_, err := exec.LookPath("rsgain")
+		replayGainAvailable = err == nil
+		if !replayGainAvailable {
+			slog.Warn("ReplayGain is enabled but rsgain is unavailable; skipping loudness tagging")
+		}
+	}
+	bpmAvailable := false
+	if c.Cfg.AnalyzeBPM {
+		_, err := exec.LookPath("aubiotrack")
+		bpmAvailable = err == nil
+		if !bpmAvailable {
+			slog.Warn("BPM analysis is enabled but aubiotrack is unavailable; skipping tempo detection")
+		}
+	}
+
+	for _, track := range tracks {
+		if track == nil || !track.Downloaded {
+			continue
+		}
+		track.Downloaded = false
+		relativePath, err := buildManagedTrackPath(track)
+		if err != nil {
+			slog.Warn("audio analysis skipped because the managed track path is invalid", "title", track.Title, "err", err)
+			continue
+		}
+		path, err := resolveManagedPath(c.Cfg.DownloadDir, relativePath)
+		if err != nil {
+			slog.Warn("audio analysis skipped because the managed track path could not be resolved", "title", track.Title, "err", err)
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			slog.Warn("audio analysis skipped because the downloaded file is unavailable", "title", track.Title, "path", path, "err", err)
+			continue
+		}
+
+		if bpmAvailable && track.BPM == 0 {
+			bpm, detectErr := util.DetectBPM(path)
+			if detectErr != nil {
+				slog.Warn("BPM detection failed", "title", track.Title, "path", path, "err", detectErr)
+			} else if bpm > 0 {
+				track.BPM = bpm
+				if tag := util.BPMMetadataTag(path, bpm); tag != "" {
+					if writeErr := overwriteMetadata([]string{tag}, path); writeErr != nil {
+						slog.Warn("could not write detected BPM metadata", "title", track.Title, "bpm", bpm, "err", writeErr)
+					} else {
+						slog.Info("detected and tagged track tempo", "title", track.Title, "bpm", bpm)
+					}
+				}
+			}
+		}
+
+		if replayGainAvailable {
+			if strings.TrimSpace(track.Album) != "" {
+				albumDirs[filepath.Dir(path)] = struct{}{}
+			} else {
+				singleFiles = append(singleFiles, path)
+			}
+		}
+	}
+
+	if !replayGainAvailable {
+		return
+	}
+	for albumDir := range albumDirs {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		cmd := exec.CommandContext(ctx, "rsgain", "easy", "-q", albumDir)
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			slog.Warn("ReplayGain album analysis failed", "directory", albumDir, "err", err, "output", strings.TrimSpace(string(output)))
+		} else {
+			slog.Info("ReplayGain track and album tags written", "directory", albumDir)
+		}
+	}
+	for _, path := range singleFiles {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		cmd := exec.CommandContext(ctx, "rsgain", "custom", "-s", "i", "-q", path)
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			slog.Warn("ReplayGain track analysis failed", "path", path, "err", err, "output", strings.TrimSpace(string(output)))
+		} else {
+			slog.Info("ReplayGain track tags written", "path", path)
+		}
+	}
+}
+
 func (c *DownloadClient) needsDownloadDir() bool {
 	for _, svc := range c.Cfg.Services {
 		if svc == "youtube" || svc == "youtube-music" {
