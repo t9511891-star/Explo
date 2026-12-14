@@ -235,7 +235,7 @@ func (mr *ManualRun) startExternalCommand(program string, args []string, overrid
 				slog.Warn("failed to close run log", "err", err.Error())
 			}
 		}
-		return fmt.Errorf("failed to start explo: %w", err)
+		return fmt.Errorf("failed to start %s: %w", filepath.Base(program), err)
 	}
 
 	// Close write end in parent so reader gets EOF when child exits.
