@@ -41,6 +41,28 @@ func TestDeduplicateSearchedTracks(t *testing.T) {
 	}
 }
 
+func TestDeduplicateSearchedTracksPreservesIndividualArtists(t *testing.T) {
+	input := []SearchTrackResult{{
+		VideoID: "abcdefghijk",
+		Title: "Demons Shot",
+		Artist: "aiobahn 81 & DEMONDICE",
+		Artists: []string{"aiobahn 81", "DEMONDICE", "aiobahn 81"},
+	}}
+	got, _, err := deduplicateSearchedTracks(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %d tracks; want 1", len(got))
+	}
+	if got[0].MainArtist != "aiobahn 81" {
+		t.Fatalf("main artist = %q; want aiobahn 81", got[0].MainArtist)
+	}
+	if len(got[0].Artists) != 2 || got[0].Artists[0] != "aiobahn 81" || got[0].Artists[1] != "DEMONDICE" {
+		t.Fatalf("individual artist list was not normalized: %#v", got[0].Artists)
+	}
+}
+
 func TestDeduplicateSearchedTracksRejectsInvalidIDsAndArtwork(t *testing.T) {
 	cases := []SearchTrackResult{
 		{VideoID: "../unsafe", Title: "Song", Artist: "Artist"},
