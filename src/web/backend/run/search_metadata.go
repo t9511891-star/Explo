@@ -136,7 +136,7 @@ func (mr *ManualRun) HandleSearchArtworkUpload(w http.ResponseWriter, r *http.Re
 	var dimensions struct { Streams []struct { Width int `json:"width"`; Height int `json:"height"` } `json:"streams"` }
 	if probeErr != nil || json.Unmarshal(output, &dimensions) != nil || len(dimensions.Streams) == 0 ||
 		dimensions.Streams[0].Width < 1 || dimensions.Streams[0].Height < 1 ||
-		dimensions.Streams[0].Width > 12000 || dimensions.Streams[0].Height > 12000 {
+		dimensions.Streams[0].Width > 12000 || dimensions.Streams[0].Height > 12000 || int64(dimensions.Streams[0].Width)*int64(dimensions.Streams[0].Height) > 50000000 {
 		_ = os.Remove(path)
 		http.Error(w, "uploaded file is not a supported image or has invalid dimensions", http.StatusBadRequest)
 		return
