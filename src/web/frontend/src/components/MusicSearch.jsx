@@ -104,13 +104,14 @@ export default function MusicSearch({ onBack }) {
       const response = await searchMusicTracks(queries)
       const incoming = (response.results || []).map(item => ({ ...item, searchMode: mode }))
       setResults(current => {
-        const next = [...current]
-        for (const item of incoming) {
-          const index = next.findIndex(existing => existing.query === item.query)
-          if (index >= 0) next[index] = item
-          else next.push(item)
-        }
-        return next
+        const incomingQueries = new Set(incoming.map(item => item.query))
+        const previousByQuery = new Map(current.map(item => [item.query, item]))
+        // Put this search batch first while replacing any older result for the
+        // same query instead of leaving duplicate cards behind.
+        return [
+          ...incoming,
+          ...current.filter(item => !incomingQueries.has(item.query) && !previousByQuery.has(item.query) ? true : !incomingQueries.has(item.query)),
+        ]
       })
       setCollapsed(current => {
         const next = { ...current }
@@ -123,6 +124,12 @@ export default function MusicSearch({ onBack }) {
         setMessage('No song matches were found. Try a more specific title or include the artist.')
       } else {
         setMessage('Search results added. Your previous selections have been kept.')
+        // Clear only after a completed search has returned usable results;
+        // selected tracks live independently and are intentionally retained.
+        if (hasMatches) {
+          if (mode === 'single') setSingleQuery('')
+          else setMultipleQueries('')
+        }
       }
       for (const item of incoming) {
         if (item.error) setOutputLines(current => [...current, 'Search failed for "' + item.query + '": ' + item.error].slice(-500))
