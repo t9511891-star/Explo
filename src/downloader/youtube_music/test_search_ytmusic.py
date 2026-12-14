@@ -27,7 +27,9 @@ class SearchYouTubeMusicTests(unittest.TestCase):
             "videoId": "abcdefghijk",
             "title": "Example Song",
             "artists": [{"name": "Artist One"}, {"name": "Artist Two"}],
-            "album": {"name": "Example Album"},
+            "album": {"name": "Example Album", "id": "MPREb_example"},
+            "year": "2024",
+            "isExplicit": True,
             "duration": "4:01",
             "thumbnails": [{"url": "https://example.test/cover", "width": 300, "height": 300}],
             "resultType": "song",
@@ -36,6 +38,9 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(result["artist"], "Artist One & Artist Two")
         self.assertEqual(result["mainArtist"], "Artist One")
         self.assertEqual(result["album"], "Example Album")
+        self.assertEqual(result["albumId"], "MPREb_example")
+        self.assertEqual(result["year"], "2024")
+        self.assertTrue(result["isExplicit"])
         self.assertEqual(result["durationMs"], 241000)
         self.assertEqual(result["coverUrl"], "https://example.test/cover")
         self.assertIn("titleRomanized", result)
