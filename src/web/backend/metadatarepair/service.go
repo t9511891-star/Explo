@@ -62,6 +62,12 @@ type Proposal struct {
 	BackupPath  string            `json:"_backup_path,omitempty"`
 	ArtworkPath string            `json:"_artwork_path,omitempty"`
 	ArtworkSHA  string            `json:"_artwork_sha256,omitempty"`
+	ArtworkMode string            `json:"_artwork_mode,omitempty"`
+	ArtworkTargetPath string      `json:"_artwork_target_path,omitempty"`
+	ArtworkOriginalSHA string     `json:"_artwork_original_sha256,omitempty"`
+	ArtworkAppliedSHA string      `json:"_artwork_applied_sha256,omitempty"`
+	ArtworkHadOriginal bool       `json:"_artwork_had_original,omitempty"`
+	ArtworkOriginalMode uint32    `json:"_artwork_original_mode,omitempty"`
 }
 
 type probeResult struct {
