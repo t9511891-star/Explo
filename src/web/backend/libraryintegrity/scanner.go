@@ -46,7 +46,6 @@ type Report struct {
 	FilesScanned    int              `json:"files_scanned"`
 	FilesSkipped    int              `json:"files_skipped"`
 	ScanErrors      []string         `json:"scan_errors,omitempty"`
-	Tracks          []Track          `json:"tracks"`
 	MissingMetadata []Track          `json:"missing_metadata"`
 	MissingArtwork  []Track          `json:"missing_artwork"`
 	Duplicates      []DuplicateGroup `json:"duplicates"`
@@ -68,7 +67,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), Tracks: []Track{}, MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
@@ -96,11 +95,10 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			return nil
 		}
 		report.FilesScanned++
-		report.Tracks = append(report.Tracks, item)
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if !item.HasArtwork { report.MissingArtwork = append(report.MissingArtwork, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
-		key := nearDuplicateKey(item)
+		key := nearDuplicateBaseKey(item)
 		if key != "" { nearGroups[key] = append(nearGroups[key], item) }
 		return nil
 	})
@@ -111,18 +109,15 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		}
 	}
 	for _, tracks := range nearGroups {
-		if len(tracks) < 2 { continue }
-		// Exact copies are already represented by their stronger SHA-256 group.
-		filtered := make([]Track, 0, len(tracks))
-		seenHashes := map[string]bool{}
-		for _, track := range tracks {
-			if !seenHashes[track.SHA256] {
-				seenHashes[track.SHA256] = true
-				filtered = append(filtered, track)
+		for _, cluster := range durationClusters(tracks, 3.0) {
+			filtered := make([]Track, 0, len(cluster))
+			seenHashes := map[string]bool{}
+			for _, track := range cluster {
+				if !seenHashes[track.SHA256] { seenHashes[track.SHA256] = true; filtered = append(filtered, track) }
 			}
-		}
-		if len(filtered) > 1 {
-			report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"possible", Confidence:0.82, Basis:"normalized title, artist and duration (within 3 seconds); audio fingerprint not yet available", Tracks:filtered})
+			if len(filtered) > 1 {
+				report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"possible", Confidence:0.82, Basis:"normalized title and artist with duration within 3 seconds; audio fingerprint verification is not yet available", Tracks:filtered})
+			}
 		}
 	}
 	sort.Slice(report.MissingMetadata, func(i,j int) bool { return report.MissingMetadata[i].Path < report.MissingMetadata[j].Path })
@@ -219,10 +214,24 @@ func normalize(value string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func nearDuplicateKey(track Track) string {
+func nearDuplicateBaseKey(track Track) string {
 	title, artist := normalize(track.Title), normalize(track.Artist)
 	if title == "" || artist == "" || track.Duration <= 0 { return "" }
-	// Bucket durations in three-second windows to avoid quadratic comparisons.
-	bucket := int(track.Duration / 3)
-	return title+"|"+artist+"|"+fmt.Sprint(bucket)
+	return title+"|"+artist
+}
+
+func durationClusters(tracks []Track, tolerance float64) [][]Track {
+	sort.Slice(tracks, func(i,j int) bool { return tracks[i].Duration < tracks[j].Duration })
+	used := make([]bool, len(tracks))
+	var groups [][]Track
+	for i := range tracks {
+		if used[i] { continue }
+		cluster := []Track{tracks[i]}
+		used[i] = true
+		for j := i+1; j < len(tracks) && tracks[j].Duration-tracks[i].Duration <= tolerance; j++ {
+			if !used[j] { cluster = append(cluster, tracks[j]); used[j] = true }
+		}
+		if len(cluster) > 1 { groups = append(groups, cluster) }
+	}
+	return groups
 }
