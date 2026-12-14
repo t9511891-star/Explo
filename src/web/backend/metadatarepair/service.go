@@ -101,7 +101,7 @@ func metadataTag(field, extension string) string {
 			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id",
 			"musicbrainz_release_group_id":"MusicBrainz Release Group Id", "musicbrainz_release_track_id":"MusicBrainz Release Track Id",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
-			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED",
+			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED", "title_alternative":"TITLEALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTISTROMANIZED", "artist_translated":"ARTISTTRANSLATED", "artist_alternative":"ARTISTALTERNATIVE",
 		}
 	case "flac", "opus":
 		overrides = map[string]string{
@@ -111,7 +111,7 @@ func metadataTag(field, extension string) string {
 			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
 			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
-			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED",
+			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED", "title_alternative":"TITLE_ALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTIST_ROMANIZED", "artist_translated":"ARTIST_TRANSLATED", "artist_alternative":"ARTIST_ALTERNATIVE",
 		}
 	case "ape", "wv", "mpc":
 		overrides = map[string]string{
