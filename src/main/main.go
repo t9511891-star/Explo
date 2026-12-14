@@ -42,7 +42,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		Release    string `json:"release"`
 		CoverURL   string `json:"coverUrl"`
 		CoverPath          string `json:"coverPath"`
-		MusicBrainzTrackID string `json:"mbTrackId,omitempty"`
+		MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 		YoutubeID          string `json:"youtubeId,omitempty"`
 		DurationMS         int    `json:"durationMs,omitempty"`
 		StrictMatch        bool   `json:"strictMatch,omitempty"`
@@ -50,7 +50,6 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
 		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
-		TitleSuffix string `json:"titleSuffix,omitempty"`
 	}
 	type cacheFile struct {
 		Tracks []cachedTrack `json:"tracks"`
