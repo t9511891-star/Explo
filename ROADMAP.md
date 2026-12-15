@@ -493,6 +493,8 @@ These constraints remain in force unless explicitly changed:
 
 ## Change log
 
+- **2026-12-15 — Fix malformed catalogue upsert SQL.** Runtime logs exposed MariaDB error 1064 while saving an album. The album and track `INSERT ... ON DUPLICATE KEY UPDATE` statements both ended with an unintended apostrophe after `VALUES(metadata_json)`, leaving invalid SQL. Moved both statements into named constants, removed the stray quote, and added a regression test that checks both statements terminate at the final metadata assignment. Go/CI and a repeat scan against MariaDB are still required; do not mark runtime verification complete yet.
+
 - **2026-12-15 — Verify high-resolution cover art.** Runtime testing confirmed that high-resolution cover art works correctly. Marked that specific verification complete; separate artwork-replacement and embedded-artwork format tests remain pending.
 
 - **2026-12-15 — Clarify pending cross-user duplicate-isolation runtime test.** The updated integrated image has not yet been deployed to the isolated ZimaOS test installation, so the real two-user acquisition test is explicitly pending. After deployment, User A must download a track, User B must still be able to download the same track, and a subsequent User B request must be recognized in User B's own library; cross-user file visibility must also be checked. The successful four-track single-search download test does not verify this separate tenant-isolation behaviour.
