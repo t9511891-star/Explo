@@ -208,7 +208,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Catalogue indexing for tracks, albums and artists.
 - Versioned tenant migration 000002 adds normalized translation/date/genre/ISRC/media/track-disc-total/MusicBrainz fields, artist-credit review state, and full ffprobe metadata JSON for tracks and albums.
 - Existing catalogue entries with no stored raw metadata are automatically re-indexed on the next scan even when file size and modification time have not changed.
-- Track detail API returns normalized metadata plus the complete stored ffprobe format/stream metadata, including all tags captured by ffprobe.
+- Track detail API returns normalized metadata, ordered track/album artist-role credits, and the complete stored ffprobe format/stream metadata, including all tags captured by ffprobe. The expanded UI renders the full ffprobe payload in a scrollable, formatted metadata panel.
 - Album and track translated title/romanization fields are indexed when the corresponding tags are present.
 - Ambiguous artist credits are checked against MusicBrainz: exact combined artist match takes precedence (so MYTH & ROID remains one artist when verified); otherwise separator-delimited component artists must each be verified before splitting. Unresolved or unavailable checks preserve the original credit and set a persistent review flag/reason.
 - Music Management track rows and details show an “Artist credit needs review” warning for flagged credits.
