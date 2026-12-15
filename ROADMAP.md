@@ -3,7 +3,7 @@
 > **Last reviewed:** 2026-12-15  
 > **Repository:** t9511891-star/Explo  
 > **Current working branch:** `fix/search-download-and-results-ux`  
-> **Current documented head:** `14207d237d3770793eccd0a3efe98a5c0653ed37` (this roadmap update creates a newer commit)  
+> **Code changes documented through:** `14207d237d3770793eccd0a3efe98a5c0653ed37`  
 > **Baseline branch:** `release/integrated-phase3-music-management`  
 > **Baseline commit:** `326a4451e79f005e73a9ffef0720a5c4a72806d0
 
