@@ -5,7 +5,8 @@ The integrated multi-user test deployment uses:
 - Compose template: `docker-compose.multi-user.yaml`
 - Image: `ghcr.io/t9511891-star/explo:integrated-phase3-music-management`
 - MariaDB: `mariadb:11.4.14` (intentionally pinned)
-- Suggested isolated ZimaOS AppID: `explo-test`
+- Suggested ZimaOS application display name: `Explo-Test`
+- Compose project name: `explo-test`; requested container names: `explo-test`, `explo-test-db`, and `explo-test-init` (verify whether the installed ZimaOS version honours these overrides)
 - Web interface: host port `7292`, container port `7288`
 - Container timezone default: `Europe/Amsterdam` (override `TZ` if the server should use another timezone)
 
@@ -38,7 +39,7 @@ The MariaDB backup created during each user's provisioning is stored beneath tha
 ## Import and start
 
 1. Import `docker-compose.multi-user.yaml` into ZimaOS as a **new application**.
-2. Name the application `explo-test` where ZimaOS exposes an application name or identifier field. ZimaOS may still assign a generated internal AppID for `/DATA/AppData`; this must not change the fixed music-library directory name `explo-test`.
+2. Name the application `Explo-Test` where ZimaOS exposes an application name field. The Compose file requests project name `explo-test` and explicit container names, but ZimaOS may override them and may still assign a generated internal AppID for `/DATA/AppData`; this must not change the fixed music-library directory name `explo-test`.
 3. Confirm that private application paths resolve under `/DATA/AppData/<AppID>` and that the music bind mount is exactly `/media/Internal HDD-Storage/Navidrome/explo-test:/music`, regardless of the internal AppID ZimaOS assigns.
 4. Confirm host port `7292` is unused. If it is occupied, change both the Explo port mapping and the `x-casaos.port_map` value to the same free host port. Keep the container port `7288`.
 5. Start the application and wait for MariaDB's health check and the Explo container's health check to pass.
@@ -68,7 +69,7 @@ Record failed steps and relevant redacted logs before changing or resetting the 
 
 ## Inspect the installation
 
-Use the ZimaOS container view or SSH. Docker commands on the server require `sudo`. Container names are assigned by the Compose project; identify them instead of assuming fixed names:
+Use the ZimaOS container view or SSH. Docker commands on the server require `sudo`. The template requests readable container names (`explo-test`, `explo-test-db`, `explo-test-init`). ZimaOS may override these; inspect the actual names rather than assuming the request was honoured:
 
 ```sh
 sudo docker ps
