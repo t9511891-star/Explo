@@ -162,6 +162,26 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	proposal, err := service.Accept(r.PathValue("id"))
 	if err != nil { writeMetadataRepairError(w, err); return }
+
+	// The audio file tags are the durable source of truth. Keep the tenant
+	// catalogue's searchable MBID columns in sync immediately on acceptance,
+	// without requiring a full-library rescan.
+	env, err := tenant.FromContext(r.Context())
+	if err != nil { http.Error(w, "repair accepted but catalogue context is unavailable", http.StatusInternalServerError); return }
+	if recordingID, ok := proposal.Proposed["musicbrainz_track_id"]; ok {
+		_, err = env.WriteDB.ExecContext(r.Context(), `
+			UPDATE music_tracks
+			SET musicbrainz_track_id = NULLIF(?, ''),
+			    musicbrainz_recording_id = NULLIF(?, '')
+			WHERE relative_path = ? AND is_missing = 0`, recordingID, recordingID, proposal.Path)
+		if err != nil { http.Error(w, "repair accepted but catalogue track identifier could not be refreshed", http.StatusInternalServerError); return }
+	}
+	if artistID, ok := proposal.Proposed["musicbrainz_artist_id"]; ok {
+		_, err = env.WriteDB.ExecContext(r.Context(), `
+			UPDATE music_tracks SET musicbrainz_artist_id = NULLIF(?, '')
+			WHERE relative_path = ? AND is_missing = 0`, artistID, proposal.Path)
+		if err != nil { http.Error(w, "repair accepted but catalogue artist identifier could not be refreshed", http.StatusInternalServerError); return }
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
