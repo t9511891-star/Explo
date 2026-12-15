@@ -208,6 +208,17 @@ func (s Service) ensurePrivateDir(relative string) (string, error) {
 func (s Service) proposalDir() string { return filepath.Join(s.DataRoot, "metadata-repairs", "proposals") }
 func (s Service) backupDir() string   { return filepath.Join(s.DataRoot, "metadata-repairs", "backups") }
 
+func validMusicBrainzID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	for i, r := range value {
+		if i == 8 || i == 13 || i == 18 || i == 23 { continue }
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) { return false }
+	}
+	return true
+}
+
 func (s Service) CreateProposal(ctx context.Context, relativePath string, proposed map[string]string) (Proposal, error) {
 	if err := s.validateRoots(); err != nil { return Proposal{}, err }
 	if len(proposed) == 0 { return Proposal{}, errors.New("at least one metadata field is required") }
@@ -217,8 +228,12 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 	for field, value := range proposed {
 		field = strings.ToLower(strings.TrimSpace(field))
 		if _, ok := allowedFields[field]; !ok { return Proposal{}, fmt.Errorf("unsupported metadata field: %s", field) }
+		value = strings.TrimSpace(value)
 		if strings.ContainsRune(value, 0) || len(value) > 4096 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s", field) }
-		cleaned[field] = strings.TrimSpace(value)
+		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
+			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
+		}
+		cleaned[field] = value
 	}
 	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relativePath)
 	if err != nil { return Proposal{}, fmt.Errorf("invalid track path: %w", err) }
