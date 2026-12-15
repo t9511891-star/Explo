@@ -351,7 +351,7 @@ export default function MusicManagement({ enabled = true }) {
               ? [...new Set(creditedArtistNames.filter(name => name !== mainArtist))]
               : (artistCredit && artistCredit !== mainArtist ? [artistCredit] : [])
             const compactFields = new Set(['title', 'titleTranslated', 'translatedTitle', 'artistCredit', 'mainArtist', 'album', 'albumTranslated', 'translatedAlbum', 'durationMs', 'curated'])
-            const knownFields = new Set(['id', ...compactFields, 'relativePath', 'releaseYear', 'albumArtistCredit', 'bpm', 'trackNumber', 'discNumber', 'replayGainTrackGain', 'replayGainTrackPeak', 'replayGainAlbumGain', 'replayGainAlbumPeak', 'musicBrainzRecordingId', 'musicBrainzTrackId'])
+            const knownFields = new Set(['id', ...compactFields, 'relativePath', 'releaseYear', 'albumArtistCredit', 'bpm', 'trackNumber', 'discNumber', 'replayGainTrackGain', 'replayGainTrackPeak', 'replayGainAlbumGain', 'replayGainAlbumPeak', 'musicBrainzRecordingId', 'musicBrainzTrackId', 'musicBrainzArtistId'])
             const extraFields = Object.entries(item).filter(([key, value]) => !knownFields.has(key) && value !== null && value !== undefined && value !== '')
             return <div className="space-y-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -384,6 +384,36 @@ export default function MusicManagement({ enabled = true }) {
                 <DetailField label="Album peak" value={item.replayGainAlbumPeak} />
                 <DetailField label="MusicBrainz recording ID" value={item.musicBrainzRecordingId} />
                 <DetailField label="MusicBrainz track ID" value={item.musicBrainzTrackId} />
+                <DetailField label="MusicBrainz artist ID" value={item.musicBrainzArtistId} />
+                <div className="sm:col-span-2 space-y-3 rounded-xl border border-sky-300/20 bg-sky-300/[0.04] p-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Manual MusicBrainz identifiers</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-white/55">Assign the exact recording/track MBID and artist MBID used by MusicBrainz. The track ID is written using the standard MusicBrainz track tag read by ListenBrainz-compatible scrobblers.</p>
+                  </div>
+                  <label className="block text-xs text-white/65">
+                    MusicBrainz track / recording ID
+                    <input value={identifierDraft.track} onChange={event => { setIdentifierDraft(current => ({ ...current, track: event.target.value })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
+                  </label>
+                  <label className="block text-xs text-white/65">
+                    MusicBrainz artist ID
+                    <input value={identifierDraft.artist} onChange={event => { setIdentifierDraft(current => ({ ...current, artist: event.target.value })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
+                  </label>
+                  {identifierProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+                    <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">Proposed changes</div>
+                    <div className="space-y-2">{identifierProposal.changes.map(change => <div key={change.field} className="grid gap-1 text-xs sm:grid-cols-2"><div className="text-white/45">{change.field.replaceAll('_', ' ')}</div><div className="break-all text-white/80">{change.current || '—'} <span className="text-sky-300">→</span> {change.proposed || '—'}</div></div>)}</div>
+                  </div>}
+                  {identifierMessage && <p className="text-xs text-sky-100/80" role="status">{identifierMessage}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    {!identifierProposal && <button type="button" onClick={previewIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-sky-300/30 bg-sky-300/10 px-3 py-2 text-xs font-medium text-sky-100 hover:bg-sky-300/15 disabled:opacity-50">{identifierBusy ? 'Preparing…' : 'Preview identifier changes'}</button>}
+                    {identifierProposal?.status === 'pending' && <button type="button" onClick={applyIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-medium text-emerald-100 hover:bg-emerald-300/15 disabled:opacity-50">{identifierBusy ? 'Applying…' : 'Apply changes'}</button>}
+                    {identifierProposal?.status === 'applied' && <>
+                      <button type="button" onClick={acceptIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-medium text-emerald-100 hover:bg-emerald-300/15 disabled:opacity-50">{identifierBusy ? 'Saving…' : 'Accept changes'}</button>
+                      <button type="button" onClick={restoreIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-300/15 disabled:opacity-50">Restore original</button>
+                    </>}
+                    {identifierProposal?.status === 'restored' && <span className="self-center text-xs text-white/45">Original audio restored.</span>}
+                    {identifierProposal?.status === 'accepted' && <span className="self-center text-xs text-emerald-100/70">Identifiers accepted.</span>}
+                  </div>
+                </div>
                 <DetailField label="File path" value={item.relativePath} />
                 {extraFields.map(([key, value]) => key === 'audioMetadata'
                   ? <div key={key} className="sm:col-span-2 min-w-0 rounded-lg border border-white/[0.07] bg-black/20 px-3 py-2">
