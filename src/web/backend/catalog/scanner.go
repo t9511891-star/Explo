@@ -402,7 +402,7 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 }
 
 var featuredSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+`)
-var collaborationSeparator = regexp.MustCompile(`(?i)\s+(?:&|and|x|×|vs\.?|versus)\s+`)
+var collaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 var knownSingleArtistNames = map[string]struct{}{
 	"earth, wind & fire": {}, "simon & garfunkel": {}, "hall & oates": {},
