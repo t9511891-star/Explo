@@ -1,7 +1,9 @@
 package catalog
 
 import (
+	"context"
 	"os"
+	"strings"
 	"path/filepath"
 	"testing"
 )
@@ -130,5 +132,46 @@ func TestIsCuratedPath(t *testing.T) {
 	}
 	if isCuratedPath("non-curated/Artist/Album/track.flac") {
 		t.Fatal("non-curated path was recognized as curated")
+	}
+}
+
+
+func TestParseArtistCreditVerifiedPreservesCombinedMusicBrainzArtist(t *testing.T) {
+	lookups := map[string]bool{"myth & roid": true}
+	got, review, reason := parseArtistCreditVerified(context.Background(), "MYTH & ROID", "MYTH & ROID", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if review || reason != "" || len(got) != 1 || got[0].Name != "MYTH & ROID" {
+		t.Fatalf("verified combined artist must remain intact: artists=%#v review=%v reason=%q", got, review, reason)
+	}
+}
+
+func TestParseArtistCreditVerifiedSplitsOnlyWhenBothArtistsExist(t *testing.T) {
+	lookups := map[string]bool{"myth": true, "roid": true}
+	got, review, _ := parseArtistCreditVerified(context.Background(), "MYTH & ROID", "MYTH & ROID", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if review || len(got) != 2 || got[0].Name != "MYTH" || got[1].Name != "ROID" {
+		t.Fatalf("expected two verified artists: %#v review=%v", got, review)
+	}
+}
+
+func TestParseArtistCreditVerifiedFlagsUnresolvedCollaboration(t *testing.T) {
+	lookups := map[string]bool{"myth": true, "roid": false}
+	got, review, reason := parseArtistCreditVerified(context.Background(), "MYTH & ROID", "MYTH & ROID", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if !review || len(got) != 1 || got[0].Name != "MYTH & ROID" || !strings.Contains(reason, "ROID") {
+		t.Fatalf("unresolved credit must be preserved and flagged: artists=%#v review=%v reason=%q", got, review, reason)
+	}
+}
+
+func TestParseArtistCreditVerifiedChecksBothSidesOfFeaturingCredit(t *testing.T) {
+	lookups := map[string]bool{"ado": true, "guest artist": false}
+	got, review, _ := parseArtistCreditVerified(context.Background(), "Ado feat. Guest Artist", "Ado feat. Guest Artist", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if !review || len(got) != 2 || got[0].Role != "primary" || got[1].Role != "featured" {
+		t.Fatalf("feature credit should retain role structure and flag unknown artist: %#v review=%v", got, review)
 	}
 }
