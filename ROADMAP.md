@@ -97,7 +97,8 @@ The integrated image tag is:
 - [ ] Verify ListenBrainz playlist importing.
 - [ ] Verify existing Spotify playlist importing.
 - [ ] Verify scheduled custom-playlist refresh and replacement behaviour.
-- [ ] Verify YouTube downloads.
+- [x] Runtime-tested YouTube downloads from a single-track search with four selected results in one acquisition run (DEMON'S SHOT, PSYCHO, Saitei Kaiwai and Bansanka); all four downloads completed and were tagged. One YouTube Music authentication failure recovered on retry. MusicBrainz missing-tag enrichment checked all four but enriched none in this run.
+- [ ] Verify Soulseek downloads.
 - [ ] Verify Soulseek downloads.
 - [x] Fix the cyclic-object-value error on Download by preventing the React click event from being passed as the confirmation argument; the button now passes an explicit boolean and the API helper strictly serializes the confirmation flag as a boolean. Runtime confirmation on the deployed frontend remains pending.
 - [x] Remove the inert Back button from Find Tracks.
@@ -111,7 +112,8 @@ The integrated image tag is:
 - [x] Add fixture-based JSON-unmarshal coverage for a multi-disc MusicBrainz release, including a recording on disc 2 and its per-medium track count.
 - [x] Add coverage for the MusicBrainz track-number string fallback when `position` is absent, and ensure unmatched recordings do not inherit another track's positions.
 - [ ] Verify MusicBrainz completeness handling for single-track/single-disc, multi-track, multi-disc and unknown release structures against real lookup results.
-- [ ] Verify BPM and ReplayGain analysis/tagging.
+- [x] Runtime-tested BPM detection and ReplayGain tagging on all four tracks in the single-search multi-download run.
+
 - [ ] Verify playlist publishing and synchronization with the connected music server, especially Navidrome/Subsonic.
 
 ### Outstanding / deferred
@@ -489,6 +491,9 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Verify single-search multi-track YouTube acquisition.** Runtime test selected four results from the single-track search flow and queued them together. All four tracks downloaded successfully, YouTube Music metadata was applied, BPM values were detected and tagged, ReplayGain tags were written, and the download-only run completed with a library refresh. The initial Bansanka search encountered a transient YouTube Music browser-authentication failure but succeeded on retry. MusicBrainz missing-tag enrichment checked four tracks and enriched zero; that is recorded separately from successful YouTube Music metadata enrichment. This verifies the tested acquisition path, not all download providers or playlist synchronization.
+
 
 - **2026-12-15 — Integrate search, metadata and Music Management improvements.** Merged PR #5 from `fix/search-download-and-results-ux` into `release/integrated-phase3-music-management` using a merge commit, preserving both the prior integrated release head and the full fix-branch history. The integration push triggered the integrated CI/publish workflow; Go tests, frontend build, Docker builds and ZimaOS/MariaDB bootstrap checks passed. Image publication and registry verification are tracked separately; runtime testing remains outstanding.
 
