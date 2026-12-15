@@ -426,3 +426,14 @@ func TestMergeMusicBrainzMetadataPreservesVerifiedMultipleArtistCredits(t *testi
 		t.Fatalf("verified artist list should remain split while preserving the full credit: %+v", track)
 	}
 }
+
+
+func TestVerifyYTMusicArtistCreditChecksSeparateYouTubeMusicArtistEntries(t *testing.T) {
+	track := &models.Track{Artist: "Ado, Guest Artist", Artists: []string{"Ado", "Guest Artist"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "ado", nil
+	})
+	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 2 {
+		t.Fatalf("each separate artist entry must be verified: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	}
+}
