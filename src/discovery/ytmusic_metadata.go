@@ -155,8 +155,20 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 }
 
 func hasCompleteMusicBrainzMetadata(track *models.Track) bool {
+	if track == nil {
+		return false
+	}
+
+	// TrackTotal is the number of entries on the matched medium. DiscTotal is
+	// the number of media in the matched release. Require positions only when
+	// MusicBrainz confirms that the release structure makes them meaningful.
+	trackNumberRequired := track.TrackTotal > 1 || track.DiscTotal > 1
+	discNumberRequired := track.DiscTotal > 1
+
 	return track.MusicBrainzTrackID != "" && track.OriginalDate != "" && track.OriginalYear != 0 &&
-		track.TrackNumber != 0 && track.Genres != "" && track.MusicBrainzAlbumID != "" &&
+		(!trackNumberRequired || track.TrackNumber != 0) &&
+		(!discNumberRequired || track.DiscNumber != 0) &&
+		track.Genres != "" && track.MusicBrainzAlbumID != "" &&
 		track.MusicBrainzArtistID != ""
 }
 
