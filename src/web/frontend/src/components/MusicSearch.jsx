@@ -533,6 +533,7 @@ export default function MusicSearch() {
     if (!confirmPotentialMatches) setPotentialMatches([])
     setError('')
     setMessage('')
+    setArtistCreditReviewById({})
     try {
       const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches)
       setPotentialMatches([])
