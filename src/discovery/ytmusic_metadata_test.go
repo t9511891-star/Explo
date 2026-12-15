@@ -399,8 +399,8 @@ func TestVerifyYTMusicArtistCreditChecksFeaturingArtistsIndividually(t *testing.
 	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
 		return normalizeMBText(name) == "ado", nil
 	})
-	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 2 || resolved[0] != "Ado" || resolved[1] != "Guest Artist" {
-		t.Fatalf("unverified featured artist should trigger review: review=%v reason=%q", review, reason)
+	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 1 || resolved[0] != "Ado feat. Guest Artist" {
+		t.Fatalf("unverified featured artist should preserve the original credit and trigger review: resolved=%#v review=%v reason=%q", resolved, review, reason)
 	}
 }
 
