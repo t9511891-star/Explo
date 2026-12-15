@@ -453,12 +453,10 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 		} else {
 			track.Artist = credit
 		}
-		track.Artists = []string{track.Artist}
-		if track.OriginalArtist != "" {
-			track.MainArtist = track.OriginalArtist
-		} else {
-			track.MainArtist = names[0]
-		}
+		track.Artists = append([]string(nil), names...)
+		// Keep the full joined artist credit for tags/display, but use the
+		// first MusicBrainz-verified artist as the main artist for storage paths.
+		track.MainArtist = names[0]
 	}
 	if track.OriginalDate == "" {
 		track.OriginalDate = details.FirstReleaseDate
