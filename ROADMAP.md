@@ -94,6 +94,8 @@ The integrated image tag is:
 - [ ] Verify Lidarr album acquisition.
 - [ ] Verify duplicate/similar-track checks during acquisition.
 - [ ] Verify metadata enrichment and artwork embedding on representative audio formats.
+- [x] Add fixture-based JSON-unmarshal coverage for a multi-disc MusicBrainz release, including a recording on disc 2 and its per-medium track count.
+- [x] Add coverage for the MusicBrainz track-number string fallback when `position` is absent, and ensure unmatched recordings do not inherit another track's positions.
 - [ ] Verify MusicBrainz completeness handling for single-track/single-disc, multi-track, multi-disc and unknown release structures against real lookup results.
 - [ ] Verify BPM and ReplayGain analysis/tagging.
 - [ ] Verify playlist publishing and synchronization with the connected music server, especially Navidrome/Subsonic.
@@ -210,6 +212,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Catalogue search and paginated browsing.
 - All, Curated and Non-curated scopes/filters.
 - Track, album and artist detail/inspection views.
+- Compact track-detail summary showing title/available translation, main artist and only distinct additional credits, album/available translation, duration and curation status; all other fields returned by the catalogue detail API are placed behind an expandable metadata section.
 - Catalogue scan status/progress.
 - BPM and ReplayGain information in detail-oriented views rather than cluttering the main lists.
 
@@ -238,6 +241,8 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify All, Curated and Non-curated views.
 - [ ] Verify search, pagination and detail views.
 - [ ] Verify BPM and ReplayGain details.
+- [ ] Verify compact track metadata summary, conditional display of distinct artist credits, translated fields when populated, and expansion of all additional metadata.
+- [ ] Expand catalogue persistence/API coverage for metadata not currently stored by the initial catalogue schema (including translated title/album, full artist-role credits, track/disc totals, dates, genres and additional technical tags) before claiming the detail view exposes every tag embedded in the audio file.
 - [ ] Verify catalogue behaviour after adding, removing, moving and modifying files.
 - [ ] After implementation, verify every edit/curation/bulk action against actual files and catalogue state.
 
@@ -452,7 +457,7 @@ These constraints remain in force unless explicitly changed:
 - **2026-12-15 — Make MusicBrainz track/disc completeness release-aware.** Metadata enrichment now requires a track number only when the matched release confirms multiple entries (including a multi-disc release), and a disc number only when multiple media are confirmed. Unknown release structure and confirmed single-track/single-disc releases do not trigger unnecessary re-enrichment. Added automated unit coverage. GitHub Actions run 49498165791 passed the frontend build, `go test ./...`, Docker image build, and ZimaOS Compose/MariaDB bootstrap checks. Direct live MusicBrainz lookup/runtime verification remains pending; API documentation confirms that release media expose per-medium `track-count` and a release-level media list.
 
 
-- **2026-12-15 — Fix track-search download and results UX.** Traced the cyclic-object-value error to React's click event being passed as the `confirmPotentialMatches` argument by the Download button's direct handler binding, then serialized into the request body. The button now passes an explicit boolean and the API helper strictly normalizes the flag. Removed the inert Find Tracks Back button. Added a clear-previous-results button beside the preserved-selections notice in both search modes; clearing result cards preserves selected tracks and their review/download panel. Frontend build and runtime verification remain pending.
+- **2026-12-15 — Add MusicBrainz multi-disc JSON fixture tests and compact track metadata view.** Added fixture-based JSON decoding and merge tests for a recording on disc 2 of a two-disc release, per-medium track totals, the `number` fallback when `position` is absent, and unmatched recordings. Music Management track details now default to a compact summary with translated-title/album slots when available, main artist plus only distinct additional credits, duration and curation status; an expandable section reveals the other fields returned by the current detail API and automatically includes additional returned fields. Important limitation: the current catalogue schema/API persists only a subset of embedded audio tags, so the UI cannot yet expose metadata the catalogue does not store. Follow-up schema/scanner/API work is recorded in Phase 4. Automated and runtime checks remain pending.\n\n- **2026-12-15 — Fix track-search download and results UX.** Traced the cyclic-object-value error to React's click event being passed as the `confirmPotentialMatches` argument by the Download button's direct handler binding, then serialized into the request body. The button now passes an explicit boolean and the API helper strictly normalizes the flag. Removed the inert Find Tracks Back button. Added a clear-previous-results button beside the preserved-selections notice in both search modes; clearing result cards preserves selected tracks and their review/download panel. Frontend build and runtime verification remain pending.
 
 - **2026-12-15 — Fix Music Management visibility after login.** Updated the successful-login flow to refresh the tenant-mode flag from the authenticated account's provisioning state. The previous flow only set this flag during initial page load, which could leave Music Management incorrectly disabled after logging in without a full reload. Automated frontend build and ZimaOS runtime confirmation remain outstanding.
 
