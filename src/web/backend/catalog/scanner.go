@@ -9,17 +9,16 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"explo/src/discovery"
+	"explo/src/util"
 	"explo/src/web/backend/tenant"
 )
 
@@ -520,41 +519,10 @@ func splitCollaborators(value string) []string {
 // collaboration/feature marker. A verified combined name wins over splitting.
 type mbArtistLookupResponse struct { Artists []struct { Name string `json:"name"` } `json:"artists"` }
 
-var artistLookupCache sync.Map
-var artistLookupRateMu sync.Mutex
-var artistLookupLast time.Time
-var artistLookupHTTPClient = &http.Client{Timeout: 12 * time.Second}
+var artistLookupHTTPClient = util.NewHttp(util.HttpClientConfig{Timeout: 12})
 
 func musicBrainzArtistExists(ctx context.Context, name string) (bool, error) {
-	name = strings.TrimSpace(name)
-	if name == "" { return false, nil }
-	key := normalizeName(name)
-	if cached, ok := artistLookupCache.Load(key); ok { return cached.(bool), nil }
-	artistLookupRateMu.Lock()
-	wait := time.Second - time.Since(artistLookupLast)
-	if wait > 0 {
-		timer := time.NewTimer(wait)
-		select { case <-ctx.Done(): timer.Stop(); artistLookupRateMu.Unlock(); return false, ctx.Err(); case <-timer.C: }
-	}
-	artistLookupLast = time.Now()
-	artistLookupRateMu.Unlock()
-
-	query := url.QueryEscape(`artist:"` + name + `"`)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://musicbrainz.org/ws/2/artist/?query="+query+"&fmt=json&limit=10", nil)
-	if err != nil { return false, err }
-	req.Header.Set("User-Agent", "Explo/1.0 (Music catalogue artist-credit verification)")
-	resp, err := artistLookupHTTPClient.Do(req)
-	if err != nil { return false, err }
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { return false, fmt.Errorf("MusicBrainz artist lookup returned HTTP %d", resp.StatusCode) }
-	var payload mbArtistLookupResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil { return false, err }
-	found := false
-	for _, artist := range payload.Artists {
-		if normalizeName(artist.Name) == key { found = true; break }
-	}
-	artistLookupCache.Store(key, found)
-	return found, nil
+	return discovery.VerifyMusicBrainzArtistName(ctx, artistLookupHTTPClient, name)
 }
 
 func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit string, verify func(context.Context, string) (bool, error)) ([]artistCredit, bool, string) {
