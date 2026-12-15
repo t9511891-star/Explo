@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"sync"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,18 @@ import (
 
 var ytmusicFeatureSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+`)
 var ytmusicCollaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
+
+var musicBrainzArtistLookupCache sync.Map
+
+func VerifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, name string) (bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" { return false, nil }
+	key := normalizeMBText(name)
+	if cached, ok := musicBrainzArtistLookupCache.Load(key); ok { return cached.(bool), nil }
+	found, err := verifyMusicBrainzArtistName(ctx, client, name)
+	if err == nil { musicBrainzArtistLookupCache.Store(key, found) }
+	return found, err
+}
 
 type mbArtistSearchResponse struct {
 	Artists []struct { Name string `json:"name"` } `json:"artists"`
