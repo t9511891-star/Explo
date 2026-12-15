@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"encoding/json"
 	"testing"
 
 	"explo/src/models"
@@ -260,4 +261,100 @@ func TestHasCompleteMusicBrainzMetadataRequiresPositionsOnlyWhenReleaseStructure
 			t.Fatal("multi-disc release has multiple entries and should require a track number")
 		}
 	})
+}
+
+
+func TestMusicBrainzJSONMapsMultiDiscTrackPositions(t *testing.T) {
+	const payload = `{
+		"id": "recording-disc-two",
+		"title": "Second Disc Song",
+		"length": 206000,
+		"first-release-date": "2021-11-19",
+		"artist-credit": [{"name": "Artist", "artist": {"id": "artist-id", "name": "Artist", "sort-name": "Artist"}}],
+		"releases": [{
+			"id": "multi-disc-release",
+			"title": "Complete Album",
+			"country": "JP",
+			"status": "Official",
+			"artist-credit": [{"name": "Artist"}],
+			"release-group": {"id": "release-group-id", "primary-type": "Album"},
+			"media": [
+				{"position": 1, "format": "CD", "track-count": 12, "tracks": [
+					{"id": "disc-one-track", "number": "1", "position": 1, "recording": {"id": "another-recording"}}
+				]},
+				{"position": 2, "format": "CD", "track-count": 9, "tracks": [
+					{"id": "disc-two-track", "number": "3", "position": 3, "recording": {"id": "recording-disc-two"}}
+				]}
+			]
+		}]
+	}`
+
+	var details mbRecordingDetails
+	if err := json.Unmarshal([]byte(payload), &details); err != nil {
+		t.Fatalf("unmarshal MusicBrainz recording response: %v", err)
+	}
+
+	track := &models.Track{Title: "Second Disc Song", Artist: "Artist", MainArtist: "Artist"}
+	mergeMissingMusicBrainzMetadata(track, &details)
+
+	if track.TrackNumber != 3 || track.TrackTotal != 9 {
+		t.Fatalf("expected track 3 of 9 on the matched medium, got %d of %d", track.TrackNumber, track.TrackTotal)
+	}
+	if track.DiscNumber != 2 || track.DiscTotal != 2 {
+		t.Fatalf("expected disc 2 of 2, got %d of %d", track.DiscNumber, track.DiscTotal)
+	}
+	if track.Media != "CD" || track.MusicBrainzReleaseTrackID != "disc-two-track" {
+		t.Fatalf("expected matched disc-two medium and release-track ID, got media=%q release-track=%q", track.Media, track.MusicBrainzReleaseTrackID)
+	}
+}
+
+func TestMusicBrainzTrackNumberFallsBackToTrackNumberString(t *testing.T) {
+	track := &models.Track{Title: "Song", Artist: "Artist", MainArtist: "Artist"}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Releases: []ytMBRelease{{
+			ID: "release-id",
+			Title: "Album",
+			Media: []mbMedia{{
+				Position: 1,
+				TrackCount: 8,
+				Tracks: []mbTrack{{
+					ID: "release-track-id",
+					Number: "07",
+					Position: 0,
+					Recording: mbTrackRecording{ID: "recording-id"},
+				}},
+			}},
+		}},
+	}
+
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.TrackNumber != 7 {
+		t.Fatalf("expected track number parsed from number field, got %d", track.TrackNumber)
+	}
+}
+
+func TestMusicBrainzDoesNotAssignPositionsWithoutMatchedTrackListing(t *testing.T) {
+	track := &models.Track{Title: "Song", Artist: "Artist", MainArtist: "Artist"}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Releases: []ytMBRelease{{
+			ID: "release-id",
+			Title: "Album",
+			Media: []mbMedia{{
+				Position: 2,
+				TrackCount: 10,
+				Tracks: []mbTrack{{
+					ID: "different-release-track",
+					Position: 4,
+					Recording: mbTrackRecording{ID: "different-recording"},
+				}},
+			}},
+		}},
+	}
+
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.TrackNumber != 0 || track.TrackTotal != 0 || track.DiscNumber != 0 || track.DiscTotal != 0 {
+		t.Fatalf("unmatched recording must not inherit another track's positions: %+v", track)
+	}
 }
