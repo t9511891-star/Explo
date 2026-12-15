@@ -256,17 +256,20 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Manual YouTube Music search for one or multiple tracks.
 - Search-result metadata and artwork review.
 - Similar-track warnings before acquisition.
-- **Outstanding search-flow UX fixes (reported 2026-12-15; not yet implemented):** remove the non-functional Back button from the Find Tracks menu; add a clear-previous-search-results button beside the “Search results added. Your previous selections have been kept.” notice in both single-search and multi-search flows.
+- **Search-flow UX fixes implemented (2026-12-15; automated/runtime verification pending):** removed the non-functional Back button from Find Tracks; added a clear-previous-results control beside the “Search results added. Your previous selections have been kept.” notice in both single- and multi-search modes. Clearing result cards preserves selected tracks and keeps the selected-track review/download panel visible.
 - Reviewed search downloads enter the normal download workflow.
 
 ### Remaining work
 
-**Manual track-search follow-ups (reported 2026-12-15; not yet implemented)**
+**Manual track-search fixes (implemented 2026-12-15; automated/runtime verification pending)**
 
-- [ ] Investigate the cyclic-object-value error that appears immediately after clicking Download, before any download starts. This is a runtime failure at the start of the download action, not a failure reported after tracks have begun downloading. Trace the actual running frontend/request path and confirm the deployed build before changing code.
-- [ ] Remove the Back button from the Find Tracks menu because it currently has no working action.
-- [ ] Add a button beside the “Search results added. Your previous selections have been kept.” notice to clear the previous search results, in both single-search and multi-search modes.
-- [ ] Verify that clearing prior search results does not unintentionally clear current selections or otherwise alter the intended selection-preservation behaviour.
+- [x] Fix the immediate cyclic-object-value error on Download. Root cause: React passes the click event to an event handler assigned directly as `onClick={handleDownload}`; the handler treated that event object as the `confirmPotentialMatches` flag and included it in `JSON.stringify`. The Download button now calls the handler with an explicit boolean, and the API helper independently coerces the confirmation field to a strict boolean before serialization.
+- [x] Remove the non-functional Back button from the Find Tracks menu.
+- [x] Add a “Clear previous results” button beside the preserved-selections notice in both single- and multi-search modes.
+- [x] Clearing results removes the result cards but deliberately retains selected tracks, their options and the selected-track review/download panel.
+- [ ] Run the frontend production build and relevant automated checks.
+- [ ] Runtime-test downloading one and multiple selected tracks, including the similar-track confirmation path.
+- [ ] Runtime-test clearing previous results in both search modes and confirm selected tracks remain available for review and download.
 
 **Saved Jams and playlist persistence**
 
@@ -434,9 +437,9 @@ These constraints remain in force unless explicitly changed:
 
 ## Immediate next actions
 
-1. Investigate the reported track-search Download cyclic-object-value error and record the fix/test result; also implement the Find Tracks menu Back-button removal and the clear-previous-results control in both single- and multi-search modes.
+1. Run frontend build/automated checks for the search-flow fixes, then runtime-test the download and clear-results behaviour in both search modes.
 2. Deploy the updated template as a new isolated ZimaOS AppID (suggested: explo-test) and verify its health checks.
-2. Complete first-administrator creation, ordinary-user provisioning and two-user isolation tests.
+3. Complete first-administrator creation, ordinary-user provisioning and two-user isolation tests.
 3. Verify music-folder permissions, backup location, restarts and persistence without touching production installations.
 4. Test library scanning, Music Management and metadata repair against representative real files.
 5. Record runtime results here before expanding the next feature set.
@@ -445,7 +448,7 @@ These constraints remain in force unless explicitly changed:
 
 ## Change log
 
-- **2026-12-15 — Record track-search download and UX issues.** User reports that clicking Download immediately raises a cyclic-object-value error before any track starts downloading. Also record three search-menu UX requirements: remove the non-functional Back button from Find Tracks, and add a clear-previous-search-results button beside the “Search results added. Your previous selections have been kept.” notice in both single- and multi-search modes. No code changes made; investigation and implementation remain outstanding.
+- **2026-12-15 — Fix track-search download and results UX.** Traced the cyclic-object-value error to React's click event being passed as the `confirmPotentialMatches` argument by the Download button's direct handler binding, then serialized into the request body. The button now passes an explicit boolean and the API helper strictly normalizes the flag. Removed the inert Find Tracks Back button. Added a clear-previous-results button beside the preserved-selections notice in both search modes; clearing result cards preserves selected tracks and their review/download panel. Frontend build and runtime verification remain pending.
 
 - **2026-12-15 — Fix Music Management visibility after login.** Updated the successful-login flow to refresh the tenant-mode flag from the authenticated account's provisioning state. The previous flow only set this flag during initial page load, which could leave Music Management incorrectly disabled after logging in without a full reload. Automated frontend build and ZimaOS runtime confirmation remain outstanding.
 
