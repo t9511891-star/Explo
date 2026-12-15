@@ -61,9 +61,8 @@ func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, tra
 func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Track, verify func(context.Context, string) (bool, error)) ([]string, bool, string) {
 	if track == nil { return nil, false, "" }
 	names := append([]string(nil), track.Artists...)
-	useJoinedCredit := len(names) == 0 || ytmusicFeatureSeparator.MatchString(track.Artist) || ytmusicCollaborationSeparator.MatchString(track.Artist)
-	if useJoinedCredit { names = []string{track.Artist} }
-	forceVerifySingles := !useJoinedCredit && len(names) > 1
+	if len(names) == 0 { names = []string{track.Artist} }
+	forceVerifySingles := len(track.Artists) > 1
 	resolved := make([]string, 0, len(names))
 	review := false
 	reasons := make([]string, 0)
