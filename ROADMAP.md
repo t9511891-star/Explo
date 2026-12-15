@@ -105,7 +105,7 @@ The integrated image tag is:
 - [x] Add “Clear previous results” beside the preserved-selections notice in single- and multi-search; clear result cards without clearing selected tracks or their review/download panel.
 - [ ] Runtime-test the Download fix, removed Back button and clear-results behaviour in both search modes.
 - [ ] Verify Lidarr album acquisition.
-- [ ] Verify duplicate/similar-track checks during acquisition against real multi-user media-server accounts.
+- [ ] **Pending ZimaOS deployment — verify cross-user duplicate isolation at runtime.** This has NOT been tested yet because the updated integrated image has not been deployed to the isolated ZimaOS test installation. After updating that installation, download a track into User A's library, then request the same track as User B and confirm User B is still allowed to download their own copy. Request it again as User B and confirm it is then detected in User B's own library. Also verify neither user's lookup exposes the other user's file. Do not mark complete based on unit tests or CI alone.
 - [x] Add regression coverage proving a tenant can download a track found only in another tenant's library, and that tenant lookups fail closed when their music root is missing (including MPD directory validation).
 - [ ] Verify metadata enrichment and artwork embedding on representative audio formats.
 - [ ] Runtime-verify ambiguous YouTube Music artist credits before download: confirm the review badge appears beside the per-track download status when neither the combined credit nor all proposed components can be verified.
@@ -491,6 +491,9 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Clarify pending cross-user duplicate-isolation runtime test.** The updated integrated image has not yet been deployed to the isolated ZimaOS test installation, so the real two-user acquisition test is explicitly pending. After deployment, User A must download a track, User B must still be able to download the same track, and a subsequent User B request must be recognized in User B's own library; cross-user file visibility must also be checked. The successful four-track single-search download test does not verify this separate tenant-isolation behaviour.
+
 
 - **2026-12-15 — Verify single-search multi-track YouTube acquisition.** Runtime test selected four results from the single-track search flow and queued them together. All four tracks downloaded successfully, YouTube Music metadata was applied, BPM values were detected and tagged, ReplayGain tags were written, and the download-only run completed with a library refresh. The initial Bansanka search encountered a transient YouTube Music browser-authentication failure but succeeded on retry. MusicBrainz missing-tag enrichment checked four tracks and enriched zero; that is recorded separately from successful YouTube Music metadata enrichment. This verifies the tested acquisition path, not all download providers or playlist synchronization.
 
