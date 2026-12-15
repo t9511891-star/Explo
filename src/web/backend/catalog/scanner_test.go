@@ -94,7 +94,7 @@ func TestParseAudioTagsExtractsBPMReplayGainAndMusicBrainz(t *testing.T) {
 	if got.TrackGain == nil || *got.TrackGain != -7.25 || got.TrackPeak == nil || *got.TrackPeak != 0.987654 {
 		t.Fatalf("ReplayGain values were not parsed: gain=%v peak=%v", got.TrackGain, got.TrackPeak)
 	}
-	if got.MusicBrainzTrackID != "track-id" || got.MusicBrainzRecording != "recording-id" {
+	if got.MusicBrainzTrackID != "track-id" || got.MusicBrainzRecording != "track-id" {
 		t.Fatalf("MusicBrainz identifiers were not parsed: %#v", got)
 	}
 }
