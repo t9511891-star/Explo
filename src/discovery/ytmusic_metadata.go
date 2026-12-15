@@ -48,7 +48,9 @@ func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, tra
 func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Track, verify func(context.Context, string) (bool, error)) ([]string, bool, string) {
 	if track == nil { return nil, false, "" }
 	names := append([]string(nil), track.Artists...)
-	if len(names) == 0 { names = []string{track.Artist} }
+	useJoinedCredit := len(names) == 0 || ytmusicFeatureSeparator.MatchString(track.Artist) || ytmusicCollaborationSeparator.MatchString(track.Artist)
+	if useJoinedCredit { names = []string{track.Artist} }
+	forceVerifySingles := !useJoinedCredit && len(names) > 1
 	resolved := make([]string, 0, len(names))
 	review := false
 	reasons := make([]string, 0)
@@ -98,7 +100,7 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 				}
 				continue
 			}
-			if len(featureParts) > 1 { verifySingle(part) } else { resolved = append(resolved, part) }
+			if len(featureParts) > 1 || forceVerifySingles { verifySingle(part) } else { resolved = append(resolved, part) }
 		}
 	}
 	unique := make([]string, 0, len(resolved))
@@ -267,6 +269,8 @@ func needsArtistCreditVerification(track *models.Track) bool {
 	if track == nil { return false }
 	credits := append([]string(nil), track.Artists...)
 	if len(credits) == 0 { credits = []string{track.Artist} }
+	if len(track.Artists) > 1 { return true }
+	if ytmusicFeatureSeparator.MatchString(track.Artist) || ytmusicCollaborationSeparator.MatchString(track.Artist) { return true }
 	for _, credit := range credits {
 		if ytmusicFeatureSeparator.MatchString(credit) || ytmusicCollaborationSeparator.MatchString(credit) { return true }
 	}
