@@ -566,7 +566,7 @@ func (s Service) GetProposal(id string) (Proposal, error) {
 	return s.loadProposal(id)
 }
 
-func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
+func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr error) {
 	unlock := s.lockOperations()
 	defer unlock()
 	p, err := s.loadProposal(id)
@@ -596,7 +596,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 
 	temp := filepath.Join(filepath.Dir(target), "."+strings.TrimSuffix(filepath.Base(target), ext)+".repair-"+p.ID+ext)
 	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("repair temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
-	defer os.Remove(temp)
+	defer func() { if removeErr := os.Remove(temp); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary repaired file: %w", removeErr)) } }()
 	args := []string{"-nostdin", "-v", "error", "-i", target}
 	if p.ArtworkPath != "" {
 		cover, coverErr := s.safeArtwork(p.ArtworkPath)
@@ -657,7 +657,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	return p, nil
 }
 
-func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget string) (Proposal,error) {
+func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget string) (result Proposal, retErr error) {
 	target, err := s.safeFolderArtworkTarget(p.Path,p.ArtworkTargetPath)
 	if err != nil { return Proposal{}, err }
 	if p.ArtworkHadOriginal {
@@ -688,7 +688,7 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 	if ext == ".png" { tempExt = ".png"; codecArgs = []string{"-c:v","png"} }
 	temp := filepath.Join(filepath.Dir(target),"."+strings.TrimSuffix(filepath.Base(target),filepath.Ext(target))+".repair-"+p.ID+tempExt)
 	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("artwork temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
-	defer os.Remove(temp)
+	defer func() { if removeErr := os.Remove(temp); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary artwork file: %w", removeErr)) } }()
 	args := []string{"-nostdin","-v","error","-i",cover,"-frames:v","1"}
 	args = append(args,codecArgs...)
 	args = append(args,"-y",temp)

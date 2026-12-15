@@ -198,7 +198,11 @@ func validateSettingsValue(key, value string) error {
 		if ext == "" || len(ext) > 8 {
 			return fmt.Errorf("track extension must be a short file extension")
 		}
-		for _, r := range ext { if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) { return fmt.Errorf("track extension contains unsupported characters") } }
+		for _, r := range ext {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+				return fmt.Errorf("track extension contains unsupported characters")
+			}
+		}
 	case "DOWNLOAD_SERVICES":
 		seen := map[string]bool{}
 		for _, service := range strings.Split(value, ",") {

@@ -139,7 +139,7 @@ func trackArtistCredits(r *http.Request, env tenant.Environment, trackID int64) 
 		FROM music_track_artists ta JOIN music_artists a ON a.artist_id=ta.artist_id
 		WHERE ta.track_id=? ORDER BY ta.position`, trackID)
 	if err != nil { return nil, err }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var name, role string
@@ -158,7 +158,7 @@ func trackAlbumArtistCredits(r *http.Request, env tenant.Environment, trackID in
 		JOIN music_artists a ON a.artist_id=aa.artist_id
 		WHERE t.track_id=? ORDER BY aa.position`, trackID)
 	if err != nil { return nil, err }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var name, role string
@@ -190,7 +190,7 @@ func albumTracks(r *http.Request, env tenant.Environment, albumID int64) ([]Trac
 		LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
 		WHERE t.album_id=? AND t.is_missing=0
 		ORDER BY COALESCE(t.disc_number,1),COALESCE(t.track_number,65535),t.title,t.track_id`,albumID)
-	if err!=nil{return nil,err}; defer rows.Close()
+	if err!=nil{return nil,err}; defer func() { _ = rows.Close() }()
 	items:=make([]TrackSummary,0)
 	for rows.Next(){var t TrackSummary;if err:=rows.Scan(&t.ID,&t.Title,&t.ArtistCredit,&t.MainArtist,&t.Album,&t.RelativePath,&t.Curated,&t.DurationMS,&t.BPM,&t.ReplayGainTrackGain,&t.ReplayGainAlbumGain,&t.CoverPath,&t.ArtistCreditNeedsReview,&t.ArtistCreditReviewReason);err!=nil{return nil,err};items=append(items,t)}
 	return items,rows.Err()
@@ -204,7 +204,7 @@ func artistAlbums(r *http.Request, env tenant.Environment, artistID int64) ([]Al
 		LEFT JOIN music_artists ar ON ar.artist_id=a.album_artist_id
 		WHERE a.is_missing=0 AND (aa.artist_id=? OR a.album_artist_id=?)
 		ORDER BY COALESCE(a.release_year,0),a.title,a.album_id`,artistID,artistID)
-	if err!=nil{return nil,err}; defer rows.Close()
+	if err!=nil{return nil,err}; defer func() { _ = rows.Close() }()
 	items:=make([]AlbumSummary,0)
 	for rows.Next(){var a AlbumSummary;if err:=rows.Scan(&a.ID,&a.Title,&a.ArtistCredit,&a.MainArtist,&a.RelativePath,&a.Curated,&a.ReleaseYear,&a.TrackCount,&a.CoverPath);err!=nil{return nil,err};items=append(items,a)}
 	return items,rows.Err()

@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -697,13 +698,12 @@ func findCoverPath(root, albumRelative string) string {
 	return ""
 }
 
-func hashFile(ctx context.Context, path string) ([32]byte, error) {
-	var result [32]byte
+func hashFile(ctx context.Context, path string) (result [32]byte, retErr error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return result, err
 	}
-	defer file.Close()
+	defer func() { if closeErr := file.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close catalogue file after hashing: %w", closeErr)) } }()
 	hash := sha256.New()
 	buffer := make([]byte, 1024*1024)
 	for {
