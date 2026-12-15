@@ -421,7 +421,7 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		// recording MBID consumed by ListenBrainz-compatible scrobblers.
 		// Keep the explicit recording-id alias too for libraries that use it.
 		MusicBrainzTrackID: tagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id"),
-		MusicBrainzRecording: firstNonEmptyTagValue(tags, "musicbrainz_recordingid", "musicbrainz_recording_id", "musicbrainz_trackid", "musicbrainz_track_id"),
+		MusicBrainzRecording: firstNonEmptyTagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id", "musicbrainz_recordingid", "musicbrainz_recording_id"),
 		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_album_id", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
 		MusicBrainzArtistID: tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id"),
