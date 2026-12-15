@@ -341,6 +341,13 @@ func tagValue(tags map[string]string, keys ...string) string {
 	return ""
 }
 
+func firstNonEmptyTagValue(tags map[string]string, keys ...string) string {
+	for _, key := range keys {
+		if value := tagValue(tags, key); value != "" { return value }
+	}
+	return ""
+}
+
 func parseAudioTags(tags map[string]string, path string, probe audioProbe) indexedAudio {
 	artistTag := tagValue(tags, "artist", "artists")
 	artistCredit := tagValue(tags, "artist_credit", "artistcredit")
@@ -410,8 +417,11 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		TrackPeak: parseFloatPointer(tagValue(tags, "replaygain_track_peak")),
 		AlbumGain: parseFloatPointer(tagValue(tags, "replaygain_album_gain")),
 		AlbumPeak: parseFloatPointer(tagValue(tags, "replaygain_album_peak")),
+		// MusicBrainz's standard MUSICBRAINZ_TRACKID tag contains the
+		// recording MBID consumed by ListenBrainz-compatible scrobblers.
+		// Keep the explicit recording-id alias too for libraries that use it.
 		MusicBrainzTrackID: tagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id"),
-		MusicBrainzRecording: tagValue(tags, "musicbrainz_recordingid", "musicbrainz_recording_id"),
+		MusicBrainzRecording: firstNonEmptyTagValue(tags, "musicbrainz_recordingid", "musicbrainz_recording_id", "musicbrainz_trackid", "musicbrainz_track_id"),
 		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_album_id", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
 		MusicBrainzArtistID: tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id"),
