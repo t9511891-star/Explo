@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"explo/src/config"
 	"explo/src/models"
 )
 
@@ -125,5 +126,57 @@ func TestTenantLibraryMatchRejectsPathlessAndMissingResults(t *testing.T) {
 	}, root)
 	if len(got) != 0 {
 		t.Fatalf("expected no tenant matches, got %#v", got)
+	}
+}
+
+
+func TestTenantLibraryLookupFailsClosedWithoutMusicRoot(t *testing.T) {
+	results := []SearchResult{{ID: "other-user-copy", Path: "/shared/music/other-user/song.mp3"}}
+	if got := filterSearchResultsForClient(results, config.ClientConfig{TenantMode: true}); len(got) != 0 {
+		t.Fatalf("tenant lookup without a music root accepted results: %#v", got)
+	}
+	if got := filterSearchResultsForClient(results, config.ClientConfig{}); len(got) != 1 {
+		t.Fatalf("legacy single-user lookup changed unexpectedly: %#v", got)
+	}
+}
+
+func TestTenantCanDownloadTrackOwnedOnlyByAnotherTenant(t *testing.T) {
+	parent := t.TempDir()
+	userA := filepath.Join(parent, "user-a")
+	userB := filepath.Join(parent, "user-b")
+	if err := os.MkdirAll(userA, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(userB, 0755); err != nil { t.Fatal(err) }
+	otherCopy := filepath.Join(userA, "song.mp3")
+	if err := os.WriteFile(otherCopy, []byte("user A copy"), 0644); err != nil { t.Fatal(err) }
+	track := &models.Track{CleanTitle: "Example Song", MainArtist: "Example Artist"}
+	serverResults := []SearchResult{{ID: "user-a-song", Title: "Example Song", Artist: "Example Artist", Path: otherCopy}}
+	visibleToUserB := filterSearchResultsForClient(serverResults, config.ClientConfig{TenantMode: true, MusicRoot: userB})
+	if _, matched := BestMatch(track, visibleToUserB, 60); matched {
+		t.Fatal("user B was prevented from downloading a song that exists only in user A's library")
+	}
+}
+
+func TestTenantMPDRejectsLibraryDirectoryOutsideOwnMusicRoot(t *testing.T) {
+	parent := t.TempDir()
+	userRoot := filepath.Join(parent, "user-b")
+	otherRoot := filepath.Join(parent, "user-a")
+	if err := os.MkdirAll(userRoot, 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(otherRoot, 0755); err != nil { t.Fatal(err) }
+	otherSong := filepath.Join(otherRoot, "song.mp3")
+	if err := os.WriteFile(otherSong, []byte("user A copy"), 0644); err != nil { t.Fatal(err) }
+	mpd := NewMPD(config.ClientConfig{TenantMode: true, MusicRoot: userRoot, DownloadDir: otherRoot})
+	track := &models.Track{File: "song.mp3"}
+	if err := mpd.SearchSongs([]*models.Track{track}); err == nil {
+		t.Fatal("tenant MPD lookup should reject another user's library directory")
+	}
+	if track.Present { t.Fatal("tenant MPD lookup marked another user's song as present") }
+}
+
+func TestTenantMPDRejectsMissingMusicRoot(t *testing.T) {
+	root := t.TempDir()
+	mpd := NewMPD(config.ClientConfig{TenantMode: true, DownloadDir: root})
+	track := &models.Track{File: "song.mp3"}
+	if err := mpd.SearchSongs([]*models.Track{track}); err == nil {
+		t.Fatal("tenant MPD lookup should fail when its music root is missing")
 	}
 }
