@@ -175,3 +175,41 @@ func TestParseArtistCreditVerifiedChecksBothSidesOfFeaturingCredit(t *testing.T)
 		t.Fatalf("feature credit should retain role structure and flag unknown artist: %#v review=%v", got, review)
 	}
 }
+
+
+func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
+	probe := audioProbe{RawMetadata: `{"format":{"format_name":"mp3"},"streams":[{"codec_name":"mp3"}]}`}
+	got := parseAudioTags(map[string]string{
+		"title": "うっせぇわ",
+		"title_translated": "Usseewa",
+		"artist": "Ado",
+		"artist_translated": "Ado",
+		"album": "狂言",
+		"album_translated": "Kyogen",
+		"originaldate": "2022-01-26",
+		"genre": "J-pop; pop",
+		"isrc": "JPPO02100001",
+		"media": "Digital Media",
+		"track": "3",
+		"tracktotal": "14",
+		"disc": "1",
+		"disctotal": "1",
+		"musicbrainz_artistid": "artist-mbid",
+		"musicbrainz_albumid": "release-mbid",
+	}, "うっせぇわ-Ado.mp3", probe)
+	if got.TitleTranslated != "Usseewa" || got.AlbumTranslated != "Kyogen" || got.ArtistTranslated != "Ado" {
+		t.Fatalf("translated metadata was not retained: %+v", got)
+	}
+	if got.OriginalDate != "2022-01-26" || got.Genres != "J-pop; pop" || got.Media != "Digital Media" {
+		t.Fatalf("release metadata was not retained: %+v", got)
+	}
+	if got.TrackNumber != 3 || got.TrackTotal != 14 || got.DiscNumber != 1 || got.DiscTotal != 1 {
+		t.Fatalf("track/disc totals were not retained: %+v", got)
+	}
+	if got.ISRCsJSON != `["JPPO02100001"]` || got.MusicBrainzArtistID != "artist-mbid" || got.MusicBrainzAlbumID != "release-mbid" {
+		t.Fatalf("identifiers were not retained: %+v", got)
+	}
+	if got.RawMetadata != probe.RawMetadata {
+		t.Fatalf("complete ffprobe metadata was not preserved: %q", got.RawMetadata)
+	}
+}
