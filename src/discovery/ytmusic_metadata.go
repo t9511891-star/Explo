@@ -14,8 +14,8 @@ import (
 	"explo/src/util"
 )
 
-var ytmusicFeatureSeparator = regexp.MustCompile(`(?i)\\s+(?:feat(?:uring)?\\.?|ft\\.?|with|w/)\\s+`)
-var ytmusicCollaborationSeparator = regexp.MustCompile(`(?i)(?:\\s*(?:&|,|\\+|×)\\s*|\\s+(?:and|x|vs\\.?|versus)\\s+)`)
+var ytmusicFeatureSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+`)
+var ytmusicCollaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 type mbArtistSearchResponse struct {
 	Artists []struct { Name string `json:"name"` } `json:"artists"`
