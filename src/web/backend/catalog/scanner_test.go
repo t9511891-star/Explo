@@ -220,6 +220,7 @@ func TestParseAudioTagsUsesStandardMusicBrainzTrackIDAsRecordingID(t *testing.T)
 		"title": "Example",
 		"artist": "Example Artist",
 		"musicbrainz_trackid": "12345678-1234-4234-8234-123456789abc",
+		"musicbrainz_recordingid": "aaaaaaaa-1234-4234-8234-123456789abc",
 		"musicbrainz_artistid": "abcdefab-1234-4234-8234-123456789abc",
 	}, "example.flac", audioProbe{})
 	if got.MusicBrainzTrackID != "12345678-1234-4234-8234-123456789abc" {
