@@ -89,7 +89,9 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 		for rows.Next() {
 			var candidate similarTrackCandidate
 			if err := rows.Scan(&candidate.ID, &candidate.Title, &candidate.Artist, &candidate.MainArtist, &candidate.Album, &candidate.DurationMS, &candidate.Path); err != nil {
-				rows.Close()
+				if closeErr := rows.Close(); closeErr != nil {
+					return nil, fmt.Errorf("read possible library match: %w (also failed to close rows: %v)", err, closeErr)
+				}
 				return nil, fmt.Errorf("read possible library match: %w", err)
 			}
 			similarity, reason, relevant := compareSimilarTrack(track, candidate)
@@ -112,10 +114,14 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 			})
 		}
 		if err := rows.Err(); err != nil {
-			rows.Close()
+			if closeErr := rows.Close(); closeErr != nil {
+				return nil, fmt.Errorf("iterate possible library matches: %w (also failed to close rows: %v)", err, closeErr)
+			}
 			return nil, fmt.Errorf("iterate possible library matches: %w", err)
 		}
-		rows.Close()
+		if err := rows.Close(); err != nil {
+			return nil, fmt.Errorf("close possible library matches: %w", err)
+		}
 		sort.Slice(candidates, func(i, j int) bool {
 			if candidates[i].Similarity == candidates[j].Similarity {
 				return candidates[i].ExistingTrackID < candidates[j].ExistingTrackID

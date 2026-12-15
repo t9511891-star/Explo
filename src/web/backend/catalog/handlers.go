@@ -123,7 +123,7 @@ func (m *Manager) HandleListTracks(w http.ResponseWriter, r *http.Request, env t
 		http.Error(w, "could not load music library tracks", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	tracks := make([]TrackSummary, 0)
 	for rows.Next() {

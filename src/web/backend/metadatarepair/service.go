@@ -918,7 +918,7 @@ func (s Service) loadProposal(id string) (Proposal, error) {
 	return p, nil
 }
 
-func (s Service) saveProposal(p Proposal) error {
+func (s Service) saveProposal(p Proposal) (retErr error) {
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil { return err }
 	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "proposals"))
@@ -926,7 +926,7 @@ func (s Service) saveProposal(p Proposal) error {
 	file, err := os.CreateTemp(dir, ".proposal-*.tmp")
 	if err != nil { return err }
 	name := file.Name()
-	defer os.Remove(name)
+	defer func() { if removeErr := os.Remove(name); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary proposal file: %w", removeErr)) } }()
 	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
 	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
 	if err := file.Sync(); err != nil { _ = file.Close(); return err }
@@ -982,15 +982,16 @@ func copyExclusive(source, destination string, mode os.FileMode) error {
 	return os.Chmod(destination, mode)
 }
 
-func copyAtomic(source, destination string, mode os.FileMode) error {
+func copyAtomic(source, destination string, mode os.FileMode) (retErr error) {
 	temp, err := os.CreateTemp(filepath.Dir(destination), ".restore-*.tmp")
 	if err != nil { return err }
 	tempName := temp.Name()
-	defer os.Remove(tempName)
+	defer func() { if removeErr := os.Remove(tempName); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary restored file: %w", removeErr)) } }()
 	in, err := os.Open(source)
 	if err != nil { _ = temp.Close(); return err }
 	_, copyErr := io.Copy(temp, in)
-	_ = in.Close()
+	inputCloseErr := in.Close()
+	if copyErr == nil { copyErr = inputCloseErr } else if inputCloseErr != nil { copyErr = errors.Join(copyErr, inputCloseErr) }
 	if copyErr == nil { copyErr = temp.Sync() }
 	closeErr := temp.Close()
 	if copyErr != nil { return copyErr }

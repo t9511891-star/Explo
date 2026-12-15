@@ -485,6 +485,8 @@ These constraints remain in force unless explicitly changed:
 
 ## Change log
 
+- **2026-12-15 — Continue repository-wide lint cleanup.** A further pass found five remaining unchecked close/cleanup calls in catalogue handlers, similar-track queries and metadata-repair persistence/restore helpers. Updated those paths to handle close failures and report temporary-file cleanup failures. Final lint and regression runs are still pending.
+
 - **2026-12-15 — Expand lint cleanup after the first rerun.** The first lint pass after addressing the original 26 findings surfaced eight additional unchecked cleanup/close calls and one De Morgan warning elsewhere in the package set. Fixed those too: catalogue detail query closes, catalogue file hashing, metadata/artwork temporary-file cleanup, MariaDB test-file cleanup and track-extension validation. A further lint run is required to confirm the full repository is clean.
 
 - **2026-12-15 — Resolve reported Go lint findings.** Addressed the 17 `errcheck` findings by checking resource-close errors where they can be returned, reporting test cleanup failures, and making best-effort temporary-file cleanup explicit and logged. Reworked the UUID validation boolean expressions flagged by `staticcheck`, lowercased the Cover Art Archive error messages, and removed three unused declarations. Lint and regression validation are pending on the updated branch; do not treat the findings as cleared until the workflow passes.
