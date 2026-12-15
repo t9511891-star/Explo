@@ -2,10 +2,10 @@
 
 > **Last reviewed:** 2026-12-15  
 > **Repository:** t9511891-star/Explo  
-> **Current working branch:** `fix/search-download-and-results-ux`  
-> **Code changes documented through:** `14207d237d3770793eccd0a3efe98a5c0653ed37`  
-> **Baseline branch:** `release/integrated-phase3-music-management`  
-> **Baseline commit:** `326a4451e79f005e73a9ffef0720a5c4a72806d0
+> **Current integrated branch:** `release/integrated-phase3-music-management`  
+> **Integrated commit:** `45796954585f3c118d5ca3e7b1b07bdb21f3888c`  
+> **Source branch:** `fix/search-download-and-results-ux`  
+> **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
 
@@ -48,6 +48,8 @@ The CI result does not replace the real ZimaOS first-install, multi-user, music-
 The integrated image tag is:
 
     ghcr.io/t9511891-star/explo:integrated-phase3-music-management
+
+**Current integration (2026-12-15):** the complete fix branch was merged into this release branch by merge commit `45796954585f3c118d5ca3e7b1b07bdb21f3888c` (PR #5). The merge has both the previous integrated baseline `0f67dab67a72fcd5aa642f079247835088e7950c` and fix-branch head `18c1b4ede03aed04c6df09825495ccd0bfb0aa00` as parents. No earlier integrated work was discarded. On the merge commit, Go tests, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and tenant privilege checks have passed. The integrated-image publish job is triggered by this push and is being verified separately; do not assume the image exists until that job and registry tag are confirmed.
 
 **Deployment-template follow-up:** the inspected docker-compose.multi-user.yaml still referenced ghcr.io/t9511891-star/explo:multi-user-test. Update the template to the intended integrated image tag before using it as the integrated release deployment template. Keep MariaDB pinned to the version validated by the project (currently 11.4.14); do not silently change it to whatever happens to be latest at deployment time.
 
@@ -262,7 +264,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify artist-credit review badges and warning reasons on track rows and detail popups.
 - [x] Add deterministic unit tests for combined artist-name preservation, verified component fallback, unresolved artist components, featured artists and preservation of YouTube Music's original artist-array boundaries.
 - [x] Add scanner test coverage for standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID extraction, including preference for the standard track MBID over a nonstandard recording-ID alias.
-- [ ] Execute the newly added artist-credit, scanner and metadata-repair unit tests; test coverage being present does not mean the tests have passed.
+- [x] Execute the newly added artist-credit, scanner and metadata-repair unit tests; `go test ./...` passed on integrated commit `45796954585f3c118d5ca3e7b1b07bdb21f3888c`.
 - [ ] Verify manual MusicBrainz track/recording and artist ID editing from track details, including preview, apply, accept, restore, catalogue synchronization and persistence across a subsequent scan.
 - [ ] Verify BPM and ReplayGain details.
 - [ ] Verify compact track metadata summary, conditional display of distinct artist credits, translated fields when populated, and expansion of all additional metadata.
@@ -301,7 +303,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [x] Remove the non-functional Back button from the Find Tracks menu.
 - [x] Add a “Clear previous results” button beside the preserved-selections notice in both single- and multi-search modes.
 - [x] Clearing results removes the result cards but deliberately retains selected tracks, their options and the selected-track review/download panel.
-- [ ] Run the frontend production build and relevant automated checks.
+- [x] Run the frontend production build and relevant automated checks on integrated commit `45796954585f3c118d5ca3e7b1b07bdb21f3888c`.
 - [ ] Runtime-test downloading one and multiple selected tracks, including the similar-track confirmation path.
 - [ ] Runtime-test clearing previous results in both search modes and confirm selected tracks remain available for review and download.
 
@@ -332,7 +334,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 The unified approval queue was deliberately deferred until the existing discovery, download and playlist flows have been tested. Do not treat it as a prerequisite for the current runtime testing.
 
-**Current verification boundary:** the scanner assertion was corrected. GitHub Actions run 49512826269 passed the frontend production build, full Go test suite, Docker image build and ZimaOS Compose/MariaDB provisioning checks on commit `e80ee81ce9a0964457ce3424696806eed49ab294`. The separate lint workflow remains failing with 26 findings (17 errcheck, 6 staticcheck, 3 unused). The current roadmap-only update does not alter application code; CI should be rerun on the resulting documentation commit if exact-head validation is required. The earlier Actions run 49498165791 passed the frontend build, `go test ./...`, Docker build and ZimaOS Compose/MariaDB checks for an earlier source revision; it does not validate the subsequent search UX, expanded catalogue metadata, artist-credit verification or manual MBID repair changes. Do not treat those later changes as tested until the current branch is built and its tests are executed.
+**Current verification boundary:** GitHub Actions run [49520290458](https://github.com/t9511891-star/Explo/actions/runs/49520290458) was triggered by the integration push. On integrated commit `45796954585f3c118d5ca3e7b1b07bdb21f3888c`, the full Go test suite, frontend production build, general Docker image build, integrated Docker image build, ZimaOS Compose validation, MariaDB bootstrap and tenant read/write privilege checks passed. The publish-integrated-image job is tracked separately and its success plus registry tag/digest must be confirmed before updating ZimaOS. The separate Latest Release lint workflow passed with zero findings on application commit `f4c04c24569a2d9adf0b8d9ab04a05c4829f80a8` (run 49517530774); only roadmap documentation changed between that tested code commit and the integrated merge. No real ZimaOS deployment or music-library runtime acceptance has been performed.
 
 ## Phase 6 — Deployment, reliability and multi-instance operation
 
@@ -484,6 +486,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Integrate search, metadata and Music Management improvements.** Merged PR #5 from `fix/search-download-and-results-ux` into `release/integrated-phase3-music-management` using a merge commit, preserving both the prior integrated release head and the full fix-branch history. The integration push triggered the integrated CI/publish workflow; Go tests, frontend build, Docker builds and ZimaOS/MariaDB bootstrap checks passed. Image publication and registry verification are tracked separately; runtime testing remains outstanding.
 
 - **2026-12-15 — Go lint and regression validation clean.** The original 26 reported golangci-lint findings and 13 additional findings surfaced by successive reruns have been resolved. `Latest Release` lint run 49517530774 passed with no findings against application commit `f4c04c24569a2d9adf0b8d9ab04a05c4829f80a8`. Build-and-test run 49517530853 also passed on that commit: frontend production build, full Go test suite, Docker application image build, and ZimaOS Compose/MariaDB bootstrap and tenant-privilege validation all succeeded. Release publication and deployment jobs were skipped; no image was published and no deployment occurred. Temporary validation PR #4 was closed without merging.
 
