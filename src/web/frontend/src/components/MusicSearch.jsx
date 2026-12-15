@@ -606,7 +606,7 @@ export default function MusicSearch() {
               setArtistCreditReviewById(current => {
                 const next = { ...current }
                 for (const track of activeTracks) {
-                  const matchesTrack = data.includes('video_id="' + track.videoId + '"') ||
+                  const matchesTrack = data.includes(track.videoId) ||
                     fieldMatches(data, 'title', track.title) && fieldMatches(data, 'artist', track.artist)
                   if (matchesTrack) next[track.videoId] = true
                 }
