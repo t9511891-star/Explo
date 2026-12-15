@@ -185,8 +185,9 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	var existingID int64
 	var existingSize int64
 	var existingModified sql.NullTime
-	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, file_size, file_modified_at FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingSize, &existingModified)
-	if existingErr == nil && existingSize == info.Size() && existingModified.Valid && existingModified.Time.UTC().UnixMicro() == info.ModTime().UTC().UnixMicro() {
+	var existingMetadata sql.NullString
+	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, file_size, file_modified_at, metadata_json FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingSize, &existingModified, &existingMetadata)
+	if existingErr == nil && existingMetadata.Valid && existingMetadata.String != "" && existingSize == info.Size() && existingModified.Valid && existingModified.Time.UTC().UnixMicro() == info.ModTime().UTC().UnixMicro() {
 		_, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 0, curated = ?, last_seen_scan_id = ? WHERE track_id = ?", curated, scanID, existingID)
 		return err
 	}
@@ -550,6 +551,15 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 			if part == "" { continue }
 			role := "primary"
 			if featureIndex > 0 { role = "featured" }
+			if len(featureParts) > 1 {
+				ok, lookupErr := verify(ctx, part)
+				if lookupErr != nil || !ok {
+					needsReview = true
+					if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+part+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+part) }
+				}
+				out = append(out, artistCredit{Name: part, Role: role})
+				continue
+			}
 			if !collaborationSeparator.MatchString(part) {
 				out = append(out, artistCredit{Name: part, Role: role})
 				continue
