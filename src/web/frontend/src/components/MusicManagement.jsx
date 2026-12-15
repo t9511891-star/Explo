@@ -295,7 +295,12 @@ export default function MusicManagement({ enabled = true }) {
                 <DetailField label="MusicBrainz recording ID" value={item.musicBrainzRecordingId} />
                 <DetailField label="MusicBrainz track ID" value={item.musicBrainzTrackId} />
                 <DetailField label="File path" value={item.relativePath} />
-                {extraFields.map(([key, value]) => <DetailField key={key} label={key.replace(/([A-Z])/g, ' $1').replace(/^./, char => char.toUpperCase())} value={typeof value === 'object' ? JSON.stringify(value) : value} />)}
+                {extraFields.map(([key, value]) => key === 'audioMetadata'
+                  ? <div key={key} className="sm:col-span-2 min-w-0 rounded-lg border border-white/[0.07] bg-black/20 px-3 py-2">
+                      <div className="text-[10px] uppercase tracking-wider text-white/40">Complete audio metadata (ffprobe)</div>
+                      <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-white/75">{JSON.stringify(value, null, 2)}</pre>
+                    </div>
+                  : <DetailField key={key} label={key.replace(/([A-Z])/g, ' $1').replace(/^./, char => char.toUpperCase())} value={typeof value === 'object' ? JSON.stringify(value) : value} />)}
               </div>}
             </div>
           })()}
