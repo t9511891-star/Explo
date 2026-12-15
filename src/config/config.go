@@ -69,6 +69,7 @@ type ClientConfig struct {
 	URL             string `env:"SYSTEM_URL"`
 	DownloadDir     string `env:"DOWNLOAD_DIR" env-default:"/data/"`
 	MusicRoot       string `env:"EXPLO_MUSIC_ROOT"`
+	TenantMode      bool   `env:"EXPLO_TENANT_MODE" env-default:"false"`
 	PlaylistDir     string `env:"PLAYLIST_DIR"`
 	PlaylistName    string
 	PlaylistNFormat string `env:"PLAYLISTNAME_FORMAT" env-default:"week"`
