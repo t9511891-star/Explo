@@ -206,7 +206,14 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 	tags := mergedTags(probe)
 	indexed := parseAudioTags(tags, path, probe)
-	indexed.Artists, indexed.ArtistCreditNeedsReview, indexed.ArtistCreditReviewReason = parseArtistCreditVerified(ctx, tagValue(tags, "artist", "artists"), indexed.ArtistCredit, musicBrainzArtistExists)
+	artistCreditSource := tagValue(tags, "artist", "artists")
+	if indexed.ArtistCredit != "" && (featuredSeparator.MatchString(indexed.ArtistCredit) || collaborationSeparator.MatchString(indexed.ArtistCredit)) {
+		artistCreditSource = indexed.ArtistCredit
+	}
+	indexed.Artists, indexed.ArtistCreditNeedsReview, indexed.ArtistCreditReviewReason = parseArtistCreditVerified(ctx, artistCreditSource, indexed.ArtistCredit, musicBrainzArtistExists)
+	if indexed.ArtistCreditNeedsReview {
+		slog.Warn("artist credit may contain mistakes; manual repair or a follow-up integrity check is recommended", "path", relative, "artist_credit", indexed.ArtistCredit, "reason", indexed.ArtistCreditReviewReason)
+	}
 
 	artistIDs := make([]int64, 0, len(indexed.Artists))
 	for index, artist := range indexed.Artists {
