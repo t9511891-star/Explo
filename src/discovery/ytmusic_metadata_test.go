@@ -433,8 +433,8 @@ func TestVerifyYTMusicArtistCreditChecksSeparateYouTubeMusicArtistEntries(t *tes
 	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
 		return normalizeMBText(name) == "ado", nil
 	})
-	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 2 {
-		t.Fatalf("each separate artist entry must be verified: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 1 || resolved[0] != "Ado, Guest Artist" {
+		t.Fatalf("an unverified provider artist entry must preserve the original joined credit: resolved=%#v review=%v reason=%q", resolved, review, reason)
 	}
 }
 
