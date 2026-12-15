@@ -260,8 +260,11 @@ export default function MusicManagement({ enabled = true }) {
             const item = detail.item || {}
             const mainArtist = item.mainArtist || item.artistCredit || ''
             const artistCredit = item.artistCredit || ''
-            const albumArtist = item.albumArtistCredit || ''
-            const otherArtists = [artistCredit !== mainArtist ? artistCredit : '', albumArtist !== mainArtist && albumArtist !== artistCredit ? albumArtist : ''].filter(Boolean)
+            const structuredArtistCredits = Array.isArray(item.artistCredits) ? item.artistCredits : []
+            const creditedArtistNames = structuredArtistCredits.map(credit => credit?.name).filter(Boolean)
+            const otherArtists = creditedArtistNames.length
+              ? [...new Set(creditedArtistNames.filter(name => name !== mainArtist))]
+              : (artistCredit && artistCredit !== mainArtist ? [artistCredit] : [])
             const compactFields = new Set(['title', 'titleTranslated', 'translatedTitle', 'artistCredit', 'mainArtist', 'album', 'albumTranslated', 'translatedAlbum', 'durationMs', 'curated'])
             const knownFields = new Set(['id', ...compactFields, 'relativePath', 'releaseYear', 'albumArtistCredit', 'bpm', 'trackNumber', 'discNumber', 'replayGainTrackGain', 'replayGainTrackPeak', 'replayGainAlbumGain', 'replayGainAlbumPeak', 'musicBrainzRecordingId', 'musicBrainzTrackId'])
             const extraFields = Object.entries(item).filter(([key, value]) => !knownFields.has(key) && value !== null && value !== undefined && value !== '')
@@ -283,7 +286,9 @@ export default function MusicManagement({ enabled = true }) {
               </button>
               {metadataExpanded && <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-3 sm:grid-cols-2">
                 <DetailField label="Artist credit" value={item.artistCredit} />
+                <DetailField label="Artist roles" value={Array.isArray(item.artistCredits) ? item.artistCredits.map(credit => [credit.name, credit.role].filter(Boolean).join(' · ')).join(' | ') : null} />
                 <DetailField label="Album artist" value={item.albumArtistCredit} />
+                <DetailField label="Album artist roles" value={Array.isArray(item.albumArtistCredits) ? item.albumArtistCredits.map(credit => [credit.name, credit.role].filter(Boolean).join(' · ')).join(' | ') : null} />
                 <DetailField label="Release year" value={item.releaseYear || null} />
                 <DetailField label="Track number" value={item.trackNumber} />
                 <DetailField label="Disc number" value={item.discNumber} />
