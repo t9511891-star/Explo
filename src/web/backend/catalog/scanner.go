@@ -52,6 +52,8 @@ type indexedAudio struct {
 	ArtistCredit         string
 	Artists              []artistCredit
 	Album                string
+	AlbumTranslated string
+	AlbumRomanized string
 	AlbumArtistCredit    string
 	AlbumArtists         []artistCredit
 	ReleaseYear          int
@@ -364,6 +366,8 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 	return indexedAudio{
 		Title: title,
 		TitleTranslated: tagValue(tags, "title_translated", "translated_title"),
+		AlbumTranslated: tagValue(tags, "album_translated", "translated_album"),
+		AlbumRomanized: tagValue(tags, "album_romanized", "romanized_album"),
 		TitleRomanized: tagValue(tags, "title_romanized", "romanized_title"),
 		ArtistTranslated: tagValue(tags, "artist_translated", "translated_artist"),
 		ArtistRomanized: tagValue(tags, "artist_romanized", "romanized_artist"),
@@ -660,8 +664,8 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 		albumArtistID = artistIDs[0]
 	}
 	coverPath := findCoverPath(env.MusicRoot, relativeDir)
-	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, musicbrainz_release_id, musicbrainz_release_group_id, release_year, relative_path, path_hash, cover_path, curated, is_missing, last_seen_scan_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) ON DUPLICATE KEY UPDATE album_id = LAST_INSERT_ID(album_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_artist_id = VALUES(album_artist_id), album_artist_credit = VALUES(album_artist_credit), musicbrainz_release_id = VALUES(musicbrainz_release_id), musicbrainz_release_group_id = VALUES(musicbrainz_release_group_id), release_year = VALUES(release_year), relative_path = VALUES(relative_path), cover_path = VALUES(cover_path), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id)",
-		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], coverPath, curated, scanID)
+	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, musicbrainz_release_id, musicbrainz_release_group_id, release_year, relative_path, path_hash, cover_path, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, original_date, musicbrainz_album_artist_id, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE album_id = LAST_INSERT_ID(album_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_artist_id = VALUES(album_artist_id), album_artist_credit = VALUES(album_artist_credit), musicbrainz_release_id = VALUES(musicbrainz_release_id), musicbrainz_release_group_id = VALUES(musicbrainz_release_group_id), release_year = VALUES(release_year), relative_path = VALUES(relative_path), cover_path = VALUES(cover_path), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), original_date=VALUES(original_date), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), metadata_json=VALUES(metadata_json)'",
+		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
 	if err != nil {
 		return 0, fmt.Errorf("save catalogue album: %w", err)
 	}
