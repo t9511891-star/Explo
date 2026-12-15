@@ -552,6 +552,12 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 			role := "primary"
 			if featureIndex > 0 { role = "featured" }
 			if len(featureParts) > 1 {
+				if verify == nil {
+					needsReview = true
+					reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+part)
+					out = append(out, artistCredit{Name: part, Role: role})
+					continue
+				}
 				ok, lookupErr := verify(ctx, part)
 				if lookupErr != nil || !ok {
 					needsReview = true
@@ -561,10 +567,6 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 				continue
 			}
 			if !collaborationSeparator.MatchString(part) {
-				out = append(out, artistCredit{Name: part, Role: role})
-				continue
-			}
-			if _, known := knownSingleArtistNames[strings.ToLower(part)]; known {
 				out = append(out, artistCredit{Name: part, Role: role})
 				continue
 			}
