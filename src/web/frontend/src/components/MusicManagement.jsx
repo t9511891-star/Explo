@@ -394,7 +394,7 @@ export default function MusicManagement({ enabled = true }) {
                 <div className="sm:col-span-2 space-y-3 rounded-xl border border-sky-300/20 bg-sky-300/[0.04] p-4">
                   <div>
                     <h3 className="text-sm font-semibold text-white">Manual MusicBrainz identifiers</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-white/55">Assign the exact recording/track MBID and artist MBID used by MusicBrainz. The track ID is written using the standard MusicBrainz track tag read by ListenBrainz-compatible scrobblers.</p>
+                    <p className="mt-1 text-xs leading-relaxed text-white/55">Assign the exact recording/track MBID and artist MBID used by MusicBrainz. The track ID is written using the standard MusicBrainz track tag read by ListenBrainz-compatible scrobblers. Only fields you edit are changed; untouched identifiers are preserved.</p>
                   </div>
                   <label className="block text-xs text-white/65">
                     MusicBrainz track / recording ID
