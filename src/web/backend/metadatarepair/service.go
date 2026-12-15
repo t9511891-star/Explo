@@ -115,7 +115,7 @@ func metadataTag(field, extension string) string {
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED", "title_alternative":"TITLEALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTISTROMANIZED", "artist_translated":"ARTISTTRANSLATED", "artist_alternative":"ARTISTALTERNATIVE",
 		}
-	case "flac", "opus":
+	case "flac", "opus", "ogg":
 		overrides = map[string]string{
 			"album_artist":"albumartist", "artist_sort":"artistsort", "media":"Media",
 			"release_type":"ReleaseType", "release_status":"ReleaseStatus",
