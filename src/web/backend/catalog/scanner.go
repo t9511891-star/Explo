@@ -211,6 +211,18 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		artistCreditSource = indexed.ArtistCredit
 	}
 	indexed.Artists, indexed.ArtistCreditNeedsReview, indexed.ArtistCreditReviewReason = parseArtistCreditVerified(ctx, artistCreditSource, indexed.ArtistCredit, musicBrainzArtistExists)
+	albumArtistCreditSource := tagValue(tags, "album_artist", "albumartist")
+	if indexed.AlbumArtistCredit != "" && (featuredSeparator.MatchString(indexed.AlbumArtistCredit) || collaborationSeparator.MatchString(indexed.AlbumArtistCredit)) {
+		albumArtistCreditSource = indexed.AlbumArtistCredit
+	}
+	var albumArtistNeedsReview bool
+	var albumArtistReviewReason string
+	indexed.AlbumArtists, albumArtistNeedsReview, albumArtistReviewReason = parseArtistCreditVerified(ctx, albumArtistCreditSource, indexed.AlbumArtistCredit, musicBrainzArtistExists)
+	if albumArtistNeedsReview {
+		indexed.ArtistCreditNeedsReview = true
+		if indexed.ArtistCreditReviewReason != "" { indexed.ArtistCreditReviewReason += "; " }
+		indexed.ArtistCreditReviewReason += "Album artist credit: " + albumArtistReviewReason
+	}
 	if indexed.ArtistCreditNeedsReview {
 		slog.Warn("artist credit may contain mistakes; manual repair or a follow-up integrity check is recommended", "path", relative, "artist_credit", indexed.ArtistCredit, "reason", indexed.ArtistCreditReviewReason)
 	}
