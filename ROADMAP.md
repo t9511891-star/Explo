@@ -473,7 +473,7 @@ These constraints remain in force unless explicitly changed:
 
 ## Immediate next actions
 
-1. Execute Go unit tests and the frontend production build for the current fix branch; resolve failures before deployment.
+1. [x] Run the full Go test suite, frontend production build, Docker image build, ZimaOS Compose/MariaDB validation and golangci-lint for the current fix branch; all passed in CI. Runtime acceptance testing remains separate.
 2. Runtime-test search downloads, similar-track confirmation and clear-results behaviour in both search modes.
 3. Deploy only as a new isolated ZimaOS AppID (suggested: explo-test) and verify its health checks.
 4. Complete first-administrator creation, ordinary-user provisioning and two-user isolation tests.
@@ -484,6 +484,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Go lint and regression validation clean.** The original 26 reported golangci-lint findings and 13 additional findings surfaced by successive reruns have been resolved. `Latest Release` lint run 49517530774 passed with no findings against application commit `f4c04c24569a2d9adf0b8d9ab04a05c4829f80a8`. Build-and-test run 49517530853 also passed on that commit: frontend production build, full Go test suite, Docker application image build, and ZimaOS Compose/MariaDB bootstrap and tenant-privilege validation all succeeded. Release publication and deployment jobs were skipped; no image was published and no deployment occurred. Temporary validation PR #4 was closed without merging.
 
 - **2026-12-15 — Continue repository-wide lint cleanup.** A further pass found five remaining unchecked close/cleanup calls in catalogue handlers, similar-track queries and metadata-repair persistence/restore helpers. Updated those paths to handle close failures and report temporary-file cleanup failures. Final lint and regression runs are still pending.
 
