@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -50,6 +50,10 @@ export default function MusicManagement({ enabled = true }) {
   const [expanded, setExpanded] = useState({})
   const [activeDetail, setActiveDetail] = useState(null)
   const [metadataExpanded, setMetadataExpanded] = useState(false)
+  const [identifierDraft, setIdentifierDraft] = useState({ track: '', artist: '' })
+  const [identifierProposal, setIdentifierProposal] = useState(null)
+  const [identifierBusy, setIdentifierBusy] = useState(false)
+  const [identifierMessage, setIdentifierMessage] = useState('')
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -104,6 +108,87 @@ export default function MusicManagement({ enabled = true }) {
     if (result) setActiveDetail({ kind, item, loading: false, data: result })
     else setActiveDetail(current => current?.kind === kind && current?.item?.id === item.id ? { ...current, loading: false } : current)
   }
+  useEffect(() => {
+    if (activeDetail?.kind !== 'track' || !activeDetail.data?.item) return
+    const item = activeDetail.data.item
+    setIdentifierDraft({
+      track: item.musicBrainzTrackId || item.musicBrainzRecordingId || '',
+      artist: item.musicBrainzArtistId || '',
+    })
+    setIdentifierProposal(null)
+    setIdentifierMessage('')
+  }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
+
+  const previewIdentifierRepair = async () => {
+    if (!activeDetail?.data?.item?.relativePath) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const metadata = {
+        musicbrainz_track_id: identifierDraft.track.trim(),
+        musicbrainz_artist_id: identifierDraft.artist.trim(),
+      }
+      const proposal = await previewManualTrackMetadataRepair(activeDetail.data.item.relativePath, metadata)
+      setIdentifierProposal(proposal)
+      setIdentifierMessage('Review the proposed identifier changes before applying them.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not prepare identifier repair')
+    } finally { setIdentifierBusy(false) }
+  }
+
+  const applyIdentifierRepair = async () => {
+    if (!identifierProposal?.id) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const proposal = await applyTrackMetadataRepair(identifierProposal.id)
+      setIdentifierProposal(proposal)
+      setIdentifierMessage('Identifiers written to the audio file. Accept to keep the changes, or restore to undo them.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not apply identifier repair')
+    } finally { setIdentifierBusy(false) }
+  }
+
+  const acceptIdentifierRepair = async () => {
+    if (!identifierProposal?.id) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const proposal = await acceptTrackMetadataRepair(identifierProposal.id)
+      setIdentifierProposal(proposal)
+      const key = `track:${activeDetail.item.id}`
+      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+      const refreshed = await fetchMusicCatalogDetail('track', activeDetail.item.id)
+      setDetailCache(current => ({ ...current, [key]: refreshed }))
+      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === activeDetail.item.id
+        ? { ...current, data: refreshed }
+        : current)
+      setIdentifierDraft({
+        track: refreshed.item?.musicBrainzTrackId || refreshed.item?.musicBrainzRecordingId || '',
+        artist: refreshed.item?.musicBrainzArtistId || '',
+      })
+      setIdentifierProposal(null)
+      setIdentifierMessage(proposal.status === 'accepted'
+        ? 'Manual MusicBrainz identifiers saved to the audio file and catalogue.'
+        : 'Identifier repair accepted.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not accept identifier repair')
+    } finally { setIdentifierBusy(false) }
+  }
+
+  const restoreIdentifierRepair = async () => {
+    if (!identifierProposal?.id) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const proposal = await restoreTrackMetadataRepair(identifierProposal.id)
+      setIdentifierProposal(proposal)
+      setIdentifierMessage('Original audio file restored. The proposed identifiers were not kept.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not restore original audio file')
+    } finally { setIdentifierBusy(false) }
+  }
+
   const toggleExpanded = async (kind, id) => {
     const key = `${kind}:${id}`
     const opening = !expanded[key]
