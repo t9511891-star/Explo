@@ -51,6 +51,9 @@ The integrated image tag is:
 
 **Documentation follow-up:** docs/MULTI_USER_RUNTIME_TEST.md needs review against the current automatic music-directory creation and current image/tag setup. Do not use its older manual music-root instructions as the authoritative current setup flow.
 
+- **2026-12-15 — Add manual MusicBrainz track and artist identifier repair.** Track details now expose editable MusicBrainz track/recording and artist MBID fields using the existing review-first metadata repair flow. Values are UUID-validated, previewed, applied with the existing audio-file backup, then explicitly accepted or restored. Accepted values are synchronized to the tenant catalogue; scanner extraction also treats the standard MUSICBRAINZ_TRACKID tag as the recording MBID used for scrobbling. Added unit coverage for validation, tag mapping and catalogue extraction. Execution of tests and live audio/scrobbling verification remain pending.
+
+
 ## Phase 1 — Discovery and music acquisition
 
 **Status: implementation largely present; provider and end-to-end runtime testing remains.**
@@ -162,7 +165,7 @@ Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-dir
 
 - Existing-track metadata repair suggestions using the enrichment/metadata lookup pipeline.
 - Metadata preview before applying a proposed repair.
-- Manual metadata repair input and preview.
+- Manual metadata repair input and preview, including direct assignment of MusicBrainz track/recording and artist MBIDs.
 - Apply, accept and restore/reject repair workflow.
 - Backup and verification safeguards around metadata repair.
 - Checks intended to detect changes/conflicts to a source file during repair.
@@ -186,6 +189,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify fingerprint matching when the optional dependency is installed.
 - [ ] Repair an existing track using a suggested metadata match.
 - [ ] Manually correct metadata.
+- [ ] Manually assign a MusicBrainz track/recording MBID and/or artist MBID; verify UUID validation, preview, apply, accept and restore behaviour, and confirm the standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID tags are written correctly.
 - [ ] Replace artwork using a provider suggestion.
 - [ ] Replace artwork using an uploaded image.
 - [ ] Test embedded artwork on MP3 and FLAC.
@@ -198,7 +202,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 ## Phase 4 — Music Management
 
-**Status: catalogue browse/inspection, expanded metadata indexing and MusicBrainz-backed artist-credit review are implemented in code; automated and runtime verification remains pending. Editing and curation capabilities remain incomplete.**
+**Status: catalogue browse/inspection, expanded metadata indexing, MusicBrainz-backed artist-credit review and manual MusicBrainz identifier assignment are implemented in code; automated and runtime verification remains pending. Broader editing and curation capabilities remain incomplete.**
 
 **Frontend state correction (2026-12-15):** the successful-login path now refreshes the tenant-mode flag from the authenticated account's provisioning state. This prevents Music Management from being incorrectly hidden when the app was first opened while logged out and the user subsequently signs in. Runtime confirmation after deploying the updated image remains required.
 
@@ -212,6 +216,8 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Album and track translated title/romanization fields are indexed when the corresponding tags are present.
 - Ambiguous artist credits are checked against MusicBrainz: exact combined artist match takes precedence (so MYTH & ROID remains one artist when verified); otherwise separator-delimited component artists must each be verified before splitting. Unresolved or unavailable checks preserve the original credit and set a persistent review flag/reason.
 - Music Management track rows and details show an “Artist credit needs review” warning for flagged credits.
+- Track detail repair controls allow manual MusicBrainz track/recording MBID and artist MBID assignment through the existing preview/apply/accept/restore workflow; accepted IDs are synced into catalogue columns immediately.
+- The standard MusicBrainz `MUSICBRAINZ_TRACKID` tag is indexed as both the track identifier and recording MBID, so scrobbling consumers can use the recording identifier.
 - Relationships between tracks, albums and artists.
 - File path and hash information in the catalogue.
 - Catalogue browsing endpoints and UI.
@@ -248,6 +254,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify All, Curated and Non-curated views.
 - [ ] Verify search, pagination and detail views.
 - [ ] Verify artist-credit review badges and warning reasons on track rows and detail popups.
+- [ ] Verify manual MusicBrainz track/recording and artist ID editing from track details, including preview, apply, accept, restore, catalogue synchronization and persistence across a subsequent scan.
 - [ ] Verify BPM and ReplayGain details.
 - [ ] Verify compact track metadata summary, conditional display of distinct artist credits, translated fields when populated, and expansion of all additional metadata.
 - [x] Expand catalogue persistence/API coverage for translated title/album, artist translations, track/disc totals, dates, genres, ISRCs, media, MusicBrainz identifiers, artist-credit review state and full ffprobe metadata JSON.
