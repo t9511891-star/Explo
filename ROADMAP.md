@@ -71,7 +71,7 @@ The integrated image tag is:
 - Lidarr integration for album acquisition.
 - Existing Apple Music, ListenBrainz and Spotify playlist import paths.
 - Playlist caching, artwork caching and scheduled refresh support.
-- Metadata enrichment and tagging in the download pipeline.
+- Metadata enrichment and tagging in the download pipeline, including release-aware MusicBrainz completeness checks: track numbers are required only when the matched release confirms multiple entries; disc numbers are required only when it confirms multiple discs. Unknown release structure does not make either position mandatory.
 - BPM and ReplayGain processing/tagging support.
 - Artist blacklist filtering.
 - Links from supported discovery results to YouTube Music listings.
@@ -94,6 +94,7 @@ The integrated image tag is:
 - [ ] Verify Lidarr album acquisition.
 - [ ] Verify duplicate/similar-track checks during acquisition.
 - [ ] Verify metadata enrichment and artwork embedding on representative audio formats.
+- [ ] Verify MusicBrainz completeness handling for single-track/single-disc, multi-track, multi-disc and unknown release structures against real lookup results.
 - [ ] Verify BPM and ReplayGain analysis/tagging.
 - [ ] Verify playlist publishing and synchronization with the connected music server, especially Navidrome/Subsonic.
 
@@ -447,6 +448,9 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Make MusicBrainz track/disc completeness release-aware.** Metadata enrichment now requires a track number only when the matched release confirms multiple entries (including a multi-disc release), and a disc number only when multiple media are confirmed. Unknown release structure and confirmed single-track/single-disc releases do not trigger unnecessary re-enrichment. Added automated unit coverage; live MusicBrainz/runtime verification remains pending.
+
 
 - **2026-12-15 — Fix track-search download and results UX.** Traced the cyclic-object-value error to React's click event being passed as the `confirmPotentialMatches` argument by the Download button's direct handler binding, then serialized into the request body. The button now passes an explicit boolean and the API helper strictly normalizes the flag. Removed the inert Find Tracks Back button. Added a clear-previous-results button beside the preserved-selections notice in both search modes; clearing result cards preserves selected tracks and their review/download panel. Frontend build and runtime verification remain pending.
 
