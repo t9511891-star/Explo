@@ -19,7 +19,7 @@ func (s SQLAllocationStore) GetUsername(ctx context.Context, userID string) (str
 	return username, nil
 }
 
-func (s SQLAllocationStore) ValidateMusicFolderName(ctx context.Context, userID, username string) error {
+func (s SQLAllocationStore) ValidateMusicFolderName(ctx context.Context, userID, username string) (retErr error) {
 	if s.DB == nil {
 		return errors.New("invalid music-folder collision check")
 	}
@@ -31,7 +31,7 @@ func (s SQLAllocationStore) ValidateMusicFolderName(ctx context.Context, userID,
 	if err != nil {
 		return fmt.Errorf("check account music-folder names: %w", err)
 	}
-	defer rows.Close()
+	defer func() { if closeErr := rows.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close account music-folder query: %w", closeErr)) } }()
 	for rows.Next() {
 		var otherID, otherUsername string
 		if err := rows.Scan(&otherID, &otherUsername); err != nil {

@@ -525,10 +525,6 @@ func splitCollaborators(value string) []string {
 }
 
 
-// MusicBrainz verification is deliberately limited to credits containing a
-// collaboration/feature marker. A verified combined name wins over splitting.
-type mbArtistLookupResponse struct { Artists []struct { Name string `json:"name"` } `json:"artists"` }
-
 var artistLookupHTTPClient = util.NewHttp(util.HttpClientConfig{Timeout: 12})
 
 func musicBrainzArtistExists(ctx context.Context, name string) (bool, error) {

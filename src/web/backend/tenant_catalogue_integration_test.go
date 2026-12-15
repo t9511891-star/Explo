@@ -27,7 +27,7 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close tenant catalogue test database: %v", err) } }()
 	ctx := context.Background()
 	if err := db.PingContext(ctx); err != nil {
 		t.Fatal(err)

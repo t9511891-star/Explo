@@ -118,12 +118,12 @@ func (s SQLAccountStore) CreateUser(ctx context.Context, username, temporaryPass
 	return ManagedAccount{ID:id, Username:NormalizeUsername(username), Role:"user", Enabled:true, ProvisioningState:"uninitialized"}, nil
 }
 
-func (s SQLAccountStore) ListManagedUsers(ctx context.Context) ([]ManagedAccount, error) {
+func (s SQLAccountStore) ListManagedUsers(ctx context.Context) (users []ManagedAccount, retErr error) {
 	if s.DB == nil { return nil, errors.New("control-plane database is not configured") }
 	rows, err := s.DB.QueryContext(ctx, `SELECT u.id,u.username,u.role,u.enabled,COALESCE(t.provisioning_state,'uninitialized') FROM users u LEFT JOIN tenant_allocations t ON t.user_id=u.id ORDER BY u.created_at,u.username`)
 	if err != nil { return nil, err }
-	defer rows.Close()
-	users := []ManagedAccount{}
+	defer func() { if closeErr := rows.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close managed-user query: %w", closeErr)) } }()
+	users = []ManagedAccount{}
 	for rows.Next() { var u ManagedAccount; if err:=rows.Scan(&u.ID,&u.Username,&u.Role,&u.Enabled,&u.ProvisioningState); err!=nil{return nil,err}; users=append(users,u) }
 	return users, rows.Err()
 }

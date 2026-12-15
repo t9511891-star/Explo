@@ -52,7 +52,7 @@ func (m *Manager) HandleListAlbums(w http.ResponseWriter, r *http.Request, env t
 		http.Error(w, "could not load music library albums", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	albums := make([]AlbumSummary, 0)
 	for rows.Next() {

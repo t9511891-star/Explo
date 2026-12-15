@@ -205,13 +205,11 @@ func (s Service) ensurePrivateDir(relative string) (string, error) {
 	return dir, nil
 }
 
-func (s Service) proposalDir() string { return filepath.Join(s.DataRoot, "metadata-repairs", "proposals") }
 func (s Service) backupDir() string   { return filepath.Join(s.DataRoot, "metadata-repairs", "backups") }
 
 func validMusicBrainzID(value string) bool {
-	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
-		return false
-	}
+	if len(value) != 36 { return false }
+	if value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' { return false }
 	for i, r := range value {
 		if i == 8 || i == 13 || i == 18 || i == 23 { continue }
 		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) { return false }
@@ -322,7 +320,7 @@ func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artwor
 // CreateArtworkURLProposal downloads artwork only from the Cover Art Archive
 // and its archive.org image host, validates it, and creates the same rollback-safe
 // proposal used for user-uploaded covers.
-func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (Proposal, error) {
+func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (result Proposal, retErr error) {
 	if _, err := s.safeTarget(relativePath); err != nil { return Proposal{}, err }
 	parsed, err := url.Parse(strings.TrimSpace(artworkURL))
 	if err != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" {
@@ -339,13 +337,13 @@ func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, art
 	req.Header.Set("User-Agent","Explo metadata artwork repair")
 	response, err := client.Do(req)
 	if err != nil { return Proposal{}, fmt.Errorf("download Cover Art Archive image: %w",err) }
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK { return Proposal{}, fmt.Errorf("Cover Art Archive returned HTTP %d",response.StatusCode) }
+	defer func() { if closeErr := response.Body.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close Cover Art Archive response: %w", closeErr)) } }()
+	if response.StatusCode != http.StatusOK { return Proposal{}, fmt.Errorf("cover art archive returned HTTP %d",response.StatusCode) }
 	contentType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	ext := ""
-	switch contentType { case "image/jpeg": ext=".jpg"; case "image/png": ext=".png"; case "image/webp": ext=".webp"; default: return Proposal{}, errors.New("Cover Art Archive returned an unsupported image type") }
+	switch contentType { case "image/jpeg": ext=".jpg"; case "image/png": ext=".png"; case "image/webp": ext=".webp"; default: return Proposal{}, errors.New("cover art archive returned an unsupported image type") }
 	data, err := io.ReadAll(io.LimitReader(response.Body,(10<<20)+1))
-	if err != nil || len(data)==0 || len(data)>10<<20 { return Proposal{}, errors.New("Cover Art Archive image is empty or exceeds 10 MiB") }
+	if err != nil || len(data)==0 || len(data)>10<<20 { return Proposal{}, errors.New("cover art archive image is empty or exceeds 10 MiB") }
 	dir, err := s.ensurePrivateDir(filepath.Join("cache","covers"))
 	if err != nil { return Proposal{}, err }
 	id, err := newID()
@@ -951,10 +949,10 @@ func nowUTC() string { return timeNow().UTC().Format("2006-01-02T15:04:05.000000
 // timeNow is kept behind a variable so tests can make proposal timestamps deterministic.
 var timeNow = func() time.Time { return time.Now() }
 
-func fileSHA256(path string) (string, error) {
+func fileSHA256(path string) (result string, retErr error) {
 	file, err := os.Open(path)
 	if err != nil { return "", err }
-	defer file.Close()
+	defer func() { if closeErr := file.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close file after hashing: %w", closeErr)) } }()
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil { return "", err }
 	return hex.EncodeToString(hash.Sum(nil)), nil
@@ -963,14 +961,24 @@ func fileSHA256(path string) (string, error) {
 func copyExclusive(source, destination string, mode os.FileMode) error {
 	in, err := os.Open(source)
 	if err != nil { return err }
-	defer in.Close()
 	out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil { return err }
+	if err != nil {
+		if closeErr := in.Close(); closeErr != nil { return errors.Join(err, fmt.Errorf("close source after destination open failed: %w", closeErr)) }
+		return err
+	}
 	_, copyErr := io.Copy(out, in)
+	inputCloseErr := in.Close()
+	if copyErr == nil { copyErr = inputCloseErr } else if inputCloseErr != nil { copyErr = errors.Join(copyErr, inputCloseErr) }
 	if copyErr == nil { copyErr = out.Sync() }
 	closeErr := out.Close()
-	if copyErr != nil { _ = os.Remove(destination); return copyErr }
-	if closeErr != nil { _ = os.Remove(destination); return closeErr }
+	if copyErr != nil {
+		if removeErr := os.Remove(destination); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { copyErr = errors.Join(copyErr, fmt.Errorf("remove incomplete destination: %w", removeErr)) }
+		return copyErr
+	}
+	if closeErr != nil {
+		if removeErr := os.Remove(destination); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { closeErr = errors.Join(closeErr, fmt.Errorf("remove incomplete destination: %w", removeErr)) }
+		return closeErr
+	}
 	return os.Chmod(destination, mode)
 }
 
