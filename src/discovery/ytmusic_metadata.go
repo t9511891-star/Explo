@@ -41,7 +41,7 @@ func verifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, n
 // combined name is not present in MusicBrainz.
 func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, track *models.Track) (bool, string) {
 	return verifyYTMusicArtistCreditWithLookup(ctx, track, func(ctx context.Context, name string) (bool, error) {
-		return verify(ctx, name)
+		return verifyMusicBrainzArtistName(ctx, client, name)
 	})
 }
 
@@ -52,7 +52,7 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 	review := false
 	reasons := make([]string, 0)
 	verifySingle := func(name string) {
-		ok, err := verifyMusicBrainzArtistName(ctx, client, name)
+		ok, err := verify(ctx, name)
 		if err != nil {
 			review = true
 			reasons = append(reasons, "MusicBrainz could not verify artist "+name+": "+err.Error())
