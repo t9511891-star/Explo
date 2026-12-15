@@ -52,4 +52,6 @@ type Track struct {
 	MusicBrainzAlbumID        string
 	MusicBrainzReleaseTrackID string
 	MusicBrainzArtistID       string
+	ArtistCreditNeedsReview bool
+	ArtistCreditReviewReason string
 }
