@@ -36,6 +36,11 @@ func (c *MPD) AddLibrary() error {
 }
 
 func (c *MPD) SearchSongs(tracks []*models.Track) error {
+	if c.Cfg.TenantMode {
+		libraryRoot, err := canonicalDirectoryWithinRoot(c.Cfg.MusicRoot, c.Cfg.DownloadDir)
+		if err != nil { return fmt.Errorf("tenant MPD library lookup refused: %w", err) }
+		c.Cfg.DownloadDir = libraryRoot
+	}
 	for i := range tracks {
 		if tracks[i].File == "" {
 			continue
