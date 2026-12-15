@@ -265,3 +265,32 @@ func TestFolderArtworkAcceptRemovesRollbackBackup(t *testing.T) {
 	if accepted.Status!="accepted" { t.Fatalf("expected accepted status, got %q",accepted.Status) }
 	if _,err:=os.Stat(backup); !os.IsNotExist(err) { t.Fatalf("rollback backup should be removed after acceptance, got %v",err) }
 }
+
+
+func TestManualMusicBrainzIdentifiersRequireUUIDs(t *testing.T) {
+	s := testService(t)
+	for _, field := range []string{"musicbrainz_track_id", "musicbrainz_artist_id"} {
+		_, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{field: "not-a-mbid"})
+		if err == nil || !strings.Contains(err.Error(), "expected a MusicBrainz UUID") {
+			t.Fatalf("%s should reject malformed identifiers, got %v", field, err)
+		}
+	}
+}
+
+func TestManualMusicBrainzIdentifiersAreAcceptedAndMappedToStandardTags(t *testing.T) {
+	s := testService(t)
+	recordingID := "12345678-1234-4234-8234-123456789abc"
+	artistID := "abcdefab-1234-4234-8234-123456789abc"
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"musicbrainz_track_id": recordingID,
+		"musicbrainz_artist_id": artistID,
+	})
+	if err != nil { t.Fatal(err) }
+	if len(proposal.Changes) != 2 { t.Fatalf("expected both identifier changes, got %#v", proposal.Changes) }
+	if got := metadataTag("musicbrainz_track_id", ".mp3"); got != "MusicBrainz Track Id" {
+		t.Fatalf("unexpected MP3 recording MBID tag: %q", got)
+	}
+	if got := metadataTag("musicbrainz_artist_id", ".flac"); got != "MusicBrainz_ArtistId" {
+		t.Fatalf("unexpected FLAC artist MBID tag: %q", got)
+	}
+}
