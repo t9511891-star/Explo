@@ -40,6 +40,12 @@ func verifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, n
 // It first checks the complete name, then checks each component only when the
 // combined name is not present in MusicBrainz.
 func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, track *models.Track) (bool, string) {
+	return verifyYTMusicArtistCreditWithLookup(ctx, track, func(ctx context.Context, name string) (bool, error) {
+		return verify(ctx, name)
+	})
+}
+
+func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Track, verify func(context.Context, string) (bool, error)) (bool, string) {
 	if track == nil { return false, "" }
 	names := append([]string(nil), track.Artists...)
 	if len(names) == 0 { names = []string{track.Artist} }
@@ -63,13 +69,13 @@ func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, tra
 			part = strings.TrimSpace(part)
 			if part == "" { continue }
 			if ytmusicCollaborationSeparator.MatchString(part) {
-				combined, err := verifyMusicBrainzArtistName(ctx, client, part)
+				combined, err := verify(ctx, part)
 				if err == nil && combined { continue }
 				allComponentsFound := true
 				for _, component := range ytmusicCollaborationSeparator.Split(part, -1) {
 					component = strings.TrimSpace(component)
 					if component == "" { continue }
-					ok, lookupErr := verifyMusicBrainzArtistName(ctx, client, component)
+					ok, lookupErr := verify(ctx, component)
 					if lookupErr != nil || !ok {
 						allComponentsFound = false
 						if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+component+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+component) }
