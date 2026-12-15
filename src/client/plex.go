@@ -607,7 +607,7 @@ func (c *Plex) getPlexSong(track *models.Track, metadata []SongMetadata) (Search
 		})
 	}
 
-	searchResults = filterSearchResultsToTenantRoot(searchResults, c.Cfg.MusicRoot)
+	searchResults = filterSearchResultsForClient(searchResults, c.Cfg)
 	trackMatch, ok := BestMatch(track, searchResults, c.Cfg.MatchScore)
 
 	if !ok {
