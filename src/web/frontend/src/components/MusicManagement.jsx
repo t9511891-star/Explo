@@ -410,7 +410,10 @@ export default function MusicManagement({ enabled = true }) {
                       <button type="button" onClick={acceptIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-medium text-emerald-100 hover:bg-emerald-300/15 disabled:opacity-50">{identifierBusy ? 'Saving…' : 'Accept changes'}</button>
                       <button type="button" onClick={restoreIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-300/15 disabled:opacity-50">Restore original</button>
                     </>}
-                    {identifierProposal?.status === 'restored' && <span className="self-center text-xs text-white/45">Original audio restored.</span>}
+                    {identifierProposal?.status === 'restored' && <>
+                      <span className="self-center text-xs text-white/45">Original audio restored.</span>
+                      <button type="button" onClick={() => { setIdentifierProposal(null); setIdentifierMessage('') }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 hover:bg-white/10">Edit identifiers again</button>
+                    </>}
                     {identifierProposal?.status === 'accepted' && <span className="self-center text-xs text-emerald-100/70">Identifiers accepted.</span>}
                   </div>
                 </div>
