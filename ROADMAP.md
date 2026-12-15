@@ -58,6 +58,8 @@ The integrated image tag is:
 - **2026-12-15 — Add manual MusicBrainz track and artist identifier repair.** Track details now expose editable MusicBrainz track/recording and artist MBID fields using the existing review-first metadata repair flow. Values are UUID-validated, previewed, applied with the existing audio-file backup, then explicitly accepted or restored. Accepted values are synchronized to the tenant catalogue; scanner extraction also treats the standard MUSICBRAINZ_TRACKID tag as the recording MBID used for scrobbling. Added unit coverage for UUID validation, MP3/FLAC/Ogg tag mapping and catalogue extraction; only fields explicitly edited by the user are included in a proposal, preventing an unedited identifier from being accidentally cleared. Execution of tests and live audio/scrobbling verification remain pending.
 
 
+**Duplicate-detection isolation hardening (2026-12-15):** tenant-mode media-server searches now fail closed when the tenant music root is absent, rather than accepting unfiltered server-wide search results. The local MPD lookup also validates that its search directory resolves inside the tenant's allocated music root. Regression tests cover missing-root fail-closed behaviour, cross-tenant copies remaining downloadable, and MPD rejection of another tenant's directory. Automated execution/CI result is recorded after the corresponding checks complete; live media-server verification remains required.
+
 ## Phase 1 — Discovery and music acquisition
 
 **Status: implementation largely present; provider and end-to-end runtime testing remains.**
@@ -102,7 +104,8 @@ The integrated image tag is:
 - [x] Add “Clear previous results” beside the preserved-selections notice in single- and multi-search; clear result cards without clearing selected tracks or their review/download panel.
 - [ ] Runtime-test the Download fix, removed Back button and clear-results behaviour in both search modes.
 - [ ] Verify Lidarr album acquisition.
-- [ ] Verify duplicate/similar-track checks during acquisition.
+- [ ] Verify duplicate/similar-track checks during acquisition against real multi-user media-server accounts.
+- [x] Add regression coverage proving a tenant can download a track found only in another tenant's library, and that tenant lookups fail closed when their music root is missing (including MPD directory validation).
 - [ ] Verify metadata enrichment and artwork embedding on representative audio formats.
 - [ ] Runtime-verify ambiguous YouTube Music artist credits before download: confirm the review badge appears beside the per-track download status when neither the combined credit nor all proposed components can be verified.
 - [x] Add fixture-based JSON-unmarshal coverage for a multi-disc MusicBrainz release, including a recording on disc 2 and its per-medium track count.
