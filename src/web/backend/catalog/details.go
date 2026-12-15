@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,6 +30,23 @@ type TrackDetail struct {
 	MusicBrainzTrackID sql.NullString `json:"-"`
 	ReleaseYear int `json:"releaseYear"`
 	AlbumArtistCredit string `json:"albumArtistCredit"`
+	TitleTranslated string
+	TitleRomanized string
+	ArtistTranslated string
+	ArtistRomanized string
+	OriginalDate string
+	Genres sql.NullString
+	ISRCsJSON sql.NullString
+	Media string
+	TrackTotal sql.NullInt64
+	DiscTotal sql.NullInt64
+	MusicBrainzArtistID sql.NullString
+	MusicBrainzAlbumID sql.NullString
+	MusicBrainzReleaseGroupID sql.NullString
+	MusicBrainzAlbumArtistID sql.NullString
+	ArtistCreditNeedsReview bool
+	ArtistCreditReviewReason sql.NullString
+	MetadataJSON sql.NullString
 }
 
 func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
@@ -43,13 +61,19 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			       t.relative_path,t.curated,t.duration_ms,t.bpm,t.track_number,t.disc_number,
 			       t.replaygain_track_gain,t.replaygain_track_peak,t.replaygain_album_gain,t.replaygain_album_peak,
 			       t.musicbrainz_recording_id,t.musicbrainz_track_id,COALESCE(a.release_year,0),
-			       COALESCE(a.album_artist_credit,'')
+			       COALESCE(a.album_artist_credit,''),t.title_translated,t.title_romanized,t.artist_translated,t.artist_romanized,
+			       t.original_date,t.genres,t.isrcs_json,t.media,t.track_total,t.disc_total,t.musicbrainz_artist_id,
+			       t.musicbrainz_album_id,t.musicbrainz_release_group_id,t.musicbrainz_album_artist_id,
+			       t.artist_credit_needs_review,t.artist_credit_review_reason,t.metadata_json
 			FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 			LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
 			WHERE t.track_id=? AND t.is_missing=0`,id).Scan(
 			&t.ID,&t.Title,&t.ArtistCredit,&t.MainArtist,&t.Album,&t.RelativePath,&t.Curated,&t.DurationMS,
 			&t.BPM,&t.TrackNumber,&t.DiscNumber,&t.TrackGain,&t.TrackPeak,&t.AlbumGain,&t.AlbumPeak,
-			&t.RecordingID,&t.MusicBrainzTrackID,&t.ReleaseYear,&t.AlbumArtistCredit)
+			&t.RecordingID,&t.MusicBrainzTrackID,&t.ReleaseYear,&t.AlbumArtistCredit,
+			&t.TitleTranslated,&t.TitleRomanized,&t.ArtistTranslated,&t.ArtistRomanized,&t.OriginalDate,&t.Genres,&t.ISRCsJSON,
+			&t.Media,&t.TrackTotal,&t.DiscTotal,&t.MusicBrainzArtistID,&t.MusicBrainzAlbumID,&t.MusicBrainzReleaseGroupID,
+			&t.MusicBrainzAlbumArtistID,&t.ArtistCreditNeedsReview,&t.ArtistCreditReviewReason,&t.MetadataJSON)
 		if err==sql.ErrNoRows { http.NotFound(w,r); return }
 		if err!=nil { http.Error(w,"could not load track details",http.StatusInternalServerError); return }
 		writeJSON(w,http.StatusOK,map[string]any{"item":map[string]any{
@@ -60,6 +84,13 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			"replayGainTrackPeak":nullFloat(t.TrackPeak),"replayGainAlbumGain":nullFloat(t.AlbumGain),
 			"replayGainAlbumPeak":nullFloat(t.AlbumPeak),"musicBrainzRecordingId":nullString(t.RecordingID),
 			"musicBrainzTrackId":nullString(t.MusicBrainzTrackID),
+			"titleTranslated":t.TitleTranslated,"titleRomanized":t.TitleRomanized,"artistTranslated":t.ArtistTranslated,
+			"artistRomanized":t.ArtistRomanized,"originalDate":t.OriginalDate,"genres":nullString(t.Genres),
+			"isrcs":decodeJSONField(t.ISRCsJSON),"media":t.Media,"trackTotal":nullInt(t.TrackTotal),"discTotal":nullInt(t.DiscTotal),
+			"musicBrainzArtistId":nullString(t.MusicBrainzArtistID),"musicBrainzAlbumId":nullString(t.MusicBrainzAlbumID),
+			"musicBrainzReleaseGroupId":nullString(t.MusicBrainzReleaseGroupID),"musicBrainzAlbumArtistId":nullString(t.MusicBrainzAlbumArtistID),
+			"artistCreditNeedsReview":t.ArtistCreditNeedsReview,"artistCreditReviewReason":nullString(t.ArtistCreditReviewReason),
+			"audioMetadata":decodeJSONField(t.MetadataJSON),
 		}})
 	case "album":
 		var a AlbumSummary
@@ -94,6 +125,13 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 	default:
 		http.Error(w,"invalid music catalogue item type",http.StatusBadRequest)
 	}
+}
+
+func decodeJSONField(value sql.NullString) any {
+	if !value.Valid || strings.TrimSpace(value.String) == "" { return nil }
+	var decoded any
+	if err := json.Unmarshal([]byte(value.String), &decoded); err != nil { return value.String }
+	return decoded
 }
 
 func nullInt(v sql.NullInt64) any { if v.Valid{return v.Int64}; return nil }
