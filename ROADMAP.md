@@ -203,6 +203,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Manually correct metadata.
 - [x] Add unit coverage for manual MusicBrainz track/recording and artist MBID UUID validation and standard tag-name mapping.
 - [ ] Manually assign a MusicBrainz track/recording MBID and/or artist MBID; verify UUID validation, preview, apply, accept and restore behaviour, and confirm the standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID tags are written correctly on real files.
+- [x] Runtime-verified high-resolution cover-art retrieval and display; confirmed working successfully.
 - [ ] Replace artwork using a provider suggestion.
 - [ ] Replace artwork using an uploaded image.
 - [ ] Test embedded artwork on MP3 and FLAC.
@@ -491,6 +492,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-15 — Verify high-resolution cover art.** Runtime testing confirmed that high-resolution cover art works correctly. Marked that specific verification complete; separate artwork-replacement and embedded-artwork format tests remain pending.
 
 - **2026-12-15 — Clarify pending cross-user duplicate-isolation runtime test.** The updated integrated image has not yet been deployed to the isolated ZimaOS test installation, so the real two-user acquisition test is explicitly pending. After deployment, User A must download a track, User B must still be able to download the same track, and a subsequent User B request must be recognized in User B's own library; cross-user file visibility must also be checked. The successful four-track single-search download test does not verify this separate tenant-isolation behaviour.
 
