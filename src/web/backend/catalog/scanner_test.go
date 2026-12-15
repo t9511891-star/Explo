@@ -233,3 +233,21 @@ func TestParseAudioTagsUsesStandardMusicBrainzTrackIDAsRecordingID(t *testing.T)
 		t.Fatalf("MusicBrainz artist ID was not retained: %q", got.MusicBrainzArtistID)
 	}
 }
+
+
+func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
+	for name, statement := range map[string]string{
+		"track": upsertTrackSQL,
+		"album": upsertAlbumSQL,
+	} {
+		t.Run(name, func(t *testing.T) {
+			statement = strings.TrimSpace(statement)
+			if strings.HasSuffix(statement, "'") {
+				t.Fatalf("%s upsert SQL ends with an unexpected quote", name)
+			}
+			if !strings.HasSuffix(statement, "VALUES(metadata_json)") {
+				t.Fatalf("%s upsert SQL does not end at the final metadata assignment", name)
+			}
+		})
+	}
+}
