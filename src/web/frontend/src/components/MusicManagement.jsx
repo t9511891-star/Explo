@@ -48,6 +48,7 @@ export default function MusicManagement({ enabled = true }) {
   const [detailLoading, setDetailLoading] = useState({})
   const [expanded, setExpanded] = useState({})
   const [activeDetail, setActiveDetail] = useState(null)
+  const [metadataExpanded, setMetadataExpanded] = useState(false)
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -96,6 +97,7 @@ export default function MusicManagement({ enabled = true }) {
 
   const openDetail = async (kind, item) => {
     const key = `${kind}:${item.id}`
+    setMetadataExpanded(false)
     setActiveDetail({ kind, item, loading: !detailCache[key], data: detailCache[key] || null })
     const result = await getDetail(kind, item.id)
     if (result) setActiveDetail({ kind, item, loading: false, data: result })
@@ -253,17 +255,48 @@ export default function MusicManagement({ enabled = true }) {
         </header>
         <div className="space-y-5 p-5">
           {activeDetail.loading && !detail && <p className="text-sm text-white/50">Loading metadata…</p>}
-          {detail && activeDetail.kind === 'track' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <DetailField label="Title" value={detail.item.title} /><DetailField label="Artist credit" value={detail.item.artistCredit} />
-            <DetailField label="Main artist" value={detail.item.mainArtist} /><DetailField label="Album" value={detail.item.album} />
-            <DetailField label="Album artist" value={detail.item.albumArtistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} />
-            <DetailField label="Duration" value={formatDuration(detail.item.durationMs)} /><DetailField label="Track number" value={detail.item.trackNumber} />
-            <DetailField label="Disc number" value={detail.item.discNumber} /><DetailField label="BPM" value={detail.item.bpm} />
-            <DetailField label="Track ReplayGain" value={formatGain(detail.item.replayGainTrackGain)} /><DetailField label="Track peak" value={detail.item.replayGainTrackPeak} />
-            <DetailField label="Album ReplayGain" value={formatGain(detail.item.replayGainAlbumGain)} /><DetailField label="Album peak" value={detail.item.replayGainAlbumPeak} />
-            <DetailField label="MusicBrainz recording ID" value={detail.item.musicBrainzRecordingId} /><DetailField label="MusicBrainz track ID" value={detail.item.musicBrainzTrackId} />
-            <DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /><DetailField label="File path" value={detail.item.relativePath} />
-          </div>}
+          {detail && activeDetail.kind === 'track' && (() => {
+            const item = detail.item || {}
+            const mainArtist = item.mainArtist || item.artistCredit || ''
+            const artistCredit = item.artistCredit || ''
+            const albumArtist = item.albumArtistCredit || ''
+            const otherArtists = [artistCredit !== mainArtist ? artistCredit : '', albumArtist !== mainArtist && albumArtist !== artistCredit ? albumArtist : ''].filter(Boolean)
+            const compactFields = new Set(['title', 'titleTranslated', 'translatedTitle', 'artistCredit', 'mainArtist', 'album', 'albumTranslated', 'translatedAlbum', 'durationMs', 'curated'])
+            const knownFields = new Set(['id', ...compactFields, 'relativePath', 'releaseYear', 'albumArtistCredit', 'bpm', 'trackNumber', 'discNumber', 'replayGainTrackGain', 'replayGainTrackPeak', 'replayGainAlbumGain', 'replayGainAlbumPeak', 'musicBrainzRecordingId', 'musicBrainzTrackId'])
+            const extraFields = Object.entries(item).filter(([key, value]) => !knownFields.has(key) && value !== null && value !== undefined && value !== '')
+            return <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <DetailField label="Title" value={item.title} />
+                <DetailField label="Translated title" value={item.titleTranslated || item.translatedTitle} />
+                <DetailField label="Main artist" value={mainArtist} />
+                {otherArtists.length > 0 && <DetailField label="Other artist credits" value={otherArtists.join(' · ')} />}
+                <DetailField label="Album" value={item.album} />
+                <DetailField label="Translated album" value={item.albumTranslated || item.translatedAlbum} />
+                <DetailField label="Duration" value={formatDuration(item.durationMs)} />
+                <DetailField label="Curation" value={item.curated ? 'Curated' : 'Not curated'} />
+              </div>
+              <button type="button" onClick={() => setMetadataExpanded(value => !value)} aria-expanded={metadataExpanded} className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-white">
+                <span>{metadataExpanded ? 'Hide additional metadata' : 'Show all metadata'}</span>
+                <span aria-hidden="true" className="text-lg">{metadataExpanded ? '⌃' : '⌄'}</span>
+              </button>
+              {metadataExpanded && <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <DetailField label="Artist credit" value={item.artistCredit} />
+                <DetailField label="Album artist" value={item.albumArtistCredit} />
+                <DetailField label="Release year" value={item.releaseYear || null} />
+                <DetailField label="Track number" value={item.trackNumber} />
+                <DetailField label="Disc number" value={item.discNumber} />
+                <DetailField label="BPM" value={item.bpm} />
+                <DetailField label="Track ReplayGain" value={formatGain(item.replayGainTrackGain)} />
+                <DetailField label="Track peak" value={item.replayGainTrackPeak} />
+                <DetailField label="Album ReplayGain" value={formatGain(item.replayGainAlbumGain)} />
+                <DetailField label="Album peak" value={item.replayGainAlbumPeak} />
+                <DetailField label="MusicBrainz recording ID" value={item.musicBrainzRecordingId} />
+                <DetailField label="MusicBrainz track ID" value={item.musicBrainzTrackId} />
+                <DetailField label="File path" value={item.relativePath} />
+                {extraFields.map(([key, value]) => <DetailField key={key} label={key.replace(/([A-Z])/g, ' $1').replace(/^./, char => char.toUpperCase())} value={typeof value === 'object' ? JSON.stringify(value) : value} />)}
+              </div>}
+            </div>
+          })()}
           {detail && activeDetail.kind === 'album' && <div className="space-y-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Album" value={detail.item.title} /><DetailField label="Album artist" value={detail.item.artistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} /><DetailField label="Track count" value={detail.item.trackCount} /><DetailField label="MusicBrainz release ID" value={detail.musicBrainzReleaseId} /><DetailField label="Release group ID" value={detail.musicBrainzReleaseGroupId} /><DetailField label="Folder" value={detail.item.relativePath} /><DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /></div>
             <div><h3 className="mb-2 text-sm font-medium text-white">Tracks</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.tracks || []).map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}</div></div>
