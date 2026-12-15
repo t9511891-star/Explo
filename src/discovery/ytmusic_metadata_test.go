@@ -195,3 +195,69 @@ func TestChooseMusicBrainzReleaseRequiresMatchedRecordingInRelease(t *testing.T)
 		t.Fatalf("expected release containing matched recording, got %#v", got)
 	}
 }
+
+
+func TestHasCompleteMusicBrainzMetadataRequiresPositionsOnlyWhenReleaseStructureDoes(t *testing.T) {
+	base := func() *models.Track {
+		return &models.Track{
+			MusicBrainzTrackID: "recording-id",
+			OriginalDate: "2020-01-02",
+			OriginalYear: 2020,
+			Genres: "rock",
+			MusicBrainzAlbumID: "release-id",
+			MusicBrainzArtistID: "artist-id",
+		}
+	}
+
+	t.Run("single-track single-disc release does not require positions", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 1
+		track.DiscTotal = 1
+		if !hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("single-track single-disc release should not require track or disc numbers")
+		}
+	})
+
+	t.Run("unknown release structure does not require positions", func(t *testing.T) {
+		if !hasCompleteMusicBrainzMetadata(base()) {
+			t.Fatal("unknown release structure should not make absent positions incomplete")
+		}
+	})
+
+	t.Run("multiple tracks require a track number", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 8
+		track.DiscTotal = 1
+		if hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("release with multiple tracks should require a track number")
+		}
+		track.TrackNumber = 3
+		if !hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("known track number should satisfy the multi-track requirement")
+		}
+	})
+
+	t.Run("multiple discs require a disc number", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 1
+		track.DiscTotal = 2
+		track.TrackNumber = 1
+		if hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("multi-disc release should require a disc number")
+		}
+		track.DiscNumber = 2
+		if !hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("known disc number should satisfy the multi-disc requirement")
+		}
+	})
+
+	t.Run("multiple discs also require a track number", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 1
+		track.DiscTotal = 2
+		track.DiscNumber = 1
+		if hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("multi-disc release has multiple entries and should require a track number")
+		}
+	})
+}
