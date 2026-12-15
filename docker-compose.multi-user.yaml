@@ -91,7 +91,7 @@ services:
 x-casaos:
   hostname: ""
   icon: https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@gh-pages/apps/navidrome/assets/icon.svg
-  id: explo-test
+  id: explo-multi-user-test
   index: /
   main: explo
   port_map: "7292"
