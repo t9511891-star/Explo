@@ -105,7 +105,7 @@ func TestWriteClientDefaultsEscapesOptionInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) { t.Errorf("remove temporary MariaDB defaults file: %v", err) } }()
+	defer func() { if err := os.Remove(path); err != nil && !os.IsNotExist(err) { t.Errorf("remove temporary MariaDB defaults file: %v", err) } }()
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
