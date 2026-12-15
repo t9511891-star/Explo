@@ -403,3 +403,26 @@ func TestVerifyYTMusicArtistCreditChecksFeaturingArtistsIndividually(t *testing.
 		t.Fatalf("unverified featured artist should trigger review: review=%v reason=%q", review, reason)
 	}
 }
+
+
+func TestMergeMusicBrainzMetadataPreservesVerifiedMultipleArtistCredits(t *testing.T) {
+	track := &models.Track{
+		Title: "Collaboration",
+		Artist: "MYTH & ROID",
+		OriginalArtist: "MYTH & ROID",
+		MainArtist: "MYTH",
+		Artists: []string{"MYTH", "ROID"},
+	}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Title: "Collaboration",
+		ArtistCredit: []mbArtistCredit{
+			{Name: "MYTH", JoinPhrase: " & ", Artist: mbArtist{ID: "myth-id", Name: "MYTH"}},
+			{Name: "ROID", Artist: mbArtist{ID: "roid-id", Name: "ROID"}},
+		},
+	}
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.Artist != "MYTH & ROID" || track.MainArtist != "MYTH" || len(track.Artists) != 2 || track.Artists[0] != "MYTH" || track.Artists[1] != "ROID" {
+		t.Fatalf("verified artist list should remain split while preserving the full credit: %+v", track)
+	}
+}
