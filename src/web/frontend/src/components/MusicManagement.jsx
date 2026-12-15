@@ -51,6 +51,7 @@ export default function MusicManagement({ enabled = true }) {
   const [activeDetail, setActiveDetail] = useState(null)
   const [metadataExpanded, setMetadataExpanded] = useState(false)
   const [identifierDraft, setIdentifierDraft] = useState({ track: '', artist: '' })
+  const [identifierDirty, setIdentifierDirty] = useState({ track: false, artist: false })
   const [identifierProposal, setIdentifierProposal] = useState(null)
   const [identifierBusy, setIdentifierBusy] = useState(false)
   const [identifierMessage, setIdentifierMessage] = useState('')
@@ -115,6 +116,7 @@ export default function MusicManagement({ enabled = true }) {
       track: item.musicBrainzTrackId || item.musicBrainzRecordingId || '',
       artist: item.musicBrainzArtistId || '',
     })
+    setIdentifierDirty({ track: false, artist: false })
     setIdentifierProposal(null)
     setIdentifierMessage('')
   }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
@@ -124,9 +126,12 @@ export default function MusicManagement({ enabled = true }) {
     setIdentifierBusy(true)
     setIdentifierMessage('')
     try {
-      const metadata = {
-        musicbrainz_track_id: identifierDraft.track.trim(),
-        musicbrainz_artist_id: identifierDraft.artist.trim(),
+      const metadata = {}
+      if (identifierDirty.track) metadata.musicbrainz_track_id = identifierDraft.track.trim()
+      if (identifierDirty.artist) metadata.musicbrainz_artist_id = identifierDraft.artist.trim()
+      if (Object.keys(metadata).length === 0) {
+        setIdentifierMessage('Change at least one identifier before requesting a preview.')
+        return
       }
       const proposal = await previewManualTrackMetadataRepair(activeDetail.data.item.relativePath, metadata)
       setIdentifierProposal(proposal)
@@ -167,6 +172,7 @@ export default function MusicManagement({ enabled = true }) {
         track: refreshed.item?.musicBrainzTrackId || refreshed.item?.musicBrainzRecordingId || '',
         artist: refreshed.item?.musicBrainzArtistId || '',
       })
+      setIdentifierDirty({ track: false, artist: false })
       setIdentifierProposal(null)
       setIdentifierMessage(proposal.status === 'accepted'
         ? 'Manual MusicBrainz identifiers saved to the audio file and catalogue.'
@@ -392,11 +398,11 @@ export default function MusicManagement({ enabled = true }) {
                   </div>
                   <label className="block text-xs text-white/65">
                     MusicBrainz track / recording ID
-                    <input value={identifierDraft.track} onChange={event => { setIdentifierDraft(current => ({ ...current, track: event.target.value })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
+                    <input value={identifierDraft.track} onChange={event => { setIdentifierDraft(current => ({ ...current, track: event.target.value })); setIdentifierDirty(current => ({ ...current, track: true })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
                   </label>
                   <label className="block text-xs text-white/65">
                     MusicBrainz artist ID
-                    <input value={identifierDraft.artist} onChange={event => { setIdentifierDraft(current => ({ ...current, artist: event.target.value })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
+                    <input value={identifierDraft.artist} onChange={event => { setIdentifierDraft(current => ({ ...current, artist: event.target.value })); setIdentifierDirty(current => ({ ...current, artist: true })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
                   </label>
                   {identifierProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3">
                     <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">Proposed changes</div>
@@ -412,7 +418,7 @@ export default function MusicManagement({ enabled = true }) {
                     </>}
                     {identifierProposal?.status === 'restored' && <>
                       <span className="self-center text-xs text-white/45">Original audio restored.</span>
-                      <button type="button" onClick={() => { setIdentifierProposal(null); setIdentifierMessage('') }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 hover:bg-white/10">Edit identifiers again</button>
+                      <button type="button" onClick={() => { setIdentifierProposal(null); setIdentifierDirty({ track: false, artist: false }); setIdentifierMessage('') }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 hover:bg-white/10">Edit identifiers again</button>
                     </>}
                     {identifierProposal?.status === 'accepted' && <span className="self-center text-xs text-emerald-100/70">Identifiers accepted.</span>}
                   </div>
