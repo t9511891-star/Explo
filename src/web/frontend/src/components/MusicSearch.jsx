@@ -39,6 +39,7 @@ export default function MusicSearch() {
   const [runKind, setRunKind] = useState('download')
   const [activeTracks, setActiveTracks] = useState([])
   const [progress, setProgress] = useState({})
+  const [artistCreditReviewById, setArtistCreditReviewById] = useState({})
   const [outputLines, setOutputLines] = useState([])
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
@@ -600,6 +601,17 @@ export default function MusicSearch() {
               return
             }
             if (!data) continue
+            if (data.includes('artist credit may contain mistakes')) {
+              setArtistCreditReviewById(current => {
+                const next = { ...current }
+                for (const track of activeTracks) {
+                  const matchesTrack = data.includes('video_id="' + track.videoId + '"') ||
+                    fieldMatches(data, 'title', track.title) && fieldMatches(data, 'artist', track.artist)
+                  if (matchesTrack) next[track.videoId] = true
+                }
+                return next
+              })
+            }
             setProgress(current => {
               const next = { ...current }
               for (const track of activeTracks) {
@@ -1128,6 +1140,7 @@ export default function MusicSearch() {
                         <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
+                      {artistCreditReviewById[track.videoId] && <span title="MusicBrainz could not verify the full artist credit. Run a library integrity check or repair the credit manually." className="shrink-0 rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[9px] text-amber-100">Artist credit needs review</span>}
                       <button type="button" onClick={() => {
                         removeSelectedTrack(track.videoId)
                       }} className="shrink-0 text-[11px] text-[#999] hover:text-white">Remove</button>
