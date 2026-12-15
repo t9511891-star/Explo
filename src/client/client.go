@@ -87,6 +87,44 @@ func filterSearchResultsToTenantRoot(results []SearchResult, musicRoot string) [
 	return filtered
 }
 
+// filterSearchResultsForClient applies the tenant boundary before a media-server
+// result can mark a track as already present. Legacy single-user deployments
+// retain their previous unscoped behaviour; tenant mode fails closed if its
+// allocated music root is missing or invalid.
+func filterSearchResultsForClient(results []SearchResult, cfg config.ClientConfig) []SearchResult {
+	if cfg.TenantMode && strings.TrimSpace(cfg.MusicRoot) == "" {
+		slog.Error("tenant library lookup refused because EXPLO_MUSIC_ROOT is empty")
+		return nil
+	}
+	return filterSearchResultsToTenantRoot(results, cfg.MusicRoot)
+}
+
+// canonicalDirectoryWithinRoot resolves both directories and verifies that the
+// candidate is the tenant root or one of its descendants. It is used by local
+// library clients such as MPD, which do not receive media-server result paths.
+func canonicalDirectoryWithinRoot(root, candidate string) (string, error) {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(candidate) == "" {
+		return "", fmt.Errorf("tenant music root and library directory are required")
+	}
+	rootAbs, err := filepath.Abs(root)
+	if err != nil { return "", fmt.Errorf("resolve tenant music root: %w", err) }
+	rootResolved, err := filepath.EvalSymlinks(rootAbs)
+	if err != nil { return "", fmt.Errorf("resolve tenant music root: %w", err) }
+	rootInfo, err := os.Stat(rootResolved)
+	if err != nil || !rootInfo.IsDir() { return "", fmt.Errorf("tenant music root is not an accessible directory") }
+	candidateAbs, err := filepath.Abs(candidate)
+	if err != nil { return "", fmt.Errorf("resolve tenant library directory: %w", err) }
+	candidateResolved, err := filepath.EvalSymlinks(candidateAbs)
+	if err != nil { return "", fmt.Errorf("resolve tenant library directory: %w", err) }
+	candidateInfo, err := os.Stat(candidateResolved)
+	if err != nil || !candidateInfo.IsDir() { return "", fmt.Errorf("tenant library directory is not an accessible directory") }
+	relative, err := filepath.Rel(rootResolved, candidateResolved)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("tenant library directory is outside the allocated music root")
+	}
+	return candidateResolved, nil
+}
+
 // normalized track data for matching
 type NormalisedTrack struct {
 	CleanTitle string
