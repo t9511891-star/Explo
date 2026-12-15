@@ -39,16 +39,17 @@ func verifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, n
 // verifyYTMusicArtistCredit never assumes a separator means multiple artists.
 // It first checks the complete name, then checks each component only when the
 // combined name is not present in MusicBrainz.
-func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, track *models.Track) (bool, string) {
+func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, track *models.Track) ([]string, bool, string) {
 	return verifyYTMusicArtistCreditWithLookup(ctx, track, func(ctx context.Context, name string) (bool, error) {
 		return verifyMusicBrainzArtistName(ctx, client, name)
 	})
 }
 
-func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Track, verify func(context.Context, string) (bool, error)) (bool, string) {
-	if track == nil { return false, "" }
+func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Track, verify func(context.Context, string) (bool, error)) ([]string, bool, string) {
+	if track == nil { return nil, false, "" }
 	names := append([]string(nil), track.Artists...)
 	if len(names) == 0 { names = []string{track.Artist} }
+	resolved := make([]string, 0, len(names))
 	review := false
 	reasons := make([]string, 0)
 	verifySingle := func(name string) {
@@ -60,19 +61,25 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 			review = true
 			reasons = append(reasons, "MusicBrainz could not find artist "+name)
 		}
+		resolved = append(resolved, name)
 	}
 	for _, source := range names {
 		source = strings.TrimSpace(source)
 		if source == "" { continue }
 		featureParts := ytmusicFeatureSeparator.Split(source, -1)
-		for _, part := range featureParts {
-			part = strings.TrimSpace(part)
+		for _, rawPart := range featureParts {
+			part := strings.TrimSpace(rawPart)
 			if part == "" { continue }
 			if ytmusicCollaborationSeparator.MatchString(part) {
 				combined, err := verify(ctx, part)
-				if err == nil && combined { continue }
-				allComponentsFound := true
-				for _, component := range ytmusicCollaborationSeparator.Split(part, -1) {
+				if err == nil && combined {
+					resolved = append(resolved, part)
+					continue
+				}
+				components := ytmusicCollaborationSeparator.Split(part, -1)
+				verifiedComponents := make([]string, 0, len(components))
+				allComponentsFound := len(components) > 1
+				for _, component := range components {
 					component = strings.TrimSpace(component)
 					if component == "" { continue }
 					ok, lookupErr := verify(ctx, component)
@@ -80,17 +87,27 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 						allComponentsFound = false
 						if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+component+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+component) }
 					}
+					verifiedComponents = append(verifiedComponents, component)
 				}
-				if !allComponentsFound {
+				if allComponentsFound {
+					resolved = append(resolved, verifiedComponents...)
+				} else {
 					review = true
 					if err != nil { reasons = append(reasons, "MusicBrainz could not verify combined artist credit "+part+": "+err.Error()) }
+					resolved = append(resolved, part)
 				}
-			} else if len(featureParts) > 1 {
-				verifySingle(part)
+				continue
 			}
+			if len(featureParts) > 1 { verifySingle(part) } else { resolved = append(resolved, part) }
 		}
 	}
-	return review, strings.Join(reasons, "; ")
+	unique := make([]string, 0, len(resolved))
+	seen := map[string]bool{}
+	for _, name := range resolved {
+		key := normalizeMBText(name)
+		if key != "" && !seen[key] { seen[key] = true; unique = append(unique, name) }
+	}
+	return unique, review, strings.Join(reasons, "; ")
 }
 
 type mbRecordingSearchResponse struct {
@@ -196,7 +213,11 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 			continue
 		}
 		if needsArtistCreditVerification(track) {
-			needsReview, reason := verifyYTMusicArtistCredit(context.Background(), httpClient, track)
+			resolvedArtists, needsReview, reason := verifyYTMusicArtistCredit(context.Background(), httpClient, track)
+			if len(resolvedArtists) > 0 {
+				track.Artists = resolvedArtists
+				track.MainArtist = resolvedArtists[0]
+			}
 			track.ArtistCreditNeedsReview = needsReview
 			track.ArtistCreditReviewReason = reason
 			if needsReview {
