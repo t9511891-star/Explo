@@ -78,6 +78,10 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			&t.MusicBrainzAlbumArtistID,&t.ArtistCreditNeedsReview,&t.ArtistCreditReviewReason,&t.MetadataJSON)
 		if err==sql.ErrNoRows { http.NotFound(w,r); return }
 		if err!=nil { http.Error(w,"could not load track details",http.StatusInternalServerError); return }
+		artistCredits, err := trackArtistCredits(r, env, t.ID)
+		if err != nil { http.Error(w,"could not load track artist credits",http.StatusInternalServerError); return }
+		albumArtists, err := trackAlbumArtistCredits(r, env, t.ID)
+		if err != nil { http.Error(w,"could not load track album artist credits",http.StatusInternalServerError); return }
 		writeJSON(w,http.StatusOK,map[string]any{"item":map[string]any{
 			"id":t.ID,"title":t.Title,"artistCredit":t.ArtistCredit,"mainArtist":t.MainArtist,"album":t.Album,
 			"relativePath":t.RelativePath,"curated":t.Curated,"durationMs":t.DurationMS,"releaseYear":t.ReleaseYear,
@@ -92,7 +96,7 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			"musicBrainzArtistId":nullString(t.MusicBrainzArtistID),"musicBrainzAlbumId":nullString(t.MusicBrainzAlbumID),
 			"musicBrainzReleaseGroupId":nullString(t.MusicBrainzReleaseGroupID),"musicBrainzAlbumArtistId":nullString(t.MusicBrainzAlbumArtistID),
 			"artistCreditNeedsReview":t.ArtistCreditNeedsReview,"artistCreditReviewReason":nullString(t.ArtistCreditReviewReason),
-			"audioMetadata":decodeJSONField(t.MetadataJSON),
+			"artistCredits":artistCredits,"albumArtistCredits":albumArtists,"audioMetadata":decodeJSONField(t.MetadataJSON),
 		}})
 	case "album":
 		var a AlbumSummary
@@ -127,6 +131,43 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 	default:
 		http.Error(w,"invalid music catalogue item type",http.StatusBadRequest)
 	}
+}
+
+func trackArtistCredits(r *http.Request, env tenant.Environment, trackID int64) ([]map[string]any, error) {
+	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), `
+		SELECT a.name, ta.artist_role, ta.position, a.musicbrainz_artist_id
+		FROM music_track_artists ta JOIN music_artists a ON a.artist_id=ta.artist_id
+		WHERE ta.track_id=? ORDER BY ta.position`, trackID)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var name, role string
+		var position int
+		var mbID sql.NullString
+		if err := rows.Scan(&name, &role, &position, &mbID); err != nil { return nil, err }
+		items = append(items, map[string]any{"name":name,"role":role,"position":position,"musicBrainzArtistId":nullString(mbID)})
+	}
+	return items, rows.Err()
+}
+
+func trackAlbumArtistCredits(r *http.Request, env tenant.Environment, trackID int64) ([]map[string]any, error) {
+	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), `
+		SELECT a.name, aa.artist_role, aa.position, a.musicbrainz_artist_id
+		FROM music_tracks t JOIN music_album_artists aa ON aa.album_id=t.album_id
+		JOIN music_artists a ON a.artist_id=aa.artist_id
+		WHERE t.track_id=? ORDER BY aa.position`, trackID)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var name, role string
+		var position int
+		var mbID sql.NullString
+		if err := rows.Scan(&name, &role, &position, &mbID); err != nil { return nil, err }
+		items = append(items, map[string]any{"name":name,"role":role,"position":position,"musicBrainzArtistId":nullString(mbID)})
+	}
+	return items, rows.Err()
 }
 
 func decodeJSONField(value sql.NullString) any {
