@@ -437,3 +437,14 @@ func TestVerifyYTMusicArtistCreditChecksSeparateYouTubeMusicArtistEntries(t *tes
 		t.Fatalf("each separate artist entry must be verified: resolved=%#v review=%v reason=%q", resolved, review, reason)
 	}
 }
+
+
+func TestVerifyYTMusicArtistCreditPreservesProviderArtistArrayBoundaries(t *testing.T) {
+	track := &models.Track{Artist: "Earth, Wind & Fire, Another Artist", Artists: []string{"Earth, Wind & Fire", "Another Artist"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "earth, wind & fire" || normalizeMBText(name) == "another artist", nil
+	})
+	if review || reason != "" || len(resolved) != 2 || resolved[0] != "Earth, Wind & Fire" || resolved[1] != "Another Artist" {
+		t.Fatalf("provider artist boundaries must be preserved: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	}
+}
