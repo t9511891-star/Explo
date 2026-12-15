@@ -542,50 +542,26 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 	artistTag = strings.TrimSpace(artistTag)
 	if artistTag == "" { artistTag = strings.TrimSpace(originalCredit) }
 	if artistTag == "" { return nil, false, "" }
-	segments := strings.Split(artistTag, ";")
+
 	out := make([]artistCredit, 0)
 	needsReview := false
 	reasons := make([]string, 0)
-	for _, segment := range segments {
-		segment = strings.TrimSpace(segment)
-		if segment == "" { continue }
-		featureParts := featuredSeparator.Split(segment, -1)
-		for featureIndex, part := range featureParts {
-			part = strings.TrimSpace(part)
-			if part == "" { continue }
-			role := "primary"
-			if featureIndex > 0 { role = "featured" }
-			if len(featureParts) > 1 {
-				if verify == nil {
-					needsReview = true
-					reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+part)
-					out = append(out, artistCredit{Name: part, Role: role})
-					continue
-				}
-				ok, lookupErr := verify(ctx, part)
-				if lookupErr != nil || !ok {
-					needsReview = true
-					if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+part+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+part) }
-				}
-				out = append(out, artistCredit{Name: part, Role: role})
-				continue
-			}
-			if !collaborationSeparator.MatchString(part) {
-				out = append(out, artistCredit{Name: part, Role: role})
-				continue
-			}
+	appendVerified := func(name, role string, forceSingleLookup bool) {
+		name = strings.TrimSpace(name)
+		if name == "" { return }
+		if collaborationSeparator.MatchString(name) {
 			if verify == nil {
-				out = append(out, artistCredit{Name: part, Role: role})
 				needsReview = true
-				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+part)
-				continue
+				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+name)
+				out = append(out, artistCredit{Name: name, Role: role})
+				return
 			}
-			combined, err := verify(ctx, part)
-			if err == nil && combined {
-				out = append(out, artistCredit{Name: part, Role: role})
-				continue
+			combined, combinedErr := verify(ctx, name)
+			if combinedErr == nil && combined {
+				out = append(out, artistCredit{Name: name, Role: role})
+				return
 			}
-			parts := collaborationSeparator.Split(part, -1)
+			parts := collaborationSeparator.Split(name, -1)
 			verifiedParts := make([]string, 0, len(parts))
 			allVerified := len(parts) > 1
 			for _, candidate := range parts {
@@ -601,12 +577,37 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 			if allVerified {
 				for _, candidate := range verifiedParts { out = append(out, artistCredit{Name: candidate, Role: role}) }
 			} else {
-				out = append(out, artistCredit{Name: part, Role: role})
 				needsReview = true
+				if combinedErr != nil { reasons = append(reasons, "MusicBrainz could not verify combined artist credit "+name+": "+combinedErr.Error()) }
+				out = append(out, artistCredit{Name: name, Role: role})
+			}
+			return
+		}
+		if forceSingleLookup {
+			if verify == nil {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+name)
+			} else if ok, err := verify(ctx, name); err != nil {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz could not verify artist "+name+": "+err.Error())
+			} else if !ok {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz could not find artist "+name)
 			}
 		}
+		out = append(out, artistCredit{Name: name, Role: role})
 	}
-	// De-duplicate while preserving the original credit order.
+
+	for _, segment := range strings.Split(artistTag, ";") {
+		segment = strings.TrimSpace(segment)
+		if segment == "" { continue }
+		featureParts := featuredSeparator.Split(segment, -1)
+		for index, part := range featureParts {
+			role := "primary"
+			if index > 0 { role = "featured" }
+			appendVerified(part, role, len(featureParts) > 1)
+		}
+	}
 	unique := make([]artistCredit, 0, len(out))
 	seen := map[string]bool{}
 	for _, item := range out {
