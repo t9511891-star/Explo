@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,79 @@ import (
 	"explo/src/models"
 	"explo/src/util"
 )
+
+var ytmusicFeatureSeparator = regexp.MustCompile(`(?i)\\s+(?:feat(?:uring)?\\.?|ft\\.?|with|w/)\\s+`)
+var ytmusicCollaborationSeparator = regexp.MustCompile(`(?i)(?:\\s*(?:&|,|\\+|×)\\s*|\\s+(?:and|x|vs\\.?|versus)\\s+)`)
+
+type mbArtistSearchResponse struct {
+	Artists []struct { Name string `json:"name"` } `json:"artists"`
+}
+
+func verifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, name string) (bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" { return false, nil }
+	query := url.QueryEscape(`artist:"` + name + `"`)
+	endpoint := "https://musicbrainz.org/ws/2/artist/?query=" + query + "&fmt=json&limit=10"
+	body, err := makeMusicBrainzRequest(ctx, client, endpoint)
+	if err != nil { return false, err }
+	var response mbArtistSearchResponse
+	if err := util.ParseResp(body, &response); err != nil { return false, err }
+	for _, candidate := range response.Artists {
+		if normalizeMBText(candidate.Name) == normalizeMBText(name) { return true, nil }
+	}
+	return false, nil
+}
+
+// verifyYTMusicArtistCredit never assumes a separator means multiple artists.
+// It first checks the complete name, then checks each component only when the
+// combined name is not present in MusicBrainz.
+func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, track *models.Track) (bool, string) {
+	if track == nil { return false, "" }
+	names := append([]string(nil), track.Artists...)
+	if len(names) == 0 { names = []string{track.Artist} }
+	review := false
+	reasons := make([]string, 0)
+	verifySingle := func(name string) {
+		ok, err := verifyMusicBrainzArtistName(ctx, client, name)
+		if err != nil {
+			review = true
+			reasons = append(reasons, "MusicBrainz could not verify artist "+name+": "+err.Error())
+		} else if !ok {
+			review = true
+			reasons = append(reasons, "MusicBrainz could not find artist "+name)
+		}
+	}
+	for _, source := range names {
+		source = strings.TrimSpace(source)
+		if source == "" { continue }
+		featureParts := ytmusicFeatureSeparator.Split(source, -1)
+		for _, part := range featureParts {
+			part = strings.TrimSpace(part)
+			if part == "" { continue }
+			if ytmusicCollaborationSeparator.MatchString(part) {
+				combined, err := verifyMusicBrainzArtistName(ctx, client, part)
+				if err == nil && combined { continue }
+				allComponentsFound := true
+				for _, component := range ytmusicCollaborationSeparator.Split(part, -1) {
+					component = strings.TrimSpace(component)
+					if component == "" { continue }
+					ok, lookupErr := verifyMusicBrainzArtistName(ctx, client, component)
+					if lookupErr != nil || !ok {
+						allComponentsFound = false
+						if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+component+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+component) }
+					}
+				}
+				if !allComponentsFound {
+					review = true
+					if err != nil { reasons = append(reasons, "MusicBrainz could not verify combined artist credit "+part+": "+err.Error()) }
+				}
+			} else if len(featureParts) > 1 {
+				verifySingle(part)
+			}
+		}
+	}
+	return review, strings.Join(reasons, "; ")
+}
 
 type mbRecordingSearchResponse struct {
 	Recordings []mbRecordingSearchResult `json:"recordings"`
@@ -115,6 +189,14 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 		if track == nil || strings.TrimSpace(track.Title) == "" || strings.TrimSpace(track.Artist) == "" {
 			continue
 		}
+		if needsArtistCreditVerification(track) {
+			needsReview, reason := verifyYTMusicArtistCredit(context.Background(), httpClient, track)
+			track.ArtistCreditNeedsReview = needsReview
+			track.ArtistCreditReviewReason = reason
+			if needsReview {
+				slog.Warn("artist credit may contain mistakes", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "reason", reason)
+			}
+		}
 		if hasCompleteMusicBrainzMetadata(track) {
 			continue
 		}
@@ -152,6 +234,16 @@ func EnrichYTMusicMetadata(httpClient *util.HttpClient, tracks []*models.Track) 
 		enriched++
 	}
 	slog.Info("MusicBrainz missing-tag enrichment finished", "enriched_tracks", enriched, "checked_tracks", len(tracks))
+}
+
+func needsArtistCreditVerification(track *models.Track) bool {
+	if track == nil { return false }
+	credits := append([]string(nil), track.Artists...)
+	if len(credits) == 0 { credits = []string{track.Artist} }
+	for _, credit := range credits {
+		if ytmusicFeatureSeparator.MatchString(credit) || ytmusicCollaborationSeparator.MatchString(credit) { return true }
+	}
+	return false
 }
 
 func hasCompleteMusicBrainzMetadata(track *models.Track) bool {
