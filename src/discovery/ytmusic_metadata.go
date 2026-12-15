@@ -54,7 +54,7 @@ func verifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, n
 // combined name is not present in MusicBrainz.
 func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, track *models.Track) ([]string, bool, string) {
 	return verifyYTMusicArtistCreditWithLookup(ctx, track, func(ctx context.Context, name string) (bool, error) {
-		return verifyMusicBrainzArtistName(ctx, client, name)
+		return VerifyMusicBrainzArtistName(ctx, client, name)
 	})
 }
 
