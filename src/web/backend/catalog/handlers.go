@@ -23,6 +23,8 @@ type TrackSummary struct {
 	ReplayGainTrackGain float64 `json:"replayGainTrackGain,omitempty"`
 	ReplayGainAlbumGain float64 `json:"replayGainAlbumGain,omitempty"`
 	CoverPath           string  `json:"coverPath,omitempty"`
+	ArtistCreditNeedsReview bool `json:"artistCreditNeedsReview"`
+	ArtistCreditReviewReason string `json:"artistCreditReviewReason,omitempty"`
 }
 
 type AlbumSummary struct {
@@ -114,19 +116,19 @@ func (m *Manager) HandleListTracks(w http.ResponseWriter, r *http.Request, env t
 		return
 	}
 
-	query := "SELECT t.track_id, t.title, t.artist_credit, COALESCE(ma.name, ''), COALESCE(a.title, ''), t.relative_path, t.curated, t.duration_ms, COALESCE(t.bpm, 0), COALESCE(t.replaygain_track_gain, 0), COALESCE(t.replaygain_album_gain, 0), COALESCE(a.cover_path, '') FROM music_tracks t LEFT JOIN music_albums a ON a.album_id = t.album_id LEFT JOIN music_artists ma ON ma.artist_id = t.main_artist_id WHERE " + where + " ORDER BY t.title, t.track_id LIMIT ? OFFSET ?"
+	query := "SELECT t.track_id, t.title, t.artist_credit, COALESCE(ma.name, ''), COALESCE(a.title, ''), t.relative_path, t.curated, t.duration_ms, COALESCE(t.bpm, 0), COALESCE(t.replaygain_track_gain, 0), COALESCE(t.replaygain_album_gain, 0), COALESCE(a.cover_path, ''), t.artist_credit_needs_review, COALESCE(t.artist_credit_review_reason, '') FROM music_tracks t LEFT JOIN music_albums a ON a.album_id = t.album_id LEFT JOIN music_artists ma ON ma.artist_id = t.main_artist_id WHERE " + where + " ORDER BY t.title, t.track_id LIMIT ? OFFSET ?"
 	queryArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, queryArgs...)
 	if err != nil {
 		http.Error(w, "could not load music library tracks", http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	tracks := make([]TrackSummary, 0)
 	for rows.Next() {
 		var track TrackSummary
-		if err := rows.Scan(&track.ID, &track.Title, &track.ArtistCredit, &track.MainArtist, &track.Album, &track.RelativePath, &track.Curated, &track.DurationMS, &track.BPM, &track.ReplayGainTrackGain, &track.ReplayGainAlbumGain, &track.CoverPath); err != nil {
+		if err := rows.Scan(&track.ID, &track.Title, &track.ArtistCredit, &track.MainArtist, &track.Album, &track.RelativePath, &track.Curated, &track.DurationMS, &track.BPM, &track.ReplayGainTrackGain, &track.ReplayGainAlbumGain, &track.CoverPath, &track.ArtistCreditNeedsReview, &track.ArtistCreditReviewReason); err != nil {
 			http.Error(w, "could not read music library tracks", http.StatusInternalServerError)
 			return
 		}

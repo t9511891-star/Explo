@@ -406,7 +406,8 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
   const res = await apiFetch('/api/ui/run/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches }),
+    // Never serialize arbitrary values (for example a click event) as the confirmation flag.
+    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches: confirmPotentialMatches === true }),
   })
   if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; throw error }
   return res.json()

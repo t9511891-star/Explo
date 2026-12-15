@@ -66,9 +66,9 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	if err := os.Chmod(backupDir, 0700); err != nil {
 		return fmt.Errorf("secure tenant backup directory: %w", err)
 	}
-	readDefaults,err:=writeClientDefaults(read.Username,read.Password,read.Host,read.Port,b.UseTLS);if err!=nil{return err};defer os.Remove(readDefaults)
+	readDefaults,err:=writeClientDefaults(read.Username,read.Password,read.Host,read.Port,b.UseTLS);if err!=nil{return err};defer removeBackupTempFile(readDefaults)
 	tmp,err:=os.CreateTemp(backupDir,"initial-*.sql.tmp");if err!=nil{return err}
-	tmpPath:=tmp.Name();defer os.Remove(tmpPath)
+	tmpPath:=tmp.Name();defer removeBackupTempFile(tmpPath)
 	tlsOption := "--skip-ssl"
 	if b.UseTLS {
 		tlsOption = "--ssl"
@@ -92,8 +92,8 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 	defer func(){if _,dropErr:=b.AdminDB.ExecContext(context.Background(),"CALL explo_control.drop_verify_database(?)",verifyName);dropErr!=nil{slog.Warn("temporary restore database cleanup failed","database",verifyName,"err",dropErr)}}()
 	// Restore runs using the deployment-only provisioning credential. The
 	// defaults file is expected to be configured by the service at startup.
-	adminDefaults,err:=b.adminDefaultsFile();if err!=nil{return err};defer os.Remove(adminDefaults)
-	dumpFile,err:=os.Open(tmpPath);if err!=nil{return err};defer dumpFile.Close()
+	adminDefaults,err:=b.adminDefaultsFile();if err!=nil{return err};defer removeBackupTempFile(adminDefaults)
+	dumpFile,err:=os.Open(tmpPath);if err!=nil{return err};defer func() { if closeErr := dumpFile.Close(); closeErr != nil { slog.Warn("temporary restore dump close failed", "err", closeErr) } }()
 	restore:=exec.CommandContext(ctx,restoreBin,"--defaults-extra-file="+adminDefaults,tlsOption,verifyName)
 	restore.Stdin=dumpFile
 	stderr.Reset();restore.Stderr=&stderr
@@ -125,19 +125,23 @@ func (b *MariaDBBackupVerifier) createVerifiedDump(ctx context.Context,dumpBin,r
 // rewriteDumpDatabase ensures the dump is restored only into the supplied
 // temporary database. It rewrites source USE statements and prepends an
 // explicit target selection for empty dumps that contain no USE statement.
-func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
+func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) (retErr error) {
 	input, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	defer input.Close()
+	defer func() {
+		if closeErr := input.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close restore-verification input: %w", closeErr))
+		}
+	}()
 
 	output, err := os.CreateTemp(filepath.Dir(path), "restore-verify-*.sql.tmp")
 	if err != nil {
 		return err
 	}
 	temporary := output.Name()
-	defer os.Remove(temporary)
+	defer removeBackupTempFile(temporary)
 
 	sourceStatements := []string{
 		"USE " + quoteIdentifier(sourceDatabase) + ";",
@@ -189,10 +193,13 @@ func rewriteDumpDatabase(path, sourceDatabase, targetDatabase string) error {
 	if err := output.Close(); err != nil {
 		return err
 	}
-	if err := input.Close(); err != nil {
-		return err
-	}
 	return os.Rename(temporary, path)
+}
+
+func removeBackupTempFile(path string) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("temporary MariaDB backup file cleanup failed", "path", path, "err", err)
+	}
 }
 
 func writeClientDefaults(username,password,host,port string, useTLS ...bool)(string,error){
@@ -222,18 +229,22 @@ func (b *MariaDBBackupVerifier) adminDefaultsFile()(string,error){
 }
 
 
-func copyBackupAtomic(source, destination string) error {
+func copyBackupAtomic(source, destination string) (retErr error) {
 	input, err := os.Open(source)
 	if err != nil {
 		return err
 	}
-	defer input.Close()
+	defer func() {
+		if closeErr := input.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close verified backup source: %w", closeErr))
+		}
+	}()
 	output, err := os.CreateTemp(filepath.Dir(destination), "current-*.sql.tmp")
 	if err != nil {
 		return err
 	}
 	temporary := output.Name()
-	defer os.Remove(temporary)
+	defer removeBackupTempFile(temporary)
 	if _, err := io.Copy(output, input); err != nil {
 		_ = output.Close()
 		return err
@@ -254,7 +265,6 @@ func copyBackupAtomic(source, destination string) error {
 	}
 	return nil
 }
-
 func pruneBackupSnapshots(directory string, cutoff time.Time) error {
 	entries, err := os.ReadDir(directory)
 	if err != nil {

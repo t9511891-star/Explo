@@ -115,7 +115,7 @@ func metadataTag(field, extension string) string {
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED", "title_alternative":"TITLEALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTISTROMANIZED", "artist_translated":"ARTISTTRANSLATED", "artist_alternative":"ARTISTALTERNATIVE",
 		}
-	case "flac", "opus":
+	case "flac", "opus", "ogg":
 		overrides = map[string]string{
 			"album_artist":"albumartist", "artist_sort":"artistsort", "media":"Media",
 			"release_type":"ReleaseType", "release_status":"ReleaseStatus",
@@ -205,8 +205,17 @@ func (s Service) ensurePrivateDir(relative string) (string, error) {
 	return dir, nil
 }
 
-func (s Service) proposalDir() string { return filepath.Join(s.DataRoot, "metadata-repairs", "proposals") }
 func (s Service) backupDir() string   { return filepath.Join(s.DataRoot, "metadata-repairs", "backups") }
+
+func validMusicBrainzID(value string) bool {
+	if len(value) != 36 { return false }
+	if value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' { return false }
+	for i, r := range value {
+		if i == 8 || i == 13 || i == 18 || i == 23 { continue }
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') { return false }
+	}
+	return true
+}
 
 func (s Service) CreateProposal(ctx context.Context, relativePath string, proposed map[string]string) (Proposal, error) {
 	if err := s.validateRoots(); err != nil { return Proposal{}, err }
@@ -217,8 +226,12 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 	for field, value := range proposed {
 		field = strings.ToLower(strings.TrimSpace(field))
 		if _, ok := allowedFields[field]; !ok { return Proposal{}, fmt.Errorf("unsupported metadata field: %s", field) }
+		value = strings.TrimSpace(value)
 		if strings.ContainsRune(value, 0) || len(value) > 4096 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s", field) }
-		cleaned[field] = strings.TrimSpace(value)
+		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
+			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
+		}
+		cleaned[field] = value
 	}
 	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relativePath)
 	if err != nil { return Proposal{}, fmt.Errorf("invalid track path: %w", err) }
@@ -307,7 +320,7 @@ func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artwor
 // CreateArtworkURLProposal downloads artwork only from the Cover Art Archive
 // and its archive.org image host, validates it, and creates the same rollback-safe
 // proposal used for user-uploaded covers.
-func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (Proposal, error) {
+func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (result Proposal, retErr error) {
 	if _, err := s.safeTarget(relativePath); err != nil { return Proposal{}, err }
 	parsed, err := url.Parse(strings.TrimSpace(artworkURL))
 	if err != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" {
@@ -324,13 +337,13 @@ func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, art
 	req.Header.Set("User-Agent","Explo metadata artwork repair")
 	response, err := client.Do(req)
 	if err != nil { return Proposal{}, fmt.Errorf("download Cover Art Archive image: %w",err) }
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK { return Proposal{}, fmt.Errorf("Cover Art Archive returned HTTP %d",response.StatusCode) }
+	defer func() { if closeErr := response.Body.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close Cover Art Archive response: %w", closeErr)) } }()
+	if response.StatusCode != http.StatusOK { return Proposal{}, fmt.Errorf("cover art archive returned HTTP %d",response.StatusCode) }
 	contentType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	ext := ""
-	switch contentType { case "image/jpeg": ext=".jpg"; case "image/png": ext=".png"; case "image/webp": ext=".webp"; default: return Proposal{}, errors.New("Cover Art Archive returned an unsupported image type") }
+	switch contentType { case "image/jpeg": ext=".jpg"; case "image/png": ext=".png"; case "image/webp": ext=".webp"; default: return Proposal{}, errors.New("cover art archive returned an unsupported image type") }
 	data, err := io.ReadAll(io.LimitReader(response.Body,(10<<20)+1))
-	if err != nil || len(data)==0 || len(data)>10<<20 { return Proposal{}, errors.New("Cover Art Archive image is empty or exceeds 10 MiB") }
+	if err != nil || len(data)==0 || len(data)>10<<20 { return Proposal{}, errors.New("cover art archive image is empty or exceeds 10 MiB") }
 	dir, err := s.ensurePrivateDir(filepath.Join("cache","covers"))
 	if err != nil { return Proposal{}, err }
 	id, err := newID()
@@ -553,7 +566,7 @@ func (s Service) GetProposal(id string) (Proposal, error) {
 	return s.loadProposal(id)
 }
 
-func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
+func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr error) {
 	unlock := s.lockOperations()
 	defer unlock()
 	p, err := s.loadProposal(id)
@@ -583,7 +596,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 
 	temp := filepath.Join(filepath.Dir(target), "."+strings.TrimSuffix(filepath.Base(target), ext)+".repair-"+p.ID+ext)
 	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("repair temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
-	defer os.Remove(temp)
+	defer func() { if removeErr := os.Remove(temp); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary repaired file: %w", removeErr)) } }()
 	args := []string{"-nostdin", "-v", "error", "-i", target}
 	if p.ArtworkPath != "" {
 		cover, coverErr := s.safeArtwork(p.ArtworkPath)
@@ -644,7 +657,7 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	return p, nil
 }
 
-func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget string) (Proposal,error) {
+func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget string) (result Proposal, retErr error) {
 	target, err := s.safeFolderArtworkTarget(p.Path,p.ArtworkTargetPath)
 	if err != nil { return Proposal{}, err }
 	if p.ArtworkHadOriginal {
@@ -675,7 +688,7 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 	if ext == ".png" { tempExt = ".png"; codecArgs = []string{"-c:v","png"} }
 	temp := filepath.Join(filepath.Dir(target),"."+strings.TrimSuffix(filepath.Base(target),filepath.Ext(target))+".repair-"+p.ID+tempExt)
 	if _, err := os.Lstat(temp); err == nil { return Proposal{}, errors.New("artwork temporary output already exists") } else if !os.IsNotExist(err) { return Proposal{}, err }
-	defer os.Remove(temp)
+	defer func() { if removeErr := os.Remove(temp); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary artwork file: %w", removeErr)) } }()
 	args := []string{"-nostdin","-v","error","-i",cover,"-frames:v","1"}
 	args = append(args,codecArgs...)
 	args = append(args,"-y",temp)
@@ -905,7 +918,7 @@ func (s Service) loadProposal(id string) (Proposal, error) {
 	return p, nil
 }
 
-func (s Service) saveProposal(p Proposal) error {
+func (s Service) saveProposal(p Proposal) (retErr error) {
 	data, err := json.MarshalIndent(p, "", "  ")
 	if err != nil { return err }
 	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "proposals"))
@@ -913,7 +926,7 @@ func (s Service) saveProposal(p Proposal) error {
 	file, err := os.CreateTemp(dir, ".proposal-*.tmp")
 	if err != nil { return err }
 	name := file.Name()
-	defer os.Remove(name)
+	defer func() { if removeErr := os.Remove(name); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary proposal file: %w", removeErr)) } }()
 	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
 	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
 	if err := file.Sync(); err != nil { _ = file.Close(); return err }
@@ -936,10 +949,10 @@ func nowUTC() string { return timeNow().UTC().Format("2006-01-02T15:04:05.000000
 // timeNow is kept behind a variable so tests can make proposal timestamps deterministic.
 var timeNow = func() time.Time { return time.Now() }
 
-func fileSHA256(path string) (string, error) {
+func fileSHA256(path string) (result string, retErr error) {
 	file, err := os.Open(path)
 	if err != nil { return "", err }
-	defer file.Close()
+	defer func() { if closeErr := file.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close file after hashing: %w", closeErr)) } }()
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil { return "", err }
 	return hex.EncodeToString(hash.Sum(nil)), nil
@@ -948,26 +961,37 @@ func fileSHA256(path string) (string, error) {
 func copyExclusive(source, destination string, mode os.FileMode) error {
 	in, err := os.Open(source)
 	if err != nil { return err }
-	defer in.Close()
 	out, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil { return err }
+	if err != nil {
+		if closeErr := in.Close(); closeErr != nil { return errors.Join(err, fmt.Errorf("close source after destination open failed: %w", closeErr)) }
+		return err
+	}
 	_, copyErr := io.Copy(out, in)
+	inputCloseErr := in.Close()
+	if copyErr == nil { copyErr = inputCloseErr } else if inputCloseErr != nil { copyErr = errors.Join(copyErr, inputCloseErr) }
 	if copyErr == nil { copyErr = out.Sync() }
 	closeErr := out.Close()
-	if copyErr != nil { _ = os.Remove(destination); return copyErr }
-	if closeErr != nil { _ = os.Remove(destination); return closeErr }
+	if copyErr != nil {
+		if removeErr := os.Remove(destination); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { copyErr = errors.Join(copyErr, fmt.Errorf("remove incomplete destination: %w", removeErr)) }
+		return copyErr
+	}
+	if closeErr != nil {
+		if removeErr := os.Remove(destination); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { closeErr = errors.Join(closeErr, fmt.Errorf("remove incomplete destination: %w", removeErr)) }
+		return closeErr
+	}
 	return os.Chmod(destination, mode)
 }
 
-func copyAtomic(source, destination string, mode os.FileMode) error {
+func copyAtomic(source, destination string, mode os.FileMode) (retErr error) {
 	temp, err := os.CreateTemp(filepath.Dir(destination), ".restore-*.tmp")
 	if err != nil { return err }
 	tempName := temp.Name()
-	defer os.Remove(tempName)
+	defer func() { if removeErr := os.Remove(tempName); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, fmt.Errorf("remove temporary restored file: %w", removeErr)) } }()
 	in, err := os.Open(source)
 	if err != nil { _ = temp.Close(); return err }
 	_, copyErr := io.Copy(temp, in)
-	_ = in.Close()
+	inputCloseErr := in.Close()
+	if copyErr == nil { copyErr = inputCloseErr } else if inputCloseErr != nil { copyErr = errors.Join(copyErr, inputCloseErr) }
 	if copyErr == nil { copyErr = temp.Sync() }
 	closeErr := temp.Close()
 	if copyErr != nil { return copyErr }

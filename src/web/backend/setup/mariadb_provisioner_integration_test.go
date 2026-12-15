@@ -205,7 +205,7 @@ func TestMariaDBTenantDatabaseIsolation(t *testing.T) {
 	}
 
 	resolver := &tenant.Resolver{ControlDB: controlDB, MasterKey: masterKey[:]}
-	defer resolver.Close()
+	defer func() { if err := resolver.Close(); err != nil { t.Errorf("close tenant resolver: %v", err) } }()
 	firstEnv, state, err := resolver.Resolve(ctx, first.ID, first.Username)
 	if err != nil || state != "ready" {
 		t.Fatalf("resolve first tenant: state=%q err=%v", state, err)

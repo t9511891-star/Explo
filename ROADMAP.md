@@ -2,8 +2,10 @@
 
 > **Last reviewed:** 2026-12-15  
 > **Repository:** t9511891-star/Explo  
-> **Baseline branch:** release/integrated-phase3-music-management  
-> **Baseline commit:** 326a4451e79f005e73a9ffef0720a5c4a72806d0
+> **Current working branch:** `fix/search-download-and-results-ux`  
+> **Code changes documented through:** `14207d237d3770793eccd0a3efe98a5c0653ed37`  
+> **Baseline branch:** `release/integrated-phase3-music-management`  
+> **Baseline commit:** `326a4451e79f005e73a9ffef0720a5c4a72806d0
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
 
@@ -51,6 +53,9 @@ The integrated image tag is:
 
 **Documentation follow-up:** docs/MULTI_USER_RUNTIME_TEST.md needs review against the current automatic music-directory creation and current image/tag setup. Do not use its older manual music-root instructions as the authoritative current setup flow.
 
+- **2026-12-15 — Add manual MusicBrainz track and artist identifier repair.** Track details now expose editable MusicBrainz track/recording and artist MBID fields using the existing review-first metadata repair flow. Values are UUID-validated, previewed, applied with the existing audio-file backup, then explicitly accepted or restored. Accepted values are synchronized to the tenant catalogue; scanner extraction also treats the standard MUSICBRAINZ_TRACKID tag as the recording MBID used for scrobbling. Added unit coverage for UUID validation, MP3/FLAC/Ogg tag mapping and catalogue extraction; only fields explicitly edited by the user are included in a proposal, preventing an unedited identifier from being accidentally cleared. Execution of tests and live audio/scrobbling verification remain pending.
+
+
 ## Phase 1 — Discovery and music acquisition
 
 **Status: implementation largely present; provider and end-to-end runtime testing remains.**
@@ -71,7 +76,7 @@ The integrated image tag is:
 - Lidarr integration for album acquisition.
 - Existing Apple Music, ListenBrainz and Spotify playlist import paths.
 - Playlist caching, artwork caching and scheduled refresh support.
-- Metadata enrichment and tagging in the download pipeline.
+- Metadata enrichment and tagging in the download pipeline, including release-aware MusicBrainz completeness checks: track numbers are required only when the matched release confirms multiple entries; disc numbers are required only when it confirms multiple discs. Unknown release structure does not make either position mandatory.
 - BPM and ReplayGain processing/tagging support.
 - Artist blacklist filtering.
 - Links from supported discovery results to YouTube Music listings.
@@ -90,10 +95,17 @@ The integrated image tag is:
 - [ ] Verify scheduled custom-playlist refresh and replacement behaviour.
 - [ ] Verify YouTube downloads.
 - [ ] Verify Soulseek downloads.
-- [ ] Investigate and fix the cyclic-object-value error raised immediately when the user clicks Download in the track-search flow, before any track begins downloading. Confirm the selected-track payload and the actual deployed frontend build; do not assume the existing primitive-field payload sanitizer resolves the runtime symptom.
+- [x] Fix the cyclic-object-value error on Download by preventing the React click event from being passed as the confirmation argument; the button now passes an explicit boolean and the API helper strictly serializes the confirmation flag as a boolean. Runtime confirmation on the deployed frontend remains pending.
+- [x] Remove the inert Back button from Find Tracks.
+- [x] Add “Clear previous results” beside the preserved-selections notice in single- and multi-search; clear result cards without clearing selected tracks or their review/download panel.
+- [ ] Runtime-test the Download fix, removed Back button and clear-results behaviour in both search modes.
 - [ ] Verify Lidarr album acquisition.
 - [ ] Verify duplicate/similar-track checks during acquisition.
 - [ ] Verify metadata enrichment and artwork embedding on representative audio formats.
+- [ ] Runtime-verify ambiguous YouTube Music artist credits before download: confirm the review badge appears beside the per-track download status when neither the combined credit nor all proposed components can be verified.
+- [x] Add fixture-based JSON-unmarshal coverage for a multi-disc MusicBrainz release, including a recording on disc 2 and its per-medium track count.
+- [x] Add coverage for the MusicBrainz track-number string fallback when `position` is absent, and ensure unmatched recordings do not inherit another track's positions.
+- [ ] Verify MusicBrainz completeness handling for single-track/single-disc, multi-track, multi-disc and unknown release structures against real lookup results.
 - [ ] Verify BPM and ReplayGain analysis/tagging.
 - [ ] Verify playlist publishing and synchronization with the connected music server, especially Navidrome/Subsonic.
 
@@ -158,7 +170,7 @@ Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-dir
 
 - Existing-track metadata repair suggestions using the enrichment/metadata lookup pipeline.
 - Metadata preview before applying a proposed repair.
-- Manual metadata repair input and preview.
+- Manual metadata repair input and preview, including direct assignment of MusicBrainz track/recording and artist MBIDs.
 - Apply, accept and restore/reject repair workflow.
 - Backup and verification safeguards around metadata repair.
 - Checks intended to detect changes/conflicts to a source file during repair.
@@ -182,6 +194,8 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify fingerprint matching when the optional dependency is installed.
 - [ ] Repair an existing track using a suggested metadata match.
 - [ ] Manually correct metadata.
+- [x] Add unit coverage for manual MusicBrainz track/recording and artist MBID UUID validation and standard tag-name mapping.
+- [ ] Manually assign a MusicBrainz track/recording MBID and/or artist MBID; verify UUID validation, preview, apply, accept and restore behaviour, and confirm the standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID tags are written correctly on real files.
 - [ ] Replace artwork using a provider suggestion.
 - [ ] Replace artwork using an uploaded image.
 - [ ] Test embedded artwork on MP3 and FLAC.
@@ -194,7 +208,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 ## Phase 4 — Music Management
 
-**Status: initial catalogue and browse/inspection implementation present; editing and curation capabilities remain incomplete.**
+**Status: catalogue browse/inspection, expanded metadata indexing, MusicBrainz-backed artist-credit review and manual MusicBrainz identifier assignment are implemented in code; automated and runtime verification remains pending. Broader editing and curation capabilities remain incomplete.**
 
 **Frontend state correction (2026-12-15):** the successful-login path now refreshes the tenant-mode flag from the authenticated account's provisioning state. This prevents Music Management from being incorrectly hidden when the app was first opened while logged out and the user subsequently signs in. Runtime confirmation after deploying the updated image remains required.
 
@@ -202,6 +216,14 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 - Tenant music-catalogue schema and migrations.
 - Catalogue indexing for tracks, albums and artists.
+- Versioned tenant migration 000002 adds normalized translation/date/genre/ISRC/media/track-disc-total/MusicBrainz fields, artist-credit review state, and full ffprobe metadata JSON for tracks and albums.
+- Existing catalogue entries with no stored raw metadata are automatically re-indexed on the next scan even when file size and modification time have not changed.
+- Track detail API returns normalized metadata, ordered track/album artist-role credits, and the complete stored ffprobe format/stream metadata, including all tags captured by ffprobe. The expanded UI renders the full ffprobe payload in a scrollable, formatted metadata panel.
+- Album and track translated title/romanization fields are indexed when the corresponding tags are present.
+- Ambiguous artist credits are checked against MusicBrainz: exact combined artist match takes precedence (so MYTH & ROID remains one artist when verified); otherwise separator-delimited component artists must each be verified before splitting. Unresolved or unavailable checks preserve the original credit and set a persistent review flag/reason.
+- Music Management track rows and details show an “Artist credit needs review” warning for flagged credits.
+- Track detail repair controls allow manual MusicBrainz track/recording MBID and artist MBID assignment through the existing preview/apply/accept/restore workflow; accepted IDs are synced into catalogue columns immediately.
+- The standard MusicBrainz `MUSICBRAINZ_TRACKID` tag is indexed as both the track identifier and recording MBID, so scrobbling consumers can use the recording identifier.
 - Relationships between tracks, albums and artists.
 - File path and hash information in the catalogue.
 - Catalogue browsing endpoints and UI.
@@ -209,6 +231,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Catalogue search and paginated browsing.
 - All, Curated and Non-curated scopes/filters.
 - Track, album and artist detail/inspection views.
+- Compact track-detail summary showing title/available translation, main artist and only distinct additional credits, album/available translation, duration and curation status; all other fields returned by the catalogue detail API are placed behind an expandable metadata section.
 - Catalogue scan status/progress.
 - BPM and ReplayGain information in detail-oriented views rather than cluttering the main lists.
 
@@ -236,7 +259,18 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify track/album/artist relationships.
 - [ ] Verify All, Curated and Non-curated views.
 - [ ] Verify search, pagination and detail views.
+- [ ] Verify artist-credit review badges and warning reasons on track rows and detail popups.
+- [x] Add deterministic unit tests for combined artist-name preservation, verified component fallback, unresolved artist components, featured artists and preservation of YouTube Music's original artist-array boundaries.
+- [x] Add scanner test coverage for standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID extraction, including preference for the standard track MBID over a nonstandard recording-ID alias.
+- [ ] Execute the newly added artist-credit, scanner and metadata-repair unit tests; test coverage being present does not mean the tests have passed.
+- [ ] Verify manual MusicBrainz track/recording and artist ID editing from track details, including preview, apply, accept, restore, catalogue synchronization and persistence across a subsequent scan.
 - [ ] Verify BPM and ReplayGain details.
+- [ ] Verify compact track metadata summary, conditional display of distinct artist credits, translated fields when populated, and expansion of all additional metadata.
+- [x] Expand catalogue persistence/API coverage for translated title/album, artist translations, track/disc totals, dates, genres, ISRCs, media, MusicBrainz identifiers, artist-credit review state and full ffprobe metadata JSON.
+- [ ] Verify migration 000002 upgrades an existing version-1 tenant database without data loss and that unchanged existing files are re-indexed to populate the new fields.
+- [ ] Verify the expanded detail view displays all available normalized fields and the complete ffprobe metadata/tag payload on representative MP3, FLAC, Opus/Ogg, M4A and WAV files.
+- [ ] Verify MusicBrainz artist-credit handling with live lookups: MYTH & ROID as one artist; a true two-artist ampersand credit; feat./featuring/ft.; with; comma/plus separators; and unavailable/unmatched artist results.
+- [ ] Verify unresolved credits preserve the original text, display the persistent review badge/reason, and can be found during a follow-up integrity check or manually repaired.
 - [ ] Verify catalogue behaviour after adding, removing, moving and modifying files.
 - [ ] After implementation, verify every edit/curation/bulk action against actual files and catalogue state.
 
@@ -256,17 +290,20 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Manual YouTube Music search for one or multiple tracks.
 - Search-result metadata and artwork review.
 - Similar-track warnings before acquisition.
-- **Outstanding search-flow UX fixes (reported 2026-12-15; not yet implemented):** remove the non-functional Back button from the Find Tracks menu; add a clear-previous-search-results button beside the “Search results added. Your previous selections have been kept.” notice in both single-search and multi-search flows.
+- **Search-flow UX fixes implemented (2026-12-15; automated/runtime verification pending):** removed the non-functional Back button from Find Tracks; added a clear-previous-results control beside the “Search results added. Your previous selections have been kept.” notice in both single- and multi-search modes. Clearing result cards preserves selected tracks and keeps the selected-track review/download panel visible.
 - Reviewed search downloads enter the normal download workflow.
 
 ### Remaining work
 
-**Manual track-search follow-ups (reported 2026-12-15; not yet implemented)**
+**Manual track-search fixes (implemented 2026-12-15; automated/runtime verification pending)**
 
-- [ ] Investigate the cyclic-object-value error that appears immediately after clicking Download, before any download starts. This is a runtime failure at the start of the download action, not a failure reported after tracks have begun downloading. Trace the actual running frontend/request path and confirm the deployed build before changing code.
-- [ ] Remove the Back button from the Find Tracks menu because it currently has no working action.
-- [ ] Add a button beside the “Search results added. Your previous selections have been kept.” notice to clear the previous search results, in both single-search and multi-search modes.
-- [ ] Verify that clearing prior search results does not unintentionally clear current selections or otherwise alter the intended selection-preservation behaviour.
+- [x] Fix the immediate cyclic-object-value error on Download. Root cause: React passes the click event to an event handler assigned directly as `onClick={handleDownload}`; the handler treated that event object as the `confirmPotentialMatches` flag and included it in `JSON.stringify`. The Download button now calls the handler with an explicit boolean, and the API helper independently coerces the confirmation field to a strict boolean before serialization.
+- [x] Remove the non-functional Back button from the Find Tracks menu.
+- [x] Add a “Clear previous results” button beside the preserved-selections notice in both single- and multi-search modes.
+- [x] Clearing results removes the result cards but deliberately retains selected tracks, their options and the selected-track review/download panel.
+- [ ] Run the frontend production build and relevant automated checks.
+- [ ] Runtime-test downloading one and multiple selected tracks, including the similar-track confirmation path.
+- [ ] Runtime-test clearing previous results in both search modes and confirm selected tracks remain available for review and download.
 
 **Saved Jams and playlist persistence**
 
@@ -294,6 +331,8 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Provide useful synchronization status and error reporting.
 
 The unified approval queue was deliberately deferred until the existing discovery, download and playlist flows have been tested. Do not treat it as a prerequisite for the current runtime testing.
+
+**Current verification boundary:** the scanner assertion was corrected. GitHub Actions run 49512826269 passed the frontend production build, full Go test suite, Docker image build and ZimaOS Compose/MariaDB provisioning checks on commit `e80ee81ce9a0964457ce3424696806eed49ab294`. The separate lint workflow remains failing with 26 findings (17 errcheck, 6 staticcheck, 3 unused). The current roadmap-only update does not alter application code; CI should be rerun on the resulting documentation commit if exact-head validation is required. The earlier Actions run 49498165791 passed the frontend build, `go test ./...`, Docker build and ZimaOS Compose/MariaDB checks for an earlier source revision; it does not validate the subsequent search UX, expanded catalogue metadata, artist-credit verification or manual MBID repair changes. Do not treat those later changes as tested until the current branch is built and its tests are executed.
 
 ## Phase 6 — Deployment, reliability and multi-instance operation
 
@@ -423,10 +462,10 @@ These constraints remain in force unless explicitly changed:
 
 | Phase | Subject | Repository status | Main remaining milestone |
 |---|---|---|---|
-| 1 | Discovery and acquisition | Implemented, runtime testing pending | Provider, download and playlist-sync testing |
+| 1 | Discovery and acquisition | Implemented, runtime testing pending; search UX and artist-credit safeguards added | Provider, download, search-results UX and playlist-sync testing |
 | 2 | Multi-user and onboarding | Core implementation present | Full fresh ZimaOS user-flow and isolation testing |
-| 3 | Metadata repair and integrity | Implementation present | Real-library and media-format testing |
-| 4 | Music Management | Partial | Editing, curation, ratings/tags and bulk actions |
+| 3 | Metadata repair and integrity | Implementation present; manual MusicBrainz ID assignment added | Execute new tests, then real-library and media-format testing |
+| 4 | Music Management | Expanded catalogue metadata, artist-credit review and manual MBID repair implemented; verification pending | Execute tests; migration/reindex and live MusicBrainz/scrobbling verification; editing, curation and bulk actions |
 | 5 | Playlists and discovery review | Partial | Saved Jams, approval workflow and Navidrome verification |
 | 6 | Deployment and reliability | Partial | Isolated ZimaOS deployment, persistence, recovery and multi-instance validation |
 | 7 | MariaDB and backups | Partial | Scheduled policy, retention and restore validation |
@@ -434,18 +473,44 @@ These constraints remain in force unless explicitly changed:
 
 ## Immediate next actions
 
-1. Investigate the reported track-search Download cyclic-object-value error and record the fix/test result; also implement the Find Tracks menu Back-button removal and the clear-previous-results control in both single- and multi-search modes.
-2. Deploy the updated template as a new isolated ZimaOS AppID (suggested: explo-test) and verify its health checks.
-2. Complete first-administrator creation, ordinary-user provisioning and two-user isolation tests.
-3. Verify music-folder permissions, backup location, restarts and persistence without touching production installations.
-4. Test library scanning, Music Management and metadata repair against representative real files.
-5. Record runtime results here before expanding the next feature set.
+1. [x] Run the full Go test suite, frontend production build, Docker image build, ZimaOS Compose/MariaDB validation and golangci-lint for the current fix branch; all passed in CI. Runtime acceptance testing remains separate.
+2. Runtime-test search downloads, similar-track confirmation and clear-results behaviour in both search modes.
+3. Deploy only as a new isolated ZimaOS AppID (suggested: explo-test) and verify its health checks.
+4. Complete first-administrator creation, ordinary-user provisioning and two-user isolation tests.
+5. Verify music-folder permissions, backup location, restarts and persistence without touching production installations.
+6. Test catalogue migration/reindexing, artist-credit verification, manual MBID repair and ListenBrainz scrobbling against representative real files.
+7. Record runtime results here before expanding the next feature set.
 
 ---
 
 ## Change log
 
-- **2026-12-15 — Record track-search download and UX issues.** User reports that clicking Download immediately raises a cyclic-object-value error before any track starts downloading. Also record three search-menu UX requirements: remove the non-functional Back button from Find Tracks, and add a clear-previous-search-results button beside the “Search results added. Your previous selections have been kept.” notice in both single- and multi-search modes. No code changes made; investigation and implementation remain outstanding.
+- **2026-12-15 — Go lint and regression validation clean.** The original 26 reported golangci-lint findings and 13 additional findings surfaced by successive reruns have been resolved. `Latest Release` lint run 49517530774 passed with no findings against application commit `f4c04c24569a2d9adf0b8d9ab04a05c4829f80a8`. Build-and-test run 49517530853 also passed on that commit: frontend production build, full Go test suite, Docker application image build, and ZimaOS Compose/MariaDB bootstrap and tenant-privilege validation all succeeded. Release publication and deployment jobs were skipped; no image was published and no deployment occurred. Temporary validation PR #4 was closed without merging.
+
+- **2026-12-15 — Continue repository-wide lint cleanup.** A further pass found five remaining unchecked close/cleanup calls in catalogue handlers, similar-track queries and metadata-repair persistence/restore helpers. Updated those paths to handle close failures and report temporary-file cleanup failures. Final lint and regression runs are still pending.
+
+- **2026-12-15 — Expand lint cleanup after the first rerun.** The first lint pass after addressing the original 26 findings surfaced eight additional unchecked cleanup/close calls and one De Morgan warning elsewhere in the package set. Fixed those too: catalogue detail query closes, catalogue file hashing, metadata/artwork temporary-file cleanup, MariaDB test-file cleanup and track-extension validation. A further lint run is required to confirm the full repository is clean.
+
+- **2026-12-15 — Resolve reported Go lint findings.** Addressed the 17 `errcheck` findings by checking resource-close errors where they can be returned, reporting test cleanup failures, and making best-effort temporary-file cleanup explicit and logged. Reworked the UUID validation boolean expressions flagged by `staticcheck`, lowercased the Cover Art Archive error messages, and removed three unused declarations. Lint and regression validation are pending on the updated branch; do not treat the findings as cleared until the workflow passes.
+
+- **2026-12-15 — Current-branch automated test suite passed after scanner assertion correction.** GitHub Actions run 49512826269 completed successfully against commit `e80ee81ce9a0964457ce3424696806eed49ab294`. The Node 20 frontend `npm ci` and production `npm run build` passed; the full Go `go test ./...` suite passed (including catalogue and metadata-repair packages, with MariaDB-backed integration tests enabled by the CI DSN); the Docker application image built successfully (its Dockerfile also runs `go test ./...`); and the ZimaOS Compose validation/bootstrap passed, including automatic secrets, MariaDB control database, restricted provisioner privileges and tenant read/write privilege checks. CI's disposable Compose test services were shut down. Separate `Latest Release` lint workflow failed: golangci-lint reported 26 findings (17 errcheck, 6 staticcheck, 3 unused) across the branch diff. Release/image-publish steps were skipped because this was a pull-request validation. No registry image was published and no deployment occurred.
+
+- **2026-12-15 — First current-branch CI validation and scanner test correction.** Triggered the repository's existing pull-request validation against the current branch. Frontend production build passed. ZimaOS Compose validation, embedded bootstrap consistency, MariaDB control-database bootstrap, restricted provisioner privileges and tenant read/write privilege checks all passed; CI cleaned up its temporary MariaDB services. The Docker build's embedded `go test ./...` found one stale assertion in `TestParseAudioTagsExtractsBPMReplayGainAndMusicBrainz`: the test expected the legacy `musicbrainz_recordingid` value to override the standard `musicbrainz_trackid`, contrary to the intended standard-tag precedence and the dedicated new test. Updated that assertion to expect the standard track ID as the recording MBID. This correction has been committed; a fresh CI run on the updated head is required before considering Go tests or Docker build successful. The separate lint workflow reported 26 findings (17 unchecked close/remove errors, 6 staticcheck findings and 3 unused declarations) across the broader branch diff; lint is not clean and needs triage/fixes. No image was published and no deployment occurred.
+
+- **2026-12-15 — Add manual MusicBrainz identifier assignment for scrobbling.** Expanded track details now provide separate editable MusicBrainz track/recording and artist MBID fields. The UI submits only fields explicitly edited by the user, so changing one identifier cannot unintentionally clear the other. The existing review-first metadata repair flow is reused: preview, apply, accept or restore; UUID validation is enforced; accepted identifiers are synchronized into the catalogue. Standard MusicBrainz track and artist tags are written for MP3, FLAC and Ogg/Vorbis-comment paths, and scanner extraction recognizes the standard `MUSICBRAINZ_TRACKID` as the recording MBID while preferring it over a nonstandard recording-ID alias. Added unit coverage for UUID validation, tag mapping and scanner extraction. Tests have not yet been executed; actual tag inspection and ListenBrainz scrobbling remain runtime acceptance items.
+
+- **2026-12-15 — Harden artist-credit verification and catalogue metadata documentation.** Documented the combined-credit-first MusicBrainz lookup, component fallback, preservation of unresolved original credits, YouTube Music artist-array boundary handling, shared cached/rate-limited lookup, album-artist verification and review badges. Recorded migration 000002, normalized metadata fields, complete ffprobe metadata persistence, legacy-row reindexing and the expanded detail API. Automated test cases are present, but Go/frontend/DB migration execution and live MusicBrainz verification remain outstanding.
+
+- **2026-12-15 — Add pre-download artist-credit verification and download status badge.** YouTube Music enrichment now checks separator-based artist names against MusicBrainz before acquisition. A verified combined artist name is accepted intact; only if that lookup fails are the proposed components checked. Featured artists are verified individually. If a component cannot be verified, the original credit is retained and a warning is emitted with the track/video identity; the manual-search UI displays a separate “Artist credit needs review” badge beside that track's download status. Added deterministic tests for combined artist acceptance, verified component fallback, unresolved components and featured artists. Live MusicBrainz and UI/runtime checks remain pending.
+
+- **2026-12-15 — Expand catalogue metadata and add MusicBrainz artist-credit verification.** Added tenant schema migration 000002 for translated/romanized title and album fields, dates, genres, ISRCs, media, track/disc totals, MusicBrainz identifiers, persistent artist-credit review state and complete ffprobe metadata JSON. The scanner re-indexes legacy catalogue rows whose raw metadata is still empty. Track detail API exposes normalized fields and full ffprobe metadata; Music Management displays an artist-credit warning badge/reason; the compact track summary derives additional artist names from the ordered artist-role records so the main artist is not redundantly repeated. Ambiguous artist credits now use MusicBrainz exact-name verification before splitting: a verified combined name remains intact (including MYTH & ROID); otherwise all proposed component artists must verify before the split is accepted; when verified, the individual artist array and main-artist path identity are updated while the joined display/tag credit is preserved; the full joined credit is checked before trusting provider-split artist entries, and original YouTube Music artist-array boundaries are respected to avoid splitting punctuation inside a single artist name. If any proposed component remains unverified, the original joined credit is retained. The same combined-first verification is applied to album-artist credits during catalogue indexing. Download enrichment and catalogue scans use the shared rate-limited/cached MusicBrainz artist lookup. Unresolved or unavailable lookups preserve the original credit and flag it for follow-up. Added unit tests for combined artist preservation, verified split, unresolved credits and featured-artist verification. Go/frontend/DB migration tests and live MusicBrainz/runtime checks have not yet been run; download-progress UI now shows a separate review badge beside the per-track download state when the pre-download MusicBrainz check flags a credit; UI/runtime verification remains pending.
+
+- **2026-12-15 — Make MusicBrainz track/disc completeness release-aware.** Metadata enrichment now requires a track number only when the matched release confirms multiple entries (including a multi-disc release), and a disc number only when multiple media are confirmed. Unknown release structure and confirmed single-track/single-disc releases do not trigger unnecessary re-enrichment. Added automated unit coverage. GitHub Actions run 49498165791 passed the frontend build, `go test ./...`, Docker image build, and ZimaOS Compose/MariaDB bootstrap checks. Direct live MusicBrainz lookup/runtime verification remains pending; API documentation confirms that release media expose per-medium `track-count` and a release-level media list.
+
+
+- **2026-12-15 — Add MusicBrainz multi-disc JSON fixture tests and compact track metadata view.** Added fixture-based JSON decoding and merge tests for a recording on disc 2 of a two-disc release, per-medium track totals, the `number` fallback when `position` is absent, and unmatched recordings. Music Management track details now default to a compact summary with translated-title/album slots when available, main artist plus only distinct additional credits, duration and curation status; an expandable section reveals the other fields returned by the current detail API and automatically includes additional returned fields. Follow-up implementation now adds versioned catalogue fields and preserves the complete ffprobe metadata/tag payload; the expanded storage/API path is implemented but still requires migration and representative-file verification. Automated and runtime checks remain pending.
+
+- **2026-12-15 — Fix track-search download and results UX.** Traced the cyclic-object-value error to React's click event being passed as the `confirmPotentialMatches` argument by the Download button's direct handler binding, then serialized into the request body. The button now passes an explicit boolean and the API helper strictly normalizes the flag. Removed the inert Find Tracks Back button. Added a clear-previous-results button beside the preserved-selections notice in both search modes; clearing result cards preserves selected tracks and their review/download panel. Frontend build and runtime verification remain pending.
 
 - **2026-12-15 — Fix Music Management visibility after login.** Updated the successful-login flow to refresh the tenant-mode flag from the authenticated account's provisioning state. The previous flow only set this flag during initial page load, which could leave Music Management incorrectly disabled after logging in without a full reload. Automated frontend build and ZimaOS runtime confirmation remain outstanding.
 

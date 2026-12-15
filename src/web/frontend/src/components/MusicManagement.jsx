@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -28,6 +28,7 @@ function TrackRow({ track, onOpen, nested = false }) {
     <span className="min-w-0">
       <span className="block truncate text-sm font-medium text-white">{track.title}</span>
       <span className="mt-1 block truncate text-xs text-white/55">{track.artistCredit || track.mainArtist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span>
+      {track.artistCreditNeedsReview && <span className="mt-1 inline-flex rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[10px] text-amber-100">Artist credit needs review</span>}
       {track.relativePath && <span className="mt-1 block truncate text-[11px] text-white/35">{track.relativePath}</span>}
     </span>
     <span className="shrink-0 text-xs text-white/50">{formatDuration(track.durationMs)}</span>
@@ -48,6 +49,12 @@ export default function MusicManagement({ enabled = true }) {
   const [detailLoading, setDetailLoading] = useState({})
   const [expanded, setExpanded] = useState({})
   const [activeDetail, setActiveDetail] = useState(null)
+  const [metadataExpanded, setMetadataExpanded] = useState(false)
+  const [identifierDraft, setIdentifierDraft] = useState({ track: '', artist: '' })
+  const [identifierDirty, setIdentifierDirty] = useState({ track: false, artist: false })
+  const [identifierProposal, setIdentifierProposal] = useState(null)
+  const [identifierBusy, setIdentifierBusy] = useState(false)
+  const [identifierMessage, setIdentifierMessage] = useState('')
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -96,11 +103,98 @@ export default function MusicManagement({ enabled = true }) {
 
   const openDetail = async (kind, item) => {
     const key = `${kind}:${item.id}`
+    setMetadataExpanded(false)
     setActiveDetail({ kind, item, loading: !detailCache[key], data: detailCache[key] || null })
     const result = await getDetail(kind, item.id)
     if (result) setActiveDetail({ kind, item, loading: false, data: result })
     else setActiveDetail(current => current?.kind === kind && current?.item?.id === item.id ? { ...current, loading: false } : current)
   }
+  useEffect(() => {
+    if (activeDetail?.kind !== 'track' || !activeDetail.data?.item) return
+    const item = activeDetail.data.item
+    setIdentifierDraft({
+      track: item.musicBrainzTrackId || item.musicBrainzRecordingId || '',
+      artist: item.musicBrainzArtistId || '',
+    })
+    setIdentifierDirty({ track: false, artist: false })
+    setIdentifierProposal(null)
+    setIdentifierMessage('')
+  }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
+
+  const previewIdentifierRepair = async () => {
+    if (!activeDetail?.data?.item?.relativePath) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const metadata = {}
+      if (identifierDirty.track) metadata.musicbrainz_track_id = identifierDraft.track.trim()
+      if (identifierDirty.artist) metadata.musicbrainz_artist_id = identifierDraft.artist.trim()
+      if (Object.keys(metadata).length === 0) {
+        setIdentifierMessage('Change at least one identifier before requesting a preview.')
+        return
+      }
+      const proposal = await previewManualTrackMetadataRepair(activeDetail.data.item.relativePath, metadata)
+      setIdentifierProposal(proposal)
+      setIdentifierMessage('Review the proposed identifier changes before applying them.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not prepare identifier repair')
+    } finally { setIdentifierBusy(false) }
+  }
+
+  const applyIdentifierRepair = async () => {
+    if (!identifierProposal?.id) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const proposal = await applyTrackMetadataRepair(identifierProposal.id)
+      setIdentifierProposal(proposal)
+      setIdentifierMessage('Identifiers written to the audio file. Accept to keep the changes, or restore to undo them.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not apply identifier repair')
+    } finally { setIdentifierBusy(false) }
+  }
+
+  const acceptIdentifierRepair = async () => {
+    if (!identifierProposal?.id) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const proposal = await acceptTrackMetadataRepair(identifierProposal.id)
+      setIdentifierProposal(proposal)
+      const key = `track:${activeDetail.item.id}`
+      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+      const refreshed = await fetchMusicCatalogDetail('track', activeDetail.item.id)
+      setDetailCache(current => ({ ...current, [key]: refreshed }))
+      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === activeDetail.item.id
+        ? { ...current, data: refreshed }
+        : current)
+      setIdentifierDraft({
+        track: refreshed.item?.musicBrainzTrackId || refreshed.item?.musicBrainzRecordingId || '',
+        artist: refreshed.item?.musicBrainzArtistId || '',
+      })
+      setIdentifierDirty({ track: false, artist: false })
+      setIdentifierProposal(null)
+      setIdentifierMessage(proposal.status === 'accepted'
+        ? 'Manual MusicBrainz identifiers saved to the audio file and catalogue.'
+        : 'Identifier repair accepted.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not accept identifier repair')
+    } finally { setIdentifierBusy(false) }
+  }
+
+  const restoreIdentifierRepair = async () => {
+    if (!identifierProposal?.id) return
+    setIdentifierBusy(true)
+    setIdentifierMessage('')
+    try {
+      const proposal = await restoreTrackMetadataRepair(identifierProposal.id)
+      setIdentifierProposal(proposal)
+      setIdentifierMessage('Original audio file restored. The proposed identifiers were not kept.')
+    } catch (err) {
+      setIdentifierMessage(err.message || 'Could not restore original audio file')
+    } finally { setIdentifierBusy(false) }
+  }
+
   const toggleExpanded = async (kind, id) => {
     const key = `${kind}:${id}`
     const opening = !expanded[key]
@@ -253,17 +347,92 @@ export default function MusicManagement({ enabled = true }) {
         </header>
         <div className="space-y-5 p-5">
           {activeDetail.loading && !detail && <p className="text-sm text-white/50">Loading metadata…</p>}
-          {detail && activeDetail.kind === 'track' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <DetailField label="Title" value={detail.item.title} /><DetailField label="Artist credit" value={detail.item.artistCredit} />
-            <DetailField label="Main artist" value={detail.item.mainArtist} /><DetailField label="Album" value={detail.item.album} />
-            <DetailField label="Album artist" value={detail.item.albumArtistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} />
-            <DetailField label="Duration" value={formatDuration(detail.item.durationMs)} /><DetailField label="Track number" value={detail.item.trackNumber} />
-            <DetailField label="Disc number" value={detail.item.discNumber} /><DetailField label="BPM" value={detail.item.bpm} />
-            <DetailField label="Track ReplayGain" value={formatGain(detail.item.replayGainTrackGain)} /><DetailField label="Track peak" value={detail.item.replayGainTrackPeak} />
-            <DetailField label="Album ReplayGain" value={formatGain(detail.item.replayGainAlbumGain)} /><DetailField label="Album peak" value={detail.item.replayGainAlbumPeak} />
-            <DetailField label="MusicBrainz recording ID" value={detail.item.musicBrainzRecordingId} /><DetailField label="MusicBrainz track ID" value={detail.item.musicBrainzTrackId} />
-            <DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /><DetailField label="File path" value={detail.item.relativePath} />
-          </div>}
+          {detail && activeDetail.kind === 'track' && (() => {
+            const item = detail.item || {}
+            const mainArtist = item.mainArtist || item.artistCredit || ''
+            const artistCredit = item.artistCredit || ''
+            const structuredArtistCredits = Array.isArray(item.artistCredits) ? item.artistCredits : []
+            const creditedArtistNames = structuredArtistCredits.map(credit => credit?.name).filter(Boolean)
+            const otherArtists = creditedArtistNames.length
+              ? [...new Set(creditedArtistNames.filter(name => name !== mainArtist))]
+              : (artistCredit && artistCredit !== mainArtist ? [artistCredit] : [])
+            const compactFields = new Set(['title', 'titleTranslated', 'translatedTitle', 'artistCredit', 'mainArtist', 'album', 'albumTranslated', 'translatedAlbum', 'durationMs', 'curated'])
+            const knownFields = new Set(['id', ...compactFields, 'relativePath', 'releaseYear', 'albumArtistCredit', 'bpm', 'trackNumber', 'discNumber', 'replayGainTrackGain', 'replayGainTrackPeak', 'replayGainAlbumGain', 'replayGainAlbumPeak', 'musicBrainzRecordingId', 'musicBrainzTrackId', 'musicBrainzArtistId'])
+            const extraFields = Object.entries(item).filter(([key, value]) => !knownFields.has(key) && value !== null && value !== undefined && value !== '')
+            return <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {item.artistCreditNeedsReview && <div className="sm:col-span-2 rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-xs text-amber-100"><div className="font-semibold">Artist credit may contain mistakes</div><div className="mt-1 text-amber-100/75">{item.artistCreditReviewReason || 'MusicBrainz could not verify the artist credit. Run another integrity check or repair it manually.'}</div></div>}
+                <DetailField label="Title" value={item.title} />
+                <DetailField label="Translated title" value={item.titleTranslated || item.translatedTitle} />
+                <DetailField label="Main artist" value={mainArtist} />
+                {otherArtists.length > 0 && <DetailField label="Other artist credits" value={otherArtists.join(' · ')} />}
+                <DetailField label="Album" value={item.album} />
+                <DetailField label="Translated album" value={item.albumTranslated || item.translatedAlbum} />
+                <DetailField label="Duration" value={formatDuration(item.durationMs)} />
+                <DetailField label="Curation" value={item.curated ? 'Curated' : 'Not curated'} />
+              </div>
+              <button type="button" onClick={() => setMetadataExpanded(value => !value)} aria-expanded={metadataExpanded} className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-white">
+                <span>{metadataExpanded ? 'Hide additional metadata' : 'Show all metadata'}</span>
+                <span aria-hidden="true" className="text-lg">{metadataExpanded ? '⌃' : '⌄'}</span>
+              </button>
+              {metadataExpanded && <div className="grid grid-cols-1 gap-2 border-t border-white/10 pt-3 sm:grid-cols-2">
+                <DetailField label="Artist credit" value={item.artistCredit} />
+                <DetailField label="Artist roles" value={Array.isArray(item.artistCredits) ? item.artistCredits.map(credit => [credit.name, credit.role].filter(Boolean).join(' · ')).join(' | ') : null} />
+                <DetailField label="Album artist" value={item.albumArtistCredit} />
+                <DetailField label="Album artist roles" value={Array.isArray(item.albumArtistCredits) ? item.albumArtistCredits.map(credit => [credit.name, credit.role].filter(Boolean).join(' · ')).join(' | ') : null} />
+                <DetailField label="Release year" value={item.releaseYear || null} />
+                <DetailField label="Track number" value={item.trackNumber} />
+                <DetailField label="Disc number" value={item.discNumber} />
+                <DetailField label="BPM" value={item.bpm} />
+                <DetailField label="Track ReplayGain" value={formatGain(item.replayGainTrackGain)} />
+                <DetailField label="Track peak" value={item.replayGainTrackPeak} />
+                <DetailField label="Album ReplayGain" value={formatGain(item.replayGainAlbumGain)} />
+                <DetailField label="Album peak" value={item.replayGainAlbumPeak} />
+                <DetailField label="MusicBrainz recording ID" value={item.musicBrainzRecordingId} />
+                <DetailField label="MusicBrainz track ID" value={item.musicBrainzTrackId} />
+                <DetailField label="MusicBrainz artist ID" value={item.musicBrainzArtistId} />
+                <div className="sm:col-span-2 space-y-3 rounded-xl border border-sky-300/20 bg-sky-300/[0.04] p-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Manual MusicBrainz identifiers</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-white/55">Assign the exact recording/track MBID and artist MBID used by MusicBrainz. The track ID is written using the standard MusicBrainz track tag read by ListenBrainz-compatible scrobblers. Only fields you edit are changed; untouched identifiers are preserved.</p>
+                  </div>
+                  <label className="block text-xs text-white/65">
+                    MusicBrainz track / recording ID
+                    <input value={identifierDraft.track} onChange={event => { setIdentifierDraft(current => ({ ...current, track: event.target.value })); setIdentifierDirty(current => ({ ...current, track: true })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
+                  </label>
+                  <label className="block text-xs text-white/65">
+                    MusicBrainz artist ID
+                    <input value={identifierDraft.artist} onChange={event => { setIdentifierDraft(current => ({ ...current, artist: event.target.value })); setIdentifierDirty(current => ({ ...current, artist: true })); setIdentifierProposal(null) }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" spellCheck="false" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/50" />
+                  </label>
+                  {identifierProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+                    <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">Proposed changes</div>
+                    <div className="space-y-2">{identifierProposal.changes.map(change => <div key={change.field} className="grid gap-1 text-xs sm:grid-cols-2"><div className="text-white/45">{change.field.replaceAll('_', ' ')}</div><div className="break-all text-white/80">{change.current || '—'} <span className="text-sky-300">→</span> {change.proposed || '—'}</div></div>)}</div>
+                  </div>}
+                  {identifierMessage && <p className="text-xs text-sky-100/80" role="status">{identifierMessage}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    {!identifierProposal && <button type="button" onClick={previewIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-sky-300/30 bg-sky-300/10 px-3 py-2 text-xs font-medium text-sky-100 hover:bg-sky-300/15 disabled:opacity-50">{identifierBusy ? 'Preparing…' : 'Preview identifier changes'}</button>}
+                    {identifierProposal?.status === 'pending' && <button type="button" onClick={applyIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-medium text-emerald-100 hover:bg-emerald-300/15 disabled:opacity-50">{identifierBusy ? 'Applying…' : 'Apply changes'}</button>}
+                    {identifierProposal?.status === 'applied' && <>
+                      <button type="button" onClick={acceptIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-medium text-emerald-100 hover:bg-emerald-300/15 disabled:opacity-50">{identifierBusy ? 'Saving…' : 'Accept changes'}</button>
+                      <button type="button" onClick={restoreIdentifierRepair} disabled={identifierBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-amber-300/15 disabled:opacity-50">Restore original</button>
+                    </>}
+                    {identifierProposal?.status === 'restored' && <>
+                      <span className="self-center text-xs text-white/45">Original audio restored.</span>
+                      <button type="button" onClick={() => { setIdentifierProposal(null); setIdentifierDirty({ track: false, artist: false }); setIdentifierMessage('') }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 hover:bg-white/10">Edit identifiers again</button>
+                    </>}
+                    {identifierProposal?.status === 'accepted' && <span className="self-center text-xs text-emerald-100/70">Identifiers accepted.</span>}
+                  </div>
+                </div>
+                <DetailField label="File path" value={item.relativePath} />
+                {extraFields.map(([key, value]) => key === 'audioMetadata'
+                  ? <div key={key} className="sm:col-span-2 min-w-0 rounded-lg border border-white/[0.07] bg-black/20 px-3 py-2">
+                      <div className="text-[10px] uppercase tracking-wider text-white/40">Complete audio metadata (ffprobe)</div>
+                      <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-white/75">{JSON.stringify(value, null, 2)}</pre>
+                    </div>
+                  : <DetailField key={key} label={key.replace(/([A-Z])/g, ' $1').replace(/^./, char => char.toUpperCase())} value={typeof value === 'object' ? JSON.stringify(value) : value} />)}
+              </div>}
+            </div>
+          })()}
           {detail && activeDetail.kind === 'album' && <div className="space-y-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Album" value={detail.item.title} /><DetailField label="Album artist" value={detail.item.artistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} /><DetailField label="Track count" value={detail.item.trackCount} /><DetailField label="MusicBrainz release ID" value={detail.musicBrainzReleaseId} /><DetailField label="Release group ID" value={detail.musicBrainzReleaseGroupId} /><DetailField label="Folder" value={detail.item.relativePath} /><DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /></div>
             <div><h3 className="mb-2 text-sm font-medium text-white">Tracks</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.tracks || []).map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}</div></div>

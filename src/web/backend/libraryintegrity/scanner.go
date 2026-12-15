@@ -333,10 +333,10 @@ func (s Scanner) findFolderArtwork(ctx context.Context, root, dir string) artwor
 	return artworkInfo{}
 }
 
-func hashFile(path string) (string, error) {
+func hashFile(path string) (result string, retErr error) {
 	file, err := os.Open(path)
 	if err != nil { return "", err }
-	defer file.Close()
+	defer func() { if closeErr := file.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close file after hashing: %w", closeErr)) } }()
 	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil { return "", err }
 	return hex.EncodeToString(hash.Sum(nil)), nil

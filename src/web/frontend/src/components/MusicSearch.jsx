@@ -24,7 +24,7 @@ function imageArea(dimensions) {
   return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
 }
 
-export default function MusicSearch({ onBack }) {
+export default function MusicSearch() {
   const [mode, setMode] = useState('single')
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
@@ -39,6 +39,7 @@ export default function MusicSearch({ onBack }) {
   const [runKind, setRunKind] = useState('download')
   const [activeTracks, setActiveTracks] = useState([])
   const [progress, setProgress] = useState({})
+  const [artistCreditReviewById, setArtistCreditReviewById] = useState({})
   const [outputLines, setOutputLines] = useState([])
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
@@ -221,6 +222,14 @@ export default function MusicSearch({ onBack }) {
     setError('')
     setMessage('')
     // Results and selected tracks intentionally survive mode changes.
+  }
+
+  function clearSearchResults() {
+    // Search selections are stored separately and must remain downloadable.
+    setResults([])
+    setCollapsed({})
+    setPotentialMatches([])
+    setMessage('Previous search results cleared. Your selected tracks have been kept.')
   }
 
   async function handleSearch(event) {
@@ -524,6 +533,7 @@ export default function MusicSearch({ onBack }) {
     if (!confirmPotentialMatches) setPotentialMatches([])
     setError('')
     setMessage('')
+    setArtistCreditReviewById({})
     try {
       const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches)
       setPotentialMatches([])
@@ -592,6 +602,17 @@ export default function MusicSearch({ onBack }) {
               return
             }
             if (!data) continue
+            if (data.includes('artist credit may contain mistakes')) {
+              setArtistCreditReviewById(current => {
+                const next = { ...current }
+                for (const track of activeTracks) {
+                  const matchesTrack = data.includes(track.videoId) ||
+                    fieldMatches(data, 'title', track.title) && fieldMatches(data, 'artist', track.artist)
+                  if (matchesTrack) next[track.videoId] = true
+                }
+                return next
+              })
+            }
             setProgress(current => {
               const next = { ...current }
               for (const track of activeTracks) {
@@ -797,7 +818,6 @@ export default function MusicSearch({ onBack }) {
             <h1 className="text-[28px] font-bold mt-2">Search music<span className="text-accent">.</span></h1>
             <p className="text-[13px] text-[#999] mt-2">Find the right recording before adding it to your library.</p>
           </div>
-          <button type="button" onClick={onBack} className="border border-[#333] rounded-full px-4 py-2 text-[12px] text-[#bbb] hover:text-white">Back</button>
         </div>
 
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
@@ -1044,7 +1064,17 @@ export default function MusicSearch({ onBack }) {
         </section>
 
         {error && <p role="alert" className="mt-4 text-[12px] text-[#ef8585]">{error}</p>}
-        {message && <p role="status" className="mt-2 text-[12px] text-[#b8c99e]">{message}</p>}
+        {message && (
+          <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[#b8c99e]">
+            <span>{message}</span>
+            {message === 'Search results added. Your previous selections have been kept.' && results.length > 0 && (
+              <button type="button" onClick={clearSearchResults}
+                className="rounded-full border border-[#555] px-3 py-1 text-[11px] text-[#ddd] hover:border-accent hover:text-white">
+                Clear previous results
+              </button>
+            )}
+          </div>
+        )}
 
         {potentialMatches.length > 0 && (
           <section role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-4">
@@ -1084,11 +1114,11 @@ export default function MusicSearch({ onBack }) {
           </section>
         )}
 
-        {results.length > 0 && (
+        {(results.length > 0 || selectedTracks.length > 0) && (
           <div className="mt-6">
             <div className="flex items-center justify-between gap-4">
               <div className="text-[13px] font-semibold">Review matches <span className="text-[#777] font-normal">· {selectedTracks.length} selected across all searches</span></div>
-              <button type="button" onClick={handleDownload} disabled={!selectedTracks.length || selectedTracks.length > 100 || downloading}
+              <button type="button" onClick={() => handleDownload(false)} disabled={!selectedTracks.length || selectedTracks.length > 100 || downloading}
                 className="rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
                 {downloading ? 'Downloading…' : 'Download selected (' + selectedTracks.length + ')'}
               </button>
@@ -1111,6 +1141,7 @@ export default function MusicSearch({ onBack }) {
                         <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
+                      {artistCreditReviewById[track.videoId] && <span title="MusicBrainz could not verify the full artist credit. Run a library integrity check or repair the credit manually." className="shrink-0 rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[9px] text-amber-100">Artist credit needs review</span>}
                       <button type="button" onClick={() => {
                         removeSelectedTrack(track.videoId)
                       }} className="shrink-0 text-[11px] text-[#999] hover:text-white">Remove</button>

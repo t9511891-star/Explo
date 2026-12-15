@@ -1,7 +1,9 @@
 package catalog
 
 import (
+	"context"
 	"os"
+	"strings"
 	"path/filepath"
 	"testing"
 )
@@ -92,7 +94,7 @@ func TestParseAudioTagsExtractsBPMReplayGainAndMusicBrainz(t *testing.T) {
 	if got.TrackGain == nil || *got.TrackGain != -7.25 || got.TrackPeak == nil || *got.TrackPeak != 0.987654 {
 		t.Fatalf("ReplayGain values were not parsed: gain=%v peak=%v", got.TrackGain, got.TrackPeak)
 	}
-	if got.MusicBrainzTrackID != "track-id" || got.MusicBrainzRecording != "recording-id" {
+	if got.MusicBrainzTrackID != "track-id" || got.MusicBrainzRecording != "track-id" {
 		t.Fatalf("MusicBrainz identifiers were not parsed: %#v", got)
 	}
 }
@@ -130,5 +132,104 @@ func TestIsCuratedPath(t *testing.T) {
 	}
 	if isCuratedPath("non-curated/Artist/Album/track.flac") {
 		t.Fatal("non-curated path was recognized as curated")
+	}
+}
+
+
+func TestParseArtistCreditVerifiedPreservesCombinedMusicBrainzArtist(t *testing.T) {
+	lookups := map[string]bool{"myth & roid": true}
+	got, review, reason := parseArtistCreditVerified(context.Background(), "MYTH & ROID", "MYTH & ROID", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if review || reason != "" || len(got) != 1 || got[0].Name != "MYTH & ROID" {
+		t.Fatalf("verified combined artist must remain intact: artists=%#v review=%v reason=%q", got, review, reason)
+	}
+}
+
+func TestParseArtistCreditVerifiedSplitsOnlyWhenBothArtistsExist(t *testing.T) {
+	lookups := map[string]bool{"myth": true, "roid": true}
+	got, review, _ := parseArtistCreditVerified(context.Background(), "MYTH & ROID", "MYTH & ROID", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if review || len(got) != 2 || got[0].Name != "MYTH" || got[1].Name != "ROID" {
+		t.Fatalf("expected two verified artists: %#v review=%v", got, review)
+	}
+}
+
+func TestParseArtistCreditVerifiedFlagsUnresolvedCollaboration(t *testing.T) {
+	lookups := map[string]bool{"myth": true, "roid": false}
+	got, review, reason := parseArtistCreditVerified(context.Background(), "MYTH & ROID", "MYTH & ROID", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if !review || len(got) != 1 || got[0].Name != "MYTH & ROID" || !strings.Contains(reason, "ROID") {
+		t.Fatalf("unresolved credit must be preserved and flagged: artists=%#v review=%v reason=%q", got, review, reason)
+	}
+}
+
+func TestParseArtistCreditVerifiedChecksBothSidesOfFeaturingCredit(t *testing.T) {
+	lookups := map[string]bool{"ado": true, "guest artist": false}
+	got, review, _ := parseArtistCreditVerified(context.Background(), "Ado feat. Guest Artist", "Ado feat. Guest Artist", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if !review || len(got) != 2 || got[0].Role != "primary" || got[1].Role != "featured" {
+		t.Fatalf("feature credit should retain role structure and flag unknown artist: %#v review=%v", got, review)
+	}
+}
+
+
+func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
+	probe := audioProbe{RawMetadata: `{"format":{"format_name":"mp3"},"streams":[{"codec_name":"mp3"}]}`}
+	got := parseAudioTags(map[string]string{
+		"title": "うっせぇわ",
+		"title_translated": "Usseewa",
+		"artist": "Ado",
+		"artist_translated": "Ado",
+		"album": "狂言",
+		"album_translated": "Kyogen",
+		"originaldate": "2022-01-26",
+		"genre": "J-pop; pop",
+		"isrc": "JPPO02100001",
+		"media": "Digital Media",
+		"track": "3",
+		"tracktotal": "14",
+		"disc": "1",
+		"disctotal": "1",
+		"musicbrainz_artistid": "artist-mbid",
+		"musicbrainz_albumid": "release-mbid",
+	}, "うっせぇわ-Ado.mp3", probe)
+	if got.TitleTranslated != "Usseewa" || got.AlbumTranslated != "Kyogen" || got.ArtistTranslated != "Ado" {
+		t.Fatalf("translated metadata was not retained: %+v", got)
+	}
+	if got.OriginalDate != "2022-01-26" || got.Genres != "J-pop; pop" || got.Media != "Digital Media" {
+		t.Fatalf("release metadata was not retained: %+v", got)
+	}
+	if got.TrackNumber != 3 || got.TrackTotal != 14 || got.DiscNumber != 1 || got.DiscTotal != 1 {
+		t.Fatalf("track/disc totals were not retained: %+v", got)
+	}
+	if got.ISRCsJSON != `["JPPO02100001"]` || got.MusicBrainzArtistID != "artist-mbid" || got.MusicBrainzAlbumID != "release-mbid" {
+		t.Fatalf("identifiers were not retained: %+v", got)
+	}
+	if got.RawMetadata != probe.RawMetadata {
+		t.Fatalf("complete ffprobe metadata was not preserved: %q", got.RawMetadata)
+	}
+}
+
+
+func TestParseAudioTagsUsesStandardMusicBrainzTrackIDAsRecordingID(t *testing.T) {
+	got := parseAudioTags(map[string]string{
+		"title": "Example",
+		"artist": "Example Artist",
+		"musicbrainz_trackid": "12345678-1234-4234-8234-123456789abc",
+		"musicbrainz_recordingid": "aaaaaaaa-1234-4234-8234-123456789abc",
+		"musicbrainz_artistid": "abcdefab-1234-4234-8234-123456789abc",
+	}, "example.flac", audioProbe{})
+	if got.MusicBrainzTrackID != "12345678-1234-4234-8234-123456789abc" {
+		t.Fatalf("standard MusicBrainz track ID was not retained: %q", got.MusicBrainzTrackID)
+	}
+	if got.MusicBrainzRecording != got.MusicBrainzTrackID {
+		t.Fatalf("standard MusicBrainz track ID must also be exposed as the recording MBID for scrobbling: recording=%q track=%q", got.MusicBrainzRecording, got.MusicBrainzTrackID)
+	}
+	if got.MusicBrainzArtistID != "abcdefab-1234-4234-8234-123456789abc" {
+		t.Fatalf("MusicBrainz artist ID was not retained: %q", got.MusicBrainzArtistID)
 	}
 }

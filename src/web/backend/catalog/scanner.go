@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -17,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"explo/src/discovery"
+	"explo/src/util"
 	"explo/src/web/backend/tenant"
 )
 
@@ -27,6 +30,7 @@ var audioExtensions = map[string]struct{}{
 }
 
 type audioProbe struct {
+	RawMetadata string `json:"-"`
 	Format struct {
 		Duration string            `json:"duration"`
 		Tags     map[string]string `json:"tags"`
@@ -48,6 +52,8 @@ type indexedAudio struct {
 	ArtistCredit         string
 	Artists              []artistCredit
 	Album                string
+	AlbumTranslated string
+	AlbumRomanized string
 	AlbumArtistCredit    string
 	AlbumArtists         []artistCredit
 	ReleaseYear          int
@@ -65,6 +71,19 @@ type indexedAudio struct {
 	MusicBrainzGroupID   string
 	MusicBrainzArtistID  string
 	MusicBrainzAlbumArtistID string
+	TitleTranslated string
+	TitleRomanized string
+	ArtistTranslated string
+	ArtistRomanized string
+	OriginalDate string
+	Genres string
+	ISRCsJSON string
+	Media string
+	TrackTotal int
+	DiscTotal int
+	ArtistCreditNeedsReview bool
+	ArtistCreditReviewReason string
+	RawMetadata string
 }
 
 func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID int64) error {
@@ -168,8 +187,9 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	var existingID int64
 	var existingSize int64
 	var existingModified sql.NullTime
-	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, file_size, file_modified_at FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingSize, &existingModified)
-	if existingErr == nil && existingSize == info.Size() && existingModified.Valid && existingModified.Time.UTC().UnixMicro() == info.ModTime().UTC().UnixMicro() {
+	var existingMetadata sql.NullString
+	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, file_size, file_modified_at, metadata_json FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingSize, &existingModified, &existingMetadata)
+	if existingErr == nil && existingMetadata.Valid && existingMetadata.String != "" && existingSize == info.Size() && existingModified.Valid && existingModified.Time.UTC().UnixMicro() == info.ModTime().UTC().UnixMicro() {
 		_, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 0, curated = ?, last_seen_scan_id = ? WHERE track_id = ?", curated, scanID, existingID)
 		return err
 	}
@@ -186,6 +206,26 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 	tags := mergedTags(probe)
 	indexed := parseAudioTags(tags, path, probe)
+	artistCreditSource := tagValue(tags, "artist", "artists")
+	if indexed.ArtistCredit != "" && (featuredSeparator.MatchString(indexed.ArtistCredit) || collaborationSeparator.MatchString(indexed.ArtistCredit)) {
+		artistCreditSource = indexed.ArtistCredit
+	}
+	indexed.Artists, indexed.ArtistCreditNeedsReview, indexed.ArtistCreditReviewReason = parseArtistCreditVerified(ctx, artistCreditSource, indexed.ArtistCredit, musicBrainzArtistExists)
+	albumArtistCreditSource := tagValue(tags, "album_artist", "albumartist")
+	if indexed.AlbumArtistCredit != "" && (featuredSeparator.MatchString(indexed.AlbumArtistCredit) || collaborationSeparator.MatchString(indexed.AlbumArtistCredit)) {
+		albumArtistCreditSource = indexed.AlbumArtistCredit
+	}
+	var albumArtistNeedsReview bool
+	var albumArtistReviewReason string
+	indexed.AlbumArtists, albumArtistNeedsReview, albumArtistReviewReason = parseArtistCreditVerified(ctx, albumArtistCreditSource, indexed.AlbumArtistCredit, musicBrainzArtistExists)
+	if albumArtistNeedsReview {
+		indexed.ArtistCreditNeedsReview = true
+		if indexed.ArtistCreditReviewReason != "" { indexed.ArtistCreditReviewReason += "; " }
+		indexed.ArtistCreditReviewReason += "Album artist credit: " + albumArtistReviewReason
+	}
+	if indexed.ArtistCreditNeedsReview {
+		slog.Warn("artist credit may contain mistakes; manual repair or a follow-up integrity check is recommended", "path", relative, "artist_credit", indexed.ArtistCredit, "reason", indexed.ArtistCreditReviewReason)
+	}
 
 	artistIDs := make([]int64, 0, len(indexed.Artists))
 	for index, artist := range indexed.Artists {
@@ -227,8 +267,8 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		mainArtistID = artistIDs[0]
 	}
 	modifiedAt := info.ModTime().UTC()
-	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, artist_credit, relative_path, path_hash, file_hash, file_size, file_modified_at, duration_ms, track_number, disc_number, bpm, replaygain_track_gain, replaygain_track_peak, replaygain_album_gain, replaygain_album_peak, musicbrainz_recording_id, musicbrainz_track_id, curated, is_missing, last_seen_scan_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) ON DUPLICATE KEY UPDATE track_id = LAST_INSERT_ID(track_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_id = VALUES(album_id), main_artist_id = VALUES(main_artist_id), artist_credit = VALUES(artist_credit), relative_path = VALUES(relative_path), file_hash = VALUES(file_hash), file_size = VALUES(file_size), file_modified_at = VALUES(file_modified_at), duration_ms = VALUES(duration_ms), track_number = VALUES(track_number), disc_number = VALUES(disc_number), bpm = VALUES(bpm), replaygain_track_gain = VALUES(replaygain_track_gain), replaygain_track_peak = VALUES(replaygain_track_peak), replaygain_album_gain = VALUES(replaygain_album_gain), replaygain_album_peak = VALUES(replaygain_album_peak), musicbrainz_recording_id = VALUES(musicbrainz_recording_id), musicbrainz_track_id = VALUES(musicbrainz_track_id), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id)",
-		indexed.Title, normalizeName(indexed.Title), albumID, mainArtistID, indexed.ArtistCredit, relative, pathHash[:], fileHash[:], info.Size(), modifiedAt, indexed.DurationMS, nullablePositiveInt(indexed.TrackNumber), nullablePositiveInt(indexed.DiscNumber), nullablePositiveInt(indexed.BPM), indexed.TrackGain, indexed.TrackPeak, indexed.AlbumGain, indexed.AlbumPeak, nullableString(indexed.MusicBrainzRecording), nullableString(indexed.MusicBrainzTrackID), curated, scanID)
+	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, artist_credit, relative_path, path_hash, file_hash, file_size, file_modified_at, duration_ms, track_number, disc_number, bpm, replaygain_track_gain, replaygain_track_peak, replaygain_album_gain, replaygain_album_peak, musicbrainz_recording_id, musicbrainz_track_id, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, artist_translated, artist_romanized, original_date, genres, isrcs_json, media, track_total, disc_total, musicbrainz_artist_id, musicbrainz_album_id, musicbrainz_release_group_id, musicbrainz_album_artist_id, artist_credit_needs_review, artist_credit_review_reason, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE track_id = LAST_INSERT_ID(track_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_id = VALUES(album_id), main_artist_id = VALUES(main_artist_id), artist_credit = VALUES(artist_credit), relative_path = VALUES(relative_path), file_hash = VALUES(file_hash), file_size = VALUES(file_size), file_modified_at = VALUES(file_modified_at), duration_ms = VALUES(duration_ms), track_number = VALUES(track_number), disc_number = VALUES(disc_number), bpm = VALUES(bpm), replaygain_track_gain = VALUES(replaygain_track_gain), replaygain_track_peak = VALUES(replaygain_track_peak), replaygain_album_gain = VALUES(replaygain_album_gain), replaygain_album_peak = VALUES(replaygain_album_peak), musicbrainz_recording_id = VALUES(musicbrainz_recording_id), musicbrainz_track_id = VALUES(musicbrainz_track_id), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), artist_translated=VALUES(artist_translated), artist_romanized=VALUES(artist_romanized), original_date=VALUES(original_date), genres=VALUES(genres), isrcs_json=VALUES(isrcs_json), media=VALUES(media), track_total=VALUES(track_total), disc_total=VALUES(disc_total), musicbrainz_artist_id=VALUES(musicbrainz_artist_id), musicbrainz_album_id=VALUES(musicbrainz_album_id), musicbrainz_release_group_id=VALUES(musicbrainz_release_group_id), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), artist_credit_needs_review=VALUES(artist_credit_needs_review), artist_credit_review_reason=VALUES(artist_credit_review_reason), metadata_json=VALUES(metadata_json)'",
+		indexed.Title, normalizeName(indexed.Title), albumID, mainArtistID, indexed.ArtistCredit, relative, pathHash[:], fileHash[:], info.Size(), modifiedAt, indexed.DurationMS, nullablePositiveInt(indexed.TrackNumber), nullablePositiveInt(indexed.DiscNumber), nullablePositiveInt(indexed.BPM), indexed.TrackGain, indexed.TrackPeak, indexed.AlbumGain, indexed.AlbumPeak, nullableString(indexed.MusicBrainzRecording), nullableString(indexed.MusicBrainzTrackID), curated, scanID, indexed.TitleTranslated, indexed.TitleRomanized, indexed.ArtistTranslated, indexed.ArtistRomanized, indexed.OriginalDate, nullableString(indexed.Genres), nullableString(indexed.ISRCsJSON), indexed.Media, nullablePositiveInt(indexed.TrackTotal), nullablePositiveInt(indexed.DiscTotal), nullableString(indexed.MusicBrainzArtistID), nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullableString(indexed.MusicBrainzAlbumArtistID), indexed.ArtistCreditNeedsReview, nullableString(indexed.ArtistCreditReviewReason), nullableString(indexed.RawMetadata))
 	if err != nil {
 		return fmt.Errorf("save catalogue track: %w", err)
 	}
@@ -263,6 +303,7 @@ func probeFile(ctx context.Context, path string) (audioProbe, error) {
 	if err := json.Unmarshal(output, &probe); err != nil {
 		return probe, fmt.Errorf("decode ffprobe metadata: %w", err)
 	}
+	probe.RawMetadata = string(output)
 	return probe, nil
 }
 
@@ -297,6 +338,13 @@ func tagValue(tags map[string]string, keys ...string) string {
 		if value := strings.TrimSpace(tags[normalizeTagKey(key)]); value != "" {
 			return value
 		}
+	}
+	return ""
+}
+
+func firstNonEmptyTagValue(tags map[string]string, keys ...string) string {
+	for _, key := range keys {
+		if value := tagValue(tags, key); value != "" { return value }
 	}
 	return ""
 }
@@ -340,8 +388,22 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		durationSeconds = 0
 	}
 
+	isrcs, _ := json.Marshal(strings.FieldsFunc(tagValue(tags, "isrc", "isrcs"), func(r rune) bool { return r == ';' || r == ',' || r == ' ' }))
 	return indexedAudio{
 		Title: title,
+		TitleTranslated: tagValue(tags, "title_translated", "translated_title"),
+		AlbumTranslated: tagValue(tags, "album_translated", "translated_album"),
+		AlbumRomanized: tagValue(tags, "album_romanized", "romanized_album"),
+		TitleRomanized: tagValue(tags, "title_romanized", "romanized_title"),
+		ArtistTranslated: tagValue(tags, "artist_translated", "translated_artist"),
+		ArtistRomanized: tagValue(tags, "artist_romanized", "romanized_artist"),
+		OriginalDate: tagValue(tags, "originaldate", "original_date", "date"),
+		Genres: tagValue(tags, "genre", "genres"),
+		ISRCsJSON: string(isrcs),
+		Media: tagValue(tags, "media", "format"),
+		TrackTotal: parseNumber(tagValue(tags, "tracktotal", "track_total")),
+		DiscTotal: parseNumber(tagValue(tags, "disctotal", "disc_total")),
+		RawMetadata: probe.RawMetadata,
 		ArtistCredit: artistCredit,
 		Artists: artists,
 		Album: tagValue(tags, "album"),
@@ -356,8 +418,11 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		TrackPeak: parseFloatPointer(tagValue(tags, "replaygain_track_peak")),
 		AlbumGain: parseFloatPointer(tagValue(tags, "replaygain_album_gain")),
 		AlbumPeak: parseFloatPointer(tagValue(tags, "replaygain_album_peak")),
+		// MusicBrainz's standard MUSICBRAINZ_TRACKID tag contains the
+		// recording MBID consumed by ListenBrainz-compatible scrobblers.
+		// Keep the explicit recording-id alias too for libraries that use it.
 		MusicBrainzTrackID: tagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id"),
-		MusicBrainzRecording: tagValue(tags, "musicbrainz_recordingid", "musicbrainz_recording_id"),
+		MusicBrainzRecording: firstNonEmptyTagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id", "musicbrainz_recordingid", "musicbrainz_recording_id"),
 		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_album_id", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
 		MusicBrainzArtistID: tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id"),
@@ -366,15 +431,12 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 }
 
 var featuredSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+`)
-var collaborationSeparator = regexp.MustCompile(`(?i)\s+(?:&|and|x|×|vs\.?|versus)\s+`)
+var collaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 var knownSingleArtistNames = map[string]struct{}{
-	"earth, wind & fire": {},
-	"simon & garfunkel": {},
-	"hall & oates": {},
-	"daryl hall & john oates": {},
-	"brooks & dunn": {},
-	"flotsam & jetsam": {},
+	"earth, wind & fire": {}, "simon & garfunkel": {}, "hall & oates": {},
+	"daryl hall & john oates": {}, "brooks & dunn": {}, "flotsam & jetsam": {},
+	"myth & roid": {},
 }
 
 func parseArtistCredit(artistTag, originalCredit string) []artistCredit {
@@ -463,6 +525,92 @@ func splitCollaborators(value string) []string {
 	return names
 }
 
+
+var artistLookupHTTPClient = util.NewHttp(util.HttpClientConfig{Timeout: 12})
+
+func musicBrainzArtistExists(ctx context.Context, name string) (bool, error) {
+	return discovery.VerifyMusicBrainzArtistName(ctx, artistLookupHTTPClient, name)
+}
+
+func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit string, verify func(context.Context, string) (bool, error)) ([]artistCredit, bool, string) {
+	artistTag = strings.TrimSpace(artistTag)
+	if artistTag == "" { artistTag = strings.TrimSpace(originalCredit) }
+	if artistTag == "" { return nil, false, "" }
+
+	out := make([]artistCredit, 0)
+	needsReview := false
+	reasons := make([]string, 0)
+	appendVerified := func(name, role string, forceSingleLookup bool) {
+		name = strings.TrimSpace(name)
+		if name == "" { return }
+		if collaborationSeparator.MatchString(name) {
+			if verify == nil {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+name)
+				out = append(out, artistCredit{Name: name, Role: role})
+				return
+			}
+			combined, combinedErr := verify(ctx, name)
+			if combinedErr == nil && combined {
+				out = append(out, artistCredit{Name: name, Role: role})
+				return
+			}
+			parts := collaborationSeparator.Split(name, -1)
+			verifiedParts := make([]string, 0, len(parts))
+			allVerified := len(parts) > 1
+			for _, candidate := range parts {
+				candidate = strings.TrimSpace(candidate)
+				if candidate == "" { continue }
+				ok, lookupErr := verify(ctx, candidate)
+				if lookupErr != nil || !ok {
+					allVerified = false
+					if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+candidate+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+candidate) }
+				}
+				verifiedParts = append(verifiedParts, candidate)
+			}
+			if allVerified {
+				for _, candidate := range verifiedParts { out = append(out, artistCredit{Name: candidate, Role: role}) }
+			} else {
+				needsReview = true
+				if combinedErr != nil { reasons = append(reasons, "MusicBrainz could not verify combined artist credit "+name+": "+combinedErr.Error()) }
+				out = append(out, artistCredit{Name: name, Role: role})
+			}
+			return
+		}
+		if forceSingleLookup {
+			if verify == nil {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+name)
+			} else if ok, err := verify(ctx, name); err != nil {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz could not verify artist "+name+": "+err.Error())
+			} else if !ok {
+				needsReview = true
+				reasons = append(reasons, "MusicBrainz could not find artist "+name)
+			}
+		}
+		out = append(out, artistCredit{Name: name, Role: role})
+	}
+
+	for _, segment := range strings.Split(artistTag, ";") {
+		segment = strings.TrimSpace(segment)
+		if segment == "" { continue }
+		featureParts := featuredSeparator.Split(segment, -1)
+		for index, part := range featureParts {
+			role := "primary"
+			if index > 0 { role = "featured" }
+			appendVerified(part, role, len(featureParts) > 1)
+		}
+	}
+	unique := make([]artistCredit, 0, len(out))
+	seen := map[string]bool{}
+	for _, item := range out {
+		key := normalizeName(item.Name)
+		if key != "" && !seen[key] { seen[key] = true; unique = append(unique, item) }
+	}
+	return unique, needsReview, strings.Join(reasons, "; ")
+}
+
 func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (int64, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -511,8 +659,8 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 		albumArtistID = artistIDs[0]
 	}
 	coverPath := findCoverPath(env.MusicRoot, relativeDir)
-	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, musicbrainz_release_id, musicbrainz_release_group_id, release_year, relative_path, path_hash, cover_path, curated, is_missing, last_seen_scan_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?) ON DUPLICATE KEY UPDATE album_id = LAST_INSERT_ID(album_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_artist_id = VALUES(album_artist_id), album_artist_credit = VALUES(album_artist_credit), musicbrainz_release_id = VALUES(musicbrainz_release_id), musicbrainz_release_group_id = VALUES(musicbrainz_release_group_id), release_year = VALUES(release_year), relative_path = VALUES(relative_path), cover_path = VALUES(cover_path), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id)",
-		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], coverPath, curated, scanID)
+	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, musicbrainz_release_id, musicbrainz_release_group_id, release_year, relative_path, path_hash, cover_path, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, original_date, musicbrainz_album_artist_id, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE album_id = LAST_INSERT_ID(album_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_artist_id = VALUES(album_artist_id), album_artist_credit = VALUES(album_artist_credit), musicbrainz_release_id = VALUES(musicbrainz_release_id), musicbrainz_release_group_id = VALUES(musicbrainz_release_group_id), release_year = VALUES(release_year), relative_path = VALUES(relative_path), cover_path = VALUES(cover_path), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), original_date=VALUES(original_date), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), metadata_json=VALUES(metadata_json)'",
+		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
 	if err != nil {
 		return 0, fmt.Errorf("save catalogue album: %w", err)
 	}
@@ -550,13 +698,12 @@ func findCoverPath(root, albumRelative string) string {
 	return ""
 }
 
-func hashFile(ctx context.Context, path string) ([32]byte, error) {
-	var result [32]byte
+func hashFile(ctx context.Context, path string) (result [32]byte, retErr error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return result, err
 	}
-	defer file.Close()
+	defer func() { if closeErr := file.Close(); closeErr != nil { retErr = errors.Join(retErr, fmt.Errorf("close catalogue file after hashing: %w", closeErr)) } }()
 	hash := sha256.New()
 	buffer := make([]byte, 1024*1024)
 	for {

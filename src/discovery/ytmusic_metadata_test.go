@@ -1,7 +1,10 @@
 package discovery
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
+	"strings"
 
 	"explo/src/models"
 )
@@ -193,5 +196,255 @@ func TestChooseMusicBrainzReleaseRequiresMatchedRecordingInRelease(t *testing.T)
 	got := chooseMusicBrainzRelease(releases, "Song", "recording-id")
 	if got == nil || got.ID != "matching-release" {
 		t.Fatalf("expected release containing matched recording, got %#v", got)
+	}
+}
+
+
+func TestHasCompleteMusicBrainzMetadataRequiresPositionsOnlyWhenReleaseStructureDoes(t *testing.T) {
+	base := func() *models.Track {
+		return &models.Track{
+			MusicBrainzTrackID: "recording-id",
+			OriginalDate: "2020-01-02",
+			OriginalYear: 2020,
+			Genres: "rock",
+			MusicBrainzAlbumID: "release-id",
+			MusicBrainzArtistID: "artist-id",
+		}
+	}
+
+	t.Run("single-track single-disc release does not require positions", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 1
+		track.DiscTotal = 1
+		if !hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("single-track single-disc release should not require track or disc numbers")
+		}
+	})
+
+	t.Run("unknown release structure does not require positions", func(t *testing.T) {
+		if !hasCompleteMusicBrainzMetadata(base()) {
+			t.Fatal("unknown release structure should not make absent positions incomplete")
+		}
+	})
+
+	t.Run("multiple tracks require a track number", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 8
+		track.DiscTotal = 1
+		if hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("release with multiple tracks should require a track number")
+		}
+		track.TrackNumber = 3
+		if !hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("known track number should satisfy the multi-track requirement")
+		}
+	})
+
+	t.Run("multiple discs require a disc number", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 1
+		track.DiscTotal = 2
+		track.TrackNumber = 1
+		if hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("multi-disc release should require a disc number")
+		}
+		track.DiscNumber = 2
+		if !hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("known disc number should satisfy the multi-disc requirement")
+		}
+	})
+
+	t.Run("multiple discs also require a track number", func(t *testing.T) {
+		track := base()
+		track.TrackTotal = 1
+		track.DiscTotal = 2
+		track.DiscNumber = 1
+		if hasCompleteMusicBrainzMetadata(track) {
+			t.Fatal("multi-disc release has multiple entries and should require a track number")
+		}
+	})
+}
+
+
+func TestMusicBrainzJSONMapsMultiDiscTrackPositions(t *testing.T) {
+	const payload = `{
+		"id": "recording-disc-two",
+		"title": "Second Disc Song",
+		"length": 206000,
+		"first-release-date": "2021-11-19",
+		"artist-credit": [{"name": "Artist", "artist": {"id": "artist-id", "name": "Artist", "sort-name": "Artist"}}],
+		"releases": [{
+			"id": "multi-disc-release",
+			"title": "Complete Album",
+			"country": "JP",
+			"status": "Official",
+			"artist-credit": [{"name": "Artist"}],
+			"release-group": {"id": "release-group-id", "primary-type": "Album"},
+			"media": [
+				{"position": 1, "format": "CD", "track-count": 12, "tracks": [
+					{"id": "disc-one-track", "number": "1", "position": 1, "recording": {"id": "another-recording"}}
+				]},
+				{"position": 2, "format": "CD", "track-count": 9, "tracks": [
+					{"id": "disc-two-track", "number": "3", "position": 3, "recording": {"id": "recording-disc-two"}}
+				]}
+			]
+		}]
+	}`
+
+	var details mbRecordingDetails
+	if err := json.Unmarshal([]byte(payload), &details); err != nil {
+		t.Fatalf("unmarshal MusicBrainz recording response: %v", err)
+	}
+
+	track := &models.Track{Title: "Second Disc Song", Artist: "Artist", MainArtist: "Artist"}
+	mergeMissingMusicBrainzMetadata(track, &details)
+
+	if track.TrackNumber != 3 || track.TrackTotal != 9 {
+		t.Fatalf("expected track 3 of 9 on the matched medium, got %d of %d", track.TrackNumber, track.TrackTotal)
+	}
+	if track.DiscNumber != 2 || track.DiscTotal != 2 {
+		t.Fatalf("expected disc 2 of 2, got %d of %d", track.DiscNumber, track.DiscTotal)
+	}
+	if track.Media != "CD" || track.MusicBrainzReleaseTrackID != "disc-two-track" {
+		t.Fatalf("expected matched disc-two medium and release-track ID, got media=%q release-track=%q", track.Media, track.MusicBrainzReleaseTrackID)
+	}
+}
+
+func TestMusicBrainzTrackNumberFallsBackToTrackNumberString(t *testing.T) {
+	track := &models.Track{Title: "Song", Artist: "Artist", MainArtist: "Artist"}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Releases: []ytMBRelease{{
+			ID: "release-id",
+			Title: "Album",
+			Media: []mbMedia{{
+				Position: 1,
+				TrackCount: 8,
+				Tracks: []mbTrack{{
+					ID: "release-track-id",
+					Number: "07",
+					Position: 0,
+					Recording: mbTrackRecording{ID: "recording-id"},
+				}},
+			}},
+		}},
+	}
+
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.TrackNumber != 7 {
+		t.Fatalf("expected track number parsed from number field, got %d", track.TrackNumber)
+	}
+}
+
+func TestMusicBrainzDoesNotAssignPositionsWithoutMatchedTrackListing(t *testing.T) {
+	track := &models.Track{Title: "Song", Artist: "Artist", MainArtist: "Artist"}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Releases: []ytMBRelease{{
+			ID: "release-id",
+			Title: "Album",
+			Media: []mbMedia{{
+				Position: 2,
+				TrackCount: 10,
+				Tracks: []mbTrack{{
+					ID: "different-release-track",
+					Position: 4,
+					Recording: mbTrackRecording{ID: "different-recording"},
+				}},
+			}},
+		}},
+	}
+
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.TrackNumber != 0 || track.TrackTotal != 0 || track.DiscNumber != 0 || track.DiscTotal != 0 {
+		t.Fatalf("unmatched recording must not inherit another track's positions: %+v", track)
+	}
+}
+
+
+func TestVerifyYTMusicArtistCreditAcceptsVerifiedCombinedArtist(t *testing.T) {
+	track := &models.Track{Artist: "MYTH & ROID", MainArtist: "MYTH & ROID", Artists: []string{"MYTH & ROID"}}
+	var calls []string
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		calls = append(calls, name)
+		return normalizeMBText(name) == "myth & roid", nil
+	})
+	if review || reason != "" || len(calls) != 1 || calls[0] != "MYTH & ROID" || len(resolved) != 1 || resolved[0] != "MYTH & ROID" {
+		t.Fatalf("verified combined artist should pass without splitting: review=%v reason=%q calls=%#v", review, reason, calls)
+	}
+}
+
+func TestVerifyYTMusicArtistCreditFallsBackToVerifiedComponents(t *testing.T) {
+	track := &models.Track{Artist: "MYTH & ROID", Artists: []string{"MYTH & ROID"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "myth" || normalizeMBText(name) == "roid", nil
+	})
+	if review || reason != "" || len(resolved) != 2 || resolved[0] != "MYTH" || resolved[1] != "ROID" {
+		t.Fatalf("both verified component artists should pass: review=%v reason=%q", review, reason)
+	}
+}
+
+func TestVerifyYTMusicArtistCreditFlagsUnverifiedComponent(t *testing.T) {
+	track := &models.Track{Artist: "MYTH & ROID", Artists: []string{"MYTH & ROID"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "myth", nil
+	})
+	if !review || !strings.Contains(reason, "ROID") || len(resolved) != 1 || resolved[0] != "MYTH & ROID" {
+		t.Fatalf("missing component artist should trigger review: review=%v reason=%q", review, reason)
+	}
+}
+
+func TestVerifyYTMusicArtistCreditChecksFeaturingArtistsIndividually(t *testing.T) {
+	track := &models.Track{Artist: "Ado feat. Guest Artist", Artists: []string{"Ado feat. Guest Artist"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "ado", nil
+	})
+	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 1 || resolved[0] != "Ado feat. Guest Artist" {
+		t.Fatalf("unverified featured artist should preserve the original credit and trigger review: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	}
+}
+
+
+func TestMergeMusicBrainzMetadataPreservesVerifiedMultipleArtistCredits(t *testing.T) {
+	track := &models.Track{
+		Title: "Collaboration",
+		Artist: "MYTH & ROID",
+		OriginalArtist: "MYTH & ROID",
+		MainArtist: "MYTH",
+		Artists: []string{"MYTH", "ROID"},
+	}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Title: "Collaboration",
+		ArtistCredit: []mbArtistCredit{
+			{Name: "MYTH", JoinPhrase: " & ", Artist: mbArtist{ID: "myth-id", Name: "MYTH"}},
+			{Name: "ROID", Artist: mbArtist{ID: "roid-id", Name: "ROID"}},
+		},
+	}
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.Artist != "MYTH & ROID" || track.MainArtist != "MYTH" || len(track.Artists) != 2 || track.Artists[0] != "MYTH" || track.Artists[1] != "ROID" {
+		t.Fatalf("verified artist list should remain split while preserving the full credit: %+v", track)
+	}
+}
+
+
+func TestVerifyYTMusicArtistCreditChecksSeparateYouTubeMusicArtistEntries(t *testing.T) {
+	track := &models.Track{Artist: "Ado, Guest Artist", Artists: []string{"Ado", "Guest Artist"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "ado", nil
+	})
+	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 1 || resolved[0] != "Ado, Guest Artist" {
+		t.Fatalf("an unverified provider artist entry must preserve the original joined credit: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	}
+}
+
+
+func TestVerifyYTMusicArtistCreditPreservesProviderArtistArrayBoundaries(t *testing.T) {
+	track := &models.Track{Artist: "Earth, Wind & Fire, Another Artist", Artists: []string{"Earth, Wind & Fire", "Another Artist"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "earth, wind & fire" || normalizeMBText(name) == "another artist", nil
+	})
+	if review || reason != "" || len(resolved) != 2 || resolved[0] != "Earth, Wind & Fire" || resolved[1] != "Another Artist" {
+		t.Fatalf("provider artist boundaries must be preserved: resolved=%#v review=%v reason=%q", resolved, review, reason)
 	}
 }

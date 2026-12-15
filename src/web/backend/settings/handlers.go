@@ -198,7 +198,11 @@ func validateSettingsValue(key, value string) error {
 		if ext == "" || len(ext) > 8 {
 			return fmt.Errorf("track extension must be a short file extension")
 		}
-		for _, r := range ext { if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) { return fmt.Errorf("track extension contains unsupported characters") } }
+		for _, r := range ext {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+				return fmt.Errorf("track extension contains unsupported characters")
+			}
+		}
 	case "DOWNLOAD_SERVICES":
 		seen := map[string]bool{}
 		for _, service := range strings.Split(value, ",") {
@@ -803,44 +807,6 @@ func replaceEnvValue(source, key, value string) string {
 		lines = append(lines, key+"="+formatEnvValue(value))
 	}
 	return strings.Join(lines, "\n")
-}
-
-
-// validateTenantStoragePath confines personal credentials and staging paths to
-// either the tenant's private data tree or its allocated music directory.
-func (s *Settings) validateTenantStoragePath(r *http.Request, requested string) error {
-	env, err := tenant.FromContext(r.Context())
-	if err != nil {
-		return err
-	}
-	if !filepath.IsAbs(requested) {
-		return fmt.Errorf("path must be absolute")
-	}
-	for _, rootPath := range []string{env.DataRoot, env.MusicRoot} {
-		root, err := filepath.Abs(rootPath)
-		if err != nil {
-			continue
-		}
-		resolvedRoot, err := filepath.EvalSymlinks(root)
-		if err != nil || resolvedRoot != root {
-			continue
-		}
-		candidate, err := filepath.Abs(filepath.Clean(requested))
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(root, candidate)
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			continue
-		}
-		if relative == "." {
-			return nil
-		}
-		if _, err := tenant.ResolveWithinRoot(root, relative); err == nil {
-			return nil
-		}
-	}
-	return fmt.Errorf("path is outside tenant storage roots")
 }
 
 

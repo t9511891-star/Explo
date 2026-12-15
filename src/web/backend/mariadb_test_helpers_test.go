@@ -23,7 +23,7 @@ func installBackendTestProvisioningRoutines(t *testing.T, dsn string) {
 	if err != nil {
 		t.Fatalf("open MariaDB routine installer connection: %v", err)
 	}
-	defer db.Close()
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close MariaDB routine installer connection: %v", err) } }()
 	ctx := context.Background()
 	if err := db.PingContext(ctx); err != nil {
 		t.Fatalf("connect MariaDB routine installer: %v", err)

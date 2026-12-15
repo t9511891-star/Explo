@@ -66,7 +66,7 @@ func (mr *ManualRun) HandleSearchArtworkUpload(w http.ResponseWriter, r *http.Re
 		http.Error(w, "select an image to upload", http.StatusBadRequest)
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
 	if err != nil || len(data) == 0 || len(data) > 10<<20 {
 		http.Error(w, "image must be non-empty and no larger than 10 MiB", http.StatusBadRequest)
