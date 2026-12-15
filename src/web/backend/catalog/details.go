@@ -30,6 +30,8 @@ type TrackDetail struct {
 	MusicBrainzTrackID sql.NullString `json:"-"`
 	ReleaseYear int `json:"releaseYear"`
 	AlbumArtistCredit string `json:"albumArtistCredit"`
+	AlbumTranslated string
+	AlbumRomanized string
 	TitleTranslated string
 	TitleRomanized string
 	ArtistTranslated string
@@ -61,7 +63,7 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			       t.relative_path,t.curated,t.duration_ms,t.bpm,t.track_number,t.disc_number,
 			       t.replaygain_track_gain,t.replaygain_track_peak,t.replaygain_album_gain,t.replaygain_album_peak,
 			       t.musicbrainz_recording_id,t.musicbrainz_track_id,COALESCE(a.release_year,0),
-			       COALESCE(a.album_artist_credit,''),t.title_translated,t.title_romanized,t.artist_translated,t.artist_romanized,
+			       COALESCE(a.album_artist_credit,''),COALESCE(a.title_translated,''),COALESCE(a.title_romanized,''),t.title_translated,t.title_romanized,t.artist_translated,t.artist_romanized,
 			       t.original_date,t.genres,t.isrcs_json,t.media,t.track_total,t.disc_total,t.musicbrainz_artist_id,
 			       t.musicbrainz_album_id,t.musicbrainz_release_group_id,t.musicbrainz_album_artist_id,
 			       t.artist_credit_needs_review,t.artist_credit_review_reason,t.metadata_json
@@ -71,7 +73,7 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			&t.ID,&t.Title,&t.ArtistCredit,&t.MainArtist,&t.Album,&t.RelativePath,&t.Curated,&t.DurationMS,
 			&t.BPM,&t.TrackNumber,&t.DiscNumber,&t.TrackGain,&t.TrackPeak,&t.AlbumGain,&t.AlbumPeak,
 			&t.RecordingID,&t.MusicBrainzTrackID,&t.ReleaseYear,&t.AlbumArtistCredit,
-			&t.TitleTranslated,&t.TitleRomanized,&t.ArtistTranslated,&t.ArtistRomanized,&t.OriginalDate,&t.Genres,&t.ISRCsJSON,
+			&t.AlbumTranslated,&t.AlbumRomanized,&t.TitleTranslated,&t.TitleRomanized,&t.ArtistTranslated,&t.ArtistRomanized,&t.OriginalDate,&t.Genres,&t.ISRCsJSON,
 			&t.Media,&t.TrackTotal,&t.DiscTotal,&t.MusicBrainzArtistID,&t.MusicBrainzAlbumID,&t.MusicBrainzReleaseGroupID,
 			&t.MusicBrainzAlbumArtistID,&t.ArtistCreditNeedsReview,&t.ArtistCreditReviewReason,&t.MetadataJSON)
 		if err==sql.ErrNoRows { http.NotFound(w,r); return }
@@ -84,7 +86,7 @@ func (m *Manager) HandleDetail(w http.ResponseWriter, r *http.Request, env tenan
 			"replayGainTrackPeak":nullFloat(t.TrackPeak),"replayGainAlbumGain":nullFloat(t.AlbumGain),
 			"replayGainAlbumPeak":nullFloat(t.AlbumPeak),"musicBrainzRecordingId":nullString(t.RecordingID),
 			"musicBrainzTrackId":nullString(t.MusicBrainzTrackID),
-			"titleTranslated":t.TitleTranslated,"titleRomanized":t.TitleRomanized,"artistTranslated":t.ArtistTranslated,
+			"titleTranslated":t.TitleTranslated,"titleRomanized":t.TitleRomanized,"albumTranslated":t.AlbumTranslated,"albumRomanized":t.AlbumRomanized,"artistTranslated":t.ArtistTranslated,
 			"artistRomanized":t.ArtistRomanized,"originalDate":t.OriginalDate,"genres":nullString(t.Genres),
 			"isrcs":decodeJSONField(t.ISRCsJSON),"media":t.Media,"trackTotal":nullInt(t.TrackTotal),"discTotal":nullInt(t.DiscTotal),
 			"musicBrainzArtistId":nullString(t.MusicBrainzArtistID),"musicBrainzAlbumId":nullString(t.MusicBrainzAlbumID),
@@ -142,14 +144,14 @@ func albumTracks(r *http.Request, env tenant.Environment, albumID int64) ([]Trac
 	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`
 		SELECT t.track_id,t.title,t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),
 		       t.relative_path,t.curated,t.duration_ms,COALESCE(t.bpm,0),
-		       COALESCE(t.replaygain_track_gain,0),COALESCE(t.replaygain_album_gain,0),COALESCE(a.cover_path,'')
+		       COALESCE(t.replaygain_track_gain,0),COALESCE(t.replaygain_album_gain,0),COALESCE(a.cover_path,''),t.artist_credit_needs_review,COALESCE(t.artist_credit_review_reason,'')
 		FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
 		WHERE t.album_id=? AND t.is_missing=0
 		ORDER BY COALESCE(t.disc_number,1),COALESCE(t.track_number,65535),t.title,t.track_id`,albumID)
 	if err!=nil{return nil,err}; defer rows.Close()
 	items:=make([]TrackSummary,0)
-	for rows.Next(){var t TrackSummary;if err:=rows.Scan(&t.ID,&t.Title,&t.ArtistCredit,&t.MainArtist,&t.Album,&t.RelativePath,&t.Curated,&t.DurationMS,&t.BPM,&t.ReplayGainTrackGain,&t.ReplayGainAlbumGain,&t.CoverPath);err!=nil{return nil,err};items=append(items,t)}
+	for rows.Next(){var t TrackSummary;if err:=rows.Scan(&t.ID,&t.Title,&t.ArtistCredit,&t.MainArtist,&t.Album,&t.RelativePath,&t.Curated,&t.DurationMS,&t.BPM,&t.ReplayGainTrackGain,&t.ReplayGainAlbumGain,&t.CoverPath,&t.ArtistCreditNeedsReview,&t.ArtistCreditReviewReason);err!=nil{return nil,err};items=append(items,t)}
 	return items,rows.Err()
 }
 func artistAlbums(r *http.Request, env tenant.Environment, artistID int64) ([]AlbumSummary,error) {
