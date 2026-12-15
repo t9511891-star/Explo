@@ -293,4 +293,7 @@ func TestManualMusicBrainzIdentifiersAreAcceptedAndMappedToStandardTags(t *testi
 	if got := metadataTag("musicbrainz_artist_id", ".flac"); got != "MusicBrainz_ArtistId" {
 		t.Fatalf("unexpected FLAC artist MBID tag: %q", got)
 	}
+	if got := metadataTag("musicbrainz_track_id", ".ogg"); got != "MusicBrainz_TrackId" {
+		t.Fatalf("unexpected Ogg recording MBID tag: %q", got)
+	}
 }
