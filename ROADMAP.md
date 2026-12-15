@@ -197,7 +197,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 ## Phase 4 — Music Management
 
-**Status: initial catalogue and browse/inspection implementation present; editing and curation capabilities remain incomplete.**
+**Status: catalogue browse/inspection, expanded metadata indexing and MusicBrainz-backed artist-credit review are implemented in code; automated and runtime verification remains pending. Editing and curation capabilities remain incomplete.**
 
 **Frontend state correction (2026-12-15):** the successful-login path now refreshes the tenant-mode flag from the authenticated account's provisioning state. This prevents Music Management from being incorrectly hidden when the app was first opened while logged out and the user subsequently signs in. Runtime confirmation after deploying the updated image remains required.
 
@@ -435,7 +435,7 @@ These constraints remain in force unless explicitly changed:
 | 1 | Discovery and acquisition | Implemented, runtime testing pending | Provider, download and playlist-sync testing |
 | 2 | Multi-user and onboarding | Core implementation present | Full fresh ZimaOS user-flow and isolation testing |
 | 3 | Metadata repair and integrity | Implementation present | Real-library and media-format testing |
-| 4 | Music Management | Partial | Editing, curation, ratings/tags and bulk actions |
+| 4 | Music Management | Expanded catalogue metadata and artist-credit review implemented; testing pending | Migration/reindex verification, real MusicBrainz artist cases, editing, curation and bulk actions |
 | 5 | Playlists and discovery review | Partial | Saved Jams, approval workflow and Navidrome verification |
 | 6 | Deployment and reliability | Partial | Isolated ZimaOS deployment, persistence, recovery and multi-instance validation |
 | 7 | MariaDB and backups | Partial | Scheduled policy, retention and restore validation |
