@@ -365,41 +365,41 @@ func TestMusicBrainzDoesNotAssignPositionsWithoutMatchedTrackListing(t *testing.
 func TestVerifyYTMusicArtistCreditAcceptsVerifiedCombinedArtist(t *testing.T) {
 	track := &models.Track{Artist: "MYTH & ROID", MainArtist: "MYTH & ROID", Artists: []string{"MYTH & ROID"}}
 	var calls []string
-	review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
 		calls = append(calls, name)
 		return normalizeMBText(name) == "myth & roid", nil
 	})
-	if review || reason != "" || len(calls) != 1 || calls[0] != "MYTH & ROID" {
+	if review || reason != "" || len(calls) != 1 || calls[0] != "MYTH & ROID" || len(resolved) != 1 || resolved[0] != "MYTH & ROID" {
 		t.Fatalf("verified combined artist should pass without splitting: review=%v reason=%q calls=%#v", review, reason, calls)
 	}
 }
 
 func TestVerifyYTMusicArtistCreditFallsBackToVerifiedComponents(t *testing.T) {
 	track := &models.Track{Artist: "MYTH & ROID", Artists: []string{"MYTH & ROID"}}
-	review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
 		return normalizeMBText(name) == "myth" || normalizeMBText(name) == "roid", nil
 	})
-	if review || reason != "" {
+	if review || reason != "" || len(resolved) != 2 || resolved[0] != "MYTH" || resolved[1] != "ROID" {
 		t.Fatalf("both verified component artists should pass: review=%v reason=%q", review, reason)
 	}
 }
 
 func TestVerifyYTMusicArtistCreditFlagsUnverifiedComponent(t *testing.T) {
 	track := &models.Track{Artist: "MYTH & ROID", Artists: []string{"MYTH & ROID"}}
-	review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
 		return normalizeMBText(name) == "myth", nil
 	})
-	if !review || !strings.Contains(reason, "ROID") {
+	if !review || !strings.Contains(reason, "ROID") || len(resolved) != 1 || resolved[0] != "MYTH & ROID" {
 		t.Fatalf("missing component artist should trigger review: review=%v reason=%q", review, reason)
 	}
 }
 
 func TestVerifyYTMusicArtistCreditChecksFeaturingArtistsIndividually(t *testing.T) {
 	track := &models.Track{Artist: "Ado feat. Guest Artist", Artists: []string{"Ado feat. Guest Artist"}}
-	review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
 		return normalizeMBText(name) == "ado", nil
 	})
-	if !review || !strings.Contains(reason, "Guest Artist") {
+	if !review || !strings.Contains(reason, "Guest Artist") || len(resolved) != 2 || resolved[0] != "Ado" || resolved[1] != "Guest Artist" {
 		t.Fatalf("unverified featured artist should trigger review: review=%v reason=%q", review, reason)
 	}
 }
