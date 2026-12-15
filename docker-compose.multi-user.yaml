@@ -4,10 +4,14 @@
 # This test deployment always uses the explicit Navidrome music directory explo-test.
 # This template is tailored to the current ZimaOS server layout and is not portable as-is.
 
+# Stable Compose project name; ZimaOS may still assign its own internal AppID.
+name: explo-test
+
 services:
   # Create credentials and the MariaDB initialization script in persistent AppData.
   # Existing credentials are never replaced during a restart or image update.
   secrets-init:
+    container_name: explo-test-init
     image: busybox:1.36.1
     restart: "no"
     entrypoint: ["/bin/sh", "-ec"]
@@ -19,6 +23,7 @@ services:
       - "/DATA/AppData/$AppID/bootstrap:/bootstrap"
 
   mariadb:
+    container_name: explo-test-db
     image: mariadb:11.4.14
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-ec"]
@@ -44,6 +49,7 @@ services:
       retries: 20
 
   explo:
+    container_name: explo-test
     image: ghcr.io/t9511891-star/explo:integrated-phase3-music-management
     links:
       - mariadb
@@ -85,12 +91,12 @@ services:
 x-casaos:
   hostname: ""
   icon: https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@gh-pages/apps/navidrome/assets/icon.svg
-  id: explo-multi-user-test
+  id: explo-test
   index: /
   main: explo
   port_map: "7292"
   scheme: http
   title:
-    custom: Explo Multi-user Test
-    en_US: Explo Multi-user Test
+    custom: Explo-Test
+    en_US: Explo-Test
   version: "0.1.0"
