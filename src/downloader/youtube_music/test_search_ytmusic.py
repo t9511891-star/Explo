@@ -1,6 +1,6 @@
 import unittest
 
-from search_ytmusic import best_thumbnail, duration_milliseconds, high_resolution_thumbnail_url, normalize_result, romanize_text
+from search_ytmusic import best_thumbnail, duration_milliseconds, high_resolution_thumbnail_url, normalize_result, romanize_text, split_title_romanization
 
 
 class SearchYouTubeMusicTests(unittest.TestCase):
@@ -33,6 +33,36 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(romanize_text("最低界隈"), "Saitei Kaiwai")
         self.assertEqual(romanize_text("你好世界"), "Ni Hao Shi Jie")
         self.assertEqual(romanize_text("Radiohead"), "")
+
+    def test_mixed_script_title_does_not_generate_duplicate_romanization(self):
+        self.assertEqual(romanize_text("オトノケ - Otonoke"), "")
+        self.assertEqual(romanize_text("よふかしのうた - Yofukashino Uta"), "")
+
+    def test_japanese_only_title_generates_romanization(self):
+        self.assertEqual(romanize_text("オトノケ"), "Otonoke")
+
+    def test_provider_romanization_is_separated_without_being_applied(self):
+        title, romanized = split_title_romanization("オトノケ - Otonoke")
+        self.assertEqual(title, "オトノケ")
+        self.assertEqual(romanized, "Otonoke")
+
+        title, romanized = split_title_romanization("よふかしのうた - Yofukashino Uta")
+        self.assertEqual(title, "よふかしのうた")
+        self.assertEqual(romanized.replace(" ", "").casefold(), "yofukashinouta")
+
+        normalized = normalize_result({
+            "videoId": "abcdefghijk",
+            "title": "オトノケ - Otonoke",
+            "artists": [{"name": "Creepy Nuts"}],
+        })
+        self.assertEqual(normalized["title"], "オトノケ")
+        self.assertEqual(normalized["titleRomanized"], "Otonoke")
+
+    def test_provider_translation_or_unmatched_suffix_is_preserved(self):
+        source = "青のすみか - Where Our Blue Is"
+        title, romanized = split_title_romanization(source)
+        self.assertEqual(title, source)
+        self.assertEqual(romanized, "")
 
     def test_normalize_result_preserves_artist_album_and_video_id(self):
         result = normalize_result({

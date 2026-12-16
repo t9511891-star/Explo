@@ -49,8 +49,10 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		StrictMatch        bool   `json:"strictMatch,omitempty"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
+		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
 		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
+		ArtistSuffixApproved bool `json:"artistSuffixApproved,omitempty"`
 	}
 	type cacheFile struct {
 		Tracks []cachedTrack `json:"tracks"`
@@ -98,7 +100,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
 			Duration: t.DurationMS, StrictMatch: t.StrictMatch,
 		}
-		if suffix := strings.TrimSpace(t.TitleSuffix); suffix != "" {
+		if suffix := strings.TrimSpace(t.TitleSuffix); suffix != "" && t.TitleSuffixApproved {
 			displayTitle = t.Title + " - " + suffix
 			metadata.TitleDisplaySuffix = suffix
 			metadata.OriginalTitle = t.Title
@@ -108,7 +110,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 			default: metadata.TitleAlternative = suffix
 			}
 		}
-		if suffix := strings.TrimSpace(t.ArtistSuffix); suffix != "" {
+		if suffix := strings.TrimSpace(t.ArtistSuffix); suffix != "" && t.ArtistSuffixApproved {
 			displayArtist = t.Artist + " - " + suffix
 			metadata.ArtistDisplaySuffix = suffix
 			metadata.OriginalArtist = t.Artist

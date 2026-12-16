@@ -7,6 +7,7 @@ on:
       - feature/multi-user-isolation
       - feature/phase-3-metadata-repair
       - release/integrated-phase3-music-management
+      - fix/ytmusic-romanization-integrity
   pull_request:
     branches:
       - dev

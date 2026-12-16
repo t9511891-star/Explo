@@ -40,8 +40,10 @@ type SearchTrackResult struct {
 	CoverPath string `json:"coverPath,omitempty"`
 	TitleSuffix string `json:"titleSuffix,omitempty"`
 	TitleSuffixType string `json:"titleSuffixType,omitempty"`
+	TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 	ArtistSuffix string `json:"artistSuffix,omitempty"`
 	ArtistSuffixType string `json:"artistSuffixType,omitempty"`
+	ArtistSuffixApproved bool `json:"artistSuffixApproved,omitempty"`
 	MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 	ResultType string `json:"resultType,omitempty"`
 }
@@ -272,8 +274,10 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		StrictMatch bool `json:"strictMatch"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
+		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
 		ArtistSuffixType string `json:"artistSuffixType,omitempty"`
+		ArtistSuffixApproved bool `json:"artistSuffixApproved,omitempty"`
 		MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 	}
 	cache := struct {
@@ -288,8 +292,8 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist, Artists: track.Artists,
 			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
-			TitleSuffix: track.TitleSuffix, TitleSuffixType: track.TitleSuffixType,
-			ArtistSuffix: track.ArtistSuffix, ArtistSuffixType: track.ArtistSuffixType,
+			TitleSuffix: track.TitleSuffix, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
+			ArtistSuffix: track.ArtistSuffix, ArtistSuffixType: track.ArtistSuffixType, ArtistSuffixApproved: track.ArtistSuffixApproved,
 			MusicBrainzTrackID: track.MusicBrainzTrackID,
 		})
 	}
@@ -382,6 +386,10 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		}
 		if err := validateReadableSuffix(track.TitleSuffix, track.TitleSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid title alternative: %w", err) }
 		if err := validateReadableSuffix(track.ArtistSuffix, track.ArtistSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid artist alternative: %w", err) }
+		if strings.TrimSpace(track.TitleSuffix) != "" && !track.TitleSuffixApproved { return nil, 0, fmt.Errorf("title alternative must be explicitly approved before download") }
+		if strings.TrimSpace(track.ArtistSuffix) != "" && !track.ArtistSuffixApproved { return nil, 0, fmt.Errorf("artist alternative must be explicitly approved before download") }
+		if track.TitleSuffixApproved && strings.TrimSpace(track.TitleSuffix) == "" { return nil, 0, fmt.Errorf("approved title alternative is empty") }
+		if track.ArtistSuffixApproved && strings.TrimSpace(track.ArtistSuffix) == "" { return nil, 0, fmt.Errorf("approved artist alternative is empty") }
 		if track.MusicBrainzTrackID != "" && !musicBrainzID.MatchString(track.MusicBrainzTrackID) {
 			return nil, 0, fmt.Errorf("a selected result has an invalid MusicBrainz recording ID")
 		}
