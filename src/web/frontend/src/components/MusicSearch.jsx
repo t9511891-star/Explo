@@ -209,12 +209,19 @@ export default function MusicSearch() {
     // Results and selected tracks intentionally survive mode changes.
   }
 
-  function clearSearchResults() {
-    // Search selections are stored separately and must remain downloadable.
-    setResults([])
-    setCollapsed({})
+  function clearSearchResults(searchModeToClear) {
+    // Clear only the result set whose control was clicked. Results from the
+    // other search mode and all independently stored download selections stay intact.
+    setResults(current => {
+      const remaining = current.filter(item => item.searchMode !== searchModeToClear)
+      const remainingQueries = new Set(remaining.map(item => item.query))
+      setCollapsed(currentCollapsed => Object.fromEntries(
+        Object.entries(currentCollapsed).filter(([query]) => remainingQueries.has(query))
+      ))
+      return remaining
+    })
     setPotentialMatches([])
-    setMessage('Previous search results cleared. Your selected tracks have been kept.')
+    setMessage('Previous ' + (searchModeToClear === 'single' ? 'single-track' : 'multi-track') + ' search results cleared. Your selected tracks have been kept.')
   }
 
   async function handleSearch(event) {
@@ -1433,8 +1440,8 @@ export default function MusicSearch() {
         {message && (
           <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[#b8c99e]">
             <span>{message}</span>
-            {message === 'Search results added. Your previous selections have been kept.' && results.length > 0 && (
-              <button type="button" onClick={clearSearchResults}
+            {message === 'Search results added. Your previous selections have been kept.' && results.some(item => item.searchMode === mode) && (
+              <button type="button" onClick={() => clearSearchResults(mode)}
                 className="rounded-full border border-[#555] px-3 py-1 text-[11px] text-[#ddd] hover:border-accent hover:text-white">
                 Clear previous results
               </button>
