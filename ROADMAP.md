@@ -665,4 +665,32 @@ These constraints remain in force unless explicitly changed:
 
 **Initial code-path finding (not yet a confirmed root cause):** the current Subsonic client resolves each candidate track through `search3`. Tracks that cannot be matched are left without a Navidrome song ID; playlist creation filters out empty IDs. This can produce a partial playlist when only some tracks match, or prevent creation when none match. The exact reason the user's existing playlists are not appearing/populating must still be reproduced and traced end-to-end before calling this the root cause.
 
-**2026-12-16 change log:** Removed the Find Tracks page's standalone solid `#101010` background and redundant inner horizontal padding so it uses the same shared application background and content width as the other main pages. Smaller dark panels used for controls and metadata cards are intentionally retained. Playlist reliability investigation and the Playlist Management view are recorded above as planned work; neither is claimed implemented.
+**2026-12-16 change log:** Removed the Find Tracks page's standalone solid `#101010` background and redundant inner horizontal padding so it uses the same shared application background and content width as the other main pages. Smaller dark panels used for controls and metadata cards are intentionally retained. Playlist reliability, Playlist Management, custom backgrounds, and curated/non-curated album/artist consistency are recorded above as planned work; none of those roadmap features are claimed implemented.
+
+
+## Follow-up — Personal backgrounds and curated/non-curated library consistency
+
+**Status: planned; implementation has not started.**
+
+### User-selectable application backgrounds
+
+- [ ] Allow each user to set a custom application background by uploading a local image.
+- [ ] Also allow a custom background to be configured from an image URL.
+- [ ] Provide an explicit control to switch between the saved custom background and the default application background without deleting either choice.
+- [ ] Provide a separate clear/remove action that deletes the saved custom background configuration and returns the user to the default background.
+- [ ] Keep the custom background saved while the default background is active, so users can switch back to it later.
+- [ ] Persist background preferences per user/tenant, enforce safe upload validation and size/type limits, and handle inaccessible or invalid URLs gracefully.
+- [ ] Add tests for upload, URL configuration, persistence, switching to default and back to custom, clearing the custom background, and user isolation.
+
+### Curated and non-curated library synchronization
+
+- [ ] Ensure album changes made in the curated library are reflected in the corresponding non-curated library entries, and vice versa.
+- [ ] Ensure artist changes made in the curated library are reflected in the corresponding non-curated library entries, and vice versa.
+- [ ] Define and enforce reliable identity/linking for corresponding albums and artists across both library partitions; do not rely on display names alone where stable IDs are available.
+- [ ] Synchronize applicable metadata and artwork changes bidirectionally without overwriting newer or intentionally distinct values.
+- [ ] Handle entities that exist in only one partition, conflicting edits, merges and deletions safely and explicitly.
+- [ ] Keep track-level curation state and partition membership intact while synchronizing shared album/artist information.
+- [ ] Add regression and integration tests covering edits from both directions, artwork, metadata, conflicting changes, duplicate entities, missing counterparts and tenant isolation.
+- [ ] Verify consistency after repeated syncs and after library rescans; synchronization must be idempotent and must not create duplicate albums or artists.
+
+**2026-12-16 change log:** Added the requested custom-background controls and curated/non-curated album and artist consistency requirements to the roadmap. These are planned items, not implemented features.
