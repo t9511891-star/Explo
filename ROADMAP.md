@@ -493,6 +493,9 @@ These constraints remain in force unless explicitly changed:
 
 ## Change log
 
+- **2026-12-16 — Rework Find Tracks and metadata-repair navigation and feedback.** Added mutually exclusive Find Tracks / Metadata Repair subviews; removed the redundant Search music page heading; moved ReplayGain analysis into Metadata Repair above the integrity scan; replaced the browser confirmation with a green in-page two-click confirmation that cancels on outside interaction; moved track-specific metadata and artwork repair errors into their corresponding integrity cards; reordered artwork attention above metadata attention; and made both attention sections independently collapsible. Frontend build, lint and browser interaction checks are pending.
+
+
 - **2026-12-15 — Fix malformed catalogue upsert SQL.** Runtime logs exposed MariaDB error 1064 while saving an album. The album and track `INSERT ... ON DUPLICATE KEY UPDATE` statements both ended with an unintended apostrophe after `VALUES(metadata_json)`, leaving invalid SQL. Moved both statements into named constants, removed the stray quote, and added a regression test that checks both statements terminate at the final metadata assignment. Go/CI and a repeat scan against MariaDB are still required; do not mark runtime verification complete yet.
 
 - **2026-12-15 — Verify high-resolution cover art.** Runtime testing confirmed that high-resolution cover art works correctly. Marked that specific verification complete; separate artwork-replacement and embedded-artwork format tests remain pending.
