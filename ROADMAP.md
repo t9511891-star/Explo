@@ -3,8 +3,8 @@
 > **Last reviewed:** 2026-12-16  
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `45796954585f3c118d5ca3e7b1b07bdb21f3888c`  
-> **Source branch:** `fix/search-download-and-results-ux`  
+> **Integrated commit:** `635d1568482e02e8d3aac04fc2f4eee7c7c909d1`  
+> **Source branch:** `feature/metadata-repair-browser-album-mode`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
@@ -39,9 +39,12 @@ The person implementing a change is responsible for updating this document in th
 
 ## Current repository and release baseline
 
-The current integrated baseline is branch `release/integrated-phase3-music-management` at merge commit `45796954585f3c118d5ca3e7b1b07bdb21f3888c`.
+- **2026-12-16 — Isolate ReplayGain completion status from Find Tracks.** ReplayGain previously reused Find Tracks' generic `message` and `error` state, so its successful completion notice could remain visible after switching back to Find Tracks. ReplayGain now has dedicated message/error state for start, completion, stream-end and stream-error outcomes; only the Metadata Repair page renders those notices. Download/search status continues to use its own state. Frontend build and browser regression verification are required before release.
 
-The integrated CI workflow checks frontend build, Go tests, Docker build, Compose/database bootstrap and tenant provisioning validation, plus integrated image publishing. The integrated build and image-publish run reviewed for this baseline is [GitHub Actions run 49520290458](https://github.com/t9511891-star/Explo/actions/runs/49520290458).
+
+The current integrated baseline is branch `release/integrated-phase3-music-management` at merge commit `635d1568482e02e8d3aac04fc2f4eee7c7c909d1`.
+
+The integrated CI workflow checks frontend build, Go tests, Docker build, Compose/database bootstrap and tenant provisioning validation, plus integrated image publishing. The current integrated build and image-publish run is [GitHub Actions run 49764894412](https://github.com/t9511891-star/Explo/actions/runs/49764894412); all jobs completed successfully.
 
 The CI result does not replace the real ZimaOS first-install, multi-user, music-library, provider, or backup-restore test plans below.
 
@@ -49,7 +52,7 @@ The integrated image tag is:
 
     ghcr.io/t9511891-star/explo:integrated-phase3-music-management
 
-**Current integration (2026-12-15):** the complete fix branch was merged into this release branch by merge commit `45796954585f3c118d5ca3e7b1b07bdb21f3888c` (PR #5). The merge has both the previous integrated baseline `0f67dab67a72fcd5aa642f079247835088e7950c` and fix-branch head `18c1b4ede03aed04c6df09825495ccd0bfb0aa00` as parents. No earlier integrated work was discarded. On the merge commit, Go tests, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and tenant privilege checks passed. The integrated image was published as `ghcr.io/t9511891-star/explo:integrated-phase3-music-management`; the verified OCI manifest digest is `sha256:0a1835fc38ae6265735569747517770fc041aa7e98582739c9340d6549e01cc1`.
+**Current integration (2026-12-16):** album-aware metadata repair and the tenant-safe private folder browser were merged into this release branch by PR #8, merge commit `635d1568482e02e8d3aac04fc2f4eee7c7c909d1`. The integrated branch includes all previous features. On this commit, Go tests, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and tenant privilege checks passed. The integrated image was published as `ghcr.io/t9511891-star/explo:integrated-phase3-music-management`. Runtime browser and ZimaOS acceptance testing remains outstanding.
 
 **Deployment template:** `docker-compose.multi-user.yaml` uses the published integrated image and pins MariaDB to `11.4.14`. It requests the Compose project name `explo-test`, explicit container names (`explo-test`, `explo-test-db`, `explo-test-init`) and the ZimaOS display title `Explo-Test` (leaving the existing CasaOS application ID unchanged). All persistent application data now uses the fixed, application-named host directory `/DATA/AppData/explo-test/{secrets,bootstrap,mariadb,config,data}` rather than ZimaOS's generated `$AppID`; the music library remains separately mounted at `/media/Internal HDD-Storage/Navidrome/explo-test`. This deliberately decouples storage naming from ZimaOS's internal AppID. ZimaOS may still override Compose/container naming; verify those separately after import.
 

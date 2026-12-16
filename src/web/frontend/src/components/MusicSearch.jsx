@@ -49,6 +49,8 @@ export default function MusicSearch() {
   const outputRef = useRef(null)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [replayGainError, setReplayGainError] = useState('')
+  const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
   const [integrityLoading, setIntegrityLoading] = useState(false)
@@ -692,8 +694,8 @@ export default function MusicSearch() {
       return
     }
     setReplayGainConfirm(false)
-    setError('')
-    setMessage('')
+    setReplayGainError('')
+    setReplayGainMessage('')
     setRunKind('replaygain')
     setActiveTracks([])
     setProgress({})
@@ -701,9 +703,9 @@ export default function MusicSearch() {
     try {
       await startReplayGain()
       setDownloading(true)
-      setMessage('ReplayGain analysis started. Progress will appear in the output panel.')
+      setReplayGainMessage('ReplayGain analysis started. Progress will appear in the output panel.')
     } catch (err) {
-      setError(err.message || 'Could not start ReplayGain analysis.')
+      setReplayGainError(err.message || 'Could not start ReplayGain analysis.')
       setOutputLines(current => [...current, 'Could not start ReplayGain analysis: ' + (err.message || 'unknown error')].slice(-500))
     }
   }
@@ -779,9 +781,15 @@ export default function MusicSearch() {
                 }
                 return next
               })
-              setMessage(runKind === 'replaygain'
-                ? (exitCode === 0 ? 'ReplayGain analysis completed. Track and album loudness tags have been written.' : 'ReplayGain analysis encountered an error. Review the search output below.')
-                : (exitCode === 0 ? 'Download run finished. Review each track status in the results below.' : 'The download run encountered an error. Review the search output below.'))
+              if (runKind === 'replaygain') {
+                setReplayGainMessage(exitCode === 0
+                  ? 'ReplayGain analysis completed. Track and album loudness tags have been written.'
+                  : 'ReplayGain analysis encountered an error. Review the search output below.')
+              } else {
+                setMessage(exitCode === 0
+                  ? 'Download run finished. Review each track status in the results below.'
+                  : 'The download run encountered an error. Review the search output below.')
+              }
               setDownloading(false)
               return
             }
@@ -817,12 +825,18 @@ export default function MusicSearch() {
         }
         if (!controller.signal.aborted) {
           setDownloading(false)
-          setMessage(runKind === 'replaygain' ? 'ReplayGain output stream ended. Check the output for the final result.' : 'Download progress stream ended. Review the search output for the final result.')
+          if (runKind === 'replaygain') {
+            setReplayGainMessage('ReplayGain output stream ended. Check the output for the final result.')
+          } else {
+            setMessage('Download progress stream ended. Review the search output for the final result.')
+          }
         }
       } catch (err) {
         if (err.name !== 'AbortError') {
           setDownloading(false)
-          setError(err.message || 'Lost the download progress stream. The download may still have completed; review the search output.')
+          const streamError = err.message || 'Lost the download progress stream. The download may still have completed; review the search output.'
+          if (runKind === 'replaygain') setReplayGainError(streamError)
+          else setError(streamError)
           setOutputLines(current => [...current, 'Download progress stream error: ' + (err.message || 'unknown error')].slice(-500))
         }
       }
@@ -1019,8 +1033,8 @@ export default function MusicSearch() {
             {downloading && runKind === 'replaygain' ? 'Analysing library…' : replayGainConfirm ? 'Confirm' : 'Analyse library loudness'}
           </button>
         </section>
-        {runKind === 'replaygain' && error && <p role="alert" className="text-[11px] text-[#ef8585]">{error}</p>}
-        {runKind === 'replaygain' && message && <p role="status" className="text-[11px] text-[#b8c99e]">{message}</p>}
+        {runKind === 'replaygain' && replayGainError && <p role="alert" className="text-[11px] text-[#ef8585]">{replayGainError}</p>}
+        {runKind === 'replaygain' && replayGainMessage && <p role="status" className="text-[11px] text-[#b8c99e]">{replayGainMessage}</p>}
 
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
