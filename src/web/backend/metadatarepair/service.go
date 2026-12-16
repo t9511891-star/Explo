@@ -342,7 +342,7 @@ func (s Service) createArtworkProposal(ctx context.Context, relativePath, albumR
 // and its archive.org image host, validates it, and creates the same rollback-safe
 // proposal used for user-uploaded covers.
 func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (Proposal, error) {
-	return s.createArtworkURLProposal(ctx, relativePath, artworkURL, false)
+	return s.createArtworkURLProposal(ctx, relativePath, "", artworkURL, false)
 }
 
 func (s Service) CreateAlbumArtworkURLProposal(ctx context.Context, relativeTrackPath, albumRelativePath, artworkURL string) (Proposal, error) {
