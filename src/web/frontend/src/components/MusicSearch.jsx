@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -66,17 +66,6 @@ export default function MusicSearch() {
   const [directTrackLoading, setDirectTrackLoading] = useState(false)
   const [directManualOpen, setDirectManualOpen] = useState(false)
   const [directManualValues, setDirectManualValues] = useState({})
-  const [repairMode, setRepairMode] = useState('single')
-  const [browserOpen, setBrowserOpen] = useState(false)
-  const [browserPath, setBrowserPath] = useState('')
-  const [browserEntries, setBrowserEntries] = useState([])
-  const [browserLoading, setBrowserLoading] = useState(false)
-  const [browserError, setBrowserError] = useState('')
-  const [selectedAlbum, setSelectedAlbum] = useState(null)
-  const [albumLoading, setAlbumLoading] = useState(false)
-  const [albumMessage, setAlbumMessage] = useState('')
-  const [albumManualOpen, setAlbumManualOpen] = useState(false)
-  const [albumManualValues, setAlbumManualValues] = useState({})
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
 
@@ -323,151 +312,6 @@ export default function MusicSearch() {
     setMessage('')
     setSelectedTracksById(current => ({ ...current, ...additions }))
     setMessage('Selected the first match for each search with results.')
-  }
-
-  async function loadMetadataBrowser(path = '') {
-    setBrowserLoading(true)
-    setBrowserError('')
-    try {
-      const result = await browseMetadataRepairLibrary(path)
-      setBrowserPath(result.path || '')
-      setBrowserEntries(result.entries || [])
-      setBrowserOpen(true)
-    } catch (err) {
-      setBrowserError(err.message || 'Could not browse the private music folder.')
-      setBrowserEntries([])
-    } finally {
-      setBrowserLoading(false)
-    }
-  }
-
-  function selectBrowserTrack(entry) {
-    setDirectTrackPath(entry.path)
-    setDirectTrackProposal(null)
-    setDirectManualOpen(false)
-    setDirectManualValues({})
-    setArtworkSuggestionByPath(current => ({ ...current, [entry.path]: undefined }))
-    setBrowserOpen(false)
-  }
-
-  function selectBrowserAlbum() {
-    const tracks = browserEntries.filter(entry => entry.kind === 'audio')
-    if (!tracks.length) {
-      setBrowserError('This folder does not contain any supported audio tracks.')
-      return
-    }
-    const album = { path: browserPath, tracks: tracks.map(entry => entry.path) }
-    setSelectedAlbum(album)
-    setDirectTrackPath(tracks[0].path)
-    setRepairByPath({})
-    setRepairMessageByPath({})
-    setArtworkSuggestionByPath({})
-    setArtworkProposalByPath({})
-    setCustomArtworkPreviewByPath({})
-    setAlbumMessage(tracks.length + ' audio tracks selected from this folder.')
-    setAlbumManualOpen(false)
-    setAlbumManualValues({})
-    setBrowserOpen(false)
-  }
-
-  async function handleFindAlbumMetadata() {
-    if (!selectedAlbum?.tracks?.length) return
-    setAlbumLoading(true)
-    setAlbumMessage('Looking up metadata for ' + selectedAlbum.tracks.length + ' tracks…')
-    setRepairByPath({})
-    setRepairMessageByPath({})
-    let ready = 0
-    for (const path of selectedAlbum.tracks) {
-      try {
-        const proposal = await suggestTrackMetadataRepair(path)
-        setRepairByPath(current => ({ ...current, [path]: proposal }))
-        setRepairMessageByPath(current => ({ ...current, [path]: proposal.message || '' }))
-      } catch (err) {
-        setRepairMessageByPath(current => ({ ...current, [path]: err.message || 'Metadata lookup failed.' }))
-      }
-      ready++
-      setAlbumMessage('Metadata lookup completed for ' + ready + ' of ' + selectedAlbum.tracks.length + ' tracks.')
-    }
-    setAlbumLoading(false)
-  }
-
-  async function handlePreviewAlbumMetadata() {
-    if (!selectedAlbum?.tracks?.length) return
-    const metadata = Object.fromEntries(
-      ['album','album_artist','date','original_date','genre','musicbrainz_album_id','musicbrainz_release_group_id']
-        .filter(key => String(albumManualValues[key] || '').trim())
-        .map(key => [key, String(albumManualValues[key]).trim()])
-    )
-    if (!Object.keys(metadata).length) {
-      setAlbumMessage('Enter at least one album-level metadata value.')
-      return
-    }
-    setAlbumLoading(true)
-    setAlbumMessage('Preparing album metadata previews…')
-    for (const path of selectedAlbum.tracks) {
-      try {
-        const proposal = await previewManualTrackMetadataRepair(path, metadata)
-        setRepairByPath(current => ({ ...current, [path]: proposal }))
-        setRepairMessageByPath(current => ({ ...current, [path]: '' }))
-      } catch (err) {
-        setRepairMessageByPath(current => ({ ...current, [path]: err.message || 'Could not prepare this track.' }))
-      }
-    }
-    setAlbumLoading(false)
-    setAlbumMessage('Album metadata previews are ready where changes were detected. Review each track before applying.')
-  }
-
-  async function handleFindAlbumArtwork() {
-    if (!selectedAlbum?.tracks?.length) return
-    const key = selectedAlbum.path || '.'
-    setArtworkRepairLoading(current => ({ ...current, [key]: true }))
-    setAlbumMessage('')
-    try {
-      const suggestion = await suggestExistingTrackArtwork(selectedAlbum.tracks[0])
-      setArtworkSuggestionByPath(current => ({ ...current, [key]: suggestion }))
-      if (!suggestion.found || !suggestion.coverUrl) setAlbumMessage('MusicBrainz did not return album artwork for this release.')
-    } catch (err) {
-      setAlbumMessage(err.message || 'Album artwork lookup failed.')
-    } finally {
-      setArtworkRepairLoading(current => ({ ...current, [key]: false }))
-    }
-  }
-
-  async function handleUseAlbumArtwork() {
-    const key = selectedAlbum?.path || '.'
-    const suggestion = artworkSuggestionByPath[key]
-    if (!suggestion?.coverUrl) return
-    setArtworkRepairLoading(current => ({ ...current, [key]: true }))
-    try {
-      const proposal = await createAlbumArtworkURLProposal(selectedAlbum.tracks[0], suggestion.coverUrl)
-      setArtworkProposalByPath(current => ({ ...current, [key]: proposal }))
-    } catch (err) {
-      setAlbumMessage(err.message || 'Could not prepare album artwork.')
-    } finally {
-      setArtworkRepairLoading(current => ({ ...current, [key]: false }))
-    }
-  }
-
-  async function handleUploadAlbumArtwork(file) {
-    if (!file || !selectedAlbum?.tracks?.length) return
-    const key = selectedAlbum.path || '.'
-    setArtworkRepairLoading(current => ({ ...current, [key]: true }))
-    try {
-      const preview = await new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result)
-        reader.onerror = () => reject(new Error('Could not preview the selected artwork.'))
-        reader.readAsDataURL(file)
-      })
-      const uploaded = await uploadSearchArtwork(file)
-      const proposal = await createAlbumArtworkProposal(selectedAlbum.tracks[0], uploaded.coverPath)
-      setCustomArtworkPreviewByPath(current => ({ ...current, [key]: { src: preview, width: uploaded.width, height: uploaded.height } }))
-      setArtworkProposalByPath(current => ({ ...current, [key]: proposal }))
-    } catch (err) {
-      setAlbumMessage(err.message || 'Could not upload album artwork.')
-    } finally {
-      setArtworkRepairLoading(current => ({ ...current, [key]: false }))
-    }
   }
 
   async function handleDirectTrackSuggest() {
@@ -1025,45 +869,17 @@ export default function MusicSearch() {
             </button>
           </div>
           <div className="mt-3 border-t border-[#333] pt-3">
-            <div className="text-[11px] font-semibold text-[#ddd]">Repair existing music</div>
-            <p className="mt-1 text-[10px] text-[#888]">Choose an individual track or an album folder. The browser displays the original filenames from your private music folder.</p>
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Repair scope">
-              <button type="button" onClick={() => { setRepairMode('single'); setSelectedAlbum(null); setAlbumMessage('') }}
-                aria-pressed={repairMode === 'single'} className={'rounded-full border px-4 py-2 text-[10px] ' + (repairMode === 'single' ? 'border-accent bg-accent text-black font-semibold' : 'border-[#555] text-[#ccc]')}>Single track</button>
-              <button type="button" onClick={() => { setRepairMode('album'); setDirectManualOpen(false); setAlbumMessage('') }}
-                aria-pressed={repairMode === 'album'} className={'rounded-full border px-4 py-2 text-[10px] ' + (repairMode === 'album' ? 'border-accent bg-accent text-black font-semibold' : 'border-[#555] text-[#ccc]')}>Album</button>
-              <button type="button" onClick={() => loadMetadataBrowser('')} className="rounded-full border border-[#555] px-4 py-2 text-[10px] text-[#ddd] hover:border-accent">Browse private music folder</button>
-            </div>
-            {browserOpen && <div className="mt-3 rounded-lg border border-[#444] bg-[#101010] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-semibold text-[#ddd]">Private music folder</div>
-                  <div className="mt-1 break-all text-[10px] text-[#888]" dir="auto">/{browserPath}</div>
-                </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => loadMetadataBrowser(browserPath.includes('/') ? browserPath.slice(0, browserPath.lastIndexOf('/')) : '')} disabled={!browserPath || browserLoading} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">Up</button>
-                  <button type="button" onClick={() => setBrowserOpen(false)} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Close</button>
-                </div>
-              </div>
-              {browserLoading && <p className="mt-3 text-[10px] text-[#888]">Loading folder…</p>}
-              {browserError && <p role="alert" className="mt-3 text-[10px] text-[#ef8585]">{browserError}</p>}
-              {!browserLoading && <div className="mt-3 max-h-64 space-y-1 overflow-y-auto">
-                {browserEntries.map(entry => <div key={entry.path} className="flex items-center justify-between gap-2 rounded-md px-2 py-2 hover:bg-[#202020]">
-                  <button type="button" dir="auto" title={entry.name} onClick={() => entry.kind === 'directory' ? loadMetadataBrowser(entry.path) : selectBrowserTrack(entry)}
-                    className="min-w-0 flex-1 break-all text-left text-[11px] text-[#ddd]">{entry.kind === 'directory' ? '📁 ' : '♫ '}{entry.name}</button>
-                  {entry.kind === 'audio' && <button type="button" onClick={() => selectBrowserTrack(entry)} className="shrink-0 rounded-full border border-[#555] px-2 py-1 text-[9px] text-[#ccc]">Select track</button>}
-                </div>)}
-                {!browserEntries.length && !browserError && <p className="py-3 text-center text-[10px] text-[#777]">No folders or supported audio tracks in this folder.</p>}
-              </div>}
-              {repairMode === 'album' && <button type="button" onClick={selectBrowserAlbum} disabled={browserLoading || !browserEntries.some(entry => entry.kind === 'audio')} className="mt-3 rounded-full bg-accent px-4 py-2 text-[10px] font-semibold text-black disabled:opacity-40">Use this folder as album</button>}
-            </div>}
-            {repairMode === 'single' && <>
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#333] bg-[#101010] p-2">
-              <div className="min-w-0 flex-1 break-all text-[10px] text-[#ccc]" dir="auto">{directTrackPath || 'No track selected yet'}</div>
-              <button type="button" onClick={() => loadMetadataBrowser('')} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Choose track</button>
-              <button type="button" onClick={handleDirectTrackSuggest} disabled={directTrackLoading || !directTrackPath.trim()} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">{directTrackLoading ? 'Preparing…' : 'Find metadata'}</button>
-              <button type="button" onClick={() => handleSuggestExistingArtwork({ path:directTrackPath.trim() })} disabled={directTrackLoading || artworkRepairLoading[directTrackPath] || !directTrackPath.trim()} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Find artwork</button>
-              <button type="button" onClick={() => setDirectManualOpen(current => !current)} disabled={!directTrackPath.trim()} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Manual edit</button>
+            <div className="text-[11px] font-semibold text-[#ddd]">Repair one existing track</div>
+            <p className="mt-1 text-[10px] text-[#888]">Enter a path relative to your private music folder. This works without scanning the whole library.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <input value={directTrackPath} onChange={event => { setDirectTrackPath(event.target.value); setDirectTrackProposal(null); setDirectManualOpen(false); setDirectManualValues({}) }}
+                placeholder="Artist/Album/Track.flac" onBlur={() => setDirectTrackPath(current => current.trim())} className="min-w-[220px] flex-1 rounded border border-[#444] bg-[#101010] px-3 py-2 text-[11px] text-white" />
+              <button type="button" onClick={handleDirectTrackSuggest} disabled={directTrackLoading || !directTrackPath.trim()}
+                className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">{directTrackLoading ? 'Preparing…' : 'Find metadata'}</button>
+              <button type="button" onClick={() => handleSuggestExistingArtwork({ path:directTrackPath.trim() })} disabled={directTrackLoading || artworkRepairLoading[directTrackPath] || !directTrackPath.trim()}
+                className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">Find artwork</button>
+              <button type="button" onClick={() => setDirectManualOpen(current => !current)} disabled={!directTrackPath.trim()}
+                className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">Manual edit</button>
             </div>
             {directManualOpen && <div className="mt-3 grid gap-2 sm:grid-cols-3">
               {['title','artist','album','date','genre','track','disc'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
@@ -1109,74 +925,6 @@ export default function MusicSearch() {
                 </>}
                 {['accepted','restored'].includes(directTrackProposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {directTrackProposal.status}.</span>}
               </div>
-            </div>}
-            </>}
-            {repairMode === 'album' && <div className="mt-3 space-y-3">
-              <div className="rounded-lg border border-[#333] bg-[#101010] p-3">
-                <div className="text-[10px] uppercase tracking-wider text-[#999]">Selected album folder</div>
-                <div className="mt-1 break-all text-[11px] text-white" dir="auto">{selectedAlbum?.path || 'No album folder selected'}</div>
-                <div className="mt-1 text-[10px] text-[#888]">{selectedAlbum?.tracks?.length || 0} audio tracks</div>
-                <button type="button" onClick={() => loadMetadataBrowser('')} className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Choose album folder</button>
-              </div>
-              {selectedAlbum?.tracks?.length > 0 && <>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={handleFindAlbumMetadata} disabled={albumLoading} className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd] disabled:opacity-40">{albumLoading ? 'Working…' : 'Find metadata for album'}</button>
-                  <button type="button" onClick={() => setAlbumManualOpen(current => !current)} disabled={albumLoading} className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd]">Manual edit album tags</button>
-                  <button type="button" onClick={handleFindAlbumArtwork} disabled={albumLoading || !!artworkRepairLoading[selectedAlbum.path || '.']} className="rounded-full border border-[#555] px-3 py-2 text-[10px] text-[#ddd]">Find album artwork</button>
-                </div>
-                {albumManualOpen && <div className="grid gap-2 rounded-lg border border-[#333] bg-[#101010] p-3 sm:grid-cols-2">
-                  <p className="sm:col-span-2 text-[10px] text-[#888]">These album-level fields will be previewed for every track. Track titles, artists and track/disc numbers remain individual.</p>
-                  {['album','album_artist','date','original_date','genre','musicbrainz_album_id','musicbrainz_release_group_id'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field.replaceAll('_',' ')}
-                    <input value={albumManualValues[field] || ''} onChange={event => setAlbumManualValues(current => ({ ...current, [field]: event.target.value }))} className="mt-1 w-full rounded border border-[#444] bg-[#171717] px-2 py-2 text-[11px] normal-case text-white" />
-                  </label>)}
-                  <div className="sm:col-span-2"><button type="button" onClick={handlePreviewAlbumMetadata} disabled={albumLoading} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Preview album changes</button></div>
-                </div>}
-                {artworkSuggestionByPath[selectedAlbum.path || '.']?.coverUrl && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
-                  <img src={artworkSuggestionByPath[selectedAlbum.path || '.'].coverUrl} alt="Suggested album cover" className="h-20 w-20 rounded object-cover" />
-                  <div className="text-[10px] text-[#bbb]">{artworkSuggestionByPath[selectedAlbum.path || '.'].metadata?.album || 'MusicBrainz album artwork'}
-                    {!artworkProposalByPath[selectedAlbum.path || '.'] && <button type="button" onClick={handleUseAlbumArtwork} className="mt-2 block rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black">Use as album cover</button>}
-                  </div>
-                </div>}
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Upload album artwork
-                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={!!artworkRepairLoading[selectedAlbum.path || '.']} onChange={event => handleUploadAlbumArtwork(event.target.files?.[0])} />
-                  </label>
-                  {customArtworkPreviewByPath[selectedAlbum.path || '.'] && <img src={customArtworkPreviewByPath[selectedAlbum.path || '.'].src} alt="Custom album artwork preview" className="h-16 w-16 rounded object-cover" />}
-                </div>
-                {artworkProposalByPath[selectedAlbum.path || '.'] && <div className="rounded-lg border border-[#333] bg-[#101010] p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-[#999]">Album artwork proposal · {artworkProposalByPath[selectedAlbum.path || '.'].status}</div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {artworkProposalByPath[selectedAlbum.path || '.'].status === 'pending' && <button type="button" onClick={() => handleArtworkRepairDecision(selectedAlbum.path || '.', 'apply')} disabled={!!artworkRepairLoading[selectedAlbum.path || '.']} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black">Apply album artwork</button>}
-                    {artworkProposalByPath[selectedAlbum.path || '.'].status === 'applied' && <>
-                      <button type="button" onClick={() => handleArtworkRepairDecision(selectedAlbum.path || '.', 'accept')} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black">Accept album artwork</button>
-                      <button type="button" onClick={() => handleArtworkRepairDecision(selectedAlbum.path || '.', 'restore')} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd]">Restore original</button>
-                    </>}
-                    {['accepted','restored'].includes(artworkProposalByPath[selectedAlbum.path || '.'].status) && <span className="text-[10px] text-[#999]">Decision recorded: {artworkProposalByPath[selectedAlbum.path || '.'].status}.</span>}
-                  </div>
-                </div>}
-                <div className="space-y-2">
-                  {selectedAlbum.tracks.map(path => {
-                    const proposal = repairByPath[path]
-                    const busy = !!repairLoading[path]
-                    return <div key={path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
-                      <div className="break-all text-[10px] text-[#ddd]" dir="auto">{path.split('/').pop()}</div>
-                      {repairMessageByPath[path] && <p role="status" className="mt-1 text-[10px] text-amber-200">{repairMessageByPath[path]}</p>}
-                      {proposal && <div className="mt-2 space-y-1">
-                        <div className="text-[9px] uppercase tracking-wider text-[#888]">Metadata proposal · {proposal.status}</div>
-                        {(proposal.changes || []).map(change => <div key={change.field} className="text-[10px] text-[#bbb]">{change.field}: {change.current || '—'} → {change.proposed || '—'}</div>)}
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {proposal.status === 'pending' && <button type="button" onClick={() => handleRepairDecision(path, 'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Apply with backup</button>}
-                          {proposal.status === 'applied' && <>
-                            <button type="button" onClick={() => handleRepairDecision(path, 'accept')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept</button>
-                            <button type="button" onClick={() => handleRepairDecision(path, 'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore</button>
-                          </>}
-                        </div>
-                      </div>}
-                    </div>
-                  })}
-                </div>
-              </>}
-              {albumMessage && <p role="status" className="text-[10px] text-[#b8c99e]">{albumMessage}</p>}
             </div>}
           </div>
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
