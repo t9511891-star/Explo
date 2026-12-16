@@ -1292,14 +1292,14 @@ export default function MusicSearch() {
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Artwork issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
               </div>
-              <div className="mt-2 flex justify-end">
+              <div className="mt-2 grid grid-cols-5 gap-2">
                 <input
                   type="search"
                   value={integrityFilter}
                   onChange={event => setIntegrityFilter(event.target.value)}
                   placeholder="Filter title, artist or album…"
                   aria-label="Filter library integrity results by title, artist or album"
-                  className="h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none sm:w-1/5 sm:min-w-[120px]"
+                  className="col-start-5 h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none"
                 />
               </div>
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
