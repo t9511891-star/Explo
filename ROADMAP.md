@@ -556,6 +556,9 @@ These constraints remain in force unless explicitly changed:
 
 ## Change log
 
+- **2026-12-16 — Fix automatic YouTube Music romanisation title corruption.** Root cause confirmed: Find Tracks automatically populated the optional title/artist suffix when a result was selected, when details were opened, and after the MusicBrainz preview loaded. The download request then persisted that suffix as an approved alternative; the CLI reconstructed it into the primary title and filename. The romanisation helper also romanised mixed-script provider titles wholesale, duplicating an existing Latin rendering (for example, "オトノケ - Otonoke" became another "Otonoke - Otonoke" suffix). Removed all implicit suffix selection so alternatives remain disabled until the user explicitly chooses them, and changed romanisation to return no suggestion for mixed-script provider titles. Added Python regression tests for mixed-script titles and Japanese-only romanisation. Frontend build, Python tests, Go tests, lint, Docker build and runtime verification are pending.
+
+
 - **2026-12-16 — Align artist enrichment with Navidrome and preserve Attention Required results after repairs.** Planned Navidrome-compatible artist metadata/artwork enrichment using the same configured metadata-agent sources and priority order (verify the target Navidrome version's actual defaults before implementation), MusicBrainz MBID-based identity matching, safe provider fallback, preservation of local/manual artwork, and no automatic overwrite of broader artist metadata. Also planned incremental Attention Required updates after track, album or artist repairs: update only affected findings, retain unrelated findings and their context, and avoid requiring a full rescan after each repair. No application behaviour is changed by this roadmap update.
 
 
