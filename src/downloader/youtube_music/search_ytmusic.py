@@ -86,6 +86,37 @@ def romanize_text(value):
         return ""
 
 
+def split_title_romanization(value):
+    """Separate an exact provider-supplied romanization from the source title.
+
+    Only remove a suffix when it exactly matches the romanization generated
+    from the original-script portion. Translations and unrelated title
+    qualifiers remain untouched.
+    """
+    title = (value or "").strip()
+    parts = re.split(r"\\s+-\\s+", title)
+    if len(parts) < 2:
+        return title, romanize_text(title)
+
+    candidate = romanize_text(parts[0])
+    if not candidate:
+        return title, ""
+
+    normalized_candidate = re.sub(r"[^a-z0-9]", "", candidate.casefold())
+    retained = [parts[0]]
+    separated = False
+    for part in parts[1:]:
+        normalized_part = re.sub(r"[^a-z0-9]", "", part.casefold())
+        if not separated and normalized_part == normalized_candidate:
+            separated = True
+            continue
+        retained.append(part)
+
+    if separated:
+        return " - ".join(retained).strip(), candidate
+    return title, ""
+
+
 def high_resolution_thumbnail_url(url, size=1480):
     """Request a larger square image from Google image CDN when supported."""
     if not isinstance(url, str) or not url:
@@ -134,9 +165,10 @@ def normalize_result(item):
         if isinstance(artist, dict) and artist.get("name", "").strip()
     ]
     album = item.get("album")
+    title, title_romanized = split_title_romanization(item.get("title", ""))
     return {
         "videoId": item.get("videoId", ""),
-        "title": item.get("title", ""),
+        "title": title,
         "artist": " & ".join(artists),
         "artists": artists,
         "mainArtist": artists[0] if artists else "",
@@ -146,7 +178,7 @@ def normalize_result(item):
         "isExplicit": bool(item.get("isExplicit", False)),
         "durationMs": duration_milliseconds(item.get("duration")),
         "coverUrl": best_thumbnail(item),
-        "titleRomanized": romanize_text(item.get("title", "")),
+        "titleRomanized": title_romanized,
         "artistRomanized": romanize_text(" & ".join(artists)),
         "resultType": item.get("resultType", ""),
     }
