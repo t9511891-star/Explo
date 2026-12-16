@@ -20,6 +20,12 @@ function hasNonLatin(value) {
   return /[^\p{Script=Latin}\p{P}\p{N}\p{Z}\p{S}\p{M}]/u.test(value || '')
 }
 
+function matchesIntegrityTrack(track, filter) {
+  const query = filter.trim().toLocaleLowerCase()
+  if (!query) return true
+  return [track.title, track.artist, track.album].some(value => String(value || '').toLocaleLowerCase().includes(query))
+}
+
 function imageArea(dimensions) {
   return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
 }
@@ -53,6 +59,7 @@ export default function MusicSearch() {
   const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
+  const [integrityFilter, setIntegrityFilter] = useState('')
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
@@ -83,6 +90,18 @@ export default function MusicSearch() {
   const [artistMessage, setArtistMessage] = useState('')
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
+  const filteredMissingArtwork = useMemo(
+    () => (integrityReport?.missing_artwork || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
+    [integrityReport, integrityFilter]
+  )
+  const filteredMissingMetadata = useMemo(
+    () => (integrityReport?.missing_metadata || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
+    [integrityReport, integrityFilter]
+  )
+  const filteredDuplicateGroups = useMemo(
+    () => (integrityReport?.duplicates || []).filter(group => (group.tracks || []).some(track => matchesIntegrityTrack(track, integrityFilter))),
+    [integrityReport, integrityFilter]
+  )
 
   useEffect(() => {
     if (!replayGainConfirm) return undefined
@@ -209,12 +228,17 @@ export default function MusicSearch() {
     // Results and selected tracks intentionally survive mode changes.
   }
 
-  function clearSearchResults() {
-    // Search selections are stored separately and must remain downloadable.
-    setResults([])
-    setCollapsed({})
+  function clearSearchResults(searchModeToClear) {
+    // Clear only the result set whose control was clicked. Results from the
+    // other search mode and all independently stored download selections stay intact.
+    const remaining = results.filter(item => item.searchMode !== searchModeToClear)
+    setResults(remaining)
+    const remainingQueries = new Set(remaining.map(item => item.query))
+    setCollapsed(current => Object.fromEntries(
+      Object.entries(current).filter(([query]) => remainingQueries.has(query))
+    ))
     setPotentialMatches([])
-    setMessage('Previous search results cleared. Your selected tracks have been kept.')
+    setMessage('Previous ' + (searchModeToClear === 'single' ? 'single-track' : 'multi-track') + ' search results cleared. Your selected tracks have been kept.')
   }
 
   async function handleSearch(event) {
@@ -1013,8 +1037,8 @@ export default function MusicSearch() {
   }
 
   return (
-    <div className="min-h-screen bg-[#101010] text-white px-5 py-6">
-      <div className="max-w-[980px] mx-auto">
+    <div className="text-white">
+      <div className="w-full">
         <div className="mb-6">
           <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
           <nav aria-label="Find Tracks sections" className="mt-3 flex items-center gap-5 border-b border-[#292929]">
@@ -1268,15 +1292,25 @@ export default function MusicSearch() {
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Artwork issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
               </div>
+              <div className="mt-2 grid grid-cols-5 gap-2">
+                <input
+                  type="search"
+                  value={integrityFilter}
+                  onChange={event => setIntegrityFilter(event.target.value)}
+                  placeholder="Filter title, artist or album…"
+                  aria-label="Filter library integrity results by title, artist or album"
+                  className="col-start-5 h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none"
+                />
+              </div>
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
                 <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, or duplicate candidates were detected in the scanned audio files.</p>
               }
-              {!!integrityReport.missing_artwork?.length && (
+              {!!filteredMissingArtwork.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {integrityReport.missing_artwork.map(track => {
+                    {filteredMissingArtwork.map(track => {
                       const suggestion = artworkSuggestionByPath[track.path]
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
@@ -1318,12 +1352,12 @@ export default function MusicSearch() {
                   </div>
                 </details>
               )}
-              {!!integrityReport.missing_metadata?.length && (
+              {!!filteredMissingMetadata.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {integrityReport.missing_metadata.map(track => {
+                    {filteredMissingMetadata.map(track => {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
                       return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
@@ -1367,11 +1401,11 @@ export default function MusicSearch() {
                   </div>
                 </details>
               )}
-              {!!integrityReport.duplicates?.length && (
+              {!!filteredDuplicateGroups.length && (
                 <div className="mt-4">
                   <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
                   <div className="space-y-2">
-                    {integrityReport.duplicates.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                    {filteredDuplicateGroups.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
                       {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
@@ -1433,8 +1467,8 @@ export default function MusicSearch() {
         {message && (
           <div role="status" className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-[#b8c99e]">
             <span>{message}</span>
-            {message === 'Search results added. Your previous selections have been kept.' && results.length > 0 && (
-              <button type="button" onClick={clearSearchResults}
+            {message === 'Search results added. Your previous selections have been kept.' && results.some(item => item.searchMode === mode) && (
+              <button type="button" onClick={() => clearSearchResults(mode)}
                 className="rounded-full border border-[#555] px-3 py-1 text-[11px] text-[#ddd] hover:border-accent hover:text-white">
                 Clear previous results
               </button>

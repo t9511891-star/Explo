@@ -618,3 +618,51 @@ These constraints remain in force unless explicitly changed:
 - **2026-12-15 — Request stable Explo-Test Compose/container naming.** Added the top-level Compose project name `explo-test`, explicit names for the Explo, MariaDB and one-shot secrets-init containers, and the ZimaOS display title `Explo-Test` to `docker-compose.multi-user.yaml` while preserving the existing CasaOS application ID. Updated the runtime guide to distinguish the requested Compose/container names from ZimaOS's independently generated AppID and to require verification because ZimaOS may override Compose naming. No runtime naming change is claimed until the next import is inspected.
 
 - **2026-12-15 — Use an application-named AppData directory for Explo-Test.** Replaced every `/DATA/AppData/$AppID/...` bind-mount source in `docker-compose.multi-user.yaml` with `/DATA/AppData/explo-test/...` for secrets, bootstrap, MariaDB, config and data. This ensures the persistent folder is named after the application regardless of ZimaOS's generated `custom__...` AppID. Existing test data must be copied or migrated safely before reinstalling; do not delete the previous generated AppData directory until the new deployment is verified.
+
+
+## Follow-up — Library integrity prioritisation, filtering and search-result isolation
+
+**Status: implementation in progress on `feature/metadata-integrity-refinements`, based directly on integrated commit `6f29bb92c674691b5bc8dc5397f38b3dcb75ebad`.**
+
+- [x] Fix Find Tracks' “Clear previous results” action so it removes only the result set for the search mode whose button was clicked (single-track or multi-track). Results from the other mode and independently selected/downloadable tracks are retained. The collapsed-state map is also reconciled against the remaining result cards.
+- [ ] Add regression coverage for clearing single-track results while retaining multi-track results, and vice versa; verify selected tracks remain available for download.
+- [ ] Add a distinct Library Integrity attention category for titles stored only in non-Latin scripts where a romanised form can be reliably generated. For example, detect `オトノケ` and suggest the display title `オトノケ - Otonoke`; do not flag titles that already contain their Latin/romanised form. Keep the original-script title intact and present the romanisation as a proposal, not an automatic metadata change.
+- [ ] Add a regression test proving Japanese-only `オトノケ` is detected and an already romanised/mixed-script title is not incorrectly flagged. The exact generated romanisation must be verified before a suggestion is shown.
+- [ ] Set and preserve the requested Library Integrity attention order: **1. track artwork; 2. album artwork; 3. romanisation-only titles; 4. other metadata-repair findings; 5. artist artwork; 6. duplicate detection.** Track and album artwork must remain separate priority categories; romanisation must sit below both artwork categories and above other metadata findings.
+- [x] Add a compact, independent filter directly below the rightmost summary block (the Duplicate Groups block in the current five-block layout), aligned to the top-right of the summary area. It occupies the fifth column of a fixed five-column row beneath the summary blocks, matching the Duplicate Groups block width, with a compact 20px height. Its width and height do not expand or contract at narrower viewport widths; keep this deliberate fixed sizing unless the user asks to change it.
+- [x] The Library Integrity filter matches title **or** artist **or** album; a match in any one field keeps the relevant track/result visible. It filters artwork findings, metadata findings and duplicate groups independently of the dedicated Find Tracks search, which remains unchanged.
+- [ ] Verify the filter's placement and sizing at the current five-summary-block layout and at responsive widths / any expanded summary layout.
+- [ ] Verify the new category ordering, suggestion safety, filtering and search-result isolation in the browser, then run frontend build, Go tests and the integrated Docker build before publishing an image.
+
+**User-reported diagnostic context:** before the YouTube Music romanisation integrity fix was implemented, manually entering an alternative title in the Metadata & Cover options before downloading did not produce a correct result. The same title-convention corruption was observed for “Kekka Orai” by Kocchi no Kento, not only the Creepy Nuts tracks. This is important regression context: a manually supplied title did not bypass the faulty downstream title handling, so testing must verify the final downloaded tags and filename, not merely the search form or preview. Do not treat the current manual-edit display behaviour as proof that the original download/enrichment defect is fixed.
+
+**2026-12-16 change log:** Started this follow-up from the complete integrated branch after the YouTube Music title-integrity fix. Scoped “Clear previous results” to the clicked search mode while preserving selections. Added the independent Library Integrity title/artist/album filter beneath the rightmost summary block; romanisation detection, distinct artwork categories, priority ordering and regression-test/build verification remain outstanding. No build, test suite, Docker build or image publication is claimed complete by this entry.
+
+## Follow-up — Navidrome playlist reliability and Playlist Management
+
+**Status: planned; implementation has not started.** This work follows the existing Music Management and multi-user catalogue implementation. Keep the existing top-level navigation and add a view switch inside Music Management, following the same interaction pattern as Find Tracks / Metadata Repair.
+
+### Navidrome playlist reliability
+
+- [ ] Reproduce and identify why playlists created through Explo are not reliably populated or used by Navidrome. Do not treat the initial code-path finding as a confirmed root cause until verified against a real Navidrome instance.
+- [ ] Trace the complete flow from Explo playlist selection/cache through track availability, Subsonic song matching, playlist creation/update and Navidrome's returned playlist contents.
+- [ ] Fix track matching so the playlist publisher uses reliable identifiers where available and robust title/artist matching only as a fallback. Avoid silently treating unmatched tracks as successful playlist entries.
+- [ ] Make partial matches explicit and diagnosable: preserve the playlist, report which tracks were not found, and make retries safe without creating duplicate playlist entries.
+- [ ] Verify playlist contents in Navidrome itself, including correct track IDs, ordering, duplicate handling and behaviour when a library track is unavailable.
+- [ ] Distinguish Explo's saved/discovery playlist data from Navidrome's actual playlist records; do not assume that a cached Explo playlist has been published successfully.
+
+### Music Management — Playlist Management view
+
+- [ ] Add a Playlist Management view switch alongside the existing Music Management view, using the same clear toggle/tab pattern as Find Tracks and Metadata Repair.
+- [ ] Provide a playlist overview with source, ownership, sync status and track count, keeping each tenant's playlists isolated.
+- [ ] Support viewing playlist contents and creating, renaming and deleting playlists.
+- [ ] Support adding/removing tracks and changing their order, with changes persisted in Explo and reflected in Navidrome.
+- [ ] Implement reliable two-way synchronization with Navidrome: detect external playlist creation, rename, deletion and track/order changes, and propagate Explo-side changes without destructive overwrites.
+- [ ] Handle divergence and conflicts non-destructively; preserve unavailable tracks and report them rather than silently dropping them.
+- [ ] Ensure repeated syncs are idempotent and do not duplicate playlists or tracks. Match playlists safely rather than relying solely on a potentially ambiguous name.
+- [ ] Add automated tests for playlist CRUD, ordering, duplicate prevention, unmatched tracks, retry behaviour, two-way changes, conflict handling and tenant isolation.
+- [ ] Run integration tests against MariaDB and a real or representative Navidrome Subsonic API, then verify the resulting playlist contents in the Navidrome UI/API.
+
+**Initial code-path finding (not yet a confirmed root cause):** the current Subsonic client resolves each candidate track through `search3`. Tracks that cannot be matched are left without a Navidrome song ID; playlist creation filters out empty IDs. This can produce a partial playlist when only some tracks match, or prevent creation when none match. The exact reason the user's existing playlists are not appearing/populating must still be reproduced and traced end-to-end before calling this the root cause.
+
+**2026-12-16 change log:** Removed the Find Tracks page's standalone solid `#101010` background and redundant inner horizontal padding so it uses the same shared application background and content width as the other main pages. Smaller dark panels used for controls and metadata cards are intentionally retained. Playlist reliability investigation and the Playlist Management view are recorded above as planned work; neither is claimed implemented.
