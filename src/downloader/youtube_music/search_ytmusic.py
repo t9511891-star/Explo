@@ -107,7 +107,7 @@ def split_title_romanization(value):
     separated = False
     for part in parts[1:]:
         normalized_part = re.sub(r"[^a-z0-9]", "", part.casefold())
-        if not separated and normalized_part == normalized_candidate:
+        if normalized_part == normalized_candidate:
             separated = True
             continue
         retained.append(part)
