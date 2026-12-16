@@ -76,6 +76,20 @@ func TestDeduplicateSearchedTracksRejectsInvalidIDsAndArtwork(t *testing.T) {
 	}
 }
 
+func TestDeduplicateSearchedTracksRequiresExplicitAlternativeApproval(t *testing.T) {
+	unapproved := SearchTrackResult{
+		VideoID: "abcdefghijk", Title: "オトノケ", Artist: "Creepy Nuts",
+		TitleSuffix: "Otonoke", TitleSuffixType: "romanized",
+	}
+	if _, _, err := deduplicateSearchedTracks([]SearchTrackResult{unapproved}); err == nil {
+		t.Fatal("unapproved title alternative must be rejected")
+	}
+	unapproved.TitleSuffixApproved = true
+	if tracks, _, err := deduplicateSearchedTracks([]SearchTrackResult{unapproved}); err != nil || len(tracks) != 1 {
+		t.Fatalf("explicitly approved title alternative should be accepted: tracks=%#v err=%v", tracks, err)
+	}
+}
+
 func TestIsAllowedSearchArtworkURL(t *testing.T) {
 	if !isAllowedSearchArtworkURL("https://lh3.googleusercontent.com/example") {
 		t.Fatal("expected Google-hosted artwork URL to be allowed")
