@@ -1298,7 +1298,7 @@ export default function MusicSearch() {
                   onChange={event => setIntegrityFilter(event.target.value)}
                   placeholder="Filter title, artist or album…"
                   aria-label="Filter library integrity results by title, artist or album"
-                  className="h-7 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none sm:w-1/5 sm:min-w-[120px]"
+                  className="h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none sm:w-1/5 sm:min-w-[120px]"
                 />
               </div>
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
