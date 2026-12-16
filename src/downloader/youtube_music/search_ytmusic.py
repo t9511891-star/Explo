@@ -94,7 +94,7 @@ def split_title_romanization(value):
     qualifiers remain untouched.
     """
     title = (value or "").strip()
-    parts = re.split(r"\\s+-\\s+", title)
+    parts = re.split(r"\s+-\s+", title)
     if len(parts) < 2:
         return title, romanize_text(title)
 
