@@ -376,6 +376,7 @@ export default function MusicSearch() {
     setIntegrityError('')
     setIntegrityReport(null)
     setRepairByPath({})
+    setRepairMessageByPath({})
     setRepairLoading({})
     setManualRepairOpen({})
     setManualRepairValues({})
@@ -409,13 +410,13 @@ export default function MusicSearch() {
 
   async function handleSuggestExistingArtwork(track) {
     setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
-    setIntegrityError('')
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
       const suggestion = await suggestExistingTrackArtwork(track.path)
       setArtworkSuggestionByPath(current => ({ ...current, [track.path]: suggestion }))
-      if (!suggestion.found || !suggestion.coverUrl) setIntegrityError(track.path + ': MusicBrainz did not return a cover image for this recording.')
+      if (!suggestion.found || !suggestion.coverUrl) setRepairMessageByPath(current => ({ ...current, [track.path]: 'MusicBrainz did not return a cover image for this recording.' }))
     } catch (err) {
-      setIntegrityError(track.path + ': ' + (err.message || 'Artwork lookup failed.'))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Artwork lookup failed.' }))
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -425,12 +426,12 @@ export default function MusicSearch() {
     const suggestion = artworkSuggestionByPath[track.path]
     if (!suggestion?.coverUrl) return
     setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
-    setIntegrityError('')
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
       const proposal = await createExistingTrackArtworkURLProposal(track.path, suggestion.coverUrl)
       setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
     } catch (err) {
-      setIntegrityError(track.path + ': ' + (err.message || 'Could not prepare artwork replacement.'))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare artwork replacement.' }))
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -439,7 +440,7 @@ export default function MusicSearch() {
   async function handleUploadExistingArtwork(track, file) {
     if (!file) return
     setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
-    setIntegrityError('')
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
       const preview = await new Promise((resolve, reject) => {
         const reader = new FileReader()
@@ -452,7 +453,7 @@ export default function MusicSearch() {
       setCustomArtworkPreviewByPath(current => ({ ...current, [track.path]: { src: preview, width: uploaded.width, height: uploaded.height } }))
       setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
     } catch (err) {
-      setIntegrityError(track.path + ': ' + (err.message || 'Could not upload artwork.'))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not upload artwork.' }))
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -471,7 +472,7 @@ export default function MusicSearch() {
           : await restoreTrackMetadataRepair(proposal.id)
       setArtworkProposalByPath(current => ({ ...current, [trackPath]: updated }))
     } catch (err) {
-      setIntegrityError(trackPath + ': ' + (err.message || 'Artwork repair action failed.'))
+      setRepairMessageByPath(current => ({ ...current, [trackPath]: err.message || 'Artwork repair action failed.' }))
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [trackPath]: false }))
     }
@@ -481,7 +482,7 @@ export default function MusicSearch() {
     const values = manualRepairValues[track.path] || {}
     const metadata = Object.fromEntries(['title','artist','album','date','genre','track','disc'].filter(key => String(values[key] || '').trim()).map(key => [key, String(values[key]).trim()]))
     if (!Object.keys(metadata).length) {
-      setIntegrityError(track.path + ': Enter at least one metadata value.')
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Enter at least one metadata value.' }))
       return
     }
     setRepairLoading(current => ({ ...current, [track.path]: true }))
@@ -950,6 +951,7 @@ export default function MusicSearch() {
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
+                        {repairMessageByPath[track.path] && <p role="status" className="mt-2 rounded-md border border-amber-300/20 bg-amber-300/[0.07] px-2 py-1.5 text-[10px] text-amber-100">{repairMessageByPath[track.path]}</p>}
                         {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
                           className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
                         {customArtworkPreviewByPath[track.path] && <div className="mt-3 flex items-center gap-3"><img src={customArtworkPreviewByPath[track.path].src} alt="Uploaded artwork preview" className="h-20 w-20 rounded object-cover" /><div className="text-[10px] text-[#bbb]">Custom artwork · {customArtworkPreviewByPath[track.path].width}×{customArtworkPreviewByPath[track.path].height}</div></div>}
