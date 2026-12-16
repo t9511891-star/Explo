@@ -1064,7 +1064,7 @@ export default function MusicSearch() {
                 </div>)}
                 {!browserEntries.length && !browserError && <p className="py-3 text-center text-[10px] text-[#777]">No folders or supported audio tracks in this folder.</p>}
               </div>}
-              {repairMode === 'album' && <button type="button" onClick={selectBrowserAlbum} disabled={browserLoading || !browserEntries.some(entry => entry.kind === 'audio')} className="mt-3 rounded-full bg-accent px-4 py-2 text-[10px] font-semibold text-black disabled:opacity-40">Use this folder as album</button>}
+              {repairMode === 'album' && <button type="button" onClick={selectBrowserAlbum} disabled={browserLoading} className="mt-3 rounded-full bg-accent px-4 py-2 text-[10px] font-semibold text-black disabled:opacity-40">Use this folder as album</button>}
             </div>}
             {repairMode === 'single' && <>
             <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#333] bg-[#101010] p-2">
@@ -1166,10 +1166,32 @@ export default function MusicSearch() {
                 <div className="space-y-2">
                   {selectedAlbum.tracks.map(path => {
                     const proposal = repairByPath[path]
+                    const suggestion = artworkSuggestionByPath[path]
+                    const artworkProposal = artworkProposalByPath[path]
                     const busy = !!repairLoading[path]
+                    const artworkBusy = !!artworkRepairLoading[path]
                     return <div key={path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="break-all text-[10px] text-[#ddd]" dir="auto">{path.split('/').pop()}</div>
                       {repairMessageByPath[path] && <p role="status" className="mt-1 text-[10px] text-amber-200">{repairMessageByPath[path]}</p>}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {!suggestion && !artworkProposal && <button type="button" onClick={() => handleSuggestExistingArtwork({ path })} disabled={artworkBusy} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{artworkBusy ? 'Looking up artwork…' : 'Find track artwork'}</button>}
+                        {!artworkProposal && <label className="inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Upload track artwork
+                          <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={artworkBusy} onChange={event => handleUploadExistingArtwork({ path }, event.target.files?.[0])} />
+                        </label>}
+                      </div>
+                      {suggestion?.coverUrl && <div className="mt-2 flex items-center gap-3">
+                        <img src={suggestion.coverUrl} alt="Suggested track artwork" className="h-16 w-16 rounded object-cover" />
+                        {!artworkProposal && <button type="button" onClick={() => handleUseSuggestedArtwork({ path })} disabled={artworkBusy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Use for this track</button>}
+                      </div>}
+                      {customArtworkPreviewByPath[path] && <img src={customArtworkPreviewByPath[path].src} alt="Custom track artwork preview" className="mt-2 h-16 w-16 rounded object-cover" />}
+                      {artworkProposal && <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+                        <span className="text-[#999]">Track artwork · {artworkProposal.status}</span>
+                        {artworkProposal.status === 'pending' && <button type="button" onClick={() => handleArtworkRepairDecision(path, 'apply')} disabled={artworkBusy} className="rounded-full bg-accent px-3 py-1.5 font-semibold text-black">Apply</button>}
+                        {artworkProposal.status === 'applied' && <>
+                          <button type="button" onClick={() => handleArtworkRepairDecision(path, 'accept')} disabled={artworkBusy} className="rounded-full bg-accent px-3 py-1.5 font-semibold text-black">Accept</button>
+                          <button type="button" onClick={() => handleArtworkRepairDecision(path, 'restore')} disabled={artworkBusy} className="rounded-full border border-[#777] px-3 py-1.5 text-[#ddd]">Restore</button>
+                        </>}
+                      </div>}
                       {proposal && <div className="mt-2 space-y-1">
                         <div className="text-[9px] uppercase tracking-wider text-[#888]">Metadata proposal · {proposal.status}</div>
                         {(proposal.changes || []).map(change => <div key={change.field} className="text-[10px] text-[#bbb]">{change.field}: {change.current || '—'} → {change.proposed || '—'}</div>)}
