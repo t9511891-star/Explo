@@ -200,6 +200,22 @@ Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-dir
 
 The integrity scanner is intended to report findings, not automatically delete, move or rewrite files.
 
+### Planned improvements
+
+**Artist artwork integrity and URL-based artwork input**
+
+- [ ] Extend the integrity scan to identify indexed artists that have no artist artwork. Show these findings in Metadata Repair's Attention Required section at the lowest priority: after all other repair attention items, but immediately before duplicate-detection findings.
+- [ ] Allow artwork for individual tracks, albums and artists to be supplied by an image URL as well as by provider lookup or local upload. Fetch and validate the remote response as an actual supported image, enforce reasonable size/type limits, and protect the server-side fetch against unsafe destinations, redirects and local-network access. Preserve the existing preview, backup, apply, accept and restore safeguards.
+- [ ] Test valid image URLs, unsupported content, expired/unreachable URLs, oversized images and unsafe URL/redirect attempts for all three artwork scopes.
+
+**Metadata Repair workflow improvements (planned)**
+
+- [ ] Add a dedicated Metadata Repair output log using the same presentation and interaction design as Find Tracks, but with fully separate entries and history.
+- [ ] Ensure artwork lookup and repair actions display their confirmations, warnings and errors in the relevant track/album/artist card rather than failing silently.
+- [ ] Add a clear-selection action to the folder browser so the currently selected folder or track can be deselected without leaving the browser.
+- [ ] Add artist artwork search and custom-upload controls to Artist Metadata Repair.
+- [ ] Automatically attempt artist artwork lookup when downloading a track by an artist who is not yet indexed. Do not automatically enrich or overwrite other artist metadata; leave those fields to Navidrome's existing autofill behaviour unless the user explicitly repairs them.
+
 ### Runtime test checklist
 
 - [ ] Run a scan against a representative real music library.
@@ -315,6 +331,12 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - Similar-track warnings before acquisition.
 - **Search-flow UX fixes implemented (2026-12-15; automated/runtime verification pending):** removed the non-functional Back button from Find Tracks; added a clear-previous-results control beside the “Search results added. Your previous selections have been kept.” notice in both single- and multi-search modes. Clearing result cards preserves selected tracks and keeps the selected-track review/download panel visible.
 - Reviewed search downloads enter the normal download workflow.
+
+### Discovery and display defaults (planned)
+
+- [ ] When no user override is present, default the ListenBrainz cover-art size setting to its highest available preset.
+- [ ] When no user override is present, default the YouTube Music home-row count to at least 10.
+- [ ] Verify these defaults apply to fresh installations and unset settings without overwriting explicit existing user preferences.
 
 ### Remaining work
 
@@ -516,6 +538,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-16 — Record artwork integrity, URL input and discovery defaults.** Planned artist-without-art findings in Metadata Repair at the lowest attention priority (immediately above duplicate detection); URL-based artwork input for tracks, albums and artists with image validation, size/type limits and server-side request protections; a highest-preset default for ListenBrainz cover-art size; and a YouTube Music home-row default of at least 10. Defaults must preserve explicit existing user settings. No application behaviour is changed by this roadmap update.
 
 - **2026-12-16 — Plan consistent download formats and quality-aware FLAC alternatives.** Record the requirement to enforce the configured audio format consistently across all supported download backends (MP3 remains the default), verify the actual downloaded container/codec, and detect when a genuinely lossless FLAC source is a meaningful improvement over the preferred-format result. When such an alternative exists, prompt for a per-download choice between FLAC and the configured preferred format; do not offer FLAC when it only re-encodes lossy audio, and do not change the global preference after a one-off FLAC choice. Implementation and tests are planned; no download behaviour is changed by this roadmap entry.
 
