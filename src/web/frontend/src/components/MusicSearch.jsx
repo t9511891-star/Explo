@@ -448,7 +448,7 @@ export default function MusicSearch() {
     if (!suggestion?.coverUrl) return
     setArtworkRepairLoading(current => ({ ...current, [key]: true }))
     try {
-      const proposal = await createAlbumArtworkURLProposal(selectedAlbum.tracks[0], suggestion.coverUrl)
+      const proposal = await createAlbumArtworkURLProposal(selectedAlbum.tracks[0], selectedAlbum.path, suggestion.coverUrl)
       setArtworkProposalByPath(current => ({ ...current, [key]: proposal }))
     } catch (err) {
       setAlbumMessage(err.message || 'Could not prepare album artwork.')
@@ -469,7 +469,7 @@ export default function MusicSearch() {
         reader.readAsDataURL(file)
       })
       const uploaded = await uploadSearchArtwork(file)
-      const proposal = await createAlbumArtworkProposal(selectedAlbum.tracks[0], uploaded.coverPath)
+      const proposal = await createAlbumArtworkProposal(selectedAlbum.tracks[0], selectedAlbum.path, uploaded.coverPath)
       setCustomArtworkPreviewByPath(current => ({ ...current, [key]: { src: preview, width: uploaded.width, height: uploaded.height } }))
       setArtworkProposalByPath(current => ({ ...current, [key]: proposal }))
     } catch (err) {

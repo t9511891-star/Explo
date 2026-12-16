@@ -111,15 +111,16 @@ func (s *Server) handleMetadataRepairAlbumArtworkPreview(w http.ResponseWriter, 
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	var input struct {
 		Path string `json:"path"`
+		AlbumPath string `json:"album_path"`
 		ArtworkPath string `json:"artwork_path"`
 		ArtworkURL string `json:"artwork_url"`
 	}
 	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid album artwork repair request", http.StatusBadRequest); return }
 	var proposal metadatarepair.Proposal
 	if strings.TrimSpace(input.ArtworkURL) != "" {
-		proposal, err = service.CreateAlbumArtworkURLProposal(r.Context(), input.Path, input.ArtworkURL)
+		proposal, err = service.CreateAlbumArtworkURLProposal(r.Context(), input.Path, input.AlbumPath, input.ArtworkURL)
 	} else {
-		proposal, err = service.CreateAlbumArtworkProposal(r.Context(), input.Path, input.ArtworkPath)
+		proposal, err = service.CreateAlbumArtworkProposal(r.Context(), input.Path, input.AlbumPath, input.ArtworkPath)
 	}
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
@@ -132,6 +133,7 @@ func (s *Server) handleMetadataRepairArtworkPreview(w http.ResponseWriter, r *ht
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	var input struct {
 		Path string `json:"path"`
+		AlbumPath string `json:"album_path"`
 		ArtworkPath string `json:"artwork_path"`
 		ArtworkURL string `json:"artwork_url"`
 	}

@@ -163,10 +163,10 @@ func TestArtworkRepairApplyAndRestoreKeepsOriginalUntilAcceptance(t *testing.T) 
 func TestAlbumArtworkAlwaysTargetsFolderEvenForEmbeddedArtworkFormats(t *testing.T) {
 	s := testService(t)
 	coverSource := configureFolderArtworkTestTools(t, s)
-	proposal, err := s.CreateAlbumArtworkProposal(context.Background(), "song.mp3", coverSource)
+	proposal, err := s.CreateAlbumArtworkProposal(context.Background(), "song.mp3", "", coverSource)
 	if err != nil { t.Fatal(err) }
-	if proposal.ArtworkMode != "folder" {
-		t.Fatalf("album artwork must use folder mode for MP3, got %q", proposal.ArtworkMode)
+	if proposal.ArtworkMode != "album-folder" {
+		t.Fatalf("album artwork must use album-folder mode for MP3, got %q", proposal.ArtworkMode)
 	}
 	if filepath.Base(proposal.ArtworkTargetPath) != "cover.jpg" {
 		t.Fatalf("unexpected album artwork target: %q", proposal.ArtworkTargetPath)
@@ -174,6 +174,36 @@ func TestAlbumArtworkAlwaysTargetsFolderEvenForEmbeddedArtworkFormats(t *testing
 	if proposal.Path != "song.mp3" {
 		t.Fatalf("proposal should remain anchored to selected album track, got %q", proposal.Path)
 	}
+}
+
+func TestAlbumArtworkTargetsAlbumRootWhenTrackIsInNestedDiscFolder(t *testing.T) {
+	s := testService(t)
+	coverSource := configureFolderArtworkTestTools(t, s)
+	albumDir := filepath.Join(s.MusicRoot, "Album")
+	discDir := filepath.Join(albumDir, "Disc 1")
+	if err := os.MkdirAll(discDir, 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(discDir, "song.mp3"), []byte("nested disc track"), 0600); err != nil { t.Fatal(err) }
+
+	proposal, err := s.CreateAlbumArtworkProposal(context.Background(), "Album/Disc 1/song.mp3", "Album", coverSource)
+	if err != nil { t.Fatal(err) }
+	expected := filepath.Join(albumDir, "cover.jpg")
+	if proposal.ArtworkTargetPath != expected {
+		t.Fatalf("album artwork should target album root %q, got %q", expected, proposal.ArtworkTargetPath)
+	}
+	if proposal.ArtworkAlbumPath != "Album" || proposal.ArtworkMode != "album-folder" {
+		t.Fatalf("unexpected album artwork proposal metadata: %#v", proposal)
+	}
+	applied, err := s.Apply(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if applied.Status != "applied" { t.Fatalf("expected applied status, got %q", applied.Status) }
+	if _, err := os.Stat(expected); err != nil { t.Fatalf("album-root cover was not created: %v", err) }
+	if _, err := os.Stat(filepath.Join(discDir, "cover.jpg")); !os.IsNotExist(err) {
+		t.Fatalf("album art should not be written into a disc subfolder: %v", err)
+	}
+	restored, err := s.Restore(proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if restored.Status != "restored" { t.Fatalf("expected restored status, got %q", restored.Status) }
+	if _, err := os.Stat(expected); !os.IsNotExist(err) { t.Fatalf("restored album cover should be removed, got %v", err) }
 }
 
 func TestArtworkProposalRejectsPathsOutsidePrivateCoverCache(t *testing.T) {
