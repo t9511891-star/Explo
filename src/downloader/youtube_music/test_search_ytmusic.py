@@ -34,6 +34,13 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(romanize_text("你好世界"), "Ni Hao Shi Jie")
         self.assertEqual(romanize_text("Radiohead"), "")
 
+    def test_mixed_script_title_does_not_generate_duplicate_romanization(self):
+        self.assertEqual(romanize_text("オトノケ - Otonoke"), "")
+        self.assertEqual(romanize_text("よふかしのうた - Yofukashino Uta"), "")
+
+    def test_japanese_only_title_generates_romanization(self):
+        self.assertEqual(romanize_text("オトノケ"), "Otonoke")
+
     def test_normalize_result_preserves_artist_album_and_video_id(self):
         result = normalize_result({
             "videoId": "abcdefghijk",
