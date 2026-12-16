@@ -150,6 +150,22 @@ func (s *Server) handleMetadataRepairArtworkPreview(w http.ResponseWriter, r *ht
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
 
+func (s *Server) handleMetadataRepairArtistArtworkPreview(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct {
+		Path string `json:"path"`
+		ArtistPath string `json:"artist_path"`
+		ArtworkPath string `json:"artwork_path"`
+	}
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid artist artwork repair request", http.StatusBadRequest); return }
+	proposal, err := service.CreateArtistArtworkProposal(r.Context(), input.Path, input.ArtistPath, input.ArtworkPath)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
 func (s *Server) handleMetadataRepairPreview(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -226,6 +242,7 @@ func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/suggest", s.auth(s.handleMetadataRepairArtworkSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/preview", s.auth(s.handleMetadataRepairArtworkPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/album-preview", s.auth(s.handleMetadataRepairAlbumArtworkPreview))
+	s.mux.Handle("POST /api/ui/metadata/repair/artwork/artist-preview", s.auth(s.handleMetadataRepairArtistArtworkPreview))
 	s.mux.Handle("GET /api/ui/metadata/repair/{id}", s.auth(s.handleMetadataRepairGet))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/apply", s.auth(s.handleMetadataRepairApply))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/accept", s.auth(s.handleMetadataRepairAccept))

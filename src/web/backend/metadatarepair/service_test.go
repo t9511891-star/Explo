@@ -206,6 +206,35 @@ func TestAlbumArtworkTargetsAlbumRootWhenTrackIsInNestedDiscFolder(t *testing.T)
 	if _, err := os.Stat(expected); !os.IsNotExist(err) { t.Fatalf("restored album cover should be removed, got %v", err) }
 }
 
+func TestArtistArtworkWritesNavidromeArtistSidecarAndRestoresOriginal(t *testing.T) {
+	s := testService(t)
+	coverSource := configureFolderArtworkTestTools(t, s)
+	artistDir := filepath.Join(s.MusicRoot, "Artist")
+	albumDir := filepath.Join(artistDir, "Album")
+	if err := os.MkdirAll(albumDir, 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(albumDir, "song.mp3"), []byte("artist track"), 0600); err != nil { t.Fatal(err) }
+	target := filepath.Join(artistDir, "artist.jpg")
+	original := []byte("previous artist image")
+	if err := os.WriteFile(target, original, 0600); err != nil { t.Fatal(err) }
+
+	proposal, err := s.CreateArtistArtworkProposal(context.Background(), "Artist/Album/song.mp3", "Artist", coverSource)
+	if err != nil { t.Fatal(err) }
+	if proposal.ArtworkMode != "artist-folder" || proposal.ArtworkArtistPath != "Artist" || proposal.ArtworkTargetPath != target {
+		t.Fatalf("unexpected artist artwork proposal: %#v", proposal)
+	}
+	if !proposal.ArtworkHadOriginal { t.Fatal("existing artist artwork must be backed up before replacement") }
+	applied, err := s.Apply(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if applied.Status != "applied" { t.Fatalf("expected applied status, got %q", applied.Status) }
+	if _, err := os.Stat(applied.BackupPath); err != nil { t.Fatalf("original artist artwork backup missing: %v", err) }
+	restored, err := s.Restore(proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if restored.Status != "restored" { t.Fatalf("expected restored status, got %q", restored.Status) }
+	got, err := os.ReadFile(target)
+	if err != nil { t.Fatal(err) }
+	if string(got) != string(original) { t.Fatal("restore did not recover original artist artwork") }
+}
+
 func TestArtworkProposalRejectsPathsOutsidePrivateCoverCache(t *testing.T) {
 	s := testService(t)
 	outside := filepath.Join(t.TempDir(),"cover.jpg")

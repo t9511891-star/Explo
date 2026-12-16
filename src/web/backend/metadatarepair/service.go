@@ -65,6 +65,7 @@ type Proposal struct {
 	ArtworkMode string            `json:"_artwork_mode,omitempty"`
 	ArtworkTargetPath string      `json:"_artwork_target_path,omitempty"`
 	ArtworkAlbumPath string      `json:"_artwork_album_path,omitempty"`
+	ArtworkArtistPath string      `json:"_artwork_artist_path,omitempty"`
 	ArtworkOriginalSHA string     `json:"_artwork_original_sha256,omitempty"`
 	ArtworkAppliedSHA string      `json:"_artwork_applied_sha256,omitempty"`
 	ArtworkHadOriginal bool       `json:"_artwork_had_original,omitempty"`
@@ -269,16 +270,20 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 
 // CreateArtworkProposal prepares a review-first track artwork replacement.
 func (s Service) CreateArtworkProposal(ctx context.Context, relativePath, artworkPath string) (Proposal, error) {
-	return s.createArtworkProposal(ctx, relativePath, "", artworkPath, false)
+	return s.createArtworkProposal(ctx, relativePath, "", artworkPath, false, false)
 }
 
 // CreateAlbumArtworkProposal writes the album cover into the selected album
 // directory, independently of embedded artwork on each track.
 func (s Service) CreateAlbumArtworkProposal(ctx context.Context, relativeTrackPath, albumRelativePath, artworkPath string) (Proposal, error) {
-	return s.createArtworkProposal(ctx, relativeTrackPath, albumRelativePath, artworkPath, true)
+	return s.createArtworkProposal(ctx, relativeTrackPath, albumRelativePath, artworkPath, true, false)
 }
 
-func (s Service) createArtworkProposal(ctx context.Context, relativePath, albumRelativePath, artworkPath string, forceFolder bool) (Proposal, error) {
+func (s Service) CreateArtistArtworkProposal(ctx context.Context, relativeTrackPath, artistRelativePath, artworkPath string) (Proposal, error) {
+	return s.createArtworkProposal(ctx, relativeTrackPath, artistRelativePath, artworkPath, true, true)
+}
+
+func (s Service) createArtworkProposal(ctx context.Context, relativePath, folderRelativePath, artworkPath string, forceFolder, artistFolder bool) (Proposal, error) {
 	if err := s.validateRoots(); err != nil { return Proposal{}, err }
 	target, err := s.safeTarget(relativePath)
 	if err != nil { return Proposal{}, err }
@@ -302,16 +307,29 @@ func (s Service) createArtworkProposal(ctx context.Context, relativePath, albumR
 	artworkOriginalMode := uint32(0)
 	changeDescription := "embedded cover image"
 	artworkAlbumPath := ""
+	artworkArtistPath := ""
 	if forceFolder {
-		artworkMode = "album-folder"
-		changeDescription = "album folder cover image, separate from individual track artwork"
-		albumDir, dirErr := s.safeAlbumDirectory(albumRelativePath)
+		folderDir, dirErr := s.safeAlbumDirectory(folderRelativePath)
 		if dirErr != nil { return Proposal{}, dirErr }
-		artworkTarget, err = s.folderArtworkTargetForDirectory(albumDir)
-		if err != nil { return Proposal{}, err }
-		if albumRelativePath != "" && albumRelativePath != "." {
-			artworkAlbumPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(albumRelativePath)))
+		if artistFolder {
+			artworkMode = "artist-folder"
+			changeDescription = "artist folder image (artist.jpg), separate from album and track artwork"
+			artworkTarget, err = s.artistArtworkTargetForDirectory(folderDir)
+			artworkArtistPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(folderRelativePath)))
+		} else {
+			artworkMode = "album-folder"
+			changeDescription = "album folder cover image, separate from individual track artwork"
+			artworkTarget, err = s.folderArtworkTargetForDirectory(folderDir)
+			artworkAlbumPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(folderRelativePath)))
 		}
+		if err != nil { return Proposal{}, err }
+		if coverInfo, statErr := os.Lstat(artworkTarget); statErr == nil {
+			if !coverInfo.Mode().IsRegular() || coverInfo.Mode()&os.ModeSymlink != 0 { return Proposal{}, errors.New("existing folder artwork is not a regular file") }
+			artworkHadOriginal = true
+			artworkOriginalMode = uint32(coverInfo.Mode().Perm())
+			artworkOriginalHash, err = fileSHA256(artworkTarget)
+			if err != nil { return Proposal{}, err }
+		} else if !os.IsNotExist(statErr) { return Proposal{}, statErr }
 	} else if !supportsEmbeddedArtwork(filepath.Ext(target)) {
 		artworkMode = "folder"
 		changeDescription = "folder cover image shared by tracks in this directory"
@@ -330,7 +348,7 @@ func (s Service) createArtworkProposal(ctx context.Context, relativePath, albumR
 		Changes:[]Change{{Field:"artwork", Current:"existing artwork", Proposed:changeDescription}},
 		Status:"pending", CreatedAt:nowUTC(), OriginalSHA:originalHash,
 		OriginalMode:uint32(info.Mode().Perm()), ArtworkPath:cover, ArtworkSHA:coverHash,
-		ArtworkMode:artworkMode, ArtworkTargetPath:artworkTarget, ArtworkAlbumPath:artworkAlbumPath, ArtworkOriginalSHA:artworkOriginalHash,
+		ArtworkMode:artworkMode, ArtworkTargetPath:artworkTarget, ArtworkAlbumPath:artworkAlbumPath, ArtworkArtistPath:artworkArtistPath, ArtworkOriginalSHA:artworkOriginalHash,
 		ArtworkHadOriginal:artworkHadOriginal, ArtworkOriginalMode:artworkOriginalMode,
 	}
 	if _, err := s.ensurePrivateDir(filepath.Join("metadata-repairs","proposals")); err != nil { return Proposal{}, err }
@@ -342,14 +360,14 @@ func (s Service) createArtworkProposal(ctx context.Context, relativePath, albumR
 // and its archive.org image host, validates it, and creates the same rollback-safe
 // proposal used for user-uploaded covers.
 func (s Service) CreateArtworkURLProposal(ctx context.Context, relativePath, artworkURL string) (Proposal, error) {
-	return s.createArtworkURLProposal(ctx, relativePath, "", artworkURL, false)
+	return s.createArtworkURLProposal(ctx, relativePath, "", artworkURL, false, false)
 }
 
 func (s Service) CreateAlbumArtworkURLProposal(ctx context.Context, relativeTrackPath, albumRelativePath, artworkURL string) (Proposal, error) {
-	return s.createArtworkURLProposal(ctx, relativeTrackPath, albumRelativePath, artworkURL, true)
+	return s.createArtworkURLProposal(ctx, relativeTrackPath, albumRelativePath, artworkURL, true, false)
 }
 
-func (s Service) createArtworkURLProposal(ctx context.Context, relativePath, albumRelativePath, artworkURL string, forceFolder bool) (result Proposal, retErr error) {
+func (s Service) createArtworkURLProposal(ctx context.Context, relativePath, folderRelativePath, artworkURL string, forceFolder, artistFolder bool) (result Proposal, retErr error) {
 	if _, err := s.safeTarget(relativePath); err != nil { return Proposal{}, err }
 	parsed, err := url.Parse(strings.TrimSpace(artworkURL))
 	if err != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" {
@@ -387,7 +405,11 @@ func (s Service) createArtworkURLProposal(ctx context.Context, relativePath, alb
 	if closeErr != nil { _=os.Remove(path); return Proposal{}, closeErr }
 	var proposal Proposal
 	if forceFolder {
-		proposal, err = s.CreateAlbumArtworkProposal(ctx, relativePath, albumRelativePath, path)
+		if artistFolder {
+			proposal, err = s.CreateArtistArtworkProposal(ctx, relativePath, folderRelativePath, path)
+		} else {
+			proposal, err = s.CreateAlbumArtworkProposal(ctx, relativePath, folderRelativePath, path)
+		}
 	} else {
 		proposal, err = s.CreateArtworkProposal(ctx, relativePath, path)
 	}
@@ -500,7 +522,7 @@ func (s Service) safeFolderArtworkTargetInDirectory(dir, candidate string) (stri
 	if err != nil || filepath.Dir(path) != dir { return "", errors.New("folder artwork target must remain inside its selected directory") }
 	allowed := map[string]bool{
 		"cover.jpg":true,"cover.jpeg":true,"cover.png":true,"folder.jpg":true,"folder.jpeg":true,"folder.png":true,
-		"front.jpg":true,"front.jpeg":true,"front.png":true,"album.jpg":true,"album.jpeg":true,"album.png":true,
+		"front.jpg":true,"front.jpeg":true,"front.png":true,"album.jpg":true,"album.jpeg":true,"album.png":true,"artist.jpg":true,"artist.jpeg":true,"artist.png":true,"artist.webp":true,
 	}
 	if !allowed[strings.ToLower(filepath.Base(path))] { return "", errors.New("folder artwork target has an unsupported filename") }
 	info, statErr := os.Lstat(path)
@@ -509,9 +531,33 @@ func (s Service) safeFolderArtworkTargetInDirectory(dir, candidate string) (stri
 	return path, nil
 }
 
+func (s Service) artistArtworkTargetForDirectory(dir string) (string, error) {
+	root, err := filepath.Abs(s.MusicRoot)
+	if err != nil { return "", err }
+	relative, err := filepath.Rel(root, dir)
+	if err != nil { return "", err }
+	if _, err := s.safeAlbumDirectory(relative); err != nil { return "", err }
+	entries, err := os.ReadDir(dir)
+	if err != nil { return "", err }
+	for _, name := range []string{"artist.jpg", "artist.jpeg", "artist.png", "artist.webp"} {
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), name) {
+				candidate := filepath.Join(dir, entry.Name())
+				info, statErr := os.Lstat(candidate)
+				if statErr != nil { return "", statErr }
+				if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("existing artist artwork is not a regular file") }
+				return candidate, nil
+			}
+		}
+	}
+	return filepath.Join(dir, "artist.jpg"), nil
+}
+
 func (s Service) safeFolderArtworkProposalTarget(p Proposal) (string, error) {
-	if p.ArtworkMode == "album-folder" {
-		dir, err := s.safeAlbumDirectory(p.ArtworkAlbumPath)
+	if p.ArtworkMode == "album-folder" || p.ArtworkMode == "artist-folder" {
+		relative := p.ArtworkAlbumPath
+		if p.ArtworkMode == "artist-folder" { relative = p.ArtworkArtistPath }
+		dir, err := s.safeAlbumDirectory(relative)
 		if err != nil { return "", err }
 		return s.safeFolderArtworkTargetInDirectory(dir, p.ArtworkTargetPath)
 	}
@@ -656,7 +702,7 @@ func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr 
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.OriginalSHA { return Proposal{}, ErrConflict }
-	if p.ArtworkMode == "folder" || p.ArtworkMode == "album-folder" { return s.applyFolderArtwork(ctx,p,target) }
+	if p.ArtworkMode == "folder" || p.ArtworkMode == "album-folder" || p.ArtworkMode == "artist-folder" { return s.applyFolderArtwork(ctx,p,target) }
 
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
 	if err != nil { return Proposal{}, err }
@@ -827,7 +873,7 @@ func (s Service) Accept(id string) (Proposal, error) {
 	if p.Status != "applied" { return Proposal{}, ErrState }
 	target, err := s.safeTarget(p.Path)
 	if err != nil { return Proposal{}, err }
-	if p.ArtworkMode == "folder" || p.ArtworkMode == "album-folder" { return s.acceptFolderArtwork(p,target) }
+	if p.ArtworkMode == "folder" || p.ArtworkMode == "album-folder" || p.ArtworkMode == "artist-folder" { return s.acceptFolderArtwork(p,target) }
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.AppliedSHA { return Proposal{}, ErrConflict }
@@ -851,7 +897,7 @@ func (s Service) Restore(id string) (Proposal, error) {
 	if p.Status != "applied" { return Proposal{}, ErrState }
 	target, err := s.safeTarget(p.Path)
 	if err != nil { return Proposal{}, err }
-	if p.ArtworkMode == "folder" || p.ArtworkMode == "album-folder" { return s.restoreFolderArtwork(p,target) }
+	if p.ArtworkMode == "folder" || p.ArtworkMode == "album-folder" || p.ArtworkMode == "artist-folder" { return s.restoreFolderArtwork(p,target) }
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
 	if err != nil { return Proposal{}, err }
 	backup := filepath.Join(backupDir, p.ID+filepath.Ext(target))
