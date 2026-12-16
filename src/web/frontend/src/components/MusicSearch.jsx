@@ -20,6 +20,12 @@ function hasNonLatin(value) {
   return /[^\p{Script=Latin}\p{P}\p{N}\p{Z}\p{S}\p{M}]/u.test(value || '')
 }
 
+function matchesIntegrityTrack(track, filter) {
+  const query = filter.trim().toLocaleLowerCase()
+  if (!query) return true
+  return [track.title, track.artist, track.album].some(value => String(value || '').toLocaleLowerCase().includes(query))
+}
+
 function imageArea(dimensions) {
   return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
 }
@@ -84,21 +90,16 @@ export default function MusicSearch() {
   const [artistMessage, setArtistMessage] = useState('')
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
-  const integrityMatchesTrack = track => {
-    const query = integrityFilter.trim().toLocaleLowerCase()
-    if (!query) return true
-    return [track.title, track.artist, track.album].some(value => String(value || '').toLocaleLowerCase().includes(query))
-  }
   const filteredMissingArtwork = useMemo(
-    () => (integrityReport?.missing_artwork || []).filter(integrityMatchesTrack),
+    () => (integrityReport?.missing_artwork || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
     [integrityReport, integrityFilter]
   )
   const filteredMissingMetadata = useMemo(
-    () => (integrityReport?.missing_metadata || []).filter(integrityMatchesTrack),
+    () => (integrityReport?.missing_metadata || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
     [integrityReport, integrityFilter]
   )
   const filteredDuplicateGroups = useMemo(
-    () => (integrityReport?.duplicates || []).filter(group => (group.tracks || []).some(integrityMatchesTrack)),
+    () => (integrityReport?.duplicates || []).filter(group => (group.tracks || []).some(track => matchesIntegrityTrack(track, integrityFilter))),
     [integrityReport, integrityFilter]
   )
 
