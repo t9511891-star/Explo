@@ -212,14 +212,12 @@ export default function MusicSearch() {
   function clearSearchResults(searchModeToClear) {
     // Clear only the result set whose control was clicked. Results from the
     // other search mode and all independently stored download selections stay intact.
-    setResults(current => {
-      const remaining = current.filter(item => item.searchMode !== searchModeToClear)
-      const remainingQueries = new Set(remaining.map(item => item.query))
-      setCollapsed(currentCollapsed => Object.fromEntries(
-        Object.entries(currentCollapsed).filter(([query]) => remainingQueries.has(query))
-      ))
-      return remaining
-    })
+    const remaining = results.filter(item => item.searchMode !== searchModeToClear)
+    setResults(remaining)
+    const remainingQueries = new Set(remaining.map(item => item.query))
+    setCollapsed(current => Object.fromEntries(
+      Object.entries(current).filter(([query]) => remainingQueries.has(query))
+    ))
     setPotentialMatches([])
     setMessage('Previous ' + (searchModeToClear === 'single' ? 'single-track' : 'multi-track') + ' search results cleared. Your selected tracks have been kept.')
   }
