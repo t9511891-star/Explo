@@ -53,6 +53,7 @@ export default function MusicSearch() {
   const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
+  const [integrityFilter, setIntegrityFilter] = useState('')
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
@@ -83,6 +84,23 @@ export default function MusicSearch() {
   const [artistMessage, setArtistMessage] = useState('')
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
+  const integrityMatchesTrack = track => {
+    const query = integrityFilter.trim().toLocaleLowerCase()
+    if (!query) return true
+    return [track.title, track.artist, track.album].some(value => String(value || '').toLocaleLowerCase().includes(query))
+  }
+  const filteredMissingArtwork = useMemo(
+    () => (integrityReport?.missing_artwork || []).filter(integrityMatchesTrack),
+    [integrityReport, integrityFilter]
+  )
+  const filteredMissingMetadata = useMemo(
+    () => (integrityReport?.missing_metadata || []).filter(integrityMatchesTrack),
+    [integrityReport, integrityFilter]
+  )
+  const filteredDuplicateGroups = useMemo(
+    () => (integrityReport?.duplicates || []).filter(group => (group.tracks || []).some(integrityMatchesTrack)),
+    [integrityReport, integrityFilter]
+  )
 
   useEffect(() => {
     if (!replayGainConfirm) return undefined
@@ -1273,15 +1291,25 @@ export default function MusicSearch() {
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Artwork issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
               </div>
+              <div className="mt-2 flex justify-end">
+                <input
+                  type="search"
+                  value={integrityFilter}
+                  onChange={event => setIntegrityFilter(event.target.value)}
+                  placeholder="Filter title, artist or album…"
+                  aria-label="Filter library integrity results by title, artist or album"
+                  className="h-7 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none sm:w-1/5 sm:min-w-[120px]"
+                />
+              </div>
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
                 <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, or duplicate candidates were detected in the scanned audio files.</p>
               }
-              {!!integrityReport.missing_artwork?.length && (
+              {!!filteredMissingArtwork.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {integrityReport.missing_artwork.map(track => {
+                    {filteredMissingArtwork.map(track => {
                       const suggestion = artworkSuggestionByPath[track.path]
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
@@ -1323,12 +1351,12 @@ export default function MusicSearch() {
                   </div>
                 </details>
               )}
-              {!!integrityReport.missing_metadata?.length && (
+              {!!filteredMissingMetadata.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {integrityReport.missing_metadata.map(track => {
+                    {filteredMissingMetadata.map(track => {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
                       return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
@@ -1372,11 +1400,11 @@ export default function MusicSearch() {
                   </div>
                 </details>
               )}
-              {!!integrityReport.duplicates?.length && (
+              {!!filteredDuplicateGroups.length && (
                 <div className="mt-4">
                   <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
                   <div className="space-y-2">
-                    {integrityReport.duplicates.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                    {filteredDuplicateGroups.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
                       {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
