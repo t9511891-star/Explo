@@ -1037,8 +1037,8 @@ export default function MusicSearch() {
   }
 
   return (
-    <div className="min-h-screen bg-[#101010] text-white px-5 py-6">
-      <div className="max-w-[980px] mx-auto">
+    <div className="text-white">
+      <div className="w-full">
         <div className="mb-6">
           <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
           <nav aria-label="Find Tracks sections" className="mt-3 flex items-center gap-5 border-b border-[#292929]">
