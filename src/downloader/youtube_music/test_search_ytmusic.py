@@ -50,6 +50,14 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(title, "よふかしのうた")
         self.assertEqual(romanized, "Yofukashino Uta")
 
+        normalized = normalize_result({
+            "videoId": "abcdefghijk",
+            "title": "オトノケ - Otonoke",
+            "artists": [{"name": "Creepy Nuts"}],
+        })
+        self.assertEqual(normalized["title"], "オトノケ")
+        self.assertEqual(normalized["titleRomanized"], "Otonoke")
+
     def test_provider_translation_or_unmatched_suffix_is_preserved(self):
         source = "青のすみか - Where Our Blue Is"
         title, romanized = split_title_romanization(source)
