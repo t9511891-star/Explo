@@ -91,7 +91,7 @@ func (m *Manager) serveArtistArtwork(w http.ResponseWriter, r *http.Request, ctx
 		))
 		ORDER BY a.relative_path LIMIT 100`, artistID, artistID, artistID)
 	if err != nil { return err }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	albumPaths := make([]string, 0)
 	for rows.Next() {
 		var path string
@@ -125,7 +125,7 @@ func serveArtworkPath(w http.ResponseWriter, r *http.Request, root, relative str
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > 10<<20 { return false }
 	file, err := os.Open(path)
 	if err != nil { return false }
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	contentType := "image/jpeg"
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png": contentType = "image/png"
