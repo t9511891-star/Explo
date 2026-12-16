@@ -185,6 +185,35 @@ export async function saveYoutubeMusicHeaders(headers) {
   return res.json()
 }
 
+export async function browseMetadataRepairLibrary(path = '', recursive = false) {
+  const params = new URLSearchParams()
+  if (path) params.set('path', path)
+  if (recursive) params.set('recursive', 'true')
+  const res = await apiFetch('/api/ui/metadata/repair/browse?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not browse the private music folder')
+  return res.json()
+}
+
+export async function createAlbumArtworkProposal(path, albumPath, artworkPath) {
+  const res = await apiFetch('/api/ui/metadata/repair/artwork/album-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, album_path: albumPath, artwork_path: artworkPath }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function createAlbumArtworkURLProposal(path, albumPath, artworkUrl) {
+  const res = await apiFetch('/api/ui/metadata/repair/artwork/album-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, album_path: albumPath, artwork_url: artworkUrl }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function fetchBrowse(path) {
   const res = await apiFetch('/api/ui/browse?path=' + encodeURIComponent(path || '/'))
   return res.json()

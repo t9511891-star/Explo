@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-15  
+> **Last reviewed:** 2026-12-16  
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `45796954585f3c118d5ca3e7b1b07bdb21f3888c`  
@@ -184,6 +184,9 @@ Updated docs/MULTI_USER_RUNTIME_TEST.md to describe automatic per-user music-dir
 - Artwork suggestions from supported metadata/artwork providers.
 - Custom artwork upload and artwork proposal workflow.
 - Artwork backup and restoration path.
+- Tenant-safe private music-folder browser for repair workflows; it lists folders and supported audio files using Unicode-preserving, tenant-relative paths and rejects symlinks/path escapes.
+- Separate single-track and album repair modes. Album mode previews provider metadata per track and previews shared album-level tag edits for every track before individual apply/accept/restore decisions.
+- Album artwork proposals explicitly target the selected album root's folder-level cover image, even for MP3/FLAC, keeping Navidrome album artwork separate from per-track embedded artwork and out of nested disc subfolders.
 - Original-language title preservation with romanised and translated alternatives in the search/metadata workflow.
 - Read-only library integrity scanning.
 - Detection/reporting for missing metadata and artwork, low-resolution/unreadable artwork, exact duplicates and potential similar recordings.
@@ -201,6 +204,12 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Verify fingerprint matching when the optional dependency is installed.
 - [ ] Repair an existing track using a suggested metadata match.
 - [ ] Manually correct metadata.
+- [ ] Browse nested folders and select tracks with Japanese, Chinese and other non-Latin names; verify paths remain tenant-relative and no other tenant's folders are visible.
+- [ ] Verify album mode enumerates all audio tracks in an album folder, including nested disc folders.
+- [ ] Verify album metadata lookup creates per-track previews and that each track can be independently applied, accepted or restored.
+- [ ] Verify manual album-level metadata edits preview on every track without overwriting individual titles, artists, track numbers or disc numbers.
+- [ ] Verify album artwork is written as folder-level cover.jpg (or existing supported cover filename) for MP3/FLAC as well as folder-artwork formats, while embedded per-track artwork remains unchanged.
+- [ ] Verify album artwork preview, apply, accept and restore at the selected album root, including albums with nested disc folders, replacement of an existing cover and conflict handling.
 - [x] Add unit coverage for manual MusicBrainz track/recording and artist MBID UUID validation and standard tag-name mapping.
 - [ ] Manually assign a MusicBrainz track/recording MBID and/or artist MBID; verify UUID validation, preview, apply, accept and restore behaviour, and confirm the standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID tags are written correctly on real files.
 - [x] Runtime-verified high-resolution cover-art retrieval and display; confirmed working successfully.
@@ -472,7 +481,7 @@ These constraints remain in force unless explicitly changed:
 |---|---|---|---|
 | 1 | Discovery and acquisition | Implemented, runtime testing pending; search UX and artist-credit safeguards added | Provider, download, search-results UX and playlist-sync testing |
 | 2 | Multi-user and onboarding | Core implementation present | Full fresh ZimaOS user-flow and isolation testing |
-| 3 | Metadata repair and integrity | Implementation present; manual MusicBrainz ID assignment added | Execute new tests, then real-library and media-format testing |
+| 3 | Metadata repair and integrity | Implementation present; single/album repair and tenant-safe browser added | Execute new tests, then real-library, album, Unicode-path and media-format testing |
 | 4 | Music Management | Expanded catalogue metadata, artist-credit review and manual MBID repair implemented; verification pending | Execute tests; migration/reindex and live MusicBrainz/scrobbling verification; editing, curation and bulk actions |
 | 5 | Playlists and discovery review | Partial | Saved Jams, approval workflow and Navidrome verification |
 | 6 | Deployment and reliability | Partial | Isolated ZimaOS deployment, persistence, recovery and multi-instance validation |
@@ -492,6 +501,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-16 — Add single-track and album metadata-repair workflows.** Added a tenant-scoped folder browser that lists directories and supported audio files with Unicode filenames and relative paths; the UI now offers separate Single track and Album modes instead of requiring manually typed paths. Album mode prepares provider metadata proposals per track, previews shared album-level tag changes on each track while preserving per-track title/artist/track/disc values, and provides album artwork lookup/upload with a dedicated proposal path targeting the selected album root, including when tracks live in nested disc folders, even for MP3/FLAC. Album artwork uses the existing proposal backup, conflict detection, apply, accept and restore machinery, keeping the album cover separate from embedded track art. Added regression coverage asserting album art proposals target folder artwork for MP3 and that nested-disc tracks write album art at the selected album root, with apply/restore coverage. Automated execution, frontend build, lint and browser/runtime testing remain pending.
 
 - **2026-12-16 — Rework Find Tracks and metadata-repair navigation and feedback.** Added mutually exclusive Find Tracks / Metadata Repair subviews; removed the redundant Search music page heading; moved ReplayGain analysis into Metadata Repair above the integrity scan; replaced the browser confirmation with a green in-page two-click confirmation that cancels on outside interaction; moved track-specific metadata and artwork repair errors into their corresponding integrity cards; reordered artwork attention above metadata attention; and made both attention sections independently collapsible. Validation passed on commit `9e799d47c43204530f6351a85a79a564400f9561`: frontend production build, full Go test suite, Docker image build, ZimaOS Compose/MariaDB bootstrap and tenant-privilege checks, and golangci-lint. Browser-level interaction testing remains pending.
 
