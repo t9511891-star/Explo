@@ -102,40 +102,11 @@ export default function MusicSearch() {
     const opening = !current.expanded
     updateTrackOption(track.videoId, { expanded: opening })
     if (!opening) return
-    if ((hasNonLatin(track.title) && track.titleRomanized) || (hasNonLatin(track.artist) && track.artistRomanized)) {
-      setTrackOptions(currentOptions => {
-        const previous = currentOptions[track.videoId] || {}
-        return {
-          ...currentOptions,
-          [track.videoId]: {
-            ...previous,
-            ...(hasNonLatin(track.title) && track.titleRomanized && !previous.titleSuffix ? { titleSuffix: track.titleRomanized, titleSuffixType: 'romanized' } : {}),
-            ...(hasNonLatin(track.artist) && track.artistRomanized && !previous.artistSuffix ? { artistSuffix: track.artistRomanized, artistSuffixType: 'romanized' } : {}),
-          },
-        }
-      })
-    }
     if (metadataPreview[track.videoId]?.loaded || metadataPreview[track.videoId]?.loading) return
     setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { loading: true } }))
     try {
       const preview = await fetchSearchMetadataPreview(track)
       setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { loaded: true, preview } }))
-      const artistSort = preview.metadata?.artist_sort || ''
-      const titleSuggestion = track.titleRomanized || preview.titleTranslated || ''
-      const titleSuggestionType = track.titleRomanized ? 'romanized' : (preview.titleTranslated ? 'translated' : '')
-      const artistSuggestion = track.artistRomanized || (artistSort && !hasNonLatin(artistSort) ? artistSort : '') || preview.artistTranslated || ''
-      const artistSuggestionType = track.artistRomanized || (artistSort && !hasNonLatin(artistSort)) ? 'romanized' : (preview.artistTranslated ? 'translated' : '')
-      setTrackOptions(currentState => {
-        const previous = currentState[track.videoId] || {}
-        return {
-          ...currentState,
-          [track.videoId]: {
-            ...previous,
-            ...(hasNonLatin(track.title) && !previous.titleSuffix && titleSuggestion ? { titleSuffix: titleSuggestion, titleSuffixType: titleSuggestionType } : {}),
-            ...(hasNonLatin(track.artist) && !previous.artistSuffix && artistSuggestion ? { artistSuffix: artistSuggestion, artistSuffixType: artistSuggestionType } : {}),
-          },
-        }
-      })
     } catch (err) {
       setMetadataPreview(currentState => ({ ...currentState, [track.videoId]: { error: err.message || 'Metadata lookup failed.' } }))
     }
@@ -198,23 +169,7 @@ export default function MusicSearch() {
     }
   }
 
-  function initializeTrackOptions(track) {
-    if (!track) return
-    setTrackOptions(current => {
-      const previous = current[track.videoId] || {}
-      return {
-        ...current,
-        [track.videoId]: {
-          ...previous,
-          ...(hasNonLatin(track.title) && track.titleRomanized && !previous.titleSuffix ? { titleSuffix: track.titleRomanized, titleSuffixType: 'romanized' } : {}),
-          ...(hasNonLatin(track.artist) && track.artistRomanized && !previous.artistSuffix ? { artistSuffix: track.artistRomanized, artistSuffixType: 'romanized' } : {}),
-        },
-      }
-    })
-  }
-
   function selectTrack(_query, track) {
-    initializeTrackOptions(track)
     setPotentialMatches([])
     setMessage('')
     setSelectedTracksById(current => {
@@ -319,7 +274,6 @@ export default function MusicSearch() {
       if (result.searchMode === 'multiple' && result.tracks && result.tracks.length) {
         const first = result.tracks[0]
         additions[first.videoId] = first
-        initializeTrackOptions(first)
       }
     }
     if (!Object.keys(additions).length) return
