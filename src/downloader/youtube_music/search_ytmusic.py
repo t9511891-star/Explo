@@ -15,9 +15,21 @@ _japanese_converter = None
 
 
 def romanize_text(value):
-    """Return a readable Latin-script alternative without changing source text."""
+    """Return a Latin-script suggestion only for text that is entirely non-Latin.
+
+    YouTube Music often supplies titles containing both the original script and
+    an existing Latin rendering (for example, "オトノケ - Otonoke"). Treating
+    that whole provider title as input to romanization duplicated the Latin
+    portion, which the UI then appended to the title a second time.
+    """
     value = (value or "").strip()
     if not value or value.isascii():
+        return ""
+
+    # A provider title that already mixes scripts is authoritative source text,
+    # not a request to generate another suffix. Preserve it and offer no extra
+    # romanization candidate.
+    if any(char.isascii() and char.isalpha() for char in value):
         return ""
 
     has_kana = any("\u3040" <= char <= "\u30ff" for char in value)
