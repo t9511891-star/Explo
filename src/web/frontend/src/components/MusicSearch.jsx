@@ -462,7 +462,7 @@ export default function MusicSearch() {
     const proposal = artworkProposalByPath[trackPath]
     if (!proposal) return
     setArtworkRepairLoading(current => ({ ...current, [trackPath]: true }))
-    setIntegrityError('')
+    setRepairMessageByPath(current => ({ ...current, [trackPath]: '' }))
     try {
       const updated = action === 'apply'
         ? await applyTrackMetadataRepair(proposal.id)
@@ -513,7 +513,7 @@ export default function MusicSearch() {
         setIntegrityReport(null)
       }
     } catch (err) {
-      setIntegrityError(trackPath + ': ' + (err.message || 'Metadata repair action failed.'))
+      setRepairMessageByPath(current => ({ ...current, [trackPath]: err.message || 'Metadata repair action failed.' }))
     } finally {
       setRepairLoading(current => ({ ...current, [trackPath]: false }))
     }
@@ -842,6 +842,7 @@ export default function MusicSearch() {
           </nav>
         </div>
 
+        {page === 'repair' && <div className="space-y-5">
         <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="min-w-0 flex-1">
             <div className="text-[11px] font-semibold text-[#ddd]">Library loudness · ReplayGain 2.0</div>
@@ -853,7 +854,6 @@ export default function MusicSearch() {
           </button>
         </section>
 
-        {page === 'repair' && <div className="space-y-5">
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
