@@ -25,7 +25,11 @@ function imageArea(dimensions) {
 }
 
 export default function MusicSearch() {
+  const [page, setPage] = useState('find')
   const [mode, setMode] = useState('single')
+  const [repairMessageByPath, setRepairMessageByPath] = useState({})
+  const [replayGainConfirm, setReplayGainConfirm] = useState(false)
+  const replayGainButtonRef = useRef(null)
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
   const [results, setResults] = useState([])
@@ -64,6 +68,15 @@ export default function MusicSearch() {
   const [directManualValues, setDirectManualValues] = useState({})
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
+
+  useEffect(() => {
+    if (!replayGainConfirm) return undefined
+    const cancelConfirmation = event => {
+      if (!replayGainButtonRef.current?.contains(event.target)) setReplayGainConfirm(false)
+    }
+    document.addEventListener('pointerdown', cancelConfirmation)
+    return () => document.removeEventListener('pointerdown', cancelConfirmation)
+  }, [replayGainConfirm])
 
   function updateTrackOption(videoId, patch) {
     setTrackOptions(current => ({ ...current, [videoId]: { ...(current[videoId] || {}), ...patch } }))
@@ -382,12 +395,13 @@ export default function MusicSearch() {
 
   async function handleSuggestRepair(track) {
     setRepairLoading(current => ({ ...current, [track.path]: true }))
-    setIntegrityError('')
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
       const proposal = await suggestTrackMetadataRepair(track.path)
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: proposal.message || '' }))
     } catch (err) {
-      setIntegrityError(track.path + ': ' + (err.message || 'Could not create metadata proposal.'))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not create metadata proposal.' }))
     } finally {
       setRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -471,13 +485,13 @@ export default function MusicSearch() {
       return
     }
     setRepairLoading(current => ({ ...current, [track.path]: true }))
-    setIntegrityError('')
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
       const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
       setManualRepairOpen(current => ({ ...current, [track.path]: false }))
     } catch (err) {
-      setIntegrityError(track.path + ': ' + (err.message || 'Could not create manual metadata proposal.'))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not create manual metadata proposal.' }))
     } finally {
       setRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -507,7 +521,11 @@ export default function MusicSearch() {
 
   async function handleReplayGain() {
     if (downloading) return
-    if (!window.confirm('Analyse the music library and write ReplayGain 2.0 tags? Existing tagged files will be skipped. Audio data will not be changed.')) return
+    if (!replayGainConfirm) {
+      setReplayGainConfirm(true)
+      return
+    }
+    setReplayGainConfirm(false)
     setError('')
     setMessage('')
     setRunKind('replaygain')
@@ -812,14 +830,30 @@ export default function MusicSearch() {
   return (
     <div className="min-h-screen bg-[#101010] text-white px-5 py-6">
       <div className="max-w-[980px] mx-auto">
-        <div className="flex items-center justify-between gap-4 mb-8">
-          <div>
-            <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
-            <h1 className="text-[28px] font-bold mt-2">Search music<span className="text-accent">.</span></h1>
-            <p className="text-[13px] text-[#999] mt-2">Find the right recording before adding it to your library.</p>
-          </div>
+        <div className="mb-6">
+          <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
+          <nav aria-label="Find Tracks sections" className="mt-3 flex items-center gap-5 border-b border-[#292929]">
+            <button type="button" onClick={() => { setPage('find'); setReplayGainConfirm(false) }}
+              aria-current={page === 'find' ? 'page' : undefined}
+              className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (page === 'find' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Find Tracks</button>
+            <button type="button" onClick={() => { setPage('repair'); setReplayGainConfirm(false) }}
+              aria-current={page === 'repair' ? 'page' : undefined}
+              className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (page === 'repair' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Metadata Repair</button>
+          </nav>
         </div>
 
+        <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#292929] bg-[#171717] p-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold text-[#ddd]">Library loudness · ReplayGain 2.0</div>
+            <p className="mt-1 text-[10px] text-[#888]">Analyse albums and write playback loudness tags. Existing tagged tracks are skipped; audio is not re-encoded.</p>
+          </div>
+          <button ref={replayGainButtonRef} type="button" onClick={handleReplayGain} disabled={downloading}
+            className={'shrink-0 rounded-full border px-4 py-2 text-[11px] transition-colors disabled:opacity-40 ' + (replayGainConfirm ? 'border-emerald-400 bg-emerald-400 text-black font-semibold' : 'border-[#555] text-[#ddd] hover:border-accent hover:text-white')}>
+            {downloading && runKind === 'replaygain' ? 'Analysing library…' : replayGainConfirm ? 'Confirm' : 'Analyse library loudness'}
+          </button>
+        </section>
+
+        {page === 'repair' && <div className="space-y-5">
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
@@ -903,55 +937,10 @@ export default function MusicSearch() {
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
                 <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, or duplicate candidates were detected in the scanned audio files.</p>
               }
-              {!!integrityReport.missing_metadata?.length && (
-                <div className="mt-4">
-                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</div>
-                  <div className="space-y-2">
-                    {integrityReport.missing_metadata.map(track => {
-                      const proposal = repairByPath[track.path]
-                      const busy = !!repairLoading[track.path]
-                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
-                        <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
-                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
-                        <div className="mt-1 text-[10px] text-[#c5a77a]">Missing: {track.missing_fields.join(', ')}</div>
-                        {!proposal && <div className="mt-2 flex flex-wrap gap-2">
-                          <button type="button" onClick={() => handleSuggestRepair(track)} disabled={busy}
-                            className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Looking up metadata…' : 'Find metadata proposal'}</button>
-                          <button type="button" onClick={() => {
-                            setManualRepairOpen(current => ({ ...current, [track.path]: !current[track.path] }))
-                            setManualRepairValues(current => ({ ...current, [track.path]: current[track.path] || { title:track.title || '', artist:track.artist || '', album:track.album || '', date:track.date || '', genre:track.genre || '', track:track.track_number || '', disc:track.disc_number || '' } }))
-                          }} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Enter metadata manually</button>
-                        </div>}
-                        {!proposal && manualRepairOpen[track.path] && <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          {['title','artist','album','date','genre','track','disc'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
-                            <input value={manualRepairValues[track.path]?.[field] || ''} onChange={event => setManualRepairValues(current => ({ ...current, [track.path]: { ...(current[track.path] || {}), [field]:event.target.value } }))}
-                              className="mt-1 w-full rounded border border-[#444] bg-[#171717] px-2 py-2 text-[11px] normal-case text-white" />
-                          </label>)}
-                          <div className="sm:col-span-3"><button type="button" onClick={() => handleManualRepair(track)} disabled={busy}
-                            className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing preview…' : 'Preview manual changes'}</button></div>
-                        </div>}
-                        {proposal && <div className="mt-3 border-t border-[#333] pt-2">
-                          <div className="text-[10px] uppercase tracking-wider text-[#999]">Proposal · {proposal.status}</div>
-                          <div className="mt-2 space-y-1">
-                            {(proposal.changes || []).map(change => <div key={change.field} className="text-[10px] text-[#bbb]"><span className="text-[#888]">{change.field}:</span> {change.current || '—'} <span className="text-[#777]">→</span> <span className="text-white">{change.proposed || '—'}</span></div>)}
-                          </div>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {proposal.status === 'pending' && <button type="button" onClick={() => handleRepairDecision(track.path, 'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Applying…' : 'Apply with backup'}</button>}
-                            {proposal.status === 'applied' && <>
-                              <button type="button" onClick={() => handleRepairDecision(track.path, 'accept')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept result</button>
-                              <button type="button" onClick={() => handleRepairDecision(track.path, 'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
-                            </>}
-                            {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
-                          </div>
-                        </div>}
-                      </div>
-                    })}
-                  </div>
-                </div>
-              )}
               {!!integrityReport.missing_artwork?.length && (
-                <div className="mt-4">
-                  <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</div>
+                <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</summary>
+                  <div className="mt-3">
                   <div className="space-y-2">
                     {integrityReport.missing_artwork.map(track => {
                       const suggestion = artworkSuggestionByPath[track.path]
@@ -991,7 +980,57 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
-                </div>
+                  </div>
+                </details>
+              )}
+              {!!integrityReport.missing_metadata?.length && (
+                <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</summary>
+                  <div className="mt-3">
+                  <div className="space-y-2">
+                    {integrityReport.missing_metadata.map(track => {
+                      const proposal = repairByPath[track.path]
+                      const busy = !!repairLoading[track.path]
+                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
+                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        <div className="mt-1 text-[10px] text-[#c5a77a]">Missing: {track.missing_fields.join(', ')}</div>
+                        {repairMessageByPath[track.path] && <p role="status" className="mt-2 rounded-md border border-amber-300/20 bg-amber-300/[0.07] px-2 py-1.5 text-[10px] text-amber-100">{repairMessageByPath[track.path]}</p>}
+                        {!proposal && <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => handleSuggestRepair(track)} disabled={busy}
+                            className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Looking up metadata…' : 'Find metadata proposal'}</button>
+                          <button type="button" onClick={() => {
+                            setManualRepairOpen(current => ({ ...current, [track.path]: !current[track.path] }))
+                            setManualRepairValues(current => ({ ...current, [track.path]: current[track.path] || { title:track.title || '', artist:track.artist || '', album:track.album || '', date:track.date || '', genre:track.genre || '', track:track.track_number || '', disc:track.disc_number || '' } }))
+                          }} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Enter metadata manually</button>
+                        </div>}
+                        {!proposal && manualRepairOpen[track.path] && <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          {['title','artist','album','date','genre','track','disc'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field}
+                            <input value={manualRepairValues[track.path]?.[field] || ''} onChange={event => setManualRepairValues(current => ({ ...current, [track.path]: { ...(current[track.path] || {}), [field]:event.target.value } }))}
+                              className="mt-1 w-full rounded border border-[#444] bg-[#171717] px-2 py-2 text-[11px] normal-case text-white" />
+                          </label>)}
+                          <div className="sm:col-span-3"><button type="button" onClick={() => handleManualRepair(track)} disabled={busy}
+                            className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing preview…' : 'Preview manual changes'}</button></div>
+                        </div>}
+                        {proposal && <div className="mt-3 border-t border-[#333] pt-2">
+                          <div className="text-[10px] uppercase tracking-wider text-[#999]">Proposal · {proposal.status}</div>
+                          <div className="mt-2 space-y-1">
+                            {(proposal.changes || []).map(change => <div key={change.field} className="text-[10px] text-[#bbb]"><span className="text-[#888]">{change.field}:</span> {change.current || '—'} <span className="text-[#777]">→</span> <span className="text-white">{change.proposed || '—'}</span></div>)}
+                          </div>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {proposal.status === 'pending' && <button type="button" onClick={() => handleRepairDecision(track.path, 'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Applying…' : 'Apply with backup'}</button>}
+                            {proposal.status === 'applied' && <>
+                              <button type="button" onClick={() => handleRepairDecision(track.path, 'accept')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept result</button>
+                              <button type="button" onClick={() => handleRepairDecision(track.path, 'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
+                            </>}
+                            {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
+                          </div>
+                        </div>}
+                      </div>
+                    })}
+                  </div>
+                  </div>
+                </details>
               )}
               {!!integrityReport.duplicates?.length && (
                 <div className="mt-4">
@@ -1011,17 +1050,9 @@ export default function MusicSearch() {
           )}
         </section>
 
-        <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#292929] bg-[#171717] p-3">
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-semibold text-[#ddd]">Library loudness · ReplayGain 2.0</div>
-            <p className="mt-1 text-[10px] text-[#888]">Analyse albums and write playback loudness tags. Existing tagged tracks are skipped; audio is not re-encoded.</p>
-          </div>
-          <button type="button" onClick={handleReplayGain} disabled={downloading}
-            className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
-            {downloading && runKind === 'replaygain' ? 'Analysing library…' : 'Analyse library loudness'}
-          </button>
-        </section>
+        </div>}
 
+        {page === 'find' && <div className="space-y-4">
         <div className="flex gap-2 mb-4">
           <button type="button" onClick={() => changeMode('single')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'single' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Single track</button>
           <button type="button" onClick={() => changeMode('multiple')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'multiple' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Multiple tracks</button>
@@ -1196,9 +1227,9 @@ export default function MusicSearch() {
             )
           })}
         </div>
-      </div>
+        </div>}
 
-      {outputExpanded && (
+      {page === 'find' && outputExpanded && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
           <div className="flex h-[min(85vh,760px)] w-full max-w-[1100px] flex-col rounded-xl border border-[#444] bg-[#151515] p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between gap-3">
