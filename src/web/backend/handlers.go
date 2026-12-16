@@ -44,6 +44,10 @@ func (s *Server) handleMetadataRepairBrowse(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "tenant music folder unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if strings.TrimSpace(env.MusicRoot) == "" || !filepath.IsAbs(env.MusicRoot) {
+		http.Error(w, "private music folder is not configured", http.StatusServiceUnavailable)
+		return
+	}
 	relative := strings.TrimSpace(r.URL.Query().Get("path"))
 	var directory string
 	if relative == "" || relative == "." {
@@ -76,9 +80,9 @@ func (s *Server) handleMetadataRepairBrowse(w http.ResponseWriter, r *http.Reque
 	items := make([]metadataRepairBrowseEntry, 0, len(entries))
 	audioExtensions := map[string]bool{
 		".mp3": true, ".flac": true, ".m4a": true, ".m4b": true,
-		".mp4": true, ".aac": true, ".ogg": true, ".opus": true,
+		".mp4": true, ".aac": true, ".mp2": true, ".ogg": true, ".oga": true, ".opus": true,
 		".wav": true, ".aiff": true, ".aif": true, ".ape": true,
-		".wv": true, ".tta": true, ".mpc": true, ".wma": true,
+		".wv": true, ".tta": true, ".mpc": true, ".wma": true, ".dsf": true, ".dff": true,
 	}
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), ".") || entry.Type()&os.ModeSymlink != 0 {
