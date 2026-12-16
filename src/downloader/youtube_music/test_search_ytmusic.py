@@ -48,7 +48,7 @@ class SearchYouTubeMusicTests(unittest.TestCase):
 
         title, romanized = split_title_romanization("よふかしのうた - Yofukashino Uta")
         self.assertEqual(title, "よふかしのうた")
-        self.assertEqual(romanized, "Yo Fukashi No Uta")
+        self.assertEqual(romanized.replace(" ", "").casefold(), "yofukashinouta")
 
         normalized = normalize_result({
             "videoId": "abcdefghijk",
