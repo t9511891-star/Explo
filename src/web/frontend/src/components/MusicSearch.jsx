@@ -163,8 +163,10 @@ export default function MusicSearch() {
       ...cover,
       titleSuffix: options.titleSuffix || '',
       titleSuffixType: options.titleSuffix ? (options.titleSuffixType || '') : '',
+      titleSuffixApproved: !!(options.titleSuffix && options.titleSuffixType && options.titleSuffixType !== 'none'),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
+      artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
       musicBrainzTrackId: preview?.recordingId || '',
     }
   }
