@@ -309,7 +309,9 @@ func (s Service) createArtworkProposal(ctx context.Context, relativePath, albumR
 		if dirErr != nil { return Proposal{}, dirErr }
 		artworkTarget, err = s.folderArtworkTargetForDirectory(albumDir)
 		if err != nil { return Proposal{}, err }
-		artworkAlbumPath = strings.Trim(filepath.ToSlash(filepath.Clean(albumRelativePath)), "./")
+		if albumRelativePath != "" && albumRelativePath != "." {
+			artworkAlbumPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(albumRelativePath)))
+		}
 	} else if !supportsEmbeddedArtwork(filepath.Ext(target)) {
 		artworkMode = "folder"
 		changeDescription = "folder cover image shared by tracks in this directory"
