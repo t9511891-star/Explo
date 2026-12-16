@@ -208,6 +208,23 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [ ] Allow artwork for individual tracks, albums and artists to be supplied by an image URL as well as by provider lookup or local upload. Fetch and validate the remote response as an actual supported image, enforce reasonable size/type limits, and protect the server-side fetch against unsafe destinations, redirects and local-network access. Preserve the existing preview, backup, apply, accept and restore safeguards.
 - [ ] Test valid image URLs, unsupported content, expired/unreachable URLs, oversized images and unsafe URL/redirect attempts for all three artwork scopes.
 
+**Navidrome-compatible artist metadata and artwork enrichment (planned)**
+
+- [ ] Align Explo's automatic artist-information enrichment with Navidrome's configured metadata-agent sources and priority order, so both applications resolve artist information consistently. Before implementation, verify the current Navidrome `ND_AGENTS` defaults and supported agent behaviour against the version being targeted; do not rely on an assumed provider order.
+- [ ] Support the relevant Navidrome-compatible artist metadata sources, including Deezer and ListenBrainz, and optional sources such as Last.fm when enabled/configured in Navidrome. Preserve a configurable provider chain and fall back to the next configured source when a provider has no usable result.
+- [ ] Reuse MusicBrainz artist MBIDs for identity matching wherever available, while handling missing IDs and ambiguous matches safely; do not merge artists solely on a name match.
+- [ ] Respect Navidrome-style local artwork priority and existing user choices: existing local artist artwork and manually supplied artwork must not be silently overwritten by automatic remote enrichment.
+- [ ] Keep automatic enrichment narrowly scoped to missing artist artwork/information required for artwork presentation. Do not automatically rewrite biographies or other artist metadata; broader artist metadata changes require an explicit user-initiated repair.
+- [ ] Test provider ordering/fallback, missing and ambiguous artist identities, unavailable providers, existing local artwork, manually supplied artwork, and consistency with the configured Navidrome agent settings.
+
+**Incremental Attention Required updates (planned)**
+
+- [ ] After applying a repair to an individual track, album or artist, update only the affected finding(s) in Attention Required. Remove or resolve a finding only when the corresponding issue is verified as fixed.
+- [ ] Preserve every unrelated outstanding finding, its status and context; applying one repair must not clear the whole Attention Required section or require the user to run the full scan again.
+- [ ] Refresh the repaired entity's relevant metadata/artwork state and any dependent findings. If the repair fails or introduces a new issue, show that result on the relevant card rather than silently dropping it.
+- [ ] Use a targeted recheck for the affected entity when the repair result cannot be established directly. Reserve a full library rescan for an explicit user request or a genuine invalidation of the scan results.
+- [ ] Verify incremental updates for track, album and artist repairs, including multiple outstanding findings, failed repairs, restore operations and navigation away from/return to Metadata Repair.
+
 **Metadata Repair workflow improvements (planned)**
 
 - [ ] Add a dedicated Metadata Repair output log using the same presentation and interaction design as Find Tracks, but with fully separate entries and history.
@@ -538,6 +555,9 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-16 — Align artist enrichment with Navidrome and preserve Attention Required results after repairs.** Planned Navidrome-compatible artist metadata/artwork enrichment using the same configured metadata-agent sources and priority order (verify the target Navidrome version's actual defaults before implementation), MusicBrainz MBID-based identity matching, safe provider fallback, preservation of local/manual artwork, and no automatic overwrite of broader artist metadata. Also planned incremental Attention Required updates after track, album or artist repairs: update only affected findings, retain unrelated findings and their context, and avoid requiring a full rescan after each repair. No application behaviour is changed by this roadmap update.
+
 
 - **2026-12-16 — Record artwork integrity, URL input and discovery defaults.** Planned artist-without-art findings in Metadata Repair at the lowest attention priority (immediately above duplicate detection); URL-based artwork input for tracks, albums and artists with image validation, size/type limits and server-side request protections; a highest-preset default for ListenBrainz cover-art size; and a YouTube Music home-row default of at least 10. Defaults must preserve explicit existing user settings. No application behaviour is changed by this roadmap update.
 
