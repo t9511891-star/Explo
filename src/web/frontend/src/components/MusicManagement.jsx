@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, musicCatalogArtworkURL } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -23,14 +23,17 @@ function DetailField({ label, value }) {
     <div className="mt-1 break-words text-sm text-white/85">{String(value)}</div>
   </div>
 }
+function ArtworkThumb({ kind, id, size = 'h-12 w-12' }) {
+  return <img src={musicCatalogArtworkURL(kind, id)} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden' }} className={`${size} shrink-0 rounded-lg bg-white/[0.06] object-cover`} />
+}
 function TrackRow({ track, onOpen, nested = false }) {
   return <button type="button" onClick={onOpen} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.05] ${nested ? 'bg-black/10' : ''}`}>
-    <span className="min-w-0">
+    <span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="track" id={track.id} size="h-10 w-10" /><span className="min-w-0">
       <span className="block truncate text-sm font-medium text-white">{track.title}</span>
       <span className="mt-1 block truncate text-xs text-white/55">{track.artistCredit || track.mainArtist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span>
       {track.artistCreditNeedsReview && <span className="mt-1 inline-flex rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[10px] text-amber-100">Artist credit needs review</span>}
       {track.relativePath && <span className="mt-1 block truncate text-[11px] text-white/35">{track.relativePath}</span>}
-    </span>
+      </span></span>
     <span className="shrink-0 text-xs text-white/50">{formatDuration(track.durationMs)}</span>
   </button>
 }
@@ -292,7 +295,7 @@ export default function MusicManagement({ enabled = true }) {
             <div className="flex items-center gap-2 px-2">
               <button type="button" aria-label={expanded[key] ? 'Collapse album tracks' : 'Expand album tracks'} onClick={() => toggleExpanded('album', album.id)} className="rounded-md p-2 text-white/45 hover:bg-white/10 hover:text-white">{expanded[key] ? '⌄' : '›'}</button>
               <button type="button" onClick={() => openDetail('album', album)} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 text-left transition hover:bg-white/[0.035]">
-                <span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{album.title}</span><span className="mt-1 block truncate text-xs text-white/55">{album.artistCredit || album.mainArtist || 'Unknown artist'}{album.releaseYear ? ` · ${album.releaseYear}` : ''}</span><span className="mt-1 block truncate text-[11px] text-white/35">{album.relativePath}</span></span>
+                <span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="album" id={album.id} /><span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{album.title}</span><span className="mt-1 block truncate text-xs text-white/55">{album.artistCredit || album.mainArtist || 'Unknown artist'}{album.releaseYear ? ` · ${album.releaseYear}` : ''}</span><span className="mt-1 block truncate text-[11px] text-white/35">{album.relativePath}</span></span></span>
                 <span className="flex shrink-0 items-center gap-3 text-xs text-white/50"><span>{album.trackCount} tracks</span><span className={album.curated ? 'text-emerald-300/80' : 'text-white/40'}>{album.curated ? 'Curated' : 'Non-curated'}</span></span>
               </button>
             </div>
@@ -307,7 +310,7 @@ export default function MusicManagement({ enabled = true }) {
             <div className="flex items-center gap-2 px-2">
               <button type="button" aria-label={expanded[key] ? 'Collapse artist albums' : 'Expand artist albums'} onClick={() => toggleExpanded('artist', artist.id)} className="rounded-md p-2 text-white/45 hover:bg-white/10 hover:text-white">{expanded[key] ? '⌄' : '›'}</button>
               <button type="button" onClick={() => openDetail('artist', artist)} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 text-left transition hover:bg-white/[0.035]">
-                <span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{artist.name}</span>{artist.sortName && artist.sortName !== artist.name && <span className="mt-1 block truncate text-xs text-white/40">{artist.sortName}</span>}</span>
+                <span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="artist" id={artist.id} /><span className="min-w-0"><span className="block truncate text-sm font-medium text-white">{artist.name}</span>{artist.sortName && artist.sortName !== artist.name && <span className="mt-1 block truncate text-xs text-white/40">{artist.sortName}</span>}</span></span>
                 <span className="flex shrink-0 items-center gap-3 text-xs text-white/50"><span>{artist.albumCount} albums</span><span>{artist.trackCount} tracks</span></span>
               </button>
             </div>
@@ -319,7 +322,7 @@ export default function MusicManagement({ enabled = true }) {
                   <div className="flex items-center gap-2 px-2">
                     <button type="button" aria-label={expanded[albumKey] ? 'Collapse album tracks' : 'Expand album tracks'} onClick={() => toggleExpanded('album', album.id)} className="rounded-md p-2 text-white/45 hover:bg-white/10 hover:text-white">{expanded[albumKey] ? '⌄' : '›'}</button>
                     <button type="button" onClick={() => openDetail('album', album)} className="flex min-w-0 flex-1 items-center justify-between gap-3 py-3 pr-2 text-left hover:bg-white/[0.035]">
-                      <span className="min-w-0"><span className="block truncate text-sm text-white/90">{album.title}</span><span className="mt-1 block truncate text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span>
+                      <span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="album" id={album.id} size="h-9 w-9" /><span className="min-w-0"><span className="block truncate text-sm text-white/90">{album.title}</span><span className="mt-1 block truncate text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span></span>
                     </button>
                   </div>
                   {expanded[albumKey] && <div className="ml-8 border-l border-white/10">{detailLoading[albumKey] ? <p className="px-4 py-3 text-xs text-white/45">Loading tracks…</p> : (albumDetail?.tracks || []).map(track => <TrackRow key={track.id} track={track} nested onOpen={() => openDetail('track', track)} />)}</div>}
@@ -342,7 +345,7 @@ export default function MusicManagement({ enabled = true }) {
     {activeDetail && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setActiveDetail(null) }}>
       <section role="dialog" aria-modal="true" aria-labelledby="music-detail-title" className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#111817] shadow-2xl">
         <header className="sticky top-0 flex items-start justify-between gap-4 border-b border-white/10 bg-[#111817] px-5 py-4">
-          <div><div className="text-[10px] uppercase tracking-[0.18em] text-white/40">{activeDetail.kind} details</div><h2 id="music-detail-title" className="mt-1 text-xl font-semibold text-white">{detailTitle}</h2></div>
+          <div className="flex min-w-0 items-center gap-3"><ArtworkThumb kind={activeDetail.kind} id={activeDetail.item.id} size="h-14 w-14" /><div className="min-w-0"><div className="text-[10px] uppercase tracking-[0.18em] text-white/40">{activeDetail.kind} details</div><h2 id="music-detail-title" className="mt-1 truncate text-xl font-semibold text-white">{detailTitle}</h2></div></div>
           <button type="button" onClick={() => setActiveDetail(null)} className="rounded-lg px-3 py-1.5 text-white/60 hover:bg-white/10 hover:text-white" aria-label="Close details">✕</button>
         </header>
         <div className="space-y-5 p-5">
@@ -439,7 +442,7 @@ export default function MusicManagement({ enabled = true }) {
           </div>}
           {detail && activeDetail.kind === 'artist' && <div className="space-y-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Artist" value={detail.item.name} /><DetailField label="Sort name" value={detail.item.sortName} /><DetailField label="MusicBrainz artist ID" value={detail.musicBrainzArtistId} /><DetailField label="Albums" value={detail.item.albumCount} /><DetailField label="Tracks" value={detail.item.trackCount} /></div>
-            <div><h3 className="mb-2 text-sm font-medium text-white">Albums</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.albums || []).map(album => <button key={album.id} type="button" onClick={() => openDetail('album', album)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.05]"><span className="min-w-0"><span className="block truncate text-sm text-white">{album.title}</span><span className="text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span><span className="text-xs text-white/40">View album</span></button>)}</div></div>
+            <div><h3 className="mb-2 text-sm font-medium text-white">Albums</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.albums || []).map(album => <button key={album.id} type="button" onClick={() => openDetail('album', album)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.05]"><span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="album" id={album.id} size="h-10 w-10" /><span className="min-w-0"><span className="block truncate text-sm text-white">{album.title}</span><span className="text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span></span><span className="text-xs text-white/40">View album</span></button>)}</div></div>
           </div>}
         </div>
       </section>

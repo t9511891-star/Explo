@@ -204,6 +204,16 @@ export async function createAlbumArtworkProposal(path, albumPath, artworkPath) {
   return res.json()
 }
 
+export async function createArtistArtworkProposal(path, artistPath, artworkPath) {
+  const res = await apiFetch('/api/ui/metadata/repair/artwork/artist-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, artist_path: artistPath, artwork_path: artworkPath }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function createAlbumArtworkURLProposal(path, albumPath, artworkUrl) {
   const res = await apiFetch('/api/ui/metadata/repair/artwork/album-preview', {
     method: 'POST',
@@ -252,6 +262,10 @@ export async function fetchMusicCatalog({ view = 'tracks', scope = 'all', search
   const res = await apiFetch('/api/ui/music/catalog?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not load music library')
   return res.json()
+}
+
+export function musicCatalogArtworkURL(kind, id) {
+  return '/api/ui/music/catalog/artwork?kind=' + encodeURIComponent(kind) + '&id=' + encodeURIComponent(id)
 }
 
 export async function fetchMusicCatalogDetail(kind, id) {

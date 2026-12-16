@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -75,10 +75,12 @@ export default function MusicSearch() {
   const [browserLoading, setBrowserLoading] = useState(false)
   const [browserError, setBrowserError] = useState('')
   const [selectedAlbum, setSelectedAlbum] = useState(null)
+  const [selectedArtist, setSelectedArtist] = useState(null)
   const [albumLoading, setAlbumLoading] = useState(false)
   const [albumMessage, setAlbumMessage] = useState('')
   const [albumManualOpen, setAlbumManualOpen] = useState(false)
   const [albumManualValues, setAlbumManualValues] = useState({})
+  const [artistMessage, setArtistMessage] = useState('')
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
 
@@ -378,6 +380,53 @@ export default function MusicSearch() {
       setBrowserError(err.message || 'Could not enumerate tracks in this album folder.')
     } finally {
       setBrowserLoading(false)
+    }
+  }
+
+  async function selectBrowserArtist() {
+    setBrowserLoading(true)
+    setBrowserError('')
+    try {
+      const result = await browseMetadataRepairLibrary(browserPath, true)
+      const tracks = result.audio_tracks || []
+      if (!tracks.length) {
+        setBrowserError('This folder does not contain any supported audio tracks, including nested album folders.')
+        return
+      }
+      setSelectedArtist({ path: browserPath, tracks: tracks.map(entry => entry.path) })
+      setSelectedAlbum(null)
+      setDirectTrackPath(tracks[0].path)
+      setArtworkProposalByPath(current => ({ ...current, [browserPath]: undefined }))
+      setCustomArtworkPreviewByPath(current => ({ ...current, [browserPath]: undefined }))
+      setArtistMessage(tracks.length + ' audio tracks found under this artist folder.')
+      setBrowserOpen(false)
+    } catch (err) {
+      setBrowserError(err.message || 'Could not enumerate tracks in this artist folder.')
+    } finally {
+      setBrowserLoading(false)
+    }
+  }
+
+  async function handleUploadArtistArtwork(file) {
+    if (!file || !selectedArtist?.tracks?.length) return
+    const key = selectedArtist.path || '.'
+    setArtworkRepairLoading(current => ({ ...current, [key]: true }))
+    setArtistMessage('')
+    try {
+      const preview = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(new Error('Could not preview the selected artwork.'))
+        reader.readAsDataURL(file)
+      })
+      const uploaded = await uploadSearchArtwork(file)
+      const proposal = await createArtistArtworkProposal(selectedArtist.tracks[0], selectedArtist.path, uploaded.coverPath)
+      setCustomArtworkPreviewByPath(current => ({ ...current, [key]: { src: preview, width: uploaded.width, height: uploaded.height } }))
+      setArtworkProposalByPath(current => ({ ...current, [key]: proposal }))
+    } catch (err) {
+      setArtistMessage(err.message || 'Could not upload artist artwork.')
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [key]: false }))
     }
   }
 
@@ -1049,12 +1098,14 @@ export default function MusicSearch() {
           </div>
           <div className="mt-3 border-t border-[#333] pt-3">
             <div className="text-[11px] font-semibold text-[#ddd]">Repair existing music</div>
-            <p className="mt-1 text-[10px] text-[#888]">Choose an individual track or an album folder. The browser displays the original filenames from your private music folder.</p>
+            <p className="mt-1 text-[10px] text-[#888]">Choose an individual track, an album folder or an artist folder. The browser displays the original filenames from your private music folder.</p>
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Repair scope">
-              <button type="button" onClick={() => { setRepairMode('single'); setSelectedAlbum(null); setAlbumMessage('') }}
+              <button type="button" onClick={() => { setRepairMode('single'); setSelectedAlbum(null); setSelectedArtist(null); setAlbumMessage('') }}
                 aria-pressed={repairMode === 'single'} className={'rounded-full border px-4 py-2 text-[10px] ' + (repairMode === 'single' ? 'border-accent bg-accent text-black font-semibold' : 'border-[#555] text-[#ccc]')}>Single track</button>
-              <button type="button" onClick={() => { setRepairMode('album'); setDirectManualOpen(false); setAlbumMessage('') }}
+              <button type="button" onClick={() => { setRepairMode('album'); setDirectManualOpen(false); setSelectedArtist(null); setAlbumMessage('') }}
                 aria-pressed={repairMode === 'album'} className={'rounded-full border px-4 py-2 text-[10px] ' + (repairMode === 'album' ? 'border-accent bg-accent text-black font-semibold' : 'border-[#555] text-[#ccc]')}>Album</button>
+              <button type="button" onClick={() => { setRepairMode('artist'); setSelectedAlbum(null); setDirectManualOpen(false); setArtistMessage('') }}
+                aria-pressed={repairMode === 'artist'} className={'rounded-full border px-4 py-2 text-[10px] ' + (repairMode === 'artist' ? 'border-accent bg-accent text-black font-semibold' : 'border-[#555] text-[#ccc]')}>Artist</button>
               <button type="button" onClick={() => loadMetadataBrowser('')} className="rounded-full border border-[#555] px-4 py-2 text-[10px] text-[#ddd] hover:border-accent">Browse private music folder</button>
             </div>
             {browserOpen && <div className="mt-3 rounded-lg border border-[#444] bg-[#101010] p-3">
@@ -1079,6 +1130,7 @@ export default function MusicSearch() {
                 {!browserEntries.length && !browserError && <p className="py-3 text-center text-[10px] text-[#777]">No folders or supported audio tracks in this folder.</p>}
               </div>}
               {repairMode === 'album' && <button type="button" onClick={selectBrowserAlbum} disabled={browserLoading} className="mt-3 rounded-full bg-accent px-4 py-2 text-[10px] font-semibold text-black disabled:opacity-40">Use this folder as album</button>}
+              {repairMode === 'artist' && <button type="button" onClick={selectBrowserArtist} disabled={browserLoading} className="mt-3 rounded-full bg-accent px-4 py-2 text-[10px] font-semibold text-black disabled:opacity-40">Use this folder as artist</button>}
             </div>}
             {repairMode === 'single' && <>
             <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#333] bg-[#101010] p-2">
@@ -1134,6 +1186,32 @@ export default function MusicSearch() {
               </div>
             </div>}
             </>}
+            {repairMode === 'artist' && <div className="mt-3 space-y-3">
+              <div className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[#999]">Selected artist folder</div>
+                <div className="mt-1 break-all text-[11px] text-white" dir="auto">{selectedArtist?.path || 'No artist folder selected'}</div>
+                <div className="mt-1 text-[10px] text-[#888]">{selectedArtist?.tracks?.length || 0} audio tracks across this folder and its album subfolders</div>
+                <button type="button" onClick={() => loadMetadataBrowser('')} className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Choose artist folder</button>
+              </div>
+              {selectedArtist?.tracks?.length > 0 && <div className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                <div className="text-[11px] font-semibold text-[#ddd]">Artist artwork</div>
+                <p className="mt-1 text-[10px] text-[#888]">Artist artwork is saved as artist.jpg in this folder. Navidrome checks artist.* in the artist folder before album-level artist images and external sources.</p>
+                {customArtworkPreviewByPath[selectedArtist.path || '.'] && <div className="mt-3 flex items-center gap-3"><img src={customArtworkPreviewByPath[selectedArtist.path || '.'].src} alt="Artist artwork preview" className="h-24 w-24 rounded object-cover" /><div className="text-[10px] text-[#bbb]">Preview · {customArtworkPreviewByPath[selectedArtist.path || '.'].width}×{customArtworkPreviewByPath[selectedArtist.path || '.'].height}</div></div>}
+                {!artworkProposalByPath[selectedArtist.path || '.'] && <label className="mt-3 inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Upload artist artwork
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={!!artworkRepairLoading[selectedArtist.path || '.']} onChange={event => handleUploadArtistArtwork(event.target.files?.[0])} />
+                </label>}
+                {artworkProposalByPath[selectedArtist.path || '.'] && <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px]">
+                  <span className="text-[#999]">Artist artwork · {artworkProposalByPath[selectedArtist.path || '.'].status}</span>
+                  {artworkProposalByPath[selectedArtist.path || '.'].status === 'pending' && <button type="button" onClick={() => handleArtworkRepairDecision(selectedArtist.path || '.', 'apply')} disabled={!!artworkRepairLoading[selectedArtist.path || '.']} className="rounded-full bg-accent px-3 py-1.5 font-semibold text-black">Apply</button>}
+                  {artworkProposalByPath[selectedArtist.path || '.'].status === 'applied' && <>
+                    <button type="button" onClick={() => handleArtworkRepairDecision(selectedArtist.path || '.', 'accept')} disabled={!!artworkRepairLoading[selectedArtist.path || '.']} className="rounded-full bg-accent px-3 py-1.5 font-semibold text-black">Accept</button>
+                    <button type="button" onClick={() => handleArtworkRepairDecision(selectedArtist.path || '.', 'restore')} disabled={!!artworkRepairLoading[selectedArtist.path || '.']} className="rounded-full border border-[#777] px-3 py-1.5 text-[#ddd]">Restore original</button>
+                  </>}
+                  {['accepted','restored'].includes(artworkProposalByPath[selectedArtist.path || '.'].status) && <span className="text-[#999]">Decision recorded: {artworkProposalByPath[selectedArtist.path || '.'].status}.</span>}
+                </div>}
+              </div>}
+              {artistMessage && <p role="status" className="text-[10px] text-[#b8c99e]">{artistMessage}</p>}
+            </div>}
             {repairMode === 'album' && <div className="mt-3 space-y-3">
               <div className="rounded-lg border border-[#333] bg-[#101010] p-3">
                 <div className="text-[10px] uppercase tracking-wider text-[#999]">Selected album folder</div>

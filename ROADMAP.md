@@ -4,7 +4,7 @@
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `635d1568482e02e8d3aac04fc2f4eee7c7c909d1`  
-> **Source branch:** `feature/metadata-repair-browser-album-mode`  
+> **Source branch:** `feature/artist-artwork-and-management-art`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
@@ -38,6 +38,9 @@ The person implementing a change is responsible for updating this document in th
 ---
 
 ## Current repository and release baseline
+
+- **2026-12-16 — Artist artwork management and Music Management artwork presentation.** Added a third Artist mode to the existing repair-folder picker, allowing users to select an artist directory (including nested album folders), upload artist artwork, preview the proposal, and apply/accept/restore it with a verified backup. Artist images are stored as `artist.jpg` (or replace an existing `artist.*` file) at the selected artist-folder root, separate from album `cover.jpg` and embedded track artwork. Added tenant-scoped Music Management artwork delivery for embedded track art, album sidecars, and artist sidecars, and displayed thumbnails in track/album/artist lists and detail popups. Navidrome artist art uses `ArtistArtPriority` and recognizes `artist.*` in artist folders and album folders; automated remote artist-image lookup is not implemented because MusicBrainz/Cover Art Archive provides release artwork rather than artist photos. Runtime UI and Navidrome refresh behavior still require acceptance testing.
+
 
 - **2026-12-16 — Isolate ReplayGain completion status from Find Tracks.** ReplayGain previously reused Find Tracks' generic `message` and `error` state, so its successful completion notice could remain visible after switching back to Find Tracks. ReplayGain now has dedicated message/error state for start, completion, stream-end and stream-error outcomes; only the Metadata Repair page renders those notices. Download/search status continues to use its own state. Frontend build and browser regression verification are required before release.
 
