@@ -854,6 +854,8 @@ export default function MusicSearch() {
             {downloading && runKind === 'replaygain' ? 'Analysing library…' : replayGainConfirm ? 'Confirm' : 'Analyse library loudness'}
           </button>
         </section>
+        {runKind === 'replaygain' && error && <p role="alert" className="text-[11px] text-[#ef8585]">{error}</p>}
+        {runKind === 'replaygain' && message && <p role="status" className="text-[11px] text-[#b8c99e]">{message}</p>}
 
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
