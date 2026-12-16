@@ -3,7 +3,7 @@
 > **Last reviewed:** 2026-12-16  
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `635d1568482e02e8d3aac04fc2f4eee7c7c909d1`  
+> **Integrated commit:** `d13363a48865d232aee60cb579a68a2278c71a4c`  
 > **Source branch:** `feature/artist-artwork-and-management-art`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
@@ -318,6 +318,15 @@ The integrity scanner is intended to report findings, not automatically delete, 
 
 ### Remaining work
 
+**Download format consistency and quality-aware FLAC alternatives (planned)**
+
+- [ ] Make the configured downloaded-audio format apply consistently across every supported download backend. MP3 remains the default preferred format; the backend must not silently ignore or override the user's setting.
+- [ ] Verify the actual downloaded container and codec rather than trusting the requested extension or filename.
+- [ ] When a lossless FLAC source is available, compare its source/provenance and quality with the normal preferred-format result. Offer FLAC only when it represents a meaningful quality improvement, not when it is merely a lossless re-encoding of an already-lossy source.
+- [ ] If a worthwhile FLAC alternative is found, prompt the user to choose between FLAC and their configured preferred format (currently MP3 by default) before acquisition.
+- [ ] Keep this choice local to the individual download; selecting FLAC must not change the global preferred-format setting. If no worthwhile FLAC alternative exists, proceed using the configured preferred format.
+- [ ] Test format enforcement, actual file detection, source-quality comparisons, both prompt choices, fallback behaviour and preservation of the global setting across every supported downloader.
+
 **Manual track-search fixes (implemented 2026-12-15; automated/runtime verification pending)**
 
 - [x] Fix the immediate cyclic-object-value error on Download. Root cause: React passes the click event to an event handler assigned directly as `onClick={handleDownload}`; the handler treated that event object as the `confirmPotentialMatches` flag and included it in `JSON.stringify`. The Download button now calls the handler with an explicit boolean, and the API helper independently coerces the confirmation field to a strict boolean before serialization.
@@ -507,6 +516,8 @@ These constraints remain in force unless explicitly changed:
 ---
 
 ## Change log
+
+- **2026-12-16 — Plan consistent download formats and quality-aware FLAC alternatives.** Record the requirement to enforce the configured audio format consistently across all supported download backends (MP3 remains the default), verify the actual downloaded container/codec, and detect when a genuinely lossless FLAC source is a meaningful improvement over the preferred-format result. When such an alternative exists, prompt for a per-download choice between FLAC and the configured preferred format; do not offer FLAC when it only re-encodes lossy audio, and do not change the global preference after a one-off FLAC choice. Implementation and tests are planned; no download behaviour is changed by this roadmap entry.
 
 - **2026-12-16 — Add single-track and album metadata-repair workflows.** Added a tenant-scoped folder browser that lists directories and supported audio files with Unicode filenames and relative paths; the UI now offers separate Single track and Album modes instead of requiring manually typed paths. Album mode prepares provider metadata proposals per track, previews shared album-level tag changes on each track while preserving per-track title/artist/track/disc values, and provides album artwork lookup/upload with a dedicated proposal path targeting the selected album root, including when tracks live in nested disc folders, even for MP3/FLAC. Album artwork uses the existing proposal backup, conflict detection, apply, accept and restore machinery, keeping the album cover separate from embedded track art. Added regression coverage asserting album art proposals target folder artwork for MP3 and that nested-disc tracks write album art at the selected album root, with apply/restore coverage. Automated execution, frontend build, lint and browser/runtime testing remain pending.
 
