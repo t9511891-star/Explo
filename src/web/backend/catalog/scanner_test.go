@@ -2,10 +2,12 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"path/filepath"
 	"testing"
+	"explo/src/audioformats"
 )
 
 func TestParseArtistCreditPreservesMainAndSecondaryArtists(t *testing.T) {
@@ -305,5 +307,75 @@ func TestContainsAudioStream(t *testing.T) {
 	}{CodecType: "audio"})
 	if !containsAudioStream(probe) {
 		t.Fatal("probe with an audio stream should be accepted")
+	}
+}
+
+
+func TestCatalogueAndIntegrityUseSameAudioExtensionRegistry(t *testing.T) {
+	for _, extension := range audioformats.Extensions() {
+		if !audioformats.IsAudioPath("track"+extension) {
+			t.Errorf("shared extension %q is not accepted by path matcher", extension)
+		}
+	}
+	for _, extension := range []string{".mp4", ".aif", ".m4b", ".dsf", ".dff"} {
+		if !audioformats.IsAudioPath("track"+extension) {
+			t.Errorf("extension %q supported by integrity discovery must be supported by catalogue discovery", extension)
+		}
+	}
+}
+
+func TestCollectAudioFilesSkipsFileAndDirectorySymlinks(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "outside.mp3"), []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "inside.flac"), []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Symlink(filepath.Join(outside, "outside.mp3"), filepath.Join(root, "linked.mp3")); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked-folder")); err != nil { t.Skipf("directory symlinks are unavailable: %v", err) }
+	files, err := collectAudioFiles(root)
+	if err != nil { t.Fatal(err) }
+	if len(files) != 1 || filepath.Base(files[0]) != "inside.flac" {
+		t.Fatalf("symlink targets must not be followed: %#v", files)
+	}
+}
+
+func TestProbeFileRequiresAudioStreamFromActualFFprobeOutput(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		output string
+		wantErr bool
+	}{
+		{name: "audio", output: `{"format":{"duration":"12"},"streams":[{"codec_type":"audio"}]}`},
+		{name: "video only", output: `{"format":{"duration":"12"},"streams":[{"codec_type":"video"}]}`, wantErr: true},
+		{name: "no streams", output: `{"format":{"duration":"12"},"streams":[]}`, wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			probePath := filepath.Join(dir, "ffprobe")
+			script := "#!/bin/sh\nprintf '%s' '" + test.output + "'\n"
+			if err := os.WriteFile(probePath, []byte(script), 0700); err != nil { t.Fatal(err) }
+			filePath := filepath.Join(dir, "candidate.mp4")
+			if err := os.WriteFile(filePath, []byte("test"), 0600); err != nil { t.Fatal(err) }
+			oldPath := os.Getenv("PATH")
+			if err := os.Setenv("PATH", dir+string(os.PathListSeparator)+oldPath); err != nil { t.Fatal(err) }
+			t.Cleanup(func(){ _ = os.Setenv("PATH", oldPath) })
+			probe, err := probeFile(context.Background(), filePath)
+			if test.wantErr {
+				if err == nil { t.Fatal("expected ffprobe result without audio stream to be rejected") }
+				return
+			}
+			if err != nil { t.Fatal(err) }
+			if !containsAudioStream(probe) { t.Fatal("audio stream was not retained from ffprobe output") }
+			var decoded map[string]any
+			if err := json.Unmarshal([]byte(probe.RawMetadata), &decoded); err != nil { t.Fatalf("raw ffprobe output is invalid: %v", err) }
+		})
+	}
+}
+
+func TestCollectAudioFilesReturnsTraversalErrors(t *testing.T) {
+	missingRoot := filepath.Join(t.TempDir(), "does-not-exist")
+	if _, err := collectAudioFiles(missingRoot); err == nil {
+		t.Fatal("expected an unreadable/missing root to fail discovery")
 	}
 }
