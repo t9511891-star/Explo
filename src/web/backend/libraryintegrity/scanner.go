@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"explo/src/audioformats"
 	"unicode"
 )
 
@@ -108,7 +110,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			return nil
 		}
 		if entry.IsDir() { return nil }
-		if !entry.Type().IsRegular() || !isAudio(path) {
+		if !entry.Type().IsRegular() || !audioformats.IsAudioPath(path) {
 			report.FilesSkipped++
 			return nil
 		}
@@ -296,12 +298,6 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 
 func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { return s.FFprobe }; return "ffprobe" }
 
-func isAudio(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".mp3",".flac",".m4a",".m4b",".mp4",".aac",".mp2",".ogg",".oga",".opus",".wav",".aiff",".aif",".ape",".wv",".mpc",".wma",".dsf",".dff": return true
-	default: return false
-	}
-}
 
 func firstTag(tags map[string]string, keys ...string) string {
 	for _, key := range keys { if value := strings.TrimSpace(tags[key]); value != "" { return value } }
