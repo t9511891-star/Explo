@@ -481,7 +481,10 @@ func (s Service) SuggestYTMusicArtwork(ctx context.Context, relativePath string)
 	for _, result := range results {
 		if strings.TrimSpace(result.CoverURL) == "" { continue }
 		if parsed, parseErr := url.Parse(result.CoverURL); parseErr != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" { continue }
-		score := artworkTextMatchScore(title, result.Title)*2 + artworkTextMatchScore(artist, result.Artist)
+		titleScore := artworkTextMatchScore(title, result.Title)
+		artistScore := artworkTextMatchScore(artist, result.Artist)
+		if titleScore == 0 || artistScore == 0 { continue }
+		score := titleScore*2 + artistScore
 		if album := strings.TrimSpace(current["album"]); album != "" && result.Album != "" { score += artworkTextMatchScore(album, result.Album) }
 		if score > bestScore { best, bestScore = result, score }
 	}
