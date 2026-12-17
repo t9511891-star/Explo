@@ -247,8 +247,19 @@ export default function MusicManagement({ enabled = true }) {
       load()
     }
   }
-  const changeView = nextView => { clearCatalogResults(); setOffset(0); setView(nextView); setExpanded({}) }
-  const changeScope = nextScope => { clearCatalogResults(); setOffset(0); setScope(nextScope) }
+  const changeView = nextView => {
+    clearCatalogResults()
+    setOffset(0)
+    setSearch(searchInput.trim())
+    setView(nextView)
+    setExpanded({})
+  }
+  const changeScope = nextScope => {
+    clearCatalogResults()
+    setOffset(0)
+    setSearch(searchInput.trim())
+    setScope(nextScope)
+  }
 
   const scan = data.scan
   const scanning = scan?.status === 'queued' || scan?.status === 'running'
