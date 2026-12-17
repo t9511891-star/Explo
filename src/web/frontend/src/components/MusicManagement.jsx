@@ -237,6 +237,11 @@ export default function MusicManagement({ enabled = true }) {
       setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
       setLoading(true)
       setError('')
+    } else if (loading && data.total === 0) {
+      // If the user types a new value and then returns to the currently
+      // applied query before the debounce expires, reload that query rather
+      // than leaving the cleared list stuck in a loading state.
+      load()
     }
   }
   const changeView = nextView => { setOffset(0); setView(nextView); setExpanded({}) }
