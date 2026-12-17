@@ -286,3 +286,24 @@ func TestFormatScanFailureDetailsHandlesNoDetails(t *testing.T) {
 		t.Fatalf("unexpected empty-detail failure summary: %q", got)
 	}
 }
+
+
+func TestContainsAudioStream(t *testing.T) {
+	probe := audioProbe{}
+	probe.Streams = []struct {
+		CodecType string            `json:"codec_type"`
+		Duration  string            `json:"duration"`
+		Tags      map[string]string `json:"tags"`
+	}{{CodecType: "video"}}
+	if containsAudioStream(probe) {
+		t.Fatal("video-only probe must not be accepted as an audio track")
+	}
+	probe.Streams = append(probe.Streams, struct {
+		CodecType string            `json:"codec_type"`
+		Duration  string            `json:"duration"`
+		Tags      map[string]string `json:"tags"`
+	}{CodecType: "audio"})
+	if !containsAudioStream(probe) {
+		t.Fatal("probe with an audio stream should be accepted")
+	}
+}
