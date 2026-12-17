@@ -1353,7 +1353,7 @@ export default function MusicSearch() {
                         {!proposal && <div className="mt-2 flex flex-wrap gap-2">
                           {!suggestion && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
                             className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching…' : 'Find MusicBrainz artwork'}</button>}
-                          {!ytMusicArtworkSuggestionByPath[track.path] && <button type="button" onClick={() => handleSuggestYTMusicArtwork(track)} disabled={busy}
+                          {!ytMusicArtworkSuggestionByPath[track.path]?.coverUrl && <button type="button" onClick={() => handleSuggestYTMusicArtwork(track)} disabled={busy}
                             className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching…' : 'Find YouTube Music artwork'}</button>}
                         </div>}
                         {customArtworkPreviewByPath[track.path] && <div className="mt-3 flex items-center gap-3"><img src={customArtworkPreviewByPath[track.path].src} alt="Uploaded artwork preview" className="h-20 w-20 rounded object-cover" /><div className="text-[10px] text-[#bbb]">Custom artwork · {customArtworkPreviewByPath[track.path].width}×{customArtworkPreviewByPath[track.path].height}</div></div>}
