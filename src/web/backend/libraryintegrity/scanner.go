@@ -97,38 +97,25 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	folderArtworkCache := map[string]artworkInfo{}
-	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			report.ScanErrors = append(report.ScanErrors, filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))+": "+walkErr.Error())
-			return nil
-		}
-		if err := ctx.Err(); err != nil { return err }
-		if path == root { return nil }
-		if entry.Type()&os.ModeSymlink != 0 {
-			report.FilesSkipped++
-			if entry.IsDir() { return filepath.SkipDir }
-			return nil
-		}
-		if entry.IsDir() { return nil }
-		if !entry.Type().IsRegular() || !audioformats.IsAudioPath(path) {
-			report.FilesSkipped++
-			return nil
-		}
+	files, skipped, traversalErrors, walkErr := audioformats.WalkAudioFiles(ctx, root)
+	if walkErr != nil { return Report{}, walkErr }
+	report.FilesSkipped = skipped
+	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
+	for _, path := range files {
+		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
-		if relErr != nil { return relErr }
+		if relErr != nil { return Report{}, relErr }
 		item, scanErr := s.inspect(ctx, root, path, filepath.ToSlash(relative), folderArtworkCache)
 		if scanErr != nil {
 			report.ScanErrors = append(report.ScanErrors, filepath.ToSlash(relative)+": "+scanErr.Error())
-			return nil
+			continue
 		}
 		report.FilesScanned++
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
-		return nil
-	})
-	if err != nil { return Report{}, err }
+	}
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	for _, tracks := range hashGroups {
 		if len(tracks) > 1 {
