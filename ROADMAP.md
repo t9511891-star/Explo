@@ -694,3 +694,49 @@ These constraints remain in force unless explicitly changed:
 - [ ] Verify consistency after repeated syncs and after library rescans; synchronization must be idempotent and must not create duplicate albums or artists.
 
 **2026-12-16 change log:** Added the requested custom-background controls and curated/non-curated album and artist consistency requirements to the roadmap. These are planned items, not implemented features.
+
+## Music catalogue reliability and management UX corrections
+
+**Status: investigation and fixes required.** These items were reported during live use of Music Management.
+
+### Library scan completeness
+
+- [ ] Reproduce the incomplete scan against the user's actual music root and identify which files/folders are being missed; report the number of discovered, indexed, skipped and failed files separately.
+- [ ] Review the scanner's extension allowlist against formats supported by the bundled/runtime ffprobe and the formats present in the library. Expand support for valid audio formats rather than silently ignoring them based on filename extension alone.
+- [ ] Review directory traversal exclusions. Hidden folders and folders named `cache`, `config` or `logs` are currently skipped at every depth; verify that this cannot exclude legitimate music folders.
+- [ ] Review symbolic-link handling. The current walker skips symlinks, so music reachable through a symlink is not indexed; define safe, cycle-resistant handling for links inside the configured music root.
+- [ ] Make per-file failures visible and distinguish a fully successful scan from a scan that completed with files omitted. Include actionable failure counts/details in scan status and logs.
+- [ ] Do not mark existing catalogue entries missing based on an incomplete or failed traversal. Only reconcile missing entries after a complete, trustworthy scan.
+- [ ] Add scanner tests for every supported audio format, extension case, nested folders, hidden folders, permission/read failures, symlinks, unsupported files and mixed-success scans.
+- [ ] Verify scan results against a real library by comparing discovered audio files with indexed tracks, including both curated and non-curated folders.
+
+**Initial code review findings:** the scanner currently uses a fixed extension allowlist (`.mp3`, `.flac`, `.opus`, `.ogg`, `.oga`, `.m4a`, `.aac`, `.wav`, `.ape`, `.wv`, `.mpc`, `.wma`, `.aiff`); skips symlinks; and prunes hidden directories plus directories named `cache`, `config` or `logs` at any depth. This gives concrete candidates for missed files, but the exact cause for the user's library must be confirmed against the actual files and paths.
+
+### Music Management view-aware live filter
+
+- [ ] Make the filter apply only to the currently selected catalogue view: Tracks filters tracks, Albums filters albums, and Artists filters artists. Do not search across unrelated entity types.
+- [ ] Keep the curated / non-curated / all scope as an explicit independent filter; make the interaction between scope and the selected entity view predictable.
+- [ ] Apply filtering as the user types, without requiring Enter or a Search button. Use a short debounce if needed to avoid excessive requests.
+- [ ] Update visible results and counts on every filter change, including immediately clearing the filter when the input is emptied.
+- [ ] When there are no matches, show an empty result state. Never leave the previous successful result set visible as though it matched the current input.
+- [ ] Prevent out-of-order network responses from replacing newer filter results; clear or mark stale results while a new query is loading.
+- [ ] Add frontend/API tests for each view, each scope, rapid typing, clearing the input, zero matches, pagination reset and out-of-order responses.
+
+### Track filename editing
+
+- [ ] Add an editable filename field/action to the track metadata editor, separate from the audio tag/title fields.
+- [ ] Allow the user to correct the filename independently of the track title and preserve the existing file extension unless the format is intentionally changed through a supported conversion workflow.
+- [ ] Perform a safe filesystem rename within the tenant's configured music root only; reject path traversal, invalid names and collisions, and never allow moving a file outside the tenant library.
+- [ ] Update the catalogue relative path, path hash and file metadata atomically with the filesystem operation, with rollback/recovery handling if the database update fails.
+- [ ] Ensure filename changes preserve curated/non-curated partition membership and do not break Navidrome visibility or playlist references.
+- [ ] Add tests for normal renames, Unicode names, punctuation, extension preservation, duplicate filenames, invalid paths, permission errors, rollback and tenant isolation.
+- [ ] Verify that a corrected filename remains correct after a subsequent library scan and that the audio tags remain independently editable.
+
+### File browser clearing/reset
+
+- [ ] Keep the existing planned clear-selection action, which deselects the selected folder or track without leaving the browser.
+- [ ] Add a distinct clear/reset-browser action that clears the current browser selection and transient browsing/filter state and returns the browser to its initial root state without deleting or modifying any music files.
+- [ ] Make the distinction between clearing a selection and resetting the browser view explicit in the UI.
+- [ ] Test reset from nested folders, with selected tracks/folders, with active filters and after navigating away and returning.
+
+**2026-12-17 change log:** Recorded the reported incomplete Music Management scan, view-aware live filtering requirements, independent filename editing, and a full non-destructive file-browser reset. The roadmap already contained a planned clear-selection action for the Metadata Repair folder browser; the new reset action is separate and does not delete files.
