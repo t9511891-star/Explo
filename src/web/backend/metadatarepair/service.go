@@ -38,6 +38,7 @@ var (
 type Service struct {
 	MusicRoot string
 	DataRoot  string
+	YTMusicAuthFile string
 	FFmpeg    string
 	FFprobe   string
 }
@@ -465,7 +466,8 @@ func (s Service) SuggestYTMusicArtwork(ctx context.Context, relativePath string)
 	if err != nil { return YTMusicArtworkSuggestion{}, err }
 	title, artist := strings.TrimSpace(current["title"]), strings.TrimSpace(current["artist"])
 	if title == "" || artist == "" { return YTMusicArtworkSuggestion{}, errors.New("track needs a title and artist before YouTube Music artwork can be searched") }
-	authFile := filepath.Join(s.DataRoot, "config", "browser.json")
+	authFile := strings.TrimSpace(s.YTMusicAuthFile)
+	if authFile == "" { return YTMusicArtworkSuggestion{}, errors.New("YouTube Music browser authentication path is not configured") }
 	authInfo, err := os.Lstat(authFile)
 	if err != nil { return YTMusicArtworkSuggestion{}, errors.New("YouTube Music browser authentication is not configured for this account") }
 	if !authInfo.Mode().IsRegular() || authInfo.Mode()&os.ModeSymlink != 0 { return YTMusicArtworkSuggestion{}, errors.New("YouTube Music browser authentication file is not a regular file") }
