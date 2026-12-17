@@ -11,6 +11,9 @@ FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
 # Set the working directory
 WORKDIR /app
 
+# Exercise catalogue probing against a real ffprobe binary in the build stage.
+RUN apk add --no-cache ffmpeg
+
 # Copy the Go source code into the container
 COPY ./ .
 
