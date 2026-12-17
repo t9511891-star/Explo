@@ -2,13 +2,14 @@ package backend
 
 import (
 	"context"
-	"encoding/binary"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -231,4 +232,152 @@ func writeIntegrationTestWAV(t *testing.T, path string) {
 	copy(wav[36:40], "data")
 	binary.LittleEndian.PutUint32(wav[40:44], dataSize)
 	if err := os.WriteFile(path, wav, 0600); err != nil { t.Fatal(err) }
+}
+
+
+func TestTenantMusicCatalogueTrackDeletion(t *testing.T) {
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MARIADB_DSN is not configured")
+	}
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_track_deletion")
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close track deletion test database: %v", err)
+		}
+	}()
+	ctx := context.Background()
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tenant.ApplyMigrations(ctx, db); err != nil {
+		t.Fatalf("apply tenant catalogue migrations: %v", err)
+	}
+
+	musicRoot := t.TempDir()
+	env := tenant.Environment{
+		UserID: "track-delete-user",
+		Username: "track-delete",
+		DatabaseName: "track_delete_test",
+		MusicRoot: musicRoot,
+		DataRoot: filepath.Join(musicRoot, "data"),
+		WriteDB: db,
+		ReadOnlyDB: db,
+	}
+	manager := catalog.NewManager()
+
+	insertTrack := func(name, relativePath string, seed byte) (int64, int64, int64) {
+		t.Helper()
+		artistResult, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name) VALUES (?, ?)", name+" artist", name+" artist")
+		if err != nil {
+			t.Fatal(err)
+		}
+		artistID, err := artistResult.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		albumHash := make([]byte, 32)
+		albumHash[0] = seed
+		albumResult, err := db.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, relative_path, path_hash) VALUES (?, ?, ?, ?, ?, ?)", name+" album", name+" album", artistID, name+" artist", name, albumHash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		albumID, err := albumResult.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO music_album_artists (album_id, artist_id, artist_role, position) VALUES (?, ?, 'primary', 0)", albumID, artistID); err != nil {
+			t.Fatal(err)
+		}
+		trackHash := make([]byte, 32)
+		trackHash[0] = seed + 10
+		trackResult, err := db.ExecContext(ctx, "INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, relative_path, path_hash) VALUES (?, ?, ?, ?, ?, ?)", name, name, albumID, artistID, relativePath, trackHash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		trackID, err := trackResult.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, "INSERT INTO music_track_artists (track_id, artist_id, artist_role, position) VALUES (?, ?, 'primary', 0)", trackID, artistID); err != nil {
+			t.Fatal(err)
+		}
+		return trackID, albumID, artistID
+	}
+
+	normalPath := "normal/keep-metadata.flac"
+	if err := os.MkdirAll(filepath.Join(musicRoot, "normal"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(musicRoot, filepath.FromSlash(normalPath)), []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	normalTrackID, _, _ := insertTrack("normal", normalPath, 1)
+	normalRequest := httptest.NewRequest(http.MethodPost, "/api/ui/music/catalog/delete", strings.NewReader(`{"trackId":`+strconv.FormatInt(normalTrackID, 10)+`, "purgeFromDatabase":false}`))
+	normalResponse := httptest.NewRecorder()
+	manager.HandleDeleteTrack(normalResponse, normalRequest, env)
+	if normalResponse.Code != http.StatusOK {
+		t.Fatalf("normal track deletion returned %d: %s", normalResponse.Code, normalResponse.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(musicRoot, filepath.FromSlash(normalPath))); !os.IsNotExist(err) {
+		t.Fatalf("normal deletion did not remove the audio file: %v", err)
+	}
+	var missing bool
+	if err := db.QueryRowContext(ctx, "SELECT is_missing FROM music_tracks WHERE track_id = ?", normalTrackID).Scan(&missing); err != nil {
+		t.Fatal(err)
+	}
+	if !missing {
+		t.Fatal("normal deletion should retain the catalogue row marked as missing")
+	}
+
+	purgePath := "purge/remove-entirely.flac"
+	if err := os.MkdirAll(filepath.Join(musicRoot, "purge"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(musicRoot, filepath.FromSlash(purgePath)), []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	purgeTrackID, purgeAlbumID, purgeArtistID := insertTrack("purge", purgePath, 2)
+	playlistResult, err := db.ExecContext(ctx, "INSERT INTO music_playlists (name, source, source_id) VALUES (?, 'explo', ?)", "Deletion test", "track-delete-playlist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	playlistID, err := playlistResult.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO music_playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, 0)", playlistID, purgeTrackID); err != nil {
+		t.Fatal(err)
+	}
+	purgeRequest := httptest.NewRequest(http.MethodPost, "/api/ui/music/catalog/delete", strings.NewReader(`{"trackId":`+strconv.FormatInt(purgeTrackID, 10)+`, "purgeFromDatabase":true}`))
+	purgeResponse := httptest.NewRecorder()
+	manager.HandleDeleteTrack(purgeResponse, purgeRequest, env)
+	if purgeResponse.Code != http.StatusOK {
+		t.Fatalf("database-purge deletion returned %d: %s", purgeResponse.Code, purgeResponse.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(musicRoot, filepath.FromSlash(purgePath))); !os.IsNotExist(err) {
+		t.Fatalf("database-purge deletion did not remove the audio file: %v", err)
+	}
+	for _, check := range []struct {
+		query string
+		id int64
+		label string
+	}{
+		{"SELECT COUNT(*) FROM music_tracks WHERE track_id = ?", purgeTrackID, "track"},
+		{"SELECT COUNT(*) FROM music_playlist_tracks WHERE track_id = ?", purgeTrackID, "playlist membership"},
+		{"SELECT COUNT(*) FROM music_albums WHERE album_id = ?", purgeAlbumID, "orphaned album"},
+		{"SELECT COUNT(*) FROM music_artists WHERE artist_id = ?", purgeArtistID, "orphaned artist"},
+	} {
+		var count int
+		if err := db.QueryRowContext(ctx, check.query, check.id).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Errorf("database purge left %d %s record(s)", count, check.label)
+		}
+	}
 }

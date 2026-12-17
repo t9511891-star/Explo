@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-16  
+> **Last reviewed:** 2026-12-17  
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `d13363a48865d232aee60cb579a68a2278c71a4c`  
@@ -39,6 +39,8 @@ The person implementing a change is responsible for updating this document in th
 
 ## Current repository and release baseline
 
+- **2026-12-17 — Add two-step tenant-scoped track deletion.** Music Management track metadata popups now expose a red Delete song action that opens a separate confirmation dialog, preventing the initial click (including a double-click) from immediately deleting anything. The confirmation shows the selected track and includes an unchecked-by-default option to purge its catalogue record and playlist memberships, clean up album/artist records that become unused, or otherwise retain the catalogue row as missing. Both modes remove only the selected regular audio file after validating that its path remains within the authenticated tenant's music root; symlink, traversal and non-file targets are rejected. Added path-safety unit tests and MariaDB-backed integration coverage for normal deletion and full catalogue purge. CI and runtime acceptance are pending. The database option purges Explo's tenant catalogue data, not external service records, backups or unrelated system logs.
+
 - **2026-12-16 — Artist artwork management and Music Management artwork presentation.** Added a third Artist mode to the existing repair-folder picker, allowing users to select an artist directory (including nested album folders), upload artist artwork, preview the proposal, and apply/accept/restore it with a verified backup. Artist images are stored as `artist.jpg` (or replace an existing `artist.*` file) at the selected artist-folder root, separate from album `cover.jpg` and embedded track artwork. Added tenant-scoped Music Management artwork delivery for embedded track art, album sidecars, and artist sidecars, and displayed thumbnails in track/album/artist lists and detail popups. Navidrome artist art uses `ArtistArtPriority` and recognizes `artist.*` in artist folders and album folders; automated remote artist-image lookup is not implemented because MusicBrainz/Cover Art Archive provides release artwork rather than artist photos. Runtime UI and Navidrome refresh behavior still require acceptance testing.
 
 
@@ -73,15 +75,16 @@ The following order is intentional: stabilize file discovery and catalogue corre
 1. [x] **Library scanner reliability:** verify the configured root, supported formats, directory exclusions, symlinks and traversal errors; make scan results auditable. Automated tests pass; actual library comparison remains a user acceptance check.
 2. [x] **Safe catalogue reconciliation:** only mark tracks/albums missing after a complete, error-free scan; expose partial/failed scans clearly. Failed and partial scans are surfaced with path diagnostics and never mark older tracks/albums missing.
 3. [x] **Music Management live filtering:** implement view-specific, debounced filtering with correct empty states and stale-response protection. Tracks/Albums/Artists and the independent all/curated/non-curated scope are applied separately.
-4. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
-5. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
-6. **Incremental Metadata Repair updates:** update only findings affected by a repair.
-7. **Library Integrity detection and prioritisation:** add romanisation-only title and artist-artwork findings and enforce the requested order.
-8. **Artwork improvements:** add safe URL-based artwork input and complete artist-artwork lookup/repair.
-9. **Navidrome playlist reliability:** reproduce and fix current track matching and playlist publishing before adding management UI.
-10. **Playlist Management:** add tenant-scoped CRUD, track ordering and non-destructive two-way Navidrome synchronization.
-11. **Curated/non-curated entity consistency:** synchronize corresponding album and artist metadata/artwork safely.
-12. **Broader Music Management and presentation improvements:** complete curation, editing, bulk actions, ratings/tags and user-selectable backgrounds.
+4. [x] **Safe track deletion and optional catalogue purge:** delete the selected tenant-owned audio file through a two-step confirmation; optionally purge the track row, playlist associations and newly orphaned album/artist records. Path-safety unit tests and MariaDB integration coverage are present; CI and runtime acceptance remain pending.
+5. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
+6. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
+7. **Incremental Metadata Repair updates:** update only findings affected by a repair.
+8. **Library Integrity detection and prioritisation:** add romanisation-only title and artist-artwork findings and enforce the requested order.
+9. **Artwork improvements:** add safe URL-based artwork input and complete artist-artwork lookup/repair.
+10. **Navidrome playlist reliability:** reproduce and fix current track matching and playlist publishing before adding management UI.
+11. **Playlist Management:** add tenant-scoped CRUD, track ordering and non-destructive two-way Navidrome synchronization.
+12. **Curated/non-curated entity consistency:** synchronize corresponding album and artist metadata/artwork safely.
+13. **Broader Music Management and presentation improvements:** complete curation, editing, bulk actions, ratings/tags and user-selectable backgrounds.
 
 Each package must include automated tests where practical. Runtime verification against the user's ZimaOS/Navidrome environment remains a separate requirement and must not be inferred from CI success.
 
@@ -558,7 +561,7 @@ These constraints remain in force unless explicitly changed:
 | 1 | Discovery and acquisition | Implemented, runtime testing pending; search UX and artist-credit safeguards added | Provider, download, search-results UX and playlist-sync testing |
 | 2 | Multi-user and onboarding | Core implementation present | Full fresh ZimaOS user-flow and isolation testing |
 | 3 | Metadata repair and integrity | Implementation present; single/album repair and tenant-safe browser added | Execute new tests, then real-library, album, Unicode-path and media-format testing |
-| 4 | Music Management | Expanded catalogue metadata, artist-credit review and manual MBID repair implemented; verification pending | Execute tests; migration/reindex and live MusicBrainz/scrobbling verification; editing, curation and bulk actions |
+| 4 | Music Management | Expanded catalogue metadata, artist-credit review, manual MBID repair and two-step tenant-scoped track deletion implemented; deletion CI/runtime verification pending | Execute tests; migration/reindex and live MusicBrainz/scrobbling verification; filename editing, curation and bulk actions |
 | 5 | Playlists and discovery review | Partial | Saved Jams, approval workflow and Navidrome verification |
 | 6 | Deployment and reliability | Partial | Isolated ZimaOS deployment, persistence, recovery and multi-instance validation |
 | 7 | MariaDB and backups | Partial | Scheduled policy, retention and restore validation |

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, musicCatalogArtworkURL } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -59,6 +59,10 @@ export default function MusicManagement({ enabled = true }) {
   const [identifierProposal, setIdentifierProposal] = useState(null)
   const [identifierBusy, setIdentifierBusy] = useState(false)
   const [identifierMessage, setIdentifierMessage] = useState('')
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [purgeTrackRecord, setPurgeTrackRecord] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -212,6 +216,26 @@ export default function MusicManagement({ enabled = true }) {
     } catch (err) {
       setIdentifierMessage(err.message || 'Could not restore original audio file')
     } finally { setIdentifierBusy(false) }
+  }
+
+  const confirmTrackDeletion = async () => {
+    const trackId = activeDetail?.data?.item?.id || activeDetail?.item?.id
+    if (!trackId || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await deleteMusicCatalogTrack(trackId, purgeTrackRecord)
+      const key = `track:${trackId}`
+      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+      setDeleteConfirmOpen(false)
+      setActiveDetail(null)
+      setPurgeTrackRecord(false)
+      await load()
+    } catch (err) {
+      setDeleteError(err.message || 'Could not delete the selected song')
+    } finally {
+      setDeleteBusy(false)
+    }
   }
 
   const toggleExpanded = async (kind, id) => {
@@ -484,6 +508,10 @@ export default function MusicManagement({ enabled = true }) {
               </div>}
             </div>
           })()}
+          {detail && activeDetail.kind === 'track' && <div className="border-t border-white/10 pt-4">
+            <button type="button" onClick={() => { setPurgeTrackRecord(false); setDeleteError(''); setDeleteConfirmOpen(true) }} disabled={deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-red-400/40 bg-red-500/15 px-4 py-2.5 text-sm font-semibold text-red-100 transition hover:border-red-300/60 hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40">Delete song</button>
+            {identifierProposal?.status === 'applied' && <p className="mt-2 text-xs text-amber-100/70">Accept or restore the pending metadata repair before deleting this song.</p>}
+          </div>}
           {detail && activeDetail.kind === 'album' && <div className="space-y-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Album" value={detail.item.title} /><DetailField label="Album artist" value={detail.item.artistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} /><DetailField label="Track count" value={detail.item.trackCount} /><DetailField label="MusicBrainz release ID" value={detail.musicBrainzReleaseId} /><DetailField label="Release group ID" value={detail.musicBrainzReleaseGroupId} /><DetailField label="Folder" value={detail.item.relativePath} /><DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /></div>
             <div><h3 className="mb-2 text-sm font-medium text-white">Tracks</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.tracks || []).map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}</div></div>
@@ -495,5 +523,31 @@ export default function MusicManagement({ enabled = true }) {
         </div>
       </section>
     </div>}
+
+    {deleteConfirmOpen && activeDetail?.kind === 'track' && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !deleteBusy) setDeleteConfirmOpen(false) }}>
+      <section role="alertdialog" aria-modal="true" aria-labelledby="delete-track-title" aria-describedby="delete-track-description" className="w-full max-w-lg rounded-2xl border border-red-400/30 bg-[#151817] p-5 shadow-2xl">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-red-200/70">Permanent action</div>
+        <h2 id="delete-track-title" className="mt-2 text-lg font-semibold text-white">Delete this song?</h2>
+        <p id="delete-track-description" className="mt-2 text-sm leading-relaxed text-white/65">This will remove the audio file from your personal music library. This cannot be undone from Explo.</p>
+        <div className="mt-4 rounded-xl border border-white/10 bg-black/25 p-3">
+          <div className="text-sm font-semibold text-white">{activeDetail.data?.item?.title || activeDetail.item?.title || 'Unknown title'}</div>
+          <div className="mt-1 text-xs text-white/60">{activeDetail.data?.item?.artistCredit || activeDetail.item?.artistCredit || 'Unknown artist'}</div>
+          <div className="mt-1 break-all text-[11px] text-white/40">{activeDetail.data?.item?.relativePath || activeDetail.item?.relativePath || 'Path unavailable'}</div>
+        </div>
+        <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-red-300/20 bg-red-300/[0.06] p-3">
+          <input type="checkbox" checked={purgeTrackRecord} onChange={event => setPurgeTrackRecord(event.target.checked)} disabled={deleteBusy} className="mt-0.5 h-4 w-4 accent-red-500" />
+          <span>
+            <span className="block text-sm font-semibold text-red-100">Also permanently remove this song from Explo's database</span>
+            <span className="mt-1 block text-xs leading-relaxed text-red-100/65">Purges the track's catalogue metadata and its saved playlist entries. Unused album and artist records are cleaned up. This cannot erase backups, external service records or unrelated system logs. Leave unchecked to retain the catalogue entry as missing.</span>
+          </span>
+        </label>
+        {deleteError && <p role="alert" className="mt-3 rounded-lg border border-red-300/20 bg-red-300/10 px-3 py-2 text-xs text-red-100">{deleteError}</p>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => { setDeleteConfirmOpen(false); setDeleteError('') }} disabled={deleteBusy} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-white/75 hover:bg-white/10 disabled:opacity-40">Cancel</button>
+          <button type="button" onClick={confirmTrackDeletion} disabled={deleteBusy} className="rounded-lg border border-red-300/40 bg-red-500/80 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:cursor-wait disabled:opacity-50">{deleteBusy ? 'Deleting…' : purgeTrackRecord ? 'Delete song and purge database record' : 'Delete song'}</button>
+        </div>
+      </section>
+    </div>}
+
   </div>
 }
