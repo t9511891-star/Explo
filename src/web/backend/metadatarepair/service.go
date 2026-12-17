@@ -472,7 +472,7 @@ func (s Service) SuggestYTMusicArtwork(ctx context.Context, relativePath string)
 	query := strings.TrimSpace(title + " " + artist + " " + current["album"])
 	lookupCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(lookupCtx, "python3", filepath.Join("src", "downloader", "youtube_music", "search_ytmusic.py"), query, "10", authFile)
+	cmd := exec.CommandContext(lookupCtx, "python3", "search_ytmusic.py", query, "10", authFile)
 	output, err := cmd.Output()
 	if err != nil { return YTMusicArtworkSuggestion{}, fmt.Errorf("YouTube Music artwork search failed: %w", err) }
 	var results []ytMusicArtworkResult
