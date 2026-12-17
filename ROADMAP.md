@@ -66,6 +66,27 @@ The integrated image tag is:
 
 **Duplicate-detection isolation hardening (2026-12-15):** tenant-mode media-server searches now fail closed when the tenant music root is absent, rather than accepting unfiltered server-wide search results. The local MPD lookup also validates that its search directory resolves inside the tenant's allocated music root. Regression tests cover missing-root fail-closed behaviour, cross-tenant copies remaining downloadable, and MPD rejection of another tenant's directory. Automated execution/CI result is recorded after the corresponding checks complete; live media-server verification remains required.
 
+## Phase 3 / Music Management — recommended implementation order
+
+The following order is intentional: stabilize file discovery and catalogue correctness before adding operations that modify files or build further workflows on catalogue identity.
+
+1. **Library scanner reliability:** verify the configured root, supported formats, directory exclusions, symlinks and traversal errors; make scan results auditable.
+2. **Safe catalogue reconciliation:** only mark tracks/albums missing after a complete, error-free scan; expose partial/failed scans clearly.
+3. **Music Management live filtering:** implement view-specific, debounced filtering with correct empty states and stale-response protection.
+4. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
+5. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
+6. **Incremental Metadata Repair updates:** update only findings affected by a repair.
+7. **Library Integrity detection and prioritisation:** add romanisation-only title and artist-artwork findings and enforce the requested order.
+8. **Artwork improvements:** add safe URL-based artwork input and complete artist-artwork lookup/repair.
+9. **Navidrome playlist reliability:** reproduce and fix current track matching and playlist publishing before adding management UI.
+10. **Playlist Management:** add tenant-scoped CRUD, track ordering and non-destructive two-way Navidrome synchronization.
+11. **Curated/non-curated entity consistency:** synchronize corresponding album and artist metadata/artwork safely.
+12. **Broader Music Management and presentation improvements:** complete curation, editing, bulk actions, ratings/tags and user-selectable backgrounds.
+
+Each package must include automated tests where practical. Runtime verification against the user's ZimaOS/Navidrome environment remains a separate requirement and must not be inferred from CI success.
+
+---
+
 ## Phase 1 — Discovery and music acquisition
 
 **Status: implementation largely present; provider and end-to-end runtime testing remains.**
@@ -697,7 +718,7 @@ These constraints remain in force unless explicitly changed:
 
 ## Music catalogue reliability and management UX corrections
 
-**Status: investigation and fixes required.** These items were reported during live use of Music Management.
+**Status: initial scan-safety correction implemented; remaining scanner discovery and traversal corrections are in progress.** These items were reported during live use of Music Management.
 
 ### Library scan completeness
 
@@ -705,7 +726,7 @@ These constraints remain in force unless explicitly changed:
 - [ ] Review the scanner's extension allowlist against formats supported by the bundled/runtime ffprobe and the formats present in the library. Expand support for valid audio formats rather than silently ignoring them based on filename extension alone.
 - [ ] Review directory traversal exclusions. Hidden folders and folders named `cache`, `config` or `logs` are currently skipped at every depth; verify that this cannot exclude legitimate music folders.
 - [ ] Review symbolic-link handling. The current walker skips symlinks, so music reachable through a symlink is not indexed; define safe, cycle-resistant handling for links inside the configured music root.
-- [ ] Make per-file failures visible and distinguish a fully successful scan from a scan that completed with files omitted. Include actionable failure counts/details in scan status and logs.
+- [x] Treat any per-file indexing failure as a failed scan, include the total failure count and up to five file-specific diagnostics in the scan error, and prevent missing-track/album reconciliation from running on that scan. The scan manager records the failed status and error; the new failure-summary helper has unit coverage. The UI still needs to present this status clearly.
 - [ ] Do not mark existing catalogue entries missing based on an incomplete or failed traversal. Only reconcile missing entries after a complete, trustworthy scan.
 - [ ] Add scanner tests for every supported audio format, extension case, nested folders, hidden folders, permission/read failures, symlinks, unsupported files and mixed-success scans.
 - [ ] Verify scan results against a real library by comparing discovered audio files with indexed tracks, including both curated and non-curated folders.
@@ -740,3 +761,5 @@ These constraints remain in force unless explicitly changed:
 - [ ] Test reset from nested folders, with selected tracks/folders, with active filters and after navigating away and returning.
 
 **2026-12-17 change log:** Recorded the reported incomplete Music Management scan, view-aware live filtering requirements, independent filename editing, and a full non-destructive file-browser reset. The roadmap already contained a planned clear-selection action for the Metadata Repair folder browser; the new reset action is separate and does not delete files.
+
+**2026-12-17 implementation update:** Added the first scanner safety correction on `fix/music-catalogue-and-filter-ux`: any file that is discovered but cannot be indexed now causes the scan to finish as `failed` with a failure count and up to five path-specific diagnostics. Missing-track and missing-album reconciliation is skipped entirely for that scan. Added unit tests for the failure summary. This does not yet resolve which formats/folders are being missed, and no full test/CI result or real-library verification is claimed yet.
