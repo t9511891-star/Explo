@@ -27,6 +27,10 @@ var audioExtensions = map[string]struct{}{
 	".mp3": {}, ".flac": {}, ".opus": {}, ".ogg": {}, ".oga": {},
 	".m4a": {}, ".aac": {}, ".wav": {}, ".ape": {}, ".wv": {},
 	".mpc": {}, ".wma": {}, ".aiff": {},
+	// Additional audio formats supported by the bundled ffprobe.
+	".m4b": {}, ".amr": {}, ".ac3": {}, ".eac3": {}, ".caf": {},
+	".tta": {}, ".tak": {}, ".dsf": {}, ".dff": {}, ".ra": {},
+	".mka": {}, ".spx": {}, ".mp1": {}, ".mp2": {},
 }
 
 type audioProbe struct {
@@ -167,9 +171,11 @@ func collectAudioFiles(root string) ([]string, error) {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if path != root && (strings.HasPrefix(entry.Name(), ".") || strings.EqualFold(entry.Name(), "cache") || strings.EqualFold(entry.Name(), "config") || strings.EqualFold(entry.Name(), "logs")) {
-				return filepath.SkipDir
-			}
+			// The configured tenant music root is the authority for what belongs
+			// to the library. Do not silently prune nested folders based on
+			// generic names (cache/config/logs) or hidden-folder conventions:
+			// legitimate music can live in either. File type and ffprobe
+			// validation determine whether a file is indexable.
 			return nil
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
