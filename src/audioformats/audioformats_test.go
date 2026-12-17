@@ -65,3 +65,15 @@ func TestWalkAudioFilesReportsPermissionErrorsAndContinues(t *testing.T) {
 		t.Fatalf("expected a diagnostic for the inaccessible directory, got %#v", scanErrors)
 	}
 }
+
+
+func TestWalkAudioFilesRejectsSymlinkedRoot(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0700); err != nil { t.Fatal(err) }
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil { t.Skipf("symlinks are unavailable: %v", err) }
+	if _, _, _, err := WalkAudioFiles(context.Background(), link); err == nil || !strings.Contains(err.Error(), "must not be a symlink") {
+		t.Fatalf("expected symlinked root to be rejected, got %v", err)
+	}
+}
