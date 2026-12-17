@@ -3,6 +3,8 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"encoding/binary"
+	"os/exec"
 	"os"
 	"strings"
 	"path/filepath"
@@ -410,4 +412,34 @@ func TestCatalogueAndMetadataRepairDiscoverSameAudioFiles(t *testing.T) {
 	if report.FilesScanned != len(paths) {
 		t.Fatalf("expected both scanners to find all %d nested/hidden/cache/config audio fixtures, got %d", len(paths), report.FilesScanned)
 	}
+}
+
+
+func TestProbeFileReadsRealWAVWithFFprobe(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe is not installed in this test environment")
+	}
+	path := filepath.Join(t.TempDir(), "sample.wav")
+	const sampleCount = 800
+	const dataSize = sampleCount * 2
+	wav := make([]byte, 44+dataSize)
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(36+dataSize))
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], 8000)
+	binary.LittleEndian.PutUint32(wav[28:32], 16000)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataSize)
+	if err := os.WriteFile(path, wav, 0600); err != nil { t.Fatal(err) }
+
+	probe, err := probeFile(context.Background(), path)
+	if err != nil { t.Fatalf("real ffprobe rejected a valid PCM WAV file: %v", err) }
+	if !containsAudioStream(probe) { t.Fatal("real ffprobe output did not contain an audio stream") }
+	if strings.TrimSpace(probe.Format.Duration) == "" { t.Fatal("real ffprobe did not report WAV duration") }
 }
