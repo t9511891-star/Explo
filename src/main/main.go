@@ -205,6 +205,7 @@ func main() {
 		}
 
 		cfg.ServerCfg.ExploPath = exploPath
+		cfg.ServerCfg.YTMusicAuthFile = cfg.DiscoveryCfg.YtMusic.AuthFile
 		srv := backend.NewServer(cfg.ServerCfg)
 		signalCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		shutdownDone := make(chan struct{})
