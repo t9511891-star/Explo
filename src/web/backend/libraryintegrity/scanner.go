@@ -265,6 +265,14 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	if err != nil { return Track{}, fmt.Errorf("read audio metadata: %w", err) }
 	var probe probeDocument
 	if err := json.Unmarshal(output, &probe); err != nil { return Track{}, fmt.Errorf("parse audio metadata: %w", err) }
+	hasAudioStream := false
+	for _, stream := range probe.Streams {
+		if stream.CodecType == "audio" {
+			hasAudioStream = true
+			break
+		}
+	}
+	if !hasAudioStream { return Track{}, errors.New("ffprobe did not find an audio stream") }
 	tags := map[string]string{}
 	for key, value := range probe.Format.Tags { tags[strings.ToLower(key)] = strings.TrimSpace(value) }
 	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid"), ISRC:firstTag(tags,"isrc","tsrc")}
