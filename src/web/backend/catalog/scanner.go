@@ -30,7 +30,7 @@ var audioExtensions = map[string]struct{}{
 	// Additional audio formats supported by the bundled ffprobe.
 	".m4b": {}, ".amr": {}, ".ac3": {}, ".eac3": {}, ".caf": {},
 	".tta": {}, ".tak": {}, ".dsf": {}, ".dff": {}, ".ra": {},
-	".mka": {}, ".spx": {}, ".mp1": {}, ".mp2": {},
+	".mka": {}, ".spx": {}, ".mp1": {}, ".mp2": {}, ".mp4": {}, ".aif": {},
 }
 
 type audioProbe struct {
