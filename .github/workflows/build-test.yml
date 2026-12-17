@@ -54,7 +54,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Install MariaDB client tools
+      - name: Install ffmpeg and MariaDB client tools
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg mariadb-client
