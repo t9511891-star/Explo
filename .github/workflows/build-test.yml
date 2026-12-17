@@ -57,7 +57,7 @@ jobs:
       - name: Install MariaDB client tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y mariadb-client
+          sudo apt-get install -y ffmpeg mariadb-client
       - name: Run Go tests
         run: go test ./...
 
