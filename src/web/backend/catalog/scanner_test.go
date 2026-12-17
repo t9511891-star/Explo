@@ -251,3 +251,18 @@ func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
 		})
 	}
 }
+
+
+func TestFormatScanFailureDetailsIncludesCountAndLimitsDetails(t *testing.T) {
+	got := formatScanFailureDetails([]string{"a.flac: probe failed", "b.mp3: permission denied"}, 4)
+	if !strings.Contains(got, "a.flac: probe failed") || !strings.Contains(got, "b.mp3: permission denied") || !strings.Contains(got, "2 more failure(s)") {
+		t.Fatalf("failure summary omitted details or remaining failure count: %q", got)
+	}
+}
+
+func TestFormatScanFailureDetailsHandlesNoDetails(t *testing.T) {
+	got := formatScanFailureDetails(nil, 3)
+	if !strings.Contains(got, "3 file(s) failed") || !strings.Contains(got, "scan logs") {
+		t.Fatalf("unexpected empty-detail failure summary: %q", got)
+	}
+}
