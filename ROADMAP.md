@@ -70,9 +70,9 @@ The integrated image tag is:
 
 The following order is intentional: stabilize file discovery and catalogue correctness before adding operations that modify files or build further workflows on catalogue identity.
 
-1. **Library scanner reliability:** verify the configured root, supported formats, directory exclusions, symlinks and traversal errors; make scan results auditable.
-2. **Safe catalogue reconciliation:** only mark tracks/albums missing after a complete, error-free scan; expose partial/failed scans clearly.
-3. **Music Management live filtering:** implement view-specific, debounced filtering with correct empty states and stale-response protection.
+1. [x] **Library scanner reliability:** verify the configured root, supported formats, directory exclusions, symlinks and traversal errors; make scan results auditable. Automated tests pass; actual library comparison remains a user acceptance check.
+2. [x] **Safe catalogue reconciliation:** only mark tracks/albums missing after a complete, error-free scan; expose partial/failed scans clearly. Failed and partial scans are surfaced with path diagnostics and never mark older tracks/albums missing.
+3. [x] **Music Management live filtering:** implement view-specific, debounced filtering with correct empty states and stale-response protection. Tracks/Albums/Artists and the independent all/curated/non-curated scope are applied separately.
 4. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
 5. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
 6. **Incremental Metadata Repair updates:** update only findings affected by a repair.
@@ -738,7 +738,7 @@ These constraints remain in force unless explicitly changed:
 ### Music Management view-aware live filter
 
 - [x] The existing catalogue API remains view-specific; the Music Management input now filters the currently selected Tracks, Albums or Artists view only.
-- [ ] Keep the curated / non-curated / all scope as an explicit independent filter; make the interaction between scope and the selected entity view predictable.
+- [x] Keep the curated / non-curated / all scope as an explicit independent filter; make the interaction between scope and the selected entity view predictable.
 - [x] Apply a 250 ms debounced filter while typing; Enter also applies the current value immediately. The separate Search button has been removed.
 - [x] Filter changes reset pagination, and clearing the input reloads the unfiltered selected view.
 - [x] Clear previous rows immediately when the effective query changes; the existing empty state is shown while loading and when no matches are returned.
@@ -791,3 +791,5 @@ These constraints remain in force unless explicitly changed:
 **2026-12-17 mixed-scan integration test passed:** GitHub Actions run `50017578721` passed the full Go suite, frontend production build, Docker build (including the real ffprobe WAV test) and ZimaOS Compose/MariaDB bootstrap. The MariaDB-backed catalogue integration test now confirms that a mixed scan can index a valid WAV, fails on an invalid MP3, reports the failing path and does not mark previously indexed tracks missing. Additional permission-denied and canonical-root regression tests were added afterward and are awaiting their own CI result.
 
 **2026-12-17 scanner implementation validation:** CI run `50018237970` completed successfully for commit `d204398b766103a5ce02c07f31afade1aead208b`. It passed the full Go suite (including the MariaDB-backed mixed-success/no-reconciliation test and permission-denied traversal test), frontend production build, Docker image build with real ffprobe coverage, ZimaOS Compose/MariaDB bootstrap, and the newly added golangci-lint job. The only scanner acceptance check still requiring the user environment is comparing the discovered catalogue entries against the actual music root and confirming the previously missing songs appear.
+
+**2026-12-17 first work package completion:** The first three Phase 3 packages (shared scanner reliability, safe reconciliation and view-aware live filtering) are implemented. The requested YouTube Music artwork lookup was added alongside the existing MusicBrainz button within this package. CI run `50018237970` passed Go tests, actual ffprobe WAV probing, MariaDB mixed-scan/no-reconciliation coverage, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and Go lint. The remaining user-side acceptance checks are (1) compare catalogue discovery against the real music root and confirm the previously missing songs are present, and (2) perform a live YouTube Music artwork search and review/apply/restore a suggestion. PR #17 remains open and no image has been published from this branch yet.
