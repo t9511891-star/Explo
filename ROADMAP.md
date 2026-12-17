@@ -723,25 +723,25 @@ These constraints remain in force unless explicitly changed:
 ### Library scan completeness
 
 - [ ] Reproduce the incomplete scan against the user's actual music root and identify which files/folders are being missed; report the number of discovered, indexed, skipped and failed files separately.
-- [ ] Review the scanner's extension allowlist against formats supported by the bundled/runtime ffprobe and the formats present in the library. Expand support for valid audio formats rather than silently ignoring them based on filename extension alone.
-- [ ] Review directory traversal exclusions. Hidden folders and folders named `cache`, `config` or `logs` are currently skipped at every depth; verify that this cannot exclude legitimate music folders.
+- [x] Expand the scanner's extension allowlist with additional ffprobe-supported audio formats (M4B, AMR, AC3/EAC3, CAF, TTA, TAK, DSF/DFF, RealAudio, Matroska audio, Speex and MPEG audio variants), while retaining case-insensitive extension matching. Tests cover collection of representative added extensions. Confirm actual format decoding in CI/runtime and compare against the user's library.
+- [x] Remove generic directory pruning: the scanner now traverses hidden folders and nested folders named `cache`, `config` or `logs` beneath the configured tenant music root. Audio extension and ffprobe audio-stream validation determine whether files are indexable. Tests cover hidden and nested folders.
 - [ ] Review symbolic-link handling. The current walker skips symlinks, so music reachable through a symlink is not indexed; define safe, cycle-resistant handling for links inside the configured music root.
 - [x] Treat any per-file indexing failure as a failed scan, include the total failure count and up to five file-specific diagnostics in the scan error, and prevent missing-track/album reconciliation from running on that scan. The scan manager records the failed status and error; the new failure-summary helper has unit coverage. The UI still needs to present this status clearly.
-- [ ] Do not mark existing catalogue entries missing based on an incomplete or failed traversal. Only reconcile missing entries after a complete, trustworthy scan.
-- [ ] Add scanner tests for every supported audio format, extension case, nested folders, hidden folders, permission/read failures, symlinks, unsupported files and mixed-success scans.
+- [x] Failed scans do not reconcile missing tracks/albums. An empty scan also refuses reconciliation when tracks are already indexed, protecting against an incorrect root or a library containing only unsupported extensions.
+- [ ] Extend scanner tests beyond file discovery to cover actual ffprobe decoding for representative formats, permission/read failures, symlinks, unsupported files and mixed-success scans. Current unit coverage checks extension collection, case-insensitivity, nested/hidden folders, video-only probe rejection and scan failure-summary formatting.
 - [ ] Verify scan results against a real library by comparing discovered audio files with indexed tracks, including both curated and non-curated folders.
 
 **Initial code review findings:** the scanner currently uses a fixed extension allowlist (`.mp3`, `.flac`, `.opus`, `.ogg`, `.oga`, `.m4a`, `.aac`, `.wav`, `.ape`, `.wv`, `.mpc`, `.wma`, `.aiff`); skips symlinks; and prunes hidden directories plus directories named `cache`, `config` or `logs` at any depth. This gives concrete candidates for missed files, but the exact cause for the user's library must be confirmed against the actual files and paths.
 
 ### Music Management view-aware live filter
 
-- [ ] Make the filter apply only to the currently selected catalogue view: Tracks filters tracks, Albums filters albums, and Artists filters artists. Do not search across unrelated entity types.
+- [x] The existing catalogue API remains view-specific; the Music Management input now filters the currently selected Tracks, Albums or Artists view only.
 - [ ] Keep the curated / non-curated / all scope as an explicit independent filter; make the interaction between scope and the selected entity view predictable.
-- [ ] Apply filtering as the user types, without requiring Enter or a Search button. Use a short debounce if needed to avoid excessive requests.
-- [ ] Update visible results and counts on every filter change, including immediately clearing the filter when the input is emptied.
-- [ ] When there are no matches, show an empty result state. Never leave the previous successful result set visible as though it matched the current input.
-- [ ] Prevent out-of-order network responses from replacing newer filter results; clear or mark stale results while a new query is loading.
-- [ ] Add frontend/API tests for each view, each scope, rapid typing, clearing the input, zero matches, pagination reset and out-of-order responses.
+- [x] Apply a 250 ms debounced filter while typing; Enter also applies the current value immediately. The separate Search button has been removed.
+- [x] Filter changes reset pagination, and clearing the input reloads the unfiltered selected view.
+- [x] Clear previous rows immediately when the effective query changes; the existing empty state is shown while loading and when no matches are returned.
+- [x] Added request sequencing so stale catalogue responses are ignored; failed requests clear the displayed rows rather than leaving results from a prior query.
+- [ ] Add automated frontend/API tests for each view and scope, rapid typing, reverting a pending filter, clearing, zero matches, pagination reset and out-of-order responses. The frontend package currently has a production build script but no dedicated test script.
 
 ### Track filename editing
 
@@ -763,3 +763,6 @@ These constraints remain in force unless explicitly changed:
 **2026-12-17 change log:** Recorded the reported incomplete Music Management scan, view-aware live filtering requirements, independent filename editing, and a full non-destructive file-browser reset. The roadmap already contained a planned clear-selection action for the Metadata Repair folder browser; the new reset action is separate and does not delete files.
 
 **2026-12-17 implementation update:** Added the first scanner safety correction on `fix/music-catalogue-and-filter-ux`: any file that is discovered but cannot be indexed now causes the scan to finish as `failed` with a failure count and up to five path-specific diagnostics. Missing-track and missing-album reconciliation is skipped entirely for that scan. Added unit tests for the failure summary. This does not yet resolve which formats/folders are being missed, and no full test/CI result or real-library verification is claimed yet.
+
+
+**2026-12-17 implementation update (continued):** Expanded scanner discovery to additional audio extensions and stopped pruning hidden/nested `cache`, `config` and `logs` directories inside the configured music root. `ffprobe` results must contain an audio stream. Empty scans refuse to mark existing tracks missing. Added scanner tests for hidden/nested folders, new extensions, case-insensitive matching, video-only probe rejection and failure summaries. Music Management now applies a 250 ms view-specific live filter, clears stale rows while a new query is pending, resets pagination, ignores out-of-order responses and shows an explicit Clear control. Dedicated frontend tests and complete CI execution are still outstanding.
