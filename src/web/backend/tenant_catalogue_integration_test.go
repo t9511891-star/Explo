@@ -2,7 +2,6 @@ package backend
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"database/sql"
 	"encoding/json"
