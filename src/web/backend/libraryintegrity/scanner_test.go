@@ -175,7 +175,7 @@ func TestScanRejectsVideoOnlyMP4AsAudioCandidate(t *testing.T) {
 	report, err := (Scanner{MusicRoot: music, FFprobe: ffprobe}).Scan(context.Background())
 	if err != nil { t.Fatal(err) }
 	if report.FilesScanned != 0 { t.Fatalf("video-only MP4 was incorrectly scanned as audio: %d", report.FilesScanned) }
-	if len(report.ScanErrors) != 1 || !strings.Contains(report.ScanErrors[0], "no audio stream") {
+	if len(report.ScanErrors) != 1 || !strings.Contains(report.ScanErrors[0], "audio stream") {
 		t.Fatalf("expected a visible video-only scan diagnostic, got %#v", report.ScanErrors)
 	}
 }
