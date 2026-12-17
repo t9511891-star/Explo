@@ -18,20 +18,12 @@ import (
 	"strings"
 	"time"
 
+	"explo/src/audioformats"
 	"explo/src/discovery"
 	"explo/src/util"
 	"explo/src/web/backend/tenant"
 )
 
-var audioExtensions = map[string]struct{}{
-	".mp3": {}, ".flac": {}, ".opus": {}, ".ogg": {}, ".oga": {},
-	".m4a": {}, ".aac": {}, ".wav": {}, ".ape": {}, ".wv": {},
-	".mpc": {}, ".wma": {}, ".aiff": {},
-	// Additional audio formats supported by the bundled ffprobe.
-	".m4b": {}, ".amr": {}, ".ac3": {}, ".eac3": {}, ".caf": {},
-	".tta": {}, ".tak": {}, ".dsf": {}, ".dff": {}, ".ra": {},
-	".mka": {}, ".spx": {}, ".mp1": {}, ".mp2": {}, ".mp4": {}, ".aif": {},
-}
 
 type audioProbe struct {
 	RawMetadata string `json:"-"`
@@ -190,7 +182,7 @@ func collectAudioFiles(root string) ([]string, error) {
 		if entry.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
-		if _, ok := audioExtensions[strings.ToLower(filepath.Ext(entry.Name()))]; !ok {
+		if !audioformats.IsAudioPath(entry.Name()) {
 			return nil
 		}
 		info, err := entry.Info()
