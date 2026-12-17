@@ -8,10 +8,12 @@ on:
       - feature/phase-3-metadata-repair
       - release/integrated-phase3-music-management
       - fix/ytmusic-romanization-integrity
+      - fix/music-catalogue-and-filter-ux
   pull_request:
     branches:
       - dev
       - main
+      - release/integrated-phase3-music-management
   workflow_dispatch:
 
 jobs:
