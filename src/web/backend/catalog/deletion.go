@@ -26,7 +26,7 @@ func (m *Manager) HandleDeleteTrack(w http.ResponseWriter, r *http.Request, env 
 	}
 
 	var request struct {
-		TrackID          int64 `json:"trackId"`
+		TrackID           int64 `json:"trackId"`
 		PurgeFromDatabase bool  `json:"purgeFromDatabase"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024))
@@ -102,6 +102,17 @@ func (m *Manager) HandleDeleteTrack(w http.ResponseWriter, r *http.Request, env 
 		if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET is_missing = 1 WHERE track_id = ?", request.TrackID); err != nil {
 			http.Error(w, "audio file was deleted but its catalogue entry could not be updated", http.StatusInternalServerError)
 			return
+		}
+		if albumID.Valid {
+			if _, err := tx.ExecContext(r.Context(), `
+				UPDATE music_albums
+				SET is_missing = 1
+				WHERE album_id = ?
+				  AND NOT EXISTS (SELECT 1 FROM music_tracks WHERE album_id = ? AND is_missing = 0)
+			`, albumID.Int64, albumID.Int64); err != nil {
+				http.Error(w, "audio file was deleted but its album status could not be updated", http.StatusInternalServerError)
+				return
+			}
 		}
 	}
 
