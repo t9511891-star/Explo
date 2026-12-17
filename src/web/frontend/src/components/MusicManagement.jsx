@@ -227,16 +227,19 @@ export default function MusicManagement({ enabled = true }) {
     finally { setScanLoading(false) }
   }
   const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()) }
+  const clearCatalogResults = () => {
+    requestSequence.current += 1
+    setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
+    setLoading(true)
+    setError('')
+  }
   const updateSearchInput = value => {
     const nextSearch = value.trim()
     setSearchInput(value)
     if (nextSearch !== search) {
       // Invalidate any in-flight response and clear old rows immediately so
       // they cannot be mistaken for matches while the debounced query loads.
-      requestSequence.current += 1
-      setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
-      setLoading(true)
-      setError('')
+      clearCatalogResults()
     } else if (loading && data.total === 0) {
       // If the user types a new value and then returns to the currently
       // applied query before the debounce expires, reload that query rather
@@ -244,7 +247,8 @@ export default function MusicManagement({ enabled = true }) {
       load()
     }
   }
-  const changeView = nextView => { setOffset(0); setView(nextView); setExpanded({}) }
+  const changeView = nextView => { clearCatalogResults(); setOffset(0); setView(nextView); setExpanded({}) }
+  const changeScope = nextScope => { clearCatalogResults(); setOffset(0); setScope(nextScope) }
 
   const scan = data.scan
   const scanning = scan?.status === 'queued' || scan?.status === 'running'
@@ -294,9 +298,9 @@ export default function MusicManagement({ enabled = true }) {
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
-          <button type="button" className={buttonClass(scope === 'all')} onClick={() => { setOffset(0); setScope('all') }}>All music</button>
-          <button type="button" className={buttonClass(scope === 'curated')} onClick={() => { setOffset(0); setScope('curated') }}>Curated</button>
-          <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => { setOffset(0); setScope('non-curated') }}>Non-curated</button>
+          <button type="button" className={buttonClass(scope === 'all')} onClick={() => changeScope('all')}>All music</button>
+          <button type="button" className={buttonClass(scope === 'curated')} onClick={() => changeScope('curated')}>Curated</button>
+          <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => changeScope('non-curated')}>Non-curated</button>
         </div>
         <form onSubmit={submitSearch} className="flex w-full gap-2 sm:w-auto lg:max-w-md">
           <div className="relative min-w-0 flex-1">
