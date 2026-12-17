@@ -46,6 +46,17 @@ func Extensions() []string {
 func WalkAudioFiles(ctx context.Context, root string) (files []string, skipped int, scanErrors []string, err error) {
 	files = make([]string, 0)
 	scanErrors = make([]string, 0)
+	absoluteRoot, err := filepath.Abs(root)
+	if err != nil { return nil, 0, nil, fmt.Errorf("resolve audio root: %w", err) }
+	resolvedRoot, err := filepath.EvalSymlinks(absoluteRoot)
+	if err != nil { return nil, 0, nil, fmt.Errorf("resolve audio root symlinks: %w", err) }
+	if filepath.Clean(resolvedRoot) != filepath.Clean(absoluteRoot) {
+		return nil, 0, nil, fmt.Errorf("audio root must be canonical and must not be a symlink")
+	}
+	rootInfo, err := os.Stat(absoluteRoot)
+	if err != nil { return nil, 0, nil, fmt.Errorf("inspect audio root: %w", err) }
+	if !rootInfo.IsDir() { return nil, 0, nil, fmt.Errorf("audio root is not a directory") }
+	root = absoluteRoot
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return contextErr
