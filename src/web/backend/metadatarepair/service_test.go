@@ -391,3 +391,30 @@ func TestArtworkTextMatchScore(t *testing.T) {
 		}
 	}
 }
+
+
+func TestSuggestYTMusicArtworkUsesConfiguredBrowserAuthAndSearchScript(t *testing.T) {
+	s := testService(t)
+	authDir := filepath.Join(t.TempDir(), "web-config")
+	if err := os.MkdirAll(authDir, 0700); err != nil { t.Fatal(err) }
+	authFile := filepath.Join(authDir, "browser.json")
+	if err := os.WriteFile(authFile, []byte("{}"), 0600); err != nil { t.Fatal(err) }
+	s.YTMusicAuthFile = authFile
+	binDir := t.TempDir()
+	python := filepath.Join(binDir, "python3")
+	if err := os.WriteFile(python, []byte("#!/bin/sh\nprintf '%s' '[]'\n"), 0700); err != nil { t.Fatal(err) }
+	oldPath := os.Getenv("PATH")
+	if err := os.Setenv("PATH", binDir+string(os.PathListSeparator)+oldPath); err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = os.Setenv("PATH", oldPath) })
+	suggestion, err := s.SuggestYTMusicArtwork(context.Background(), "song.mp3")
+	if err != nil { t.Fatal(err) }
+	if suggestion.Found { t.Fatal("empty YouTube Music result list must not produce an artwork suggestion") }
+}
+
+func TestSuggestYTMusicArtworkRequiresConfiguredAuthPath(t *testing.T) {
+	s := testService(t)
+	_, err := s.SuggestYTMusicArtwork(context.Background(), "song.mp3")
+	if err == nil || !strings.Contains(err.Error(), "authentication path is not configured") {
+		t.Fatalf("expected a clear missing-auth-path error, got %v", err)
+	}
+}
