@@ -419,13 +419,15 @@ func (s Service) createArtworkURLProposal(ctx context.Context, relativePath, fol
 
 func allowedArtworkHost(host string) bool {
 	host = strings.ToLower(strings.TrimSpace(host))
-	if host == "coverartarchive.org" || strings.HasSuffix(host,".coverartarchive.org") || strings.HasSuffix(host,".archive.org") {
-		ips, err := net.LookupIP(host)
-		if err != nil || len(ips)==0 { return false }
-		for _, ip := range ips { if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() { return false } }
-		return true
-	}
-	return false
+	approved := host == "coverartarchive.org" || strings.HasSuffix(host,".coverartarchive.org") || strings.HasSuffix(host,".archive.org") ||
+		host == "googleusercontent.com" || strings.HasSuffix(host,".googleusercontent.com") ||
+		host == "ggpht.com" || strings.HasSuffix(host,".ggpht.com") ||
+		host == "ytimg.com" || strings.HasSuffix(host,".ytimg.com")
+	if !approved { return false }
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips)==0 { return false }
+	for _, ip := range ips { if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() { return false } }
+	return true
 }
 
 // SuggestArtwork performs a read-only MusicBrainz/Cover Art Archive lookup for
@@ -441,6 +443,62 @@ func (s Service) SuggestArtwork(ctx context.Context, relativePath string) (disco
 		if seconds, parseErr := strconv.ParseFloat(strings.TrimSpace(string(output)),64); parseErr == nil && seconds > 0 { duration = int(seconds*1000) }
 	}
 	return discovery.LookupMusicBrainzPreview(ctx,util.NewHttp(util.HttpClientConfig{Timeout:20}),current["title"],current["artist"],current["album"],duration)
+}
+
+type YTMusicArtworkSuggestion struct {
+	Found bool `json:"found"`
+	CoverURL string `json:"coverUrl,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
+
+type ytMusicArtworkResult struct {
+	Title string `json:"title"`
+	Artist string `json:"artist"`
+	Album string `json:"album"`
+	CoverURL string `json:"coverUrl"`
+}
+
+func (s Service) SuggestYTMusicArtwork(ctx context.Context, relativePath string) (YTMusicArtworkSuggestion, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return YTMusicArtworkSuggestion{}, err }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return YTMusicArtworkSuggestion{}, err }
+	title, artist := strings.TrimSpace(current["title"]), strings.TrimSpace(current["artist"])
+	if title == "" || artist == "" { return YTMusicArtworkSuggestion{}, errors.New("track needs a title and artist before YouTube Music artwork can be searched") }
+	authFile := filepath.Join(s.DataRoot, "config", "browser.json")
+	authInfo, err := os.Lstat(authFile)
+	if err != nil { return YTMusicArtworkSuggestion{}, errors.New("YouTube Music browser authentication is not configured for this account") }
+	if !authInfo.Mode().IsRegular() || authInfo.Mode()&os.ModeSymlink != 0 { return YTMusicArtworkSuggestion{}, errors.New("YouTube Music browser authentication file is not a regular file") }
+	query := strings.TrimSpace(title + " " + artist + " " + current["album"])
+	lookupCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(lookupCtx, "python3", filepath.Join("src", "downloader", "youtube_music", "search_ytmusic.py"), query, "10", authFile)
+	output, err := cmd.Output()
+	if err != nil { return YTMusicArtworkSuggestion{}, fmt.Errorf("YouTube Music artwork search failed: %w", err) }
+	var results []ytMusicArtworkResult
+	if err := json.Unmarshal(output, &results); err != nil { return YTMusicArtworkSuggestion{}, fmt.Errorf("parse YouTube Music artwork search results: %w", err) }
+	best, bestScore := ytMusicArtworkResult{}, 0
+	for _, result := range results {
+		if strings.TrimSpace(result.CoverURL) == "" { continue }
+		if parsed, parseErr := url.Parse(result.CoverURL); parseErr != nil || parsed.Scheme != "https" || !allowedArtworkHost(parsed.Hostname()) || parsed.User != nil || parsed.Port() != "" { continue }
+		score := artworkTextMatchScore(title, result.Title)*2 + artworkTextMatchScore(artist, result.Artist)
+		if album := strings.TrimSpace(current["album"]); album != "" && result.Album != "" { score += artworkTextMatchScore(album, result.Album) }
+		if score > bestScore { best, bestScore = result, score }
+	}
+	if bestScore < 3 { return YTMusicArtworkSuggestion{Found:false}, nil }
+	return YTMusicArtworkSuggestion{Found:true, CoverURL:best.CoverURL, Metadata:map[string]string{"title":best.Title,"artist":best.Artist,"album":best.Album}}, nil
+}
+
+func artworkTextMatchScore(wanted, candidate string) int {
+	normalize := func(value string) string {
+		value = strings.ToLower(strings.TrimSpace(value))
+		return strings.Join(strings.Fields(value), " ")
+	}
+	wanted, candidate = normalize(wanted), normalize(candidate)
+	if wanted == "" || candidate == "" { return 0 }
+	if wanted == candidate { return 3 }
+	if strings.Contains(candidate, wanted) || strings.Contains(wanted, candidate) { return 1 }
+	return 0
 }
 
 func supportsEmbeddedArtwork(extension string) bool {
