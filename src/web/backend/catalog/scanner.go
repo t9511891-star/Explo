@@ -100,13 +100,19 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 	}
 
 	var firstFileError string
+	var fileErrors []string
+	failedFiles := 0
 	for index, path := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := indexAudioFile(ctx, env, scanID, path); err != nil {
+			failedFiles++
 			if firstFileError == "" {
 				firstFileError = fmt.Sprintf("%s: %v", path, err)
+			}
+			if len(fileErrors) < 5 {
+				fileErrors = append(fileErrors, fmt.Sprintf("%s: %v", path, err))
 			}
 			slog.Warn("music catalogue could not index audio file", "path", path, "err", err)
 		}
@@ -117,19 +123,34 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		}
 	}
 
-	if firstFileError == "" {
-		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 1 WHERE last_seen_scan_id IS NULL OR last_seen_scan_id <> ?", scanID); err != nil {
-			return fmt.Errorf("mark missing catalogue tracks: %w", err)
-		}
-		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums a SET is_missing = 1 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.album_id = a.album_id AND t.is_missing = 0)"); err != nil {
-			return fmt.Errorf("mark missing catalogue albums: %w", err)
-		}
+	// A scan with even one unreadable or unindexable candidate is not a
+	// trustworthy view of the library. Fail it before reconciliation so that
+	// tracks missed by this scan are never incorrectly marked as missing.
+	if failedFiles > 0 {
+		return fmt.Errorf("catalogue scan indexed %d of %d files; %d file(s) failed: %s", len(files)-failedFiles, len(files), failedFiles, formatScanFailureDetails(fileErrors, failedFiles))
 	}
-	_, err = env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET status = 'completed', completed_at = NOW(), last_error = ? WHERE scan_id = ?", nullableString(firstFileError), scanID)
+
+	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 1 WHERE last_seen_scan_id IS NULL OR last_seen_scan_id <> ?", scanID); err != nil {
+		return fmt.Errorf("mark missing catalogue tracks: %w", err)
+	}
+	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums a SET is_missing = 1 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.album_id = a.album_id AND t.is_missing = 0)"); err != nil {
+		return fmt.Errorf("mark missing catalogue albums: %w", err)
+	}
+	_, err = env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET status = 'completed', completed_at = NOW(), last_error = NULL WHERE scan_id = ?", scanID)
 	if err != nil {
 		return fmt.Errorf("complete catalogue scan: %w", err)
 	}
 	return nil
+}
+
+func formatScanFailureDetails(details []string, failedFiles int) string {
+	if len(details) == 0 {
+		return fmt.Sprintf("%d file(s) failed; see scan logs for details", failedFiles)
+	}
+	if failedFiles > len(details) {
+		return fmt.Sprintf("%s; and %d more failure(s) (see scan logs)", strings.Join(details, "; "), failedFiles-len(details))
+	}
+	return strings.Join(details, "; ")
 }
 
 func nullableString(value string) any {
