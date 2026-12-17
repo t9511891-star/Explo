@@ -99,18 +99,22 @@ func TestParseAudioTagsExtractsBPMReplayGainAndMusicBrainz(t *testing.T) {
 	}
 }
 
-func TestCollectAudioFilesSkipsHiddenAndNonAudioFiles(t *testing.T) {
+func TestCollectAudioFilesIncludesNestedAndHiddenAudioButSkipsNonAudio(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "non-curated", "Artist", "Album"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, ".cache"), 0700); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{
+		filepath.Join("non-curated", "Artist", "Album"),
+		filepath.Join(".hidden", "Live"),
+		filepath.Join("cache", "imports"),
+	} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, name := range []string{
 		filepath.Join("non-curated", "Artist", "Album", "track.mp3"),
 		filepath.Join("non-curated", "Artist", "Album", "cover.jpg"),
-		filepath.Join(".cache", "ignored.flac"),
+		filepath.Join(".hidden", "Live", "hidden.flac"),
+		filepath.Join("cache", "imports", "cached.m4b"),
 	} {
 		path := filepath.Join(root, name)
 		if err := os.WriteFile(path, []byte("test"), 0600); err != nil {
@@ -121,8 +125,24 @@ func TestCollectAudioFilesSkipsHiddenAndNonAudioFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || filepath.Base(files[0]) != "track.mp3" {
-		t.Fatalf("audio files = %#v, want only track.mp3", files)
+	if len(files) != 3 {
+		t.Fatalf("audio files = %#v, want three audio files from all nested folders", files)
+	}
+}
+
+func TestCollectAudioFilesRecognizesAdditionalAudioFormatsCaseInsensitively(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"book.M4B", "surround.AC3", "sacd.DSF", "speech.AMR", "speex.SPX"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := collectAudioFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 5 {
+		t.Fatalf("found %d audio files, want 5: %#v", len(files), files)
 	}
 }
 
