@@ -162,3 +162,20 @@ printf '{"format":{"duration":"180.0","tags":{"title":"Same Song","artist":"%s",
 		t.Fatalf("expected only the two matching-artist recordings in the group, got %#v", report.Duplicates[0].Tracks)
 	}
 }
+
+
+func TestScanRejectsVideoOnlyMP4AsAudioCandidate(t *testing.T) {
+	root := t.TempDir()
+	music := filepath.Join(root, "music")
+	if err := os.MkdirAll(music, 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(music, "video.mp4"), []byte("video"), 0600); err != nil { t.Fatal(err) }
+	ffprobe := filepath.Join(root, "ffprobe")
+	script := "#!/bin/sh\nprintf '%s' '{\"format\":{\"duration\":\"10\"},\"streams\":[{\"codec_type\":\"video\",\"width\":1920,\"height\":1080}]}'\n"
+	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	report, err := (Scanner{MusicRoot: music, FFprobe: ffprobe}).Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if report.FilesScanned != 0 { t.Fatalf("video-only MP4 was incorrectly scanned as audio: %d", report.FilesScanned) }
+	if len(report.ScanErrors) != 1 || !strings.Contains(report.ScanErrors[0], "audio stream") {
+		t.Fatalf("expected a visible video-only scan diagnostic, got %#v", report.ScanErrors)
+	}
+}

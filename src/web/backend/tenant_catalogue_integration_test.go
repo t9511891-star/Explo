@@ -2,12 +2,14 @@ package backend
 
 import (
 	"context"
+	"encoding/binary"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,4 +177,58 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if len(potentialMatches) != 1 || potentialMatches[0].ExistingTitle != "Demons Shot" || potentialMatches[0].Confidence != "High" {
 		t.Fatalf("potential matches = %#v; want one high-confidence Demons Shot match", potentialMatches)
 	}
+
+	// A mixed scan may index files it can read, but must fail as a whole and
+	// never mark older indexed tracks missing when any discovered file fails.
+	writeIntegrationTestWAV(t, filepath.Join(musicRoot, "good.wav"))
+	if err := os.WriteFile(filepath.Join(musicRoot, "bad.mp3"), []byte("not an MP3 file"), 0600); err != nil { t.Fatal(err) }
+	failedScanID, err := manager.StartScan(env)
+	if err != nil { t.Fatalf("start mixed-success catalogue scan: %v", err) }
+	deadline = time.Now().Add(10 * time.Second)
+	var failedStatus *catalog.ScanStatus
+	for {
+		failedStatus, err = catalog.LatestScan(ctx, db)
+		if err != nil { t.Fatal(err) }
+		if failedStatus != nil && failedStatus.ID == failedScanID && failedStatus.Status == "failed" { break }
+		if time.Now().After(deadline) {
+			manager.StopAll()
+			t.Fatalf("mixed-success scan %d did not fail as expected: %#v", failedScanID, failedStatus)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	manager.StopAll()
+	if !strings.Contains(failedStatus.Error, "bad.mp3") {
+		t.Fatalf("failed scan did not identify the unreadable candidate: %q", failedStatus.Error)
+	}
+	var stillPresent int
+	if err := db.QueryRowContext(ctx, "SELECT is_missing FROM music_tracks WHERE track_id = ?", trackID).Scan(&stillPresent); err != nil { t.Fatal(err) }
+	if stillPresent != 0 {
+		t.Fatal("failed scan incorrectly marked a previously indexed track as missing")
+	}
+	var goodTrackCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_tracks WHERE relative_path = ?", "good.wav").Scan(&goodTrackCount); err != nil { t.Fatal(err) }
+	if goodTrackCount != 1 {
+		t.Fatalf("successful file in mixed scan was not indexed: count=%d", goodTrackCount)
+	}
+}
+
+func writeIntegrationTestWAV(t *testing.T, path string) {
+	t.Helper()
+	const sampleCount = 800
+	const dataSize = sampleCount * 2
+	wav := make([]byte, 44+dataSize)
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(36+dataSize))
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], 8000)
+	binary.LittleEndian.PutUint32(wav[28:32], 16000)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataSize)
+	if err := os.WriteFile(path, wav, 0600); err != nil { t.Fatal(err) }
 }

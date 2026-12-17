@@ -522,6 +522,17 @@ export async function restoreTrackMetadataRepair(id) {
 }
 
 
+export async function suggestExistingTrackYTMusicArtwork(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/artwork/ytmusic-suggest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+
 export async function suggestExistingTrackArtwork(path) {
   const res = await apiFetch('/api/ui/metadata/repair/artwork/suggest', {
     method: 'POST',

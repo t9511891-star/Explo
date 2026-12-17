@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"explo/src/audioformats"
 	"unicode"
 )
 
@@ -95,38 +97,25 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	folderArtworkCache := map[string]artworkInfo{}
-	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			report.ScanErrors = append(report.ScanErrors, filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))+": "+walkErr.Error())
-			return nil
-		}
-		if err := ctx.Err(); err != nil { return err }
-		if path == root { return nil }
-		if entry.Type()&os.ModeSymlink != 0 {
-			report.FilesSkipped++
-			if entry.IsDir() { return filepath.SkipDir }
-			return nil
-		}
-		if entry.IsDir() { return nil }
-		if !entry.Type().IsRegular() || !isAudio(path) {
-			report.FilesSkipped++
-			return nil
-		}
+	files, skipped, traversalErrors, walkErr := audioformats.WalkAudioFiles(ctx, root)
+	if walkErr != nil { return Report{}, walkErr }
+	report.FilesSkipped = skipped
+	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
+	for _, path := range files {
+		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
-		if relErr != nil { return relErr }
+		if relErr != nil { return Report{}, relErr }
 		item, scanErr := s.inspect(ctx, root, path, filepath.ToSlash(relative), folderArtworkCache)
 		if scanErr != nil {
 			report.ScanErrors = append(report.ScanErrors, filepath.ToSlash(relative)+": "+scanErr.Error())
-			return nil
+			continue
 		}
 		report.FilesScanned++
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
-		return nil
-	})
-	if err != nil { return Report{}, err }
+	}
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	for _, tracks := range hashGroups {
 		if len(tracks) > 1 {
@@ -263,6 +252,14 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	if err != nil { return Track{}, fmt.Errorf("read audio metadata: %w", err) }
 	var probe probeDocument
 	if err := json.Unmarshal(output, &probe); err != nil { return Track{}, fmt.Errorf("parse audio metadata: %w", err) }
+	hasAudioStream := false
+	for _, stream := range probe.Streams {
+		if stream.CodecType == "audio" {
+			hasAudioStream = true
+			break
+		}
+	}
+	if !hasAudioStream { return Track{}, errors.New("ffprobe did not find an audio stream") }
 	tags := map[string]string{}
 	for key, value := range probe.Format.Tags { tags[strings.ToLower(key)] = strings.TrimSpace(value) }
 	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid"), ISRC:firstTag(tags,"isrc","tsrc")}
@@ -296,12 +293,6 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 
 func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { return s.FFprobe }; return "ffprobe" }
 
-func isAudio(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".mp3",".flac",".m4a",".m4b",".mp4",".aac",".mp2",".ogg",".oga",".opus",".wav",".aiff",".aif",".ape",".wv",".mpc",".wma",".dsf",".dff": return true
-	default: return false
-	}
-}
 
 func firstTag(tags map[string]string, keys ...string) string {
 	for _, key := range keys { if value := strings.TrimSpace(tags[key]); value != "" { return value } }

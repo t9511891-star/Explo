@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -67,6 +67,7 @@ export default function MusicSearch() {
   const [manualRepairOpen, setManualRepairOpen] = useState({})
   const [manualRepairValues, setManualRepairValues] = useState({})
   const [artworkSuggestionByPath, setArtworkSuggestionByPath] = useState({})
+  const [ytMusicArtworkSuggestionByPath, setYtMusicArtworkSuggestionByPath] = useState({})
   const [artworkProposalByPath, setArtworkProposalByPath] = useState({})
   const [artworkRepairLoading, setArtworkRepairLoading] = useState({})
   const [customArtworkPreviewByPath, setCustomArtworkPreviewByPath] = useState({})
@@ -350,6 +351,7 @@ export default function MusicSearch() {
     setRepairByPath({})
     setRepairMessageByPath({})
     setArtworkSuggestionByPath({})
+    setYtMusicArtworkSuggestionByPath({})
     setArtworkProposalByPath({})
     setCustomArtworkPreviewByPath({})
     setAlbumMessage(tracks.length + ' audio tracks selected from this folder.')
@@ -628,6 +630,35 @@ export default function MusicSearch() {
       setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare artwork replacement.' }))
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleSuggestYTMusicArtwork(track) {
+    setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
+    try {
+      const suggestion = await suggestExistingTrackYTMusicArtwork(track.path)
+      setYtMusicArtworkSuggestionByPath(current => ({ ...current, [track.path]: suggestion }))
+      if (!suggestion.found || !suggestion.coverUrl) setRepairMessageByPath(current => ({ ...current, [track.path]: 'YouTube Music did not return a matching cover image.' }))
+    } catch (err) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'YouTube Music artwork lookup failed.' }))
+    } finally {
+      setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleUseYTMusicSuggestedArtwork(track) {
+    const suggestion = ytMusicArtworkSuggestionByPath[track.path]
+    if (!suggestion?.coverUrl) return
+    setArtworkRepairLoading(current => ({ ...current, [track.path]: true }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
+    try {
+      const proposal = await createExistingTrackArtworkURLProposal(track.path, suggestion.coverUrl)
+      setArtworkProposalByPath(current => ({ ...current, [track.path]: proposal }))
+    } catch (err) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare YouTube Music artwork replacement.' }))
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -1319,8 +1350,12 @@ export default function MusicSearch() {
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
                         {repairMessageByPath[track.path] && <p role="status" className="mt-2 rounded-md border border-amber-300/20 bg-amber-300/[0.07] px-2 py-1.5 text-[10px] text-amber-100">{repairMessageByPath[track.path]}</p>}
-                        {!suggestion && !proposal && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
-                          className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching MusicBrainz…' : 'Find MusicBrainz artwork'}</button>}
+                        {!proposal && <div className="mt-2 flex flex-wrap gap-2">
+                          {!suggestion && <button type="button" onClick={() => handleSuggestExistingArtwork(track)} disabled={busy}
+                            className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching…' : 'Find MusicBrainz artwork'}</button>}
+                          {!ytMusicArtworkSuggestionByPath[track.path]?.coverUrl && <button type="button" onClick={() => handleSuggestYTMusicArtwork(track)} disabled={busy}
+                            className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{busy ? 'Searching…' : 'Find YouTube Music artwork'}</button>}
+                        </div>}
                         {customArtworkPreviewByPath[track.path] && <div className="mt-3 flex items-center gap-3"><img src={customArtworkPreviewByPath[track.path].src} alt="Uploaded artwork preview" className="h-20 w-20 rounded object-cover" /><div className="text-[10px] text-[#bbb]">Custom artwork · {customArtworkPreviewByPath[track.path].width}×{customArtworkPreviewByPath[track.path].height}</div></div>}
                         {suggestion?.coverUrl && <div className="mt-3 flex flex-wrap items-center gap-3">
                           <img src={suggestion.coverUrl} alt="Suggested MusicBrainz cover" className="h-20 w-20 rounded object-cover" />
@@ -1328,6 +1363,14 @@ export default function MusicSearch() {
                             <div className="text-[10px] text-[#bbb]">{suggestion.metadata?.album || 'MusicBrainz cover suggestion'}</div>
                             {!proposal && (<button type="button" onClick={() => handleUseSuggestedArtwork(track)} disabled={busy}
                               className="mt-2 rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing…' : 'Use MusicBrainz artwork'}</button>)}
+                          </div>
+                        </div>}
+                        {ytMusicArtworkSuggestionByPath[track.path]?.coverUrl && <div className="mt-3 flex flex-wrap items-center gap-3">
+                          <img src={ytMusicArtworkSuggestionByPath[track.path].coverUrl} alt="Suggested YouTube Music cover" className="h-20 w-20 rounded object-cover" />
+                          <div className="min-w-[150px] flex-1">
+                            <div className="text-[10px] text-[#bbb]">{ytMusicArtworkSuggestionByPath[track.path].metadata?.album || 'YouTube Music cover suggestion'}</div>
+                            {!proposal && <button type="button" onClick={() => handleUseYTMusicSuggestedArtwork(track)} disabled={busy}
+                              className="mt-2 rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{busy ? 'Preparing…' : 'Use YouTube Music artwork'}</button>}
                           </div>
                         </div>}
                         {!proposal && <label className="mt-2 inline-flex cursor-pointer rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] hover:text-white">

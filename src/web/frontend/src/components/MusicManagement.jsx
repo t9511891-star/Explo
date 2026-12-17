@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, musicCatalogArtworkURL } from '../lib/api'
 
 const PAGE_SIZE = 50
@@ -43,6 +43,7 @@ export default function MusicManagement({ enabled = true }) {
   const [scope, setScope] = useState('all')
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
+  const requestSequence = useRef(0)
   const [offset, setOffset] = useState(0)
   const [data, setData] = useState({ tracks: [], albums: [], artists: [], total: 0, scan: null })
   const [loading, setLoading] = useState(false)
@@ -61,14 +62,20 @@ export default function MusicManagement({ enabled = true }) {
 
   const load = useCallback(async () => {
     if (!enabled) return
+    const requestId = ++requestSequence.current
     setLoading(true)
     try {
       const result = await fetchMusicCatalog({ view, scope, search, limit: PAGE_SIZE, offset })
+      if (requestId !== requestSequence.current) return
       setData(current => ({ ...current, ...result }))
       setError('')
     } catch (err) {
+      if (requestId !== requestSequence.current) return
+      setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
       setError(err.message || 'Could not load music library')
-    } finally { setLoading(false) }
+    } finally {
+      if (requestId === requestSequence.current) setLoading(false)
+    }
   }, [enabled, view, scope, search, offset])
 
   const refreshScan = useCallback(async () => {
@@ -80,6 +87,15 @@ export default function MusicManagement({ enabled = true }) {
   }, [enabled])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const nextSearch = searchInput.trim()
+    if (nextSearch === search) return undefined
+    const timer = window.setTimeout(() => {
+      setOffset(0)
+      setSearch(nextSearch)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput, search])
   useEffect(() => {
     const status = data.scan?.status
     if (status !== 'queued' && status !== 'running') return undefined
@@ -211,7 +227,39 @@ export default function MusicManagement({ enabled = true }) {
     finally { setScanLoading(false) }
   }
   const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()) }
-  const changeView = nextView => { setOffset(0); setView(nextView); setExpanded({}) }
+  const clearCatalogResults = () => {
+    requestSequence.current += 1
+    setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
+    setLoading(true)
+    setError('')
+  }
+  const updateSearchInput = value => {
+    const nextSearch = value.trim()
+    setSearchInput(value)
+    if (nextSearch !== search) {
+      // Invalidate any in-flight response and clear old rows immediately so
+      // they cannot be mistaken for matches while the debounced query loads.
+      clearCatalogResults()
+    } else if (loading && data.total === 0) {
+      // If the user types a new value and then returns to the currently
+      // applied query before the debounce expires, reload that query rather
+      // than leaving the cleared list stuck in a loading state.
+      load()
+    }
+  }
+  const changeView = nextView => {
+    clearCatalogResults()
+    setOffset(0)
+    setSearch(searchInput.trim())
+    setView(nextView)
+    setExpanded({})
+  }
+  const changeScope = nextScope => {
+    clearCatalogResults()
+    setOffset(0)
+    setSearch(searchInput.trim())
+    setScope(nextScope)
+  }
 
   const scan = data.scan
   const scanning = scan?.status === 'queued' || scan?.status === 'running'
@@ -261,16 +309,16 @@ export default function MusicManagement({ enabled = true }) {
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
-          <button type="button" className={buttonClass(scope === 'all')} onClick={() => { setOffset(0); setScope('all') }}>All music</button>
-          <button type="button" className={buttonClass(scope === 'curated')} onClick={() => { setOffset(0); setScope('curated') }}>Curated</button>
-          <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => { setOffset(0); setScope('non-curated') }}>Non-curated</button>
+          <button type="button" className={buttonClass(scope === 'all')} onClick={() => changeScope('all')}>All music</button>
+          <button type="button" className={buttonClass(scope === 'curated')} onClick={() => changeScope('curated')}>Curated</button>
+          <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => changeScope('non-curated')}>Non-curated</button>
         </div>
         <form onSubmit={submitSearch} className="flex w-full gap-2 sm:w-auto lg:max-w-md">
           <div className="relative min-w-0 flex-1">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35">⌕</span>
-            <input value={searchInput} onChange={event => setSearchInput(event.target.value)} placeholder={`Search ${viewLabel.toLowerCase()}`} className="w-full rounded-xl border border-white/10 bg-black/20 py-2.5 pl-9 pr-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/25" />
+            <input value={searchInput} onChange={event => updateSearchInput(event.target.value)} placeholder={`Filter ${viewLabel.toLowerCase()}`} aria-label={`Filter ${viewLabel.toLowerCase()}`} className="w-full rounded-xl border border-white/10 bg-black/20 py-2.5 pl-9 pr-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-white/25" />
           </div>
-          <button type="submit" className="rounded-xl border border-white/10 bg-white/10 px-4 text-sm text-white hover:bg-white/15">Search</button>
+          {searchInput && <button type="button" onClick={() => updateSearchInput('')} className="rounded-xl border border-white/10 bg-white/10 px-3 text-sm text-white/75 hover:bg-white/15" aria-label="Clear filter">Clear</button>}
         </form>
       </div>
     </div>

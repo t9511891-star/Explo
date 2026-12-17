@@ -18,16 +18,12 @@ import (
 	"strings"
 	"time"
 
+	"explo/src/audioformats"
 	"explo/src/discovery"
 	"explo/src/util"
 	"explo/src/web/backend/tenant"
 )
 
-var audioExtensions = map[string]struct{}{
-	".mp3": {}, ".flac": {}, ".opus": {}, ".ogg": {}, ".oga": {},
-	".m4a": {}, ".aac": {}, ".wav": {}, ".ape": {}, ".wv": {},
-	".mpc": {}, ".wma": {}, ".aiff": {},
-}
 
 type audioProbe struct {
 	RawMetadata string `json:"-"`
@@ -91,22 +87,40 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		return fmt.Errorf("mark catalogue scan running: %w", err)
 	}
 
-	files, err := collectAudioFiles(env.MusicRoot)
+	files, _, traversalErrors, err := audioformats.WalkAudioFiles(ctx, env.MusicRoot)
 	if err != nil {
 		return fmt.Errorf("walk tenant music library: %w", err)
 	}
 	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET total_files = ? WHERE scan_id = ?", len(files), scanID); err != nil {
 		return fmt.Errorf("set catalogue scan file count: %w", err)
 	}
+	if len(traversalErrors) > 0 {
+		return fmt.Errorf("catalogue scan could not fully traverse the music library: %s", formatScanFailureDetails(traversalErrors, len(traversalErrors)))
+	}
+	if len(files) == 0 {
+		var existingTracks int
+		if err := env.WriteDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_tracks").Scan(&existingTracks); err != nil {
+			return fmt.Errorf("check existing catalogue before empty scan reconciliation: %w", err)
+		}
+		if existingTracks > 0 {
+			return fmt.Errorf("scan discovered no supported audio files while %d tracks are already indexed; refusing missing-track reconciliation", existingTracks)
+		}
+	}
 
 	var firstFileError string
+	var fileErrors []string
+	failedFiles := 0
 	for index, path := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := indexAudioFile(ctx, env, scanID, path); err != nil {
+			failedFiles++
 			if firstFileError == "" {
 				firstFileError = fmt.Sprintf("%s: %v", path, err)
+			}
+			if len(fileErrors) < 5 {
+				fileErrors = append(fileErrors, fmt.Sprintf("%s: %v", path, err))
 			}
 			slog.Warn("music catalogue could not index audio file", "path", path, "err", err)
 		}
@@ -117,19 +131,34 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		}
 	}
 
-	if firstFileError == "" {
-		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 1 WHERE last_seen_scan_id IS NULL OR last_seen_scan_id <> ?", scanID); err != nil {
-			return fmt.Errorf("mark missing catalogue tracks: %w", err)
-		}
-		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums a SET is_missing = 1 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.album_id = a.album_id AND t.is_missing = 0)"); err != nil {
-			return fmt.Errorf("mark missing catalogue albums: %w", err)
-		}
+	// A scan with even one unreadable or unindexable candidate is not a
+	// trustworthy view of the library. Fail it before reconciliation so that
+	// tracks missed by this scan are never incorrectly marked as missing.
+	if failedFiles > 0 {
+		return fmt.Errorf("catalogue scan indexed %d of %d files; %d file(s) failed: %s", len(files)-failedFiles, len(files), failedFiles, formatScanFailureDetails(fileErrors, failedFiles))
 	}
-	_, err = env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET status = 'completed', completed_at = NOW(), last_error = ? WHERE scan_id = ?", nullableString(firstFileError), scanID)
+
+	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 1 WHERE last_seen_scan_id IS NULL OR last_seen_scan_id <> ?", scanID); err != nil {
+		return fmt.Errorf("mark missing catalogue tracks: %w", err)
+	}
+	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums a SET is_missing = 1 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.album_id = a.album_id AND t.is_missing = 0)"); err != nil {
+		return fmt.Errorf("mark missing catalogue albums: %w", err)
+	}
+	_, err = env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET status = 'completed', completed_at = NOW(), last_error = NULL WHERE scan_id = ?", scanID)
 	if err != nil {
 		return fmt.Errorf("complete catalogue scan: %w", err)
 	}
 	return nil
+}
+
+func formatScanFailureDetails(details []string, failedFiles int) string {
+	if len(details) == 0 {
+		return fmt.Sprintf("%d file(s) failed; see scan logs for details", failedFiles)
+	}
+	if failedFiles > len(details) {
+		return fmt.Sprintf("%s; and %d more failure(s) (see scan logs)", strings.Join(details, "; "), failedFiles-len(details))
+	}
+	return strings.Join(details, "; ")
 }
 
 func nullableString(value string) any {
@@ -140,33 +169,12 @@ func nullableString(value string) any {
 }
 
 func collectAudioFiles(root string) ([]string, error) {
-	files := make([]string, 0)
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			if path != root && (strings.HasPrefix(entry.Name(), ".") || strings.EqualFold(entry.Name(), "cache") || strings.EqualFold(entry.Name(), "config") || strings.EqualFold(entry.Name(), "logs")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if _, ok := audioExtensions[strings.ToLower(filepath.Ext(entry.Name()))]; !ok {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if info.Mode().IsRegular() {
-			files = append(files, path)
-		}
-		return nil
-	})
-	return files, err
+	files, _, scanErrors, err := audioformats.WalkAudioFiles(context.Background(), root)
+	if err != nil { return nil, err }
+	if len(scanErrors) > 0 {
+		return nil, fmt.Errorf("audio traversal encountered %d error(s): %s", len(scanErrors), formatScanFailureDetails(scanErrors, len(scanErrors)))
+	}
+	return files, nil
 }
 
 const (
@@ -308,8 +316,20 @@ func probeFile(ctx context.Context, path string) (audioProbe, error) {
 	if err := json.Unmarshal(output, &probe); err != nil {
 		return probe, fmt.Errorf("decode ffprobe metadata: %w", err)
 	}
+	if !containsAudioStream(probe) {
+		return probe, fmt.Errorf("ffprobe did not find an audio stream")
+	}
 	probe.RawMetadata = string(output)
 	return probe, nil
+}
+
+func containsAudioStream(probe audioProbe) bool {
+	for _, stream := range probe.Streams {
+		if stream.CodecType == "audio" {
+			return true
+		}
+	}
+	return false
 }
 
 func mergedTags(probe audioProbe) map[string]string {

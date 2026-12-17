@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"explo/src/web/backend/metadatarepair"
@@ -36,7 +37,9 @@ func publicMetadataRepair(p metadatarepair.Proposal) metadataRepairResponse {
 func (s *Server) metadataRepairService(r *http.Request) (metadatarepair.Service, error) {
 	env, err := tenant.FromContext(r.Context())
 	if err != nil { return metadatarepair.Service{}, err }
-	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot}, nil
+	authFile := strings.TrimSpace(s.cfg.YTMusicAuthFile)
+	if authFile == "" { authFile = filepath.Join(s.cfg.WebDataDir, "browser.json") }
+	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot, YTMusicAuthFile: authFile}, nil
 }
 
 func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
@@ -104,6 +107,17 @@ func (s *Server) handleMetadataRepairArtworkSuggest(w http.ResponseWriter, r *ht
 	if err != nil { writeMetadataRepairError(w,err); return }
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(preview)
+}
+
+func (s *Server) handleMetadataRepairYTMusicArtworkSuggest(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid YouTube Music artwork suggestion request", http.StatusBadRequest); return }
+	suggestion, err := service.SuggestYTMusicArtwork(r.Context(), input.Path)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(suggestion)
 }
 
 func (s *Server) handleMetadataRepairAlbumArtworkPreview(w http.ResponseWriter, r *http.Request) {
@@ -240,6 +254,7 @@ func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/suggest", s.auth(s.handleMetadataRepairArtworkSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/artwork/ytmusic-suggest", s.auth(s.handleMetadataRepairYTMusicArtworkSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/preview", s.auth(s.handleMetadataRepairArtworkPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/album-preview", s.auth(s.handleMetadataRepairAlbumArtworkPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/artist-preview", s.auth(s.handleMetadataRepairArtistArtworkPreview))

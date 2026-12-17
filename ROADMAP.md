@@ -66,6 +66,27 @@ The integrated image tag is:
 
 **Duplicate-detection isolation hardening (2026-12-15):** tenant-mode media-server searches now fail closed when the tenant music root is absent, rather than accepting unfiltered server-wide search results. The local MPD lookup also validates that its search directory resolves inside the tenant's allocated music root. Regression tests cover missing-root fail-closed behaviour, cross-tenant copies remaining downloadable, and MPD rejection of another tenant's directory. Automated execution/CI result is recorded after the corresponding checks complete; live media-server verification remains required.
 
+## Phase 3 / Music Management — recommended implementation order
+
+The following order is intentional: stabilize file discovery and catalogue correctness before adding operations that modify files or build further workflows on catalogue identity.
+
+1. [x] **Library scanner reliability:** verify the configured root, supported formats, directory exclusions, symlinks and traversal errors; make scan results auditable. Automated tests pass; actual library comparison remains a user acceptance check.
+2. [x] **Safe catalogue reconciliation:** only mark tracks/albums missing after a complete, error-free scan; expose partial/failed scans clearly. Failed and partial scans are surfaced with path diagnostics and never mark older tracks/albums missing.
+3. [x] **Music Management live filtering:** implement view-specific, debounced filtering with correct empty states and stale-response protection. Tracks/Albums/Artists and the independent all/curated/non-curated scope are applied separately.
+4. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
+5. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
+6. **Incremental Metadata Repair updates:** update only findings affected by a repair.
+7. **Library Integrity detection and prioritisation:** add romanisation-only title and artist-artwork findings and enforce the requested order.
+8. **Artwork improvements:** add safe URL-based artwork input and complete artist-artwork lookup/repair.
+9. **Navidrome playlist reliability:** reproduce and fix current track matching and playlist publishing before adding management UI.
+10. **Playlist Management:** add tenant-scoped CRUD, track ordering and non-destructive two-way Navidrome synchronization.
+11. **Curated/non-curated entity consistency:** synchronize corresponding album and artist metadata/artwork safely.
+12. **Broader Music Management and presentation improvements:** complete curation, editing, bulk actions, ratings/tags and user-selectable backgrounds.
+
+Each package must include automated tests where practical. Runtime verification against the user's ZimaOS/Navidrome environment remains a separate requirement and must not be inferred from CI success.
+
+---
+
 ## Phase 1 — Discovery and music acquisition
 
 **Status: implementation largely present; provider and end-to-end runtime testing remains.**
@@ -252,6 +273,7 @@ The integrity scanner is intended to report findings, not automatically delete, 
 - [x] Add unit coverage for manual MusicBrainz track/recording and artist MBID UUID validation and standard tag-name mapping.
 - [ ] Manually assign a MusicBrainz track/recording MBID and/or artist MBID; verify UUID validation, preview, apply, accept and restore behaviour, and confirm the standard MUSICBRAINZ_TRACKID and MUSICBRAINZ_ARTISTID tags are written correctly on real files.
 - [x] Runtime-verified high-resolution cover-art retrieval and display; confirmed working successfully.
+- [x] Add a separate **Find YouTube Music artwork** button beside **Find MusicBrainz artwork** for track artwork findings. Search using the file's title/artist/album, show the YouTube Music cover as a separate reviewable suggestion, and reuse the existing safe preview/apply/accept/restore flow without automatic replacement. Automated validation and runtime acceptance are pending.
 - [ ] Replace artwork using a provider suggestion.
 - [ ] Replace artwork using an uploaded image.
 - [ ] Test embedded artwork on MP3 and FLAC.
@@ -694,3 +716,80 @@ These constraints remain in force unless explicitly changed:
 - [ ] Verify consistency after repeated syncs and after library rescans; synchronization must be idempotent and must not create duplicate albums or artists.
 
 **2026-12-16 change log:** Added the requested custom-background controls and curated/non-curated album and artist consistency requirements to the roadmap. These are planned items, not implemented features.
+
+## Music catalogue reliability and management UX corrections
+
+**Status: shared discovery and scan-safety implementation complete; automated regression checks pass.** The remaining acceptance item is comparing the catalogue against the user's actual music root. These items were reported during live use of Music Management.
+
+### Library scan completeness
+
+- [ ] Reproduce the incomplete scan against the user's actual music root and identify which files/folders are being missed; report the number of discovered, indexed, skipped and failed files separately.
+- [x] Expand the scanner's extension allowlist with additional ffprobe-supported audio formats (M4B, AMR, AC3/EAC3, CAF, TTA, TAK, DSF/DFF, RealAudio, Matroska audio, Speex and MPEG audio variants), while retaining case-insensitive extension matching. Tests cover collection of representative added extensions. Confirm actual format decoding in CI/runtime and compare against the user's library.
+- [x] Remove generic directory pruning: the scanner now traverses hidden folders and nested folders named `cache`, `config` or `logs` beneath the configured tenant music root. Audio extension and ffprobe audio-stream validation determine whether files are indexable. Tests cover hidden and nested folders.
+- [ ] Review symbolic-link handling. The current walker skips symlinks, so music reachable through a symlink is not indexed; define safe, cycle-resistant handling for links inside the configured music root.
+- [x] Treat any per-file indexing failure as a failed scan, include the total failure count and up to five file-specific diagnostics in the scan error, and prevent missing-track/album reconciliation from running on that scan. The scan manager records the failed status and error; the new failure-summary helper has unit coverage. The UI still needs to present this status clearly.
+- [x] Failed scans do not reconcile missing tracks/albums. An empty scan also refuses reconciliation when tracks are already indexed, protecting against an incorrect root or a library containing only unsupported extensions.
+- [x] Add deterministic permission-denied traversal and mixed-success scan tests. Unit coverage includes symlink exclusion, unsupported extensions, case-insensitive extension matching, actual ffprobe audio-stream validation in both scanners, a real ffprobe decode of a generated PCM WAV fixture, direct catalogue/Metadata Repair discovery parity across nested/hidden/cache/config folders, and a MariaDB-backed test proving failed mixed scans do not reconcile old tracks.
+- [x] Keep catalogue discovery aligned with the Metadata Repair integrity scanner's supported audio extensions and traversal. Both scanners use the shared `src/audioformats` registry and `WalkAudioFiles` implementation, including canonical-root validation, hidden/nested folders, symlink exclusion and identical extension matching. Both require an actual audio stream, so video-only MP4 files are excluded. CI run 50018237970 passed the Go suite, real ffprobe WAV test, permission-denied test, MariaDB mixed-scan test, frontend build, Docker build, ZimaOS Compose bootstrap and Go lint.
+- [ ] Verify scan results against a real library by comparing discovered audio files with indexed tracks, including both curated and non-curated folders.
+
+**Initial code review findings:** the scanner currently uses a fixed extension allowlist (`.mp3`, `.flac`, `.opus`, `.ogg`, `.oga`, `.m4a`, `.aac`, `.wav`, `.ape`, `.wv`, `.mpc`, `.wma`, `.aiff`); skips symlinks; and prunes hidden directories plus directories named `cache`, `config` or `logs` at any depth. This gives concrete candidates for missed files, but the exact cause for the user's library must be confirmed against the actual files and paths.
+
+### Music Management view-aware live filter
+
+- [x] The existing catalogue API remains view-specific; the Music Management input now filters the currently selected Tracks, Albums or Artists view only.
+- [x] Keep the curated / non-curated / all scope as an explicit independent filter; make the interaction between scope and the selected entity view predictable.
+- [x] Apply a 250 ms debounced filter while typing; Enter also applies the current value immediately. The separate Search button has been removed.
+- [x] Filter changes reset pagination, and clearing the input reloads the unfiltered selected view.
+- [x] Clear previous rows immediately when the effective query changes; the existing empty state is shown while loading and when no matches are returned.
+- [x] Added request sequencing so stale catalogue responses are ignored; failed requests clear the displayed rows rather than leaving results from a prior query.
+- [ ] Add automated frontend/API tests for each view and scope, rapid typing, reverting a pending filter, clearing, zero matches, pagination reset and out-of-order responses. The frontend package currently has a production build script but no dedicated test script.
+
+### Track filename editing
+
+- [ ] Add an editable filename field/action to the track metadata editor, separate from the audio tag/title fields.
+- [ ] Allow the user to correct the filename independently of the track title and preserve the existing file extension unless the format is intentionally changed through a supported conversion workflow.
+- [ ] Perform a safe filesystem rename within the tenant's configured music root only; reject path traversal, invalid names and collisions, and never allow moving a file outside the tenant library.
+- [ ] Update the catalogue relative path, path hash and file metadata atomically with the filesystem operation, with rollback/recovery handling if the database update fails.
+- [ ] Ensure filename changes preserve curated/non-curated partition membership and do not break Navidrome visibility or playlist references.
+- [ ] Add tests for normal renames, Unicode names, punctuation, extension preservation, duplicate filenames, invalid paths, permission errors, rollback and tenant isolation.
+- [ ] Verify that a corrected filename remains correct after a subsequent library scan and that the audio tags remain independently editable.
+
+### File browser clearing/reset
+
+- [ ] Keep the existing planned clear-selection action, which deselects the selected folder or track without leaving the browser.
+- [ ] Add a distinct clear/reset-browser action that clears the current browser selection and transient browsing/filter state and returns the browser to its initial root state without deleting or modifying any music files.
+- [ ] Make the distinction between clearing a selection and resetting the browser view explicit in the UI.
+- [ ] Test reset from nested folders, with selected tracks/folders, with active filters and after navigating away and returning.
+
+**2026-12-17 change log:** Recorded the reported incomplete Music Management scan, view-aware live filtering requirements, independent filename editing, and a full non-destructive file-browser reset. The roadmap already contained a planned clear-selection action for the Metadata Repair folder browser; the new reset action is separate and does not delete files.
+
+**2026-12-17 implementation update:** Added the first scanner safety correction on `fix/music-catalogue-and-filter-ux`: any file that is discovered but cannot be indexed now causes the scan to finish as `failed` with a failure count and up to five path-specific diagnostics. Missing-track and missing-album reconciliation is skipped entirely for that scan. Added unit tests for the failure summary. This does not yet resolve which formats/folders are being missed, and no full test/CI result or real-library verification is claimed yet.
+
+
+**2026-12-17 implementation update (continued):** Expanded scanner discovery to additional audio extensions and stopped pruning hidden/nested `cache`, `config` and `logs` directories inside the configured music root. `ffprobe` results must contain an audio stream. Empty scans refuse to mark existing tracks missing. Added scanner tests for hidden/nested folders, new extensions, case-insensitive matching, video-only probe rejection and failure summaries. Music Management now applies a 250 ms view-specific live filter, clears stale rows while a new query is pending, resets pagination, ignores out-of-order responses and shows an explicit Clear control. Dedicated frontend interaction tests are still outstanding. CI run 50013101433 passed Go tests, frontend production build, Docker build and ZimaOS Compose/MariaDB bootstrap for commit `2f508ced`; the follow-up that applies a pending filter immediately when switching view/scope is commit `30658fe0` and its CI run is still in progress.
+
+
+**2026-12-17 follow-up — Compare catalogue discovery with Metadata Repair and add a second artwork provider.** The Metadata Repair Library Integrity scanner independently traverses the tenant music root and uses a separate audio-extension allowlist. Its allowlist includes `.mp4` and `.aif`, which were missing from the Music Management catalogue scanner; the catalogue scanner now recognises both, while retaining ffprobe audio-stream validation to reject video-only MP4 files. The first scanner work package now also includes alignment tests between both discovery paths and a separate YouTube Music artwork lookup button beside MusicBrainz in track artwork repair. YouTube Music suggestions must remain review-first and use the existing rollback-safe artwork proposal pipeline. These additions have not yet been runtime-verified.
+
+**2026-12-17 implementation update — YouTube Music artwork lookup:** Added a dedicated authenticated YouTube Music artwork suggestion endpoint and a separate button beside MusicBrainz in track artwork findings. The lookup searches by existing title and artist (using album as an additional ranking signal), requires both title and artist to match, validates the provider image host, and displays a separate preview. Selecting it creates an existing rollback-safe artwork proposal; it does not overwrite artwork automatically. This uses the account's private `config/browser.json` authentication and the bundled YouTube Music search script. Added unit coverage for match scoring. CI and runtime testing are pending.
+
+**2026-12-17 scanner hardening update:** Centralised the supported audio-extension registry in `src/audioformats` and switched both Music Management catalogue discovery and Metadata Repair integrity scanning to the same helper. This removes their separate extension lists as a source of drift and expands integrity scanning to the catalogue's supported formats. Both scanners now reject extension-matching files whose ffprobe output contains no audio stream. Added tests for extension matching (including uppercase extensions), symlink exclusion, traversal-root errors, actual ffprobe command output and video-only rejection. The catalogue's configured root remains authoritative and generic nested-folder pruning remains disabled. The two scanners intentionally retain different traversal-error policies: catalogue indexing fails the scan before missing-track reconciliation, while the integrity report records per-file/path scan errors and continues so findings remain visible. A real-library scan comparison and permission-denied/mixed-failure tests are still outstanding.
+
+**2026-12-17 YouTube Music artwork configuration correction:** The artwork lookup now receives the exact `YTMUSIC_AUTH_FILE` configured for the discovery provider (default `/opt/explo/config/browser.json`) rather than incorrectly assuming that it lives inside the tenant data directory or ignoring a custom auth path. Added service-level tests for missing authentication configuration and successful invocation of the bundled search command with an empty result set. CI is pending for these follow-up commits.
+
+**2026-12-17 follow-up — Shared traversal implementation:** Expanded `src/audioformats` from a shared extension registry into the common `WalkAudioFiles` implementation. Both the catalogue scanner and Metadata Repair integrity scanner now use identical recursive traversal, hidden-folder handling, symlink exclusion, regular-file checks and extension matching. The integrity scanner retains partial-report semantics by recording per-path traversal/probe errors and continuing; the catalogue scanner fails before indexing/reconciliation if traversal was incomplete. Added an explicit integrity test proving video-only MP4 files are not treated as audio. The first run exposed a test assertion wording mismatch (the scanner emitted the correct `ffprobe did not find an audio stream` diagnostic); the assertion was corrected. Fresh CI for the latest shared-walker/test changes is pending.
+
+**2026-12-17 scanner parity test:** Added an end-to-end unit test that creates representative audio files in nested, hidden, `cache` and `config` directories and compares the catalogue scanner's discovered-file count against the Metadata Repair integrity scanner's actual scanned-file count using the same ffprobe fixture. This directly guards against the original class of missing-file discrepancy. CI for the new parity test is pending.
+
+**2026-12-17 authentication consistency fix:** Passed the configured discovery `YtMusic.AuthFile` value into the web server and use that same path for artwork lookup. This keeps artwork search aligned with the actual YouTube Music discovery authentication setting, including custom `YTMUSIC_AUTH_FILE` values. CI is pending.
+
+**2026-12-17 real decoder coverage:** Added a test that generates a valid PCM WAV file and runs the actual `ffprobe` binary against it, verifying that the scanner accepts a real audio stream and receives a duration. The Go test workflow now installs ffmpeg/ffprobe, and the Docker builder stage installs ffmpeg so the same test runs during image builds. Permission-denied and mixed-success database reconciliation tests, plus comparison against the user's actual music root, remain outstanding. Latest CI is pending.
+
+**2026-12-17 root and failure-path hardening:** The shared walker now validates that the configured root exists, is a directory and is canonical (not a symlink), matching the integrity scanner's prior root checks and closing a catalogue-only gap. Added permission-denied traversal tests (the catalogue must fail while the shared walker reports the path and continues for integrity reporting) and a MariaDB-backed mixed-success scan test proving that a valid file can be indexed while a bad candidate fails the scan without marking older tracks missing. These new regression tests are in CI now.
+
+**2026-12-17 mixed-scan integration test passed:** GitHub Actions run `50017578721` passed the full Go suite, frontend production build, Docker build (including the real ffprobe WAV test) and ZimaOS Compose/MariaDB bootstrap. The MariaDB-backed catalogue integration test now confirms that a mixed scan can index a valid WAV, fails on an invalid MP3, reports the failing path and does not mark previously indexed tracks missing. Additional permission-denied and canonical-root regression tests were added afterward and are awaiting their own CI result.
+
+**2026-12-17 scanner implementation validation:** CI run `50018237970` completed successfully for commit `d204398b766103a5ce02c07f31afade1aead208b`. It passed the full Go suite (including the MariaDB-backed mixed-success/no-reconciliation test and permission-denied traversal test), frontend production build, Docker image build with real ffprobe coverage, ZimaOS Compose/MariaDB bootstrap, and the newly added golangci-lint job. The only scanner acceptance check still requiring the user environment is comparing the discovered catalogue entries against the actual music root and confirming the previously missing songs appear.
+
+**2026-12-17 first work package completion:** The first three Phase 3 packages (shared scanner reliability, safe reconciliation and view-aware live filtering) are implemented. The requested YouTube Music artwork lookup was added alongside the existing MusicBrainz button within this package. CI run `50018237970` passed Go tests, actual ffprobe WAV probing, MariaDB mixed-scan/no-reconciliation coverage, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and Go lint. The remaining user-side acceptance checks are (1) compare catalogue discovery against the real music root and confirm the previously missing songs are present, and (2) perform a live YouTube Music artwork search and review/apply/restore a suggestion. PR #17 remains open and no image has been published from this branch yet.
