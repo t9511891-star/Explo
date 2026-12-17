@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 	"explo/src/audioformats"
+	"explo/src/web/backend/libraryintegrity"
 )
 
 func TestParseArtistCreditPreservesMainAndSecondaryArtists(t *testing.T) {
@@ -377,5 +378,36 @@ func TestCollectAudioFilesReturnsTraversalErrors(t *testing.T) {
 	missingRoot := filepath.Join(t.TempDir(), "does-not-exist")
 	if _, err := collectAudioFiles(missingRoot); err == nil {
 		t.Fatal("expected an unreadable/missing root to fail discovery")
+	}
+}
+
+
+func TestCatalogueAndMetadataRepairDiscoverSameAudioFiles(t *testing.T) {
+	root := t.TempDir()
+	paths := []string{
+		filepath.Join("Artist", "Album", "standard.mp3"),
+		filepath.Join("Artist", "Album", "hidden-extension.M4B"),
+		filepath.Join(".hidden", "live", "live.aif"),
+		filepath.Join("cache", "imports", "cached.mp4"),
+		filepath.Join("config", "nested", "surround.AC3"),
+	}
+	for index, relative := range paths {
+		full := filepath.Join(root, relative)
+		if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(full, []byte("audio fixture "+string(rune('a'+index))), 0600); err != nil { t.Fatal(err) }
+	}
+	ffprobe := filepath.Join(t.TempDir(), "ffprobe")
+	script := "#!/bin/sh\nprintf '%s' '{\"format\":{\"duration\":\"180\",\"tags\":{\"title\":\"Song\",\"artist\":\"Artist\",\"album\":\"Album\"}},\"streams\":[{\"codec_type\":\"audio\",\"disposition\":{\"attached_pic\":0}}]}'\n"
+	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+
+	catalogueFiles, err := collectAudioFiles(root)
+	if err != nil { t.Fatal(err) }
+	report, err := (libraryintegrity.Scanner{MusicRoot: root, FFprobe: ffprobe}).Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if report.FilesScanned != len(catalogueFiles) {
+		t.Fatalf("catalogue discovered %d audio files but Metadata Repair scanned %d; catalogue=%#v errors=%#v", len(catalogueFiles), report.FilesScanned, catalogueFiles, report.ScanErrors)
+	}
+	if report.FilesScanned != len(paths) {
+		t.Fatalf("expected both scanners to find all %d nested/hidden/cache/config audio fixtures, got %d", len(paths), report.FilesScanned)
 	}
 }
