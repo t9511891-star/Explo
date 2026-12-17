@@ -37,7 +37,9 @@ func publicMetadataRepair(p metadatarepair.Proposal) metadataRepairResponse {
 func (s *Server) metadataRepairService(r *http.Request) (metadatarepair.Service, error) {
 	env, err := tenant.FromContext(r.Context())
 	if err != nil { return metadatarepair.Service{}, err }
-	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot, YTMusicAuthFile: filepath.Join(s.cfg.WebDataDir, "browser.json")}, nil
+	authFile := strings.TrimSpace(s.cfg.YTMusicAuthFile)
+	if authFile == "" { authFile = filepath.Join(s.cfg.WebDataDir, "browser.json") }
+	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot, YTMusicAuthFile: authFile}, nil
 }
 
 func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
