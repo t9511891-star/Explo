@@ -443,3 +443,21 @@ func TestProbeFileReadsRealWAVWithFFprobe(t *testing.T) {
 	if !containsAudioStream(probe) { t.Fatal("real ffprobe output did not contain an audio stream") }
 	if strings.TrimSpace(probe.Format.Duration) == "" { t.Fatal("real ffprobe did not report WAV duration") }
 }
+
+
+func TestCollectAudioFilesFailsOnPermissionDeniedSubtree(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permission-denied traversal cannot be reproduced while running as root")
+	}
+	root := t.TempDir()
+	blocked := filepath.Join(root, "blocked")
+	if err := os.Mkdir(blocked, 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(blocked, "inaccessible.mp3"), []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Chmod(blocked, 0000); err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = os.Chmod(blocked, 0700) })
+	if err := os.WriteFile(filepath.Join(root, "visible.flac"), []byte("audio"), 0600); err != nil { t.Fatal(err) }
+
+	if _, err := collectAudioFiles(root); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("catalogue discovery must fail visibly rather than report a partial scan, got %v", err)
+	}
+}
