@@ -1,6 +1,9 @@
 package audioformats
 
 import (
+	"context"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -32,4 +35,51 @@ func Extensions() []string {
 		result = append(result, extension)
 	}
 	return result
+}
+
+
+// WalkAudioFiles performs the shared, non-following directory traversal used
+// by both the catalogue and integrity scanners. Per-path traversal/stat
+// failures are returned as diagnostics so callers can choose fail-fast
+// catalogue semantics or a partial integrity report. Root/context failures
+// are returned as the error result.
+func WalkAudioFiles(ctx context.Context, root string) (files []string, skipped int, scanErrors []string, err error) {
+	files = make([]string, 0)
+	scanErrors = make([]string, 0)
+	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return contextErr
+		}
+		if walkErr != nil {
+			relative, relErr := filepath.Rel(root, path)
+			if relErr != nil { relative = path }
+			scanErrors = append(scanErrors, filepath.ToSlash(relative)+": "+walkErr.Error())
+			return nil
+		}
+		if path == root { return nil }
+		if entry.Type()&os.ModeSymlink != 0 {
+			skipped++
+			return nil
+		}
+		if entry.IsDir() { return nil }
+		if !entry.Type().IsRegular() || !IsAudioPath(entry.Name()) {
+			skipped++
+			return nil
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			relative, relErr := filepath.Rel(root, path)
+			if relErr != nil { relative = path }
+			scanErrors = append(scanErrors, filepath.ToSlash(relative)+": "+infoErr.Error())
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			skipped++
+			return nil
+		}
+		files = append(files, path)
+		return nil
+	})
+	if err != nil { return nil, skipped, scanErrors, fmt.Errorf("walk audio root: %w", err) }
+	return files, skipped, scanErrors, nil
 }
