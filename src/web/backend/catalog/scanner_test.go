@@ -397,7 +397,10 @@ func TestCatalogueAndMetadataRepairDiscoverSameAudioFiles(t *testing.T) {
 		if err := os.WriteFile(full, []byte("audio fixture "+string(rune('a'+index))), 0600); err != nil { t.Fatal(err) }
 	}
 	ffprobe := filepath.Join(t.TempDir(), "ffprobe")
-	script := "#!/bin/sh\ncase \"$*\" in *standard.mp3*) title=Standard;; *hidden-extension*) title=Hidden;; *live.aif*) title=Live;; *cached.mp4*) title=Cached;; *) title=Surround;; esac\nprintf '{\\"format\\":{\\"duration\\":\\"180\\",\\"tags\\":{\\"title\\":\\"%s\\",\\"artist\\":\\"Artist\\",\\"album\\":\\"Album\\"}},\\"streams\\":[{\\"codec_type\\":\\"audio\\",\\"disposition\\":{\\"attached_pic\\":0}}]}' \"$title\"\n"
+	script := `#!/bin/sh
+case "$*" in *standard.mp3*) title=Standard;; *hidden-extension*) title=Hidden;; *live.aif*) title=Live;; *cached.mp4*) title=Cached;; *) title=Surround;; esac
+printf '{"format":{"duration":"180","tags":{"title":"%s","artist":"Artist","album":"Album"}},"streams":[{"codec_type":"audio","disposition":{"attached_pic":0}}]}' "$title"
+`
 	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
 
 	catalogueFiles, err := collectAudioFiles(root)
