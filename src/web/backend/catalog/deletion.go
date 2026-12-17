@@ -25,6 +25,15 @@ func (m *Manager) HandleDeleteTrack(w http.ResponseWriter, r *http.Request, env 
 		return
 	}
 
+	// Do not mutate files while a catalogue scan is traversing the same tenant root.
+	m.mu.Lock()
+	if _, running := m.running[env.UserID]; running {
+		m.mu.Unlock()
+		http.Error(w, "wait for the music library scan to finish before deleting a track", http.StatusConflict)
+		return
+	}
+	defer m.mu.Unlock()
+
 	var request struct {
 		TrackID           int64 `json:"trackId"`
 		PurgeFromDatabase bool  `json:"purgeFromDatabase"`
