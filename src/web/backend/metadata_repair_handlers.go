@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"explo/src/web/backend/metadatarepair"
@@ -36,7 +37,7 @@ func publicMetadataRepair(p metadatarepair.Proposal) metadataRepairResponse {
 func (s *Server) metadataRepairService(r *http.Request) (metadatarepair.Service, error) {
 	env, err := tenant.FromContext(r.Context())
 	if err != nil { return metadatarepair.Service{}, err }
-	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot}, nil
+	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot, YTMusicAuthFile: filepath.Join(s.cfg.WebDataDir, "browser.json")}, nil
 }
 
 func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
