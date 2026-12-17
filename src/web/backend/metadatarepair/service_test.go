@@ -372,3 +372,22 @@ func TestManualMusicBrainzIdentifiersAreAcceptedAndMappedToStandardTags(t *testi
 		t.Fatalf("unexpected Ogg recording MBID tag: %q", got)
 	}
 }
+
+
+func TestArtworkTextMatchScore(t *testing.T) {
+	cases := []struct {
+		wanted string
+		candidate string
+		want int
+	}{
+		{wanted: "Song Title", candidate: "Song Title", want: 3},
+		{wanted: "Song Title", candidate: "Song Title (Live)", want: 1},
+		{wanted: "Different Song", candidate: "Song Title", want: 0},
+		{wanted: "", candidate: "Song Title", want: 0},
+	}
+	for _, test := range cases {
+		if got := artworkTextMatchScore(test.wanted, test.candidate); got != test.want {
+			t.Errorf("artworkTextMatchScore(%q, %q) = %d, want %d", test.wanted, test.candidate, got, test.want)
+		}
+	}
+}
