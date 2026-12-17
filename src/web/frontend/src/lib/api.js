@@ -275,6 +275,16 @@ export async function fetchMusicCatalogDetail(kind, id) {
   return res.json()
 }
 
+export async function deleteMusicCatalogTrack(trackId, purgeFromDatabase = false) {
+  const res = await apiFetch('/api/ui/music/catalog/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackId, purgeFromDatabase }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not delete track')
+  return res.json()
+}
+
 export async function fetchMusicCatalogScan() {
   const res = await apiFetch('/api/ui/music/catalog/scan')
   if (!res.ok) throw new Error(await res.text() || 'Could not load scan status')
