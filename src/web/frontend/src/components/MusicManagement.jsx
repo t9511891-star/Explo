@@ -538,7 +538,7 @@ export default function MusicManagement({ enabled = true }) {
           <input type="checkbox" checked={purgeTrackRecord} onChange={event => setPurgeTrackRecord(event.target.checked)} disabled={deleteBusy} className="mt-0.5 h-4 w-4 accent-red-500" />
           <span>
             <span className="block text-sm font-semibold text-red-100">Also permanently remove this song from Explo's database</span>
-            <span className="mt-1 block text-xs leading-relaxed text-red-100/65">Purges the track's catalogue metadata and its saved playlist entries. Unused album and artist records are cleaned up. Leave unchecked to retain the catalogue entry as missing.</span>
+            <span className="mt-1 block text-xs leading-relaxed text-red-100/65">Purges the track's catalogue metadata and its saved playlist entries. Unused album and artist records are cleaned up. This cannot erase backups, external service records or unrelated system logs. Leave unchecked to retain the catalogue entry as missing.</span>
           </span>
         </label>
         {deleteError && <p role="alert" className="mt-3 rounded-lg border border-red-300/20 bg-red-300/10 px-3 py-2 text-xs text-red-100">{deleteError}</p>}
