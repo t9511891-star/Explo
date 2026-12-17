@@ -102,6 +102,15 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET total_files = ? WHERE scan_id = ?", len(files), scanID); err != nil {
 		return fmt.Errorf("set catalogue scan file count: %w", err)
 	}
+	if len(files) == 0 {
+		var existingTracks int
+		if err := env.WriteDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_tracks").Scan(&existingTracks); err != nil {
+			return fmt.Errorf("check existing catalogue before empty scan reconciliation: %w", err)
+		}
+		if existingTracks > 0 {
+			return fmt.Errorf("scan discovered no supported audio files while %d tracks are already indexed; refusing missing-track reconciliation", existingTracks)
+		}
+	}
 
 	var firstFileError string
 	var fileErrors []string
@@ -335,8 +344,20 @@ func probeFile(ctx context.Context, path string) (audioProbe, error) {
 	if err := json.Unmarshal(output, &probe); err != nil {
 		return probe, fmt.Errorf("decode ffprobe metadata: %w", err)
 	}
+	if !containsAudioStream(probe) {
+		return probe, fmt.Errorf("ffprobe did not find an audio stream")
+	}
 	probe.RawMetadata = string(output)
 	return probe, nil
+}
+
+func containsAudioStream(probe audioProbe) bool {
+	for _, stream := range probe.Streams {
+		if stream.CodecType == "audio" {
+			return true
+		}
+	}
+	return false
 }
 
 func mergedTags(probe audioProbe) map[string]string {
