@@ -87,12 +87,15 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		return fmt.Errorf("mark catalogue scan running: %w", err)
 	}
 
-	files, err := collectAudioFiles(env.MusicRoot)
+	files, _, traversalErrors, err := audioformats.WalkAudioFiles(ctx, env.MusicRoot)
 	if err != nil {
 		return fmt.Errorf("walk tenant music library: %w", err)
 	}
 	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET total_files = ? WHERE scan_id = ?", len(files), scanID); err != nil {
 		return fmt.Errorf("set catalogue scan file count: %w", err)
+	}
+	if len(traversalErrors) > 0 {
+		return fmt.Errorf("catalogue scan could not fully traverse the music library: %s", formatScanFailureDetails(traversalErrors, len(traversalErrors)))
 	}
 	if len(files) == 0 {
 		var existingTracks int
@@ -166,35 +169,12 @@ func nullableString(value string) any {
 }
 
 func collectAudioFiles(root string) ([]string, error) {
-	files := make([]string, 0)
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			// The configured tenant music root is the authority for what belongs
-			// to the library. Do not silently prune nested folders based on
-			// generic names (cache/config/logs) or hidden-folder conventions:
-			// legitimate music can live in either. File type and ffprobe
-			// validation determine whether a file is indexable.
-			return nil
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if !audioformats.IsAudioPath(entry.Name()) {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if info.Mode().IsRegular() {
-			files = append(files, path)
-		}
-		return nil
-	})
-	return files, err
+	files, _, scanErrors, err := audioformats.WalkAudioFiles(context.Background(), root)
+	if err != nil { return nil, err }
+	if len(scanErrors) > 0 {
+		return nil, fmt.Errorf("audio traversal encountered %d error(s): %s", len(scanErrors), formatScanFailureDetails(scanErrors, len(scanErrors)))
+	}
+	return files, nil
 }
 
 const (
