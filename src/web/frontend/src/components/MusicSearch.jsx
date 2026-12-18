@@ -765,10 +765,10 @@ export default function MusicSearch() {
         : action === 'accept'
           ? await acceptTrackMetadataRepair(proposal.id)
           : await restoreTrackMetadataRepair(proposal.id)
-      setRepairByPath(current => ({ ...current, [trackPath]: updated }))
-      if (action === 'accept' || action === 'restore') {
-        setIntegrityReport(null)
-      }
+      setRepairByPath(current => ({ ...current, [trackPath]: updated, [updated.path || trackPath]: updated }))
+      // Keep the accepted proposal visible so the user can see the final
+      // location and whether automatic album artwork was saved. A fresh scan
+      // remains available when the user wants to refresh the findings.
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [trackPath]: err.message || 'Metadata repair action failed.' }))
     } finally {
