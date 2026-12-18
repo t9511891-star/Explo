@@ -1015,6 +1015,21 @@ func (s Service) relocateTrackForAlbum(relativePath, albumName string) (string, 
 	}
 	safeAlbum := safeFolderComponent(albumName)
 	if safeAlbum == "" { return "", errors.New("album name cannot be used as a folder name") }
+	artistDirRel := filepath.Join(parts[:albumIndex]...)
+	artistDir, err := tenant.ResolveWithinRoot(s.MusicRoot, artistDirRel)
+	if err != nil { return "", err }
+	artistInfo, err := os.Lstat(artistDir)
+	if err != nil || !artistInfo.IsDir() || artistInfo.Mode()&os.ModeSymlink != 0 { return "", errors.New("artist folder is missing or unsafe") }
+	artistResolved, err := filepath.EvalSymlinks(artistDir)
+	if err != nil || artistResolved != artistDir { return "", errors.New("artist folder must be canonical and must not be a symlink") }
+	artistEntries, err := os.ReadDir(artistDir)
+	if err != nil { return "", err }
+	for _, entry := range artistEntries {
+		if entry.IsDir() && entry.Type()&os.ModeSymlink == 0 && strings.EqualFold(entry.Name(), safeAlbum) {
+			safeAlbum = entry.Name()
+			break
+		}
+	}
 	newParts := append([]string{}, parts[:albumIndex]...)
 	newParts = append(newParts, safeAlbum)
 	if len(parts) > albumIndex+1 { newParts = append(newParts, parts[albumIndex+1:]...) }
