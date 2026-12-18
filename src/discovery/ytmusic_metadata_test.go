@@ -448,3 +448,34 @@ func TestVerifyYTMusicArtistCreditPreservesProviderArtistArrayBoundaries(t *test
 		t.Fatalf("provider artist boundaries must be preserved: resolved=%#v review=%v reason=%q", resolved, review, reason)
 	}
 }
+
+
+func TestVerifyYTMusicArtistCreditPrefersVerifiedGroupedArtistNames(t *testing.T) {
+	track := &models.Track{
+		Artist: "Aiobahn +81 & DEMONDICE",
+		MainArtist: "Aiobahn +81",
+		Artists: []string{"Aiobahn", "81", "DEMONDICE"},
+	}
+	verified := map[string]bool{
+		"aiobahn +81": true,
+		"demondice": true,
+		"aiobahn": true,
+		"81": true,
+	}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return verified[normalizeMBText(name)], nil
+	})
+	if review || reason != "" || len(resolved) != 2 || resolved[0] != "Aiobahn +81" || resolved[1] != "DEMONDICE" {
+		t.Fatalf("expected verified grouped artist name to win over premature splitting: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	}
+}
+
+func TestVerifyYTMusicArtistCreditPrefersFullVerifiedPunctuationName(t *testing.T) {
+	track := &models.Track{Artist: "MYTH & ROID", Artists: []string{"MYTH", "ROID"}}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, name string) (bool, error) {
+		return normalizeMBText(name) == "myth & roid" || normalizeMBText(name) == "myth" || normalizeMBText(name) == "roid", nil
+	})
+	if review || reason != "" || len(resolved) != 1 || resolved[0] != "MYTH & ROID" {
+		t.Fatalf("verified full artist name should take priority: resolved=%#v review=%v reason=%q", resolved, review, reason)
+	}
+}
