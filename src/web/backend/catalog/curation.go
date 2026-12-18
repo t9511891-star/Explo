@@ -49,7 +49,7 @@ func (m *Manager) HandlePurgePreview(w http.ResponseWriter, r *http.Request, env
 		FROM music_tracks WHERE curated = 0 AND is_missing = 0
 		ORDER BY artist_credit, title, track_id`)
 	if err != nil { http.Error(w, "could not prepare non-curated track list", http.StatusInternalServerError); return }
-	defer func() { _ = rows.Close() }()
+	defer func() { _ = _ = rows.Close() }()
 	tracks := make([]map[string]any, 0)
 	ids := make([]int64, 0)
 	for rows.Next() {
@@ -91,11 +91,11 @@ func (m *Manager) HandlePurgeNonCurated(w http.ResponseWriter, r *http.Request, 
 	tracks := make([]purgeTrack,0)
 	for rows.Next() {
 		var t purgeTrack
-		if err := rows.Scan(&t.ID,&t.Title,&t.Artist,&t.Path,&t.AlbumID); err != nil { _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
+		if err := rows.Scan(&t.ID,&t.Title,&t.Artist,&t.Path,&t.AlbumID); err != nil { _ = _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
 		tracks=append(tracks,t)
 	}
-	if err := rows.Err(); err != nil { rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
-	rows.Close()
+	if err := rows.Err(); err != nil { _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
+	_ = rows.Close()
 	if len(tracks) != len(req.TrackIDs) { http.Error(w,"the non-curated library changed after review; refresh the list before purging",http.StatusConflict); return }
 	for i,t := range tracks { if t.ID != req.TrackIDs[i] { http.Error(w,"the non-curated library changed after review; refresh the list before purging",http.StatusConflict); return } }
 
@@ -178,7 +178,7 @@ func (m *Manager) HandleDeletedTrackHistory(w http.ResponseWriter, r *http.Reque
 	_,_ = env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_deleted_tracks WHERE expires_at <= NOW()")
 	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),"SELECT title,artist,deleted_at,expires_at FROM music_deleted_tracks WHERE expires_at>NOW() ORDER BY deleted_at DESC")
 	if err!=nil { http.Error(w,"could not load deleted music history",500); return }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	type entry struct { Title string `json:"title"`; Artist string `json:"artist"`; DeletedAt time.Time `json:"deletedAt"`; ExpiresAt time.Time `json:"expiresAt"` }
 	entries:=make([]entry,0)
 	for rows.Next(){ var e entry; if err:=rows.Scan(&e.Title,&e.Artist,&e.DeletedAt,&e.ExpiresAt);err!=nil{http.Error(w,"could not read deleted music history",500);return}; entries=append(entries,e) }
