@@ -1050,8 +1050,11 @@ func (s Service) relocateTrackForAlbum(relativePath, albumName string) (string, 
 
 func (s Service) applyAutomaticAlbumArtwork(ctx context.Context, relativeTrackPath string) {
 	if ctx == nil { ctx = context.Background() }
-	albumPath := filepath.ToSlash(filepath.Dir(filepath.FromSlash(relativeTrackPath)))
-	if albumPath == "." { return }
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relativeTrackPath))), "/")
+	albumIndex := 1
+	if len(parts) > 0 && (parts[0] == "curated" || parts[0] == "non-curated") { albumIndex = 2 }
+	if len(parts) <= albumIndex+1 { return }
+	albumPath := filepath.ToSlash(filepath.Join(parts[:albumIndex+1]...))
 	var coverURL string
 	if s.AlbumArtworkLookup != nil {
 		coverURL, _ = s.AlbumArtworkLookup(ctx, relativeTrackPath)
