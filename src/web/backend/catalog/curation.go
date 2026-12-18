@@ -48,7 +48,7 @@ func (m *Manager) HandlePurgePreview(w http.ResponseWriter, r *http.Request, env
 		FROM music_tracks WHERE curated = 0 AND is_missing = 0
 		ORDER BY artist_credit, title, track_id`)
 	if err != nil { http.Error(w, "could not prepare non-curated track list", http.StatusInternalServerError); return }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	tracks := make([]map[string]any, 0)
 	ids := make([]int64, 0)
 	for rows.Next() {
@@ -90,7 +90,7 @@ func (m *Manager) HandlePurgeNonCurated(w http.ResponseWriter, r *http.Request, 
 	tracks := make([]purgeTrack,0)
 	for rows.Next() {
 		var t purgeTrack
-		if err := rows.Scan(&t.ID,&t.Title,&t.Artist,&t.Path,&t.AlbumID); err != nil { rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
+		if err := rows.Scan(&t.ID,&t.Title,&t.Artist,&t.Path,&t.AlbumID); err != nil { _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
 		tracks=append(tracks,t)
 	}
 	if err := rows.Err(); err != nil { rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
@@ -172,8 +172,8 @@ func (m *Manager) HandleDeletedTrackHistory(w http.ResponseWriter, r *http.Reque
 // HandleCurateTrack copies one non-curated audio file and its artist/album artwork
 // sidecars into the curated tree, reusing existing destination folders and files.
 func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env tenant.Environment) {
-	if r.Method!=http.MethodPost { http.Error(w,"method not allowed",405);return }
-	if env.Validate()!=nil { http.Error(w,"music library unavailable",503);return }
+	if r.Method!=http.MethodPost { http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return }
+	if env.Validate()!=nil { http.Error(w,"music library unavailable",http.StatusServiceUnavailable);return }
 	if !m.lockCuration(w,env){return}; defer m.mu.Unlock()
 	var req struct { TrackID int64 `json:"trackId"` }
 	dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096));dec.DisallowUnknownFields()
@@ -183,10 +183,10 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 	err=tx.QueryRowContext(r.Context(),"SELECT relative_path,album_id FROM music_tracks WHERE track_id=? AND curated=0 AND is_missing=0 FOR UPDATE",req.TrackID).Scan(&oldPath,&albumID)
 	if errors.Is(err,sql.ErrNoRows){http.NotFound(w,r);return};if err!=nil{http.Error(w,"could not locate track",500);return}
 	oldClean:=filepath.Clean(filepath.FromSlash(oldPath))
-	if !strings.HasPrefix(filepath.ToSlash(oldClean),"non-curated/"){http.Error(w,"track is not inside the non-curated library",403);return}
+	if !strings.HasPrefix(filepath.ToSlash(oldClean),"non-curated/"){http.Error(w,"track is not inside the non-curated library",http.StatusForbidden);return}
 	newPath:=filepath.ToSlash(filepath.Join("curated",strings.TrimPrefix(filepath.ToSlash(oldClean),"non-curated/")))
-	source,exists,err:=resolveTrackFile(env.MusicRoot,oldPath);if err!=nil||!exists{http.Error(w,"source audio file is missing or unsafe",403);return}
-	destination,err:=tenant.ResolveWithinRoot(env.MusicRoot,newPath);if err!=nil{http.Error(w,"curated destination is unsafe",403);return}
+	source,exists,err:=resolveTrackFile(env.MusicRoot,oldPath);if err!=nil||!exists{http.Error(w,"source audio file is missing or unsafe",http.StatusForbidden);return}
+	destination,err:=tenant.ResolveWithinRoot(env.MusicRoot,newPath);if err!=nil{http.Error(w,"curated destination is unsafe",http.StatusForbidden);return}
 	if _,err:=os.Lstat(destination);err==nil{http.Error(w,"a file already exists at the curated destination; resolve the filename conflict first",http.StatusConflict);return}else if !errors.Is(err,os.ErrNotExist){http.Error(w,"could not inspect curated destination",500);return}
 	if err:=os.MkdirAll(filepath.Dir(destination),0755);err!=nil{http.Error(w,"could not create curated folders",500);return}
 	if err:=copyRegularFile(source,destination);err!=nil{http.Error(w,"could not copy audio file into curated library: "+err.Error(),500);return}
@@ -231,7 +231,7 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 }
 
 func copyRegularFile(source,destination string) error {
-	in,err:=os.Open(source);if err!=nil{return err};defer in.Close()
+	in,err:=os.Open(source);if err!=nil{return err};defer func(){ _ = in.Close() }()
 	info,err:=in.Stat();if err!=nil||!info.Mode().IsRegular(){return errors.New("source is not a regular file")}
 	out,err:=os.OpenFile(destination,os.O_WRONLY|os.O_CREATE|os.O_EXCL,info.Mode().Perm());if err!=nil{return err}
 	_,copyErr:=io.Copy(out,in);closeErr:=out.Close();if copyErr!=nil{_ = os.Remove(destination);return copyErr};return closeErr
