@@ -1451,6 +1451,7 @@ export default function MusicSearch() {
                               <button type="button" onClick={() => handleArtworkRepairDecision(track.path,'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
                             </>}
                             {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
+                            {proposal.album_artwork_status && <span className="text-[10px] text-[#999]">Album folder artwork: {proposal.album_artwork_status === 'saved' ? 'found and saved' : proposal.album_artwork_status === 'not_found' ? 'no reliable match found' : proposal.album_artwork_status === 'failed' ? 'could not be saved' : 'not applicable'}.</span>}
                           </div>
                         </div>}
                       </div>
