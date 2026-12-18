@@ -192,20 +192,37 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 	if err:=copyRegularFile(source,destination);err!=nil{http.Error(w,"could not copy audio file into curated library: "+err.Error(),500);return}
 	// Copy direct image sidecars from the artist and album folders when absent.
 	parts:=strings.Split(filepath.ToSlash(oldClean),"/")
-	if len(parts)>=4 { for _,depth:=range []int{2,3} { srcDir:=filepath.Join(env.MusicRoot,filepath.Join(parts[:depth]...)); dstDir:=filepath.Join(env.MusicRoot,"curated",filepath.Join(parts[1:depth]...)); _=copyArtworkSidecars(srcDir,dstDir) } }
+	if len(parts)>=4 {
+		for _,depth:=range []int{2,3} {
+			sourceRel:=filepath.ToSlash(filepath.Join(parts[:depth]...))
+			destinationRel:=filepath.ToSlash(filepath.Join(append([]string{"curated"},parts[1:depth]...)...))
+			srcDir,resolveErr:=tenant.ResolveWithinRoot(env.MusicRoot,sourceRel)
+			if resolveErr!=nil { _=os.Remove(destination); http.Error(w,"artist or album artwork folder is unsafe",http.StatusForbidden); return }
+			dstDir,resolveErr:=tenant.ResolveWithinRoot(env.MusicRoot,destinationRel)
+			if resolveErr!=nil { _=os.Remove(destination); http.Error(w,"curated artwork destination is unsafe",http.StatusForbidden); return }
+			if copyErr:=copyArtworkSidecars(srcDir,dstDir);copyErr!=nil && !errors.Is(copyErr,os.ErrNotExist) { _=os.Remove(destination); http.Error(w,"could not copy artist or album artwork: "+copyErr.Error(),http.StatusInternalServerError); return }
+		}
+	}
 	hash:=sha256.Sum256([]byte(newPath))
-	if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET relative_path=?,path_hash=?,curated=1 WHERE track_id=?",newPath,hash[:],req.TrackID);err!=nil{http.Error(w,"audio copied but catalogue update failed",500);return}
+	if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET relative_path=?,path_hash=?,curated=1 WHERE track_id=?",newPath,hash[:],req.TrackID);err!=nil{_=os.Remove(destination);http.Error(w,"audio copied but catalogue update failed",500);return}
 	if albumID.Valid {
 		var oldAlbumPath string
 		err=tx.QueryRowContext(r.Context(),"SELECT relative_path FROM music_albums WHERE album_id=?",albumID.Int64).Scan(&oldAlbumPath)
-		if err==nil {
+		if err==nil && strings.HasPrefix(filepath.ToSlash(oldAlbumPath),"non-curated/") {
 			newAlbumPath:=filepath.ToSlash(filepath.Join("curated",strings.TrimPrefix(filepath.ToSlash(oldAlbumPath),"non-curated/")))
-			var remaining int
-			_ = tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND curated=0 AND track_id<>?",albumID.Int64,req.TrackID).Scan(&remaining)
-			if remaining==0 {
-				albumHash:=sha256.Sum256([]byte(newAlbumPath))
-				_,_ = tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?,path_hash=?,curated=1 WHERE album_id=?",newAlbumPath,albumHash[:],albumID.Int64)
-			}
+			albumHash:=sha256.Sum256([]byte(newAlbumPath))
+			var existingAlbumID int64
+			lookupErr:=tx.QueryRowContext(r.Context(),"SELECT album_id FROM music_albums WHERE path_hash=? AND album_id<>? LIMIT 1",albumHash[:],albumID.Int64).Scan(&existingAlbumID)
+			if lookupErr==nil {
+				if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET album_id=? WHERE track_id=?",existingAlbumID,req.TrackID);err!=nil{_=os.Remove(destination);http.Error(w,"audio copied but curated album association failed",500);return}
+				if _,err:=tx.ExecContext(r.Context(),"DELETE FROM music_albums WHERE album_id=? AND NOT EXISTS (SELECT 1 FROM music_tracks WHERE album_id=?)",albumID.Int64,albumID.Int64);err!=nil{_=os.Remove(destination);http.Error(w,"audio copied but empty source album could not be removed",500);return}
+			} else if errors.Is(lookupErr,sql.ErrNoRows) {
+				var remaining int
+				if err:=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND curated=0 AND track_id<>?",albumID.Int64,req.TrackID).Scan(&remaining);err!=nil{_=os.Remove(destination);http.Error(w,"could not verify remaining album tracks",500);return}
+				if remaining==0 {
+					if _,err:=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?,path_hash=?,curated=1 WHERE album_id=?",newAlbumPath,albumHash[:],albumID.Int64);err!=nil{_=os.Remove(destination);http.Error(w,"could not update curated album",500);return}
+				}
+			} else { _=os.Remove(destination);http.Error(w,"could not check for an existing curated album",500);return }
 		}
 	}
 	if err:=tx.Commit();err!=nil{http.Error(w,"audio copied but catalogue update could not be committed",500);return}
@@ -221,6 +238,12 @@ func copyRegularFile(source,destination string) error {
 }
 
 func copyArtworkSidecars(sourceDir,destinationDir string) error {
+	sourceInfo,err:=os.Lstat(sourceDir)
+	if err!=nil{return err}
+	if !sourceInfo.IsDir() || sourceInfo.Mode()&os.ModeSymlink!=0{return errors.New("artwork source is not a regular directory")}
+	if destinationInfo,statErr:=os.Lstat(destinationDir);statErr==nil {
+		if !destinationInfo.IsDir() || destinationInfo.Mode()&os.ModeSymlink!=0{return errors.New("artwork destination is not a regular directory")}
+	} else if !errors.Is(statErr,os.ErrNotExist) { return statErr }
 	entries,err:=os.ReadDir(sourceDir);if err!=nil{return err}
 	for _,entry:=range entries{
 		if entry.IsDir()||entry.Type()&os.ModeSymlink!=0{continue}
