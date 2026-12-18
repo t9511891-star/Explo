@@ -981,6 +981,7 @@ func (s Service) AcceptContext(ctx context.Context, id string) (Proposal, error)
 
 func safeFolderComponent(value string) string {
 	value = strings.TrimSpace(value)
+	if strings.Contains(value, "..") { return "" }
 	var b strings.Builder
 	for _, r := range value {
 		if unicode.IsControl(r) || strings.ContainsRune(`/\\:*?"<>|\x00`, r) {
