@@ -116,10 +116,11 @@ export default function MusicManagement({ enabled = true }) {
     if (nextSearch === search) return undefined
     const timer = window.setTimeout(() => {
       setOffset(0)
+      appendOutput('Filtered ' + view + ' by "' + (nextSearch || 'all') + '".')
       setSearch(nextSearch)
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [searchInput, search])
+  }, [searchInput, search, appendOutput, view])
   useEffect(() => {
     const status = data.scan?.status
     if (status !== 'queued' && status !== 'running') return undefined
@@ -289,7 +290,7 @@ export default function MusicManagement({ enabled = true }) {
     catch (err) { appendOutput('Could not start library scan: ' + (err.message || 'unknown error')); setError(err.message || 'Could not start library scan') }
     finally { setScanLoading(false) }
   }
-  const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()); appendOutput('Filtered ' + view + ' by "' + (searchInput.trim() || 'all') + '".') }
+  const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()) }
   const clearCatalogResults = () => {
     requestSequence.current += 1
     setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
@@ -403,7 +404,7 @@ export default function MusicManagement({ enabled = true }) {
     <div className="overflow-hidden rounded-2xl border border-white/10 bg-black/10">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-medium"><span className="text-white/50">♫</span>{viewLabel}<span className="text-xs font-normal text-white/40">{data.total.toLocaleString()}</span></div>
-        <button type="button" onClick={load} disabled={loading} className="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white disabled:opacity-40" aria-label="Refresh library"><span className={loading ? 'animate-spin' : ''}>↻</span></button>
+        <button type="button" onClick={() => { appendOutput('Refreshing the Music Management catalogue.'); load() }} disabled={loading} className="rounded-lg p-2 text-white/50 hover:bg-white/10 hover:text-white disabled:opacity-40" aria-label="Refresh library"><span className={loading ? 'animate-spin' : ''}>↻</span></button>
       </div>
 
       {rows.length === 0 ? <div className="px-6 py-14 text-center">
