@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from search_ytmusic import best_thumbnail, duration_milliseconds, high_resolution_thumbnail_url, normalize_result, romanize_text, split_title_romanization
 
@@ -36,6 +37,13 @@ class SearchYouTubeMusicTests(unittest.TestCase):
 
     def test_hangul_is_not_given_a_generic_unverified_romanization(self):
         self.assertEqual(romanize_text("안녕하세요"), "")
+
+    def test_japanese_han_only_title_survives_chinese_language_misclassification(self):
+        # Short Han-only titles are difficult for statistical language
+        # detection. A complete Japanese dictionary reading is stronger
+        # evidence than a low-context language guess.
+        with patch("langdetect.detect", return_value="zh-cn"):
+            self.assertEqual(romanize_text("最低界隈"), "Saitei Kaiwai")
 
     def test_mixed_script_title_does_not_generate_duplicate_romanization(self):
         self.assertEqual(romanize_text("オトノケ - Otonoke"), "")
