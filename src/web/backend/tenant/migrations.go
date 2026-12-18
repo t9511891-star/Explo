@@ -32,6 +32,7 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 	}{
 		{version: 1, name: "migrations/000001_music_catalogue.sql"},
 		{version: 2, name: "migrations/000002_complete_track_metadata.sql"},
+		{version: 3, name: "migrations/000003_music_curation_history.sql"},
 	}
 	for _, migration := range migrations {
 		var applied int

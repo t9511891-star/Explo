@@ -381,3 +381,96 @@ func TestTenantMusicCatalogueTrackDeletion(t *testing.T) {
 		}
 	}
 }
+
+
+func TestTenantMusicCurationAndNonCuratedPurge(t *testing.T) {
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" { t.Skip("TEST_MARIADB_DSN is not configured") }
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_music_curation")
+	db, err := sql.Open("mysql", dsn)
+	if err != nil { t.Fatal(err) }
+	defer func(){ if err:=db.Close();err!=nil{t.Errorf("close curation test database: %v",err)} }()
+	ctx:=context.Background()
+	if err:=db.PingContext(ctx);err!=nil{t.Fatal(err)}
+	if err:=tenant.ApplyMigrations(ctx,db);err!=nil{t.Fatalf("apply tenant catalogue migrations: %v",err)}
+	root:=t.TempDir()
+	env:=tenant.Environment{UserID:"curation-test-user",Username:"curation-test",DatabaseName:"curation_test",MusicRoot:root,DataRoot:filepath.Join(root,"data"),WriteDB:db,ReadOnlyDB:db}
+	manager:=catalog.NewManager()
+
+	insert:=func(artist,album,title,relative string,curated bool,seed byte)(int64,int64,int64){
+		t.Helper()
+		ar,err:=db.ExecContext(ctx,"INSERT INTO music_artists (name,normalized_name) VALUES (?,?)",artist,strings.ToLower(artist));if err!=nil{t.Fatal(err)}
+		artistID,err:=ar.LastInsertId();if err!=nil{t.Fatal(err)}
+		albumPath:=filepath.ToSlash(filepath.Dir(relative))
+		albumHash:=make([]byte,32);albumHash[0]=seed
+		al,err:=db.ExecContext(ctx,"INSERT INTO music_albums (title,normalized_title,album_artist_id,album_artist_credit,relative_path,path_hash,curated) VALUES (?,?,?,?,?,?,?)",album,strings.ToLower(album),artistID,artist,albumPath,albumHash,curated);if err!=nil{t.Fatal(err)}
+		albumID,err:=al.LastInsertId();if err!=nil{t.Fatal(err)}
+		trackHash:=make([]byte,32);trackHash[0]=seed+50
+		tr,err:=db.ExecContext(ctx,"INSERT INTO music_tracks (title,normalized_title,album_id,main_artist_id,artist_credit,relative_path,path_hash,curated) VALUES (?,?,?,?,?,?,?,?)",title,strings.ToLower(title),albumID,artistID,artist,relative,trackHash,curated);if err!=nil{t.Fatal(err)}
+		trackID,err:=tr.LastInsertId();if err!=nil{t.Fatal(err)}
+		return trackID,albumID,artistID
+	}
+
+	purgeRel:="non-curated/Purge Artist/Purge Album/purge-song.flac"
+	purgeDir:=filepath.Join(root,"non-curated","Purge Artist","Purge Album")
+	if err:=os.MkdirAll(purgeDir,0755);err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(filepath.Join(root,"non-curated","Purge Artist"),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(purgeDir,"purge-song.flac"),[]byte("purge-audio"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(purgeDir,"cover.jpg"),[]byte("album-art"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(root,"non-curated","Purge Artist","artist.jpg"),[]byte("artist-art"),0600);err!=nil{t.Fatal(err)}
+	purgeTrackID,_,_:=insert("Purge Artist","Purge Album","Purge Song",purgeRel,false,1)
+	pl,err:=db.ExecContext(ctx,"INSERT INTO music_playlists (name,source,source_id) VALUES ('Purge test','explo','curation-purge-test')");if err!=nil{t.Fatal(err)}
+	playlistID,err:=pl.LastInsertId();if err!=nil{t.Fatal(err)}
+	if _,err:=db.ExecContext(ctx,"INSERT INTO music_playlist_tracks (playlist_id,track_id,position) VALUES (?,?,0)",playlistID,purgeTrackID);err!=nil{t.Fatal(err)}
+
+	preview:=httptest.NewRecorder()
+	manager.HandlePurgePreview(preview,httptest.NewRequest(http.MethodGet,"/api/ui/music/catalog/purge-preview",nil),env)
+	if preview.Code!=http.StatusOK{t.Fatalf("purge preview returned %d: %s",preview.Code,preview.Body.String())}
+	var previewData struct{TrackIDs []int64 `json:"trackIds"`;Total int `json:"total"`}
+	if err:=json.NewDecoder(preview.Body).Decode(&previewData);err!=nil{t.Fatal(err)}
+	if previewData.Total!=1||len(previewData.TrackIDs)!=1||previewData.TrackIDs[0]!=purgeTrackID{t.Fatalf("purge preview = %#v; want exactly the non-curated track",previewData)}
+
+	purgeBody,_:=json.Marshal(map[string]any{"trackIds":previewData.TrackIDs})
+	purgeResponse:=httptest.NewRecorder()
+	manager.HandlePurgeNonCurated(purgeResponse,httptest.NewRequest(http.MethodPost,"/api/ui/music/catalog/purge-non-curated",strings.NewReader(string(purgeBody))),env)
+	if purgeResponse.Code!=http.StatusOK{t.Fatalf("bulk purge returned %d: %s",purgeResponse.Code,purgeResponse.Body.String())}
+	if _,err:=os.Stat(filepath.Join(purgeDir,"purge-song.flac"));!os.IsNotExist(err){t.Fatalf("purge left audio file: %v",err)}
+	if _,err:=os.Stat(purgeDir);!os.IsNotExist(err){t.Fatalf("purge left empty album folder/artwork: %v",err)}
+	var remaining int
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_tracks WHERE track_id=?",purgeTrackID).Scan(&remaining);err!=nil{t.Fatal(err)}
+	if remaining!=0{t.Fatal("bulk purge left the track catalogue row")}
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_playlist_tracks WHERE track_id=?",purgeTrackID).Scan(&remaining);err!=nil{t.Fatal(err)}
+	if remaining!=0{t.Fatal("bulk purge left playlist membership")}
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_deleted_tracks WHERE title='Purge Song' AND artist='Purge Artist' AND expires_at>NOW()").Scan(&remaining);err!=nil{t.Fatal(err)}
+	if remaining!=1{t.Fatalf("deletion history contains %d matching entries; want 1",remaining)}
+
+	curateRel:="non-curated/Curate Artist/Curate Album/curate-song.flac"
+	curateDir:=filepath.Join(root,"non-curated","Curate Artist","Curate Album")
+	if err:=os.MkdirAll(curateDir,0755);err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(filepath.Join(root,"non-curated","Curate Artist"),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(curateDir,"curate-song.flac"),[]byte("curate-audio"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(curateDir,"cover.jpg"),[]byte("album-cover"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(root,"non-curated","Curate Artist","artist.jpg"),[]byte("artist-cover"),0600);err!=nil{t.Fatal(err)}
+	curateTrackID,albumID,_:=insert("Curate Artist","Curate Album","Curate Song",curateRel,false,2)
+	secondTrackHash:=make([]byte,32);secondTrackHash[0]=99
+	if _,err:=db.ExecContext(ctx,"INSERT INTO music_tracks (title,normalized_title,album_id,relative_path,path_hash,curated) VALUES ('Second Song','second song',?,?,?,0)",albumID,"non-curated/Curate Artist/Curate Album/second-song.flac",secondTrackHash);err!=nil{t.Fatal(err)}
+	curateBody,_:=json.Marshal(map[string]any{"trackId":curateTrackID})
+	curateResponse:=httptest.NewRecorder()
+	manager.HandleCurateTrack(curateResponse,httptest.NewRequest(http.MethodPost,"/api/ui/music/catalog/curate",strings.NewReader(string(curateBody))),env)
+	if curateResponse.Code!=http.StatusOK{t.Fatalf("curate track returned %d: %s",curateResponse.Code,curateResponse.Body.String())}
+	newRel:="curated/Curate Artist/Curate Album/curate-song.flac"
+	for _,path:=range []string{newRel,"curated/Curate Artist/artist.jpg","curated/Curate Artist/Curate Album/cover.jpg"}{
+		if _,err:=os.Stat(filepath.Join(root,filepath.FromSlash(path)));err!=nil{t.Errorf("curation did not copy %s: %v",path,err)}
+	}
+	if _,err:=os.Stat(filepath.Join(root,filepath.FromSlash(curateRel)));!os.IsNotExist(err){t.Errorf("curation left source audio file: %v",err)}
+	var storedPath string
+	var curated bool
+	if err:=db.QueryRowContext(ctx,"SELECT relative_path,curated FROM music_tracks WHERE track_id=?",curateTrackID).Scan(&storedPath,&curated);err!=nil{t.Fatal(err)}
+	if storedPath!=newRel||!curated{t.Fatalf("curated track = (%q,%v); want (%q,true)",storedPath,curated,newRel)}
+	if err:=db.QueryRowContext(ctx,"SELECT relative_path,curated FROM music_albums WHERE album_id=?",albumID).Scan(&storedPath,&curated);err!=nil{t.Fatal(err)}
+	if storedPath!="non-curated/Curate Artist/Curate Album"||curated{t.Fatalf("source album = (%q,%v); expected it to remain non-curated while another track remains",storedPath,curated)}
+	var curatedAlbumID int64
+	if err:=db.QueryRowContext(ctx,"SELECT album_id FROM music_albums WHERE relative_path=? AND curated=1","curated/Curate Artist/Curate Album").Scan(&curatedAlbumID);err!=nil{t.Fatalf("curated album catalogue entry was not created: %v",err)}
+	if err:=db.QueryRowContext(ctx,"SELECT album_id FROM music_tracks WHERE track_id=?",curateTrackID).Scan(&albumID);err!=nil{t.Fatal(err)}
+	if albumID!=curatedAlbumID{t.Fatalf("curated track references album %d; want curated album %d",albumID,curatedAlbumID)}
+}
