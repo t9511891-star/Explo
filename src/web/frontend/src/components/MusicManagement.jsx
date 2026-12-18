@@ -63,6 +63,14 @@ export default function MusicManagement({ enabled = true }) {
   const [purgeTrackRecord, setPurgeTrackRecord] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [outputLines, setOutputLines] = useState([])
+  const [outputExpanded, setOutputExpanded] = useState(false)
+  const outputRef = useRef(null)
+  const scanStatusRef = useRef(null)
+  const appendOutput = message => {
+    const timestamp = new Date().toLocaleTimeString()
+    setOutputLines(current => [...current, timestamp + ' ' + message].slice(-500))
+  }
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -91,6 +99,18 @@ export default function MusicManagement({ enabled = true }) {
   }, [enabled])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight
+  }, [outputLines, outputExpanded])
+  useEffect(() => {
+    const status = data.scan?.status
+    const previous = scanStatusRef.current
+    if (previous && (previous === 'queued' || previous === 'running') && status !== previous) {
+      if (status === 'completed') appendOutput('Library scan completed: ' + (data.scan.processedFiles || 0) + ' / ' + (data.scan.totalFiles || 0) + ' files processed.')
+      else if (status === 'failed') appendOutput('Library scan failed: ' + (data.scan.error || 'unknown error'))
+    }
+    scanStatusRef.current = status || null
+  }, [data.scan?.status, data.scan?.processedFiles, data.scan?.totalFiles, data.scan?.error])
   useEffect(() => {
     const nextSearch = searchInput.trim()
     if (nextSearch === search) return undefined
@@ -156,8 +176,10 @@ export default function MusicManagement({ enabled = true }) {
         setIdentifierMessage('Change at least one identifier before requesting a preview.')
         return
       }
+      appendOutput('Preparing MusicBrainz identifier repair for ' + (activeDetail.data.item.title || activeDetail.data.item.relativePath) + '.')
       const proposal = await previewManualTrackMetadataRepair(activeDetail.data.item.relativePath, metadata)
       setIdentifierProposal(proposal)
+      appendOutput('Identifier repair preview ready for ' + (activeDetail.data.item.title || activeDetail.data.item.relativePath) + '.')
       setIdentifierMessage('Review the proposed identifier changes before applying them.')
     } catch (err) {
       setIdentifierMessage(err.message || 'Could not prepare identifier repair')
@@ -169,8 +191,10 @@ export default function MusicManagement({ enabled = true }) {
     setIdentifierBusy(true)
     setIdentifierMessage('')
     try {
+      appendOutput('Applying MusicBrainz identifier changes to ' + (activeDetail?.data?.item?.title || 'selected track') + '.')
       const proposal = await applyTrackMetadataRepair(identifierProposal.id)
       setIdentifierProposal(proposal)
+      appendOutput('Identifier changes applied; awaiting acceptance or restore.')
       setIdentifierMessage('Identifiers written to the audio file. Accept to keep the changes, or restore to undo them.')
     } catch (err) {
       setIdentifierMessage(err.message || 'Could not apply identifier repair')
@@ -182,6 +206,7 @@ export default function MusicManagement({ enabled = true }) {
     setIdentifierBusy(true)
     setIdentifierMessage('')
     try {
+      appendOutput('Accepting MusicBrainz identifier changes for ' + (activeDetail?.data?.item?.title || 'selected track') + '.')
       const proposal = await acceptTrackMetadataRepair(identifierProposal.id)
       setIdentifierProposal(proposal)
       const key = `track:${activeDetail.item.id}`
@@ -197,6 +222,7 @@ export default function MusicManagement({ enabled = true }) {
       })
       setIdentifierDirty({ track: false, artist: false })
       setIdentifierProposal(null)
+      appendOutput('MusicBrainz identifier changes saved for ' + (refreshed.item?.title || 'selected track') + '.')
       setIdentifierMessage(proposal.status === 'accepted'
         ? 'Manual MusicBrainz identifiers saved to the audio file and catalogue.'
         : 'Identifier repair accepted.')
@@ -210,8 +236,10 @@ export default function MusicManagement({ enabled = true }) {
     setIdentifierBusy(true)
     setIdentifierMessage('')
     try {
+      appendOutput('Restoring original audio file for ' + (activeDetail?.data?.item?.title || 'selected track') + '.')
       const proposal = await restoreTrackMetadataRepair(identifierProposal.id)
       setIdentifierProposal(proposal)
+      appendOutput('Original audio file restored.')
       setIdentifierMessage('Original audio file restored. The proposed identifiers were not kept.')
     } catch (err) {
       setIdentifierMessage(err.message || 'Could not restore original audio file')
@@ -223,8 +251,11 @@ export default function MusicManagement({ enabled = true }) {
     if (!trackId || deleteBusy) return
     setDeleteBusy(true)
     setDeleteError('')
+    const deletedTitle = activeDetail?.data?.item?.title || activeDetail?.item?.title || trackId
+    appendOutput('Deleting song: ' + deletedTitle + (purgeTrackRecord ? ' (including catalogue record and playlist associations).' : ' (retaining a missing catalogue record).'))
     try {
       await deleteMusicCatalogTrack(trackId, purgeTrackRecord)
+      appendOutput('Song deleted successfully: ' + deletedTitle + '.')
       const key = `track:${trackId}`
       setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
       setDeleteConfirmOpen(false)
@@ -232,6 +263,7 @@ export default function MusicManagement({ enabled = true }) {
       setPurgeTrackRecord(false)
       await load()
     } catch (err) {
+      appendOutput('Song deletion failed for ' + deletedTitle + ': ' + (err.message || 'unknown error'))
       setDeleteError(err.message || 'Could not delete the selected song')
     } finally {
       setDeleteBusy(false)
@@ -242,15 +274,17 @@ export default function MusicManagement({ enabled = true }) {
     const key = `${kind}:${id}`
     const opening = !expanded[key]
     setExpanded(current => ({ ...current, [key]: opening }))
+    appendOutput((opening ? 'Expanded ' : 'Collapsed ') + kind + ' ' + id + '.')
     if (opening) await getDetail(kind, id)
   }
   const startScan = async () => {
     setScanLoading(true); setError('')
-    try { await startMusicCatalogScan(); await refreshScan() }
-    catch (err) { setError(err.message || 'Could not start library scan') }
+    appendOutput('Starting a Music Management library scan.')
+    try { await startMusicCatalogScan(); appendOutput('Library scan request accepted.'); await refreshScan() }
+    catch (err) { appendOutput('Could not start library scan: ' + (err.message || 'unknown error')); setError(err.message || 'Could not start library scan') }
     finally { setScanLoading(false) }
   }
-  const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()) }
+  const submitSearch = event => { event.preventDefault(); setOffset(0); setSearch(searchInput.trim()); appendOutput('Filtered ' + view + ' by "' + (searchInput.trim() || 'all') + '".') }
   const clearCatalogResults = () => {
     requestSequence.current += 1
     setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
@@ -276,6 +310,7 @@ export default function MusicManagement({ enabled = true }) {
     setOffset(0)
     setSearch(searchInput.trim())
     setView(nextView)
+    appendOutput('Changed catalogue view to ' + nextView + '.')
     setExpanded({})
   }
   const changeScope = nextScope => {
@@ -283,6 +318,7 @@ export default function MusicManagement({ enabled = true }) {
     setOffset(0)
     setSearch(searchInput.trim())
     setScope(nextScope)
+    appendOutput('Changed catalogue scope to ' + nextScope + '.')
   }
 
   const scan = data.scan
@@ -324,6 +360,18 @@ export default function MusicManagement({ enabled = true }) {
     </div>}
 
     {error && <div className="rounded-xl border border-red-400/20 bg-red-400/10 px-4 py-3 text-sm text-red-100">{error}</div>}
+
+    <section className="rounded-xl border border-white/10 bg-white/[0.035] p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] uppercase tracking-[2px] text-white/45">Music Management output</div>
+          <div className="mt-1 h-5 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-white/65" title={outputLines[outputLines.length - 1] || 'Output will appear here.'}>
+            {outputLines[outputLines.length - 1] || 'Output will appear here.'}
+          </div>
+        </div>
+        <button type="button" onClick={() => setOutputExpanded(true)} className="shrink-0 rounded-full border border-white/20 px-3 py-1.5 text-[11px] text-white/70 hover:text-white">Expand output</button>
+      </div>
+    </section>
 
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
@@ -522,6 +570,18 @@ export default function MusicManagement({ enabled = true }) {
           </div>}
         </div>
       </section>
+    </div>}
+
+    {outputExpanded && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4">
+      <div className="flex h-[min(85vh,760px)] w-full max-w-[1100px] flex-col rounded-xl border border-white/15 bg-[#151817] p-4 shadow-2xl">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="text-sm font-semibold text-white">Music Management output</div>
+          <button type="button" onClick={() => setOutputExpanded(false)} className="rounded-full border border-white/20 px-3 py-1.5 text-[11px] text-white/70 hover:text-white">Close</button>
+        </div>
+        <div ref={outputRef} className="min-h-0 flex-1 overflow-auto rounded-lg bg-[#090b0a] p-3 font-mono text-[11px] leading-relaxed text-white/70">
+          {outputLines.length ? outputLines.map((line, index) => <div key={index} className="whitespace-pre-wrap break-words">{line}</div>) : <div className="text-white/35">No output yet.</div>}
+        </div>
+      </div>
     </div>}
 
     {deleteConfirmOpen && activeDetail?.kind === 'track' && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !deleteBusy) setDeleteConfirmOpen(false) }}>
