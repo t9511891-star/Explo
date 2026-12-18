@@ -131,74 +131,68 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 			continue
 		}
 
-		// Track.ID is also used temporarily by downloaders for provider IDs
-		// (for example, YouTube video IDs). Clear it before library lookup so
-		// only a fresh Subsonic search match can be submitted as a songId.
+		// Provider IDs are not Navidrome song IDs. Clear them before each library lookup.
 		track.ID = ""
 		track.Present = false
 
 		searchQuery := util.CleanSearchTitle(track.CleanTitle)
-		reqParam := fmt.Sprintf("search3?query=%s&f=json", url.QueryEscape(searchQuery))
-
-		body, err := c.subsonicRequest(reqParam)
+		searchData, err := c.searchSongsByQuery(searchQuery)
 		if err != nil {
 			return err
 		}
 
-		var resp SubResponse
-		if err := util.ParseResp(body, &resp); err != nil {
-			return err
-		}
-
-		songs := resp.SubsonicResponse.SearchResult3.Song
-
-		if len(songs) == 0 {
-			if track.MusicBrainzTrackID != "" {
-				slog.Debug("[subsonic] using fallback MB TrackID search", "mbid", track.MusicBrainzTrackID)
-				reqParam = fmt.Sprintf("search3?query=%s&f=json", url.QueryEscape(track.MusicBrainzTrackID))
-				body, err = c.subsonicRequest(reqParam)
-				if err != nil {
-					return err
-				}
-
-				if err := util.ParseResp(body, &resp); err != nil {
-					return err
-				}
-
-				songs = resp.SubsonicResponse.SearchResult3.Song
-			}
-
-			if len(songs) == 0 {
-				slog.Debug("no results returned for query", "query", searchQuery, "trackArtist", track.MainArtist, "trackAlbum", track.Album)
-				continue
-			}
-		}
-		
-		searchData := make([]SearchResult, 0, len(songs))
-		for _, song := range songs {
-			searchData = append(searchData, SearchResult{
-				ID: song.ID,
-				Title: song.Title,
-				Album: song.Album,
-				Artist: song.Artist,
-				Path: song.Path,
-				Duration: song.Duration,
-				MBID: song.MusicBrainzID,
-			})
-		}
-		searchData = filterSearchResultsForClient(searchData, c.Cfg)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
+		// A title search can return unrelated results (including results that are
+		// later rejected by tenant-path filtering). Try the recording ID whenever
+		// the title candidates do not produce an accepted match, not only when the
+		// server returns an empty result list.
+		if !ok && strings.TrimSpace(track.MusicBrainzTrackID) != "" {
+			slog.Debug("[subsonic] title search did not produce an eligible match; trying MusicBrainz track ID",
+				"query", searchQuery, "mbid", track.MusicBrainzTrackID)
+			searchData, err = c.searchSongsByQuery(track.MusicBrainzTrackID)
+			if err != nil {
+				return err
+			}
+			trackMatch, ok = BestMatch(track, searchData, c.Cfg.MatchScore)
+		}
+
 		if !ok {
-			slog.Debug("failed to find match, no results returned above threshold score", "threshold", c.Cfg.MatchScore, "searchQuery", searchQuery)
+			slog.Debug("[subsonic] no eligible Navidrome match found",
+				"query", searchQuery, "trackArtist", track.MainArtist, "trackAlbum", track.Album,
+				"candidateCount", len(searchData), "threshold", c.Cfg.MatchScore)
 			continue
 		}
 		track.ID = trackMatch.ID
 		track.Present = true
-		slog.Debug("matched track", "searchQuery", searchQuery, "matchScore", trackMatch.Score, "trackArtist", trackMatch.Artist, "trackAlbum", trackMatch.Album)
+		slog.Debug("[subsonic] matched track", "searchQuery", searchQuery,
+			"matchScore", trackMatch.Score, "trackArtist", trackMatch.Artist, "trackAlbum", trackMatch.Album)
 	}
 	return nil
 }
 
+// searchSongsByQuery returns only results eligible for this tenant. Applying
+// the tenant boundary before deciding whether to use the MBID fallback ensures
+// results from another user cannot suppress a valid fallback search.
+func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, error) {
+	reqParam := fmt.Sprintf("search3?query=%s&f=json", url.QueryEscape(query))
+	body, err := c.subsonicRequest(reqParam)
+	if err != nil {
+		return nil, err
+	}
+	var resp SubResponse
+	if err := util.ParseResp(body, &resp); err != nil {
+		return nil, err
+	}
+	songs := resp.SubsonicResponse.SearchResult3.Song
+	searchData := make([]SearchResult, 0, len(songs))
+	for _, song := range songs {
+		searchData = append(searchData, SearchResult{
+			ID: song.ID, Title: song.Title, Album: song.Album, Artist: song.Artist,
+			Path: song.Path, Duration: song.Duration, MBID: song.MusicBrainzID,
+		})
+	}
+	return filterSearchResultsForClient(searchData, c.Cfg), nil
+}
 func (c *Subsonic) RefreshLibrary() error {
 	if c.Cfg.AdminCreds.User != "" && c.Cfg.AdminCreds.Password != "" {
 		adminCfg := c.Cfg
