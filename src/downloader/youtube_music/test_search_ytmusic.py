@@ -41,6 +41,20 @@ class SearchYouTubeMusicTests(unittest.TestCase):
     def test_japanese_only_title_generates_romanization(self):
         self.assertEqual(romanize_text("オトノケ"), "Otonoke")
 
+    def test_repeated_romanization_variants_are_removed_once(self):
+        title, romanized = split_title_romanization(
+            "オトノケ - Otonoke - Otono ke - Oto noke"
+        )
+        self.assertEqual(title, "オトノケ")
+        self.assertEqual(romanized, "Otonoke")
+
+    def test_unrelated_translation_is_preserved_alongside_romanization(self):
+        title, romanized = split_title_romanization(
+            "オトノケ - Otonoke - Official Video"
+        )
+        self.assertEqual(title, "オトノケ - Official Video")
+        self.assertEqual(romanized, "Otonoke")
+
     def test_provider_romanization_is_separated_without_being_applied(self):
         title, romanized = split_title_romanization("オトノケ - Otonoke")
         self.assertEqual(title, "オトノケ")
