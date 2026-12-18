@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -112,8 +113,22 @@ func (m *Manager) HandlePurgeNonCurated(w http.ResponseWriter, r *http.Request, 
 			artistDirs[filepath.ToSlash(filepath.Join(parts[0],parts[1]))]=struct{}{}
 		}
 	}
-	for i,f := range files {
-		if f.exists { if err := os.Remove(f.file); err != nil { http.Error(w,"could not remove "+tracks[i].Title+"; purge stopped",http.StatusInternalServerError); return } }
+	stageDir,err:=os.MkdirTemp(env.MusicRoot,".explo-purge-")
+	if err!=nil { http.Error(w,"could not prepare the purge operation",http.StatusInternalServerError); return }
+	type stagedFile struct { original string; staged string }
+	staged:=make([]stagedFile,0,len(files))
+	committed:=false
+	defer func(){
+		if !committed {
+			for i:=len(staged)-1;i>=0;i-- { _ = os.Rename(staged[i].staged,staged[i].original) }
+		}
+		_ = os.RemoveAll(stageDir)
+	}()
+	for i,f:=range files {
+		if !f.exists { continue }
+		stagedPath:=filepath.Join(stageDir,strconv.Itoa(i))
+		if err:=os.Rename(f.file,stagedPath);err!=nil { http.Error(w,"could not stage "+tracks[i].Title+" for deletion; no catalogue changes were committed",http.StatusInternalServerError); return }
+		staged=append(staged,stagedFile{original:f.file,staged:stagedPath})
 	}
 	for _,t := range tracks {
 		if _,err := tx.ExecContext(r.Context(),`INSERT INTO music_deleted_tracks (title,artist,deleted_at,expires_at) VALUES (?,?,NOW(),DATE_ADD(NOW(), INTERVAL ? DAY))`,t.Title,t.Artist,deletedTrackRetentionDays); err != nil {
@@ -137,7 +152,9 @@ func (m *Manager) HandlePurgeNonCurated(w http.ResponseWriter, r *http.Request, 
 	if _,err := tx.ExecContext(r.Context(),"DELETE FROM music_deleted_tracks WHERE expires_at <= NOW()"); err != nil {
 		http.Error(w,"audio files were removed but expired deletion history could not be cleaned",http.StatusInternalServerError); return
 	}
-	if err := tx.Commit(); err != nil { http.Error(w,"audio files were removed but the catalogue transaction failed",http.StatusInternalServerError); return }
+	if err := tx.Commit(); err != nil { http.Error(w,"catalogue purge failed; staged audio files will be restored",http.StatusInternalServerError); return }
+	committed=true
+	if err:=os.RemoveAll(stageDir);err!=nil { http.Error(w,"catalogue purge completed but temporary staged files could not be cleaned up",http.StatusInternalServerError); return }
 
 	// Remove each non-curated album directory only after confirming no live track
 	// remains beneath it. This also removes stale album artwork sidecars.
