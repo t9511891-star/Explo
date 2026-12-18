@@ -56,6 +56,11 @@ type DuplicateGroup struct {
 	Tracks     []Track  `json:"tracks"`
 }
 
+type EmptyArtistFolder struct {
+	ArtistPath string   `json:"artist_path"`
+	AlbumPaths []string `json:"album_paths"`
+}
+
 type Report struct {
 	ScannedAt       string           `json:"scanned_at"`
 	FilesScanned    int              `json:"files_scanned"`
@@ -66,6 +71,7 @@ type Report struct {
 	MissingArtwork  []Track          `json:"missing_artwork"`
 	RomanisationNeeded []Track       `json:"romanisation_needed"`
 	Duplicates      []DuplicateGroup `json:"duplicates"`
+	EmptyArtistFolders []EmptyArtistFolder `json:"empty_artist_folders"`
 }
 
 type artworkInfo struct {
@@ -96,7 +102,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}, EmptyArtistFolders: []EmptyArtistFolder{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	folderArtworkCache := map[string]artworkInfo{}
@@ -104,6 +110,12 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	if walkErr != nil { return Report{}, walkErr }
 	report.FilesSkipped = skipped
 	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
+	// Only report empty artist folders when traversal was complete. A permission
+	// or path error must never turn an unreadable artist into a false empty finding.
+	if len(traversalErrors) == 0 {
+		report.EmptyArtistFolders, err = findEmptyArtistFolders(root, files)
+		if err != nil { return Report{}, err }
+	}
 	for _, path := range files {
 		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
@@ -240,6 +252,49 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		return duplicateGroupKey(report.Duplicates[i]) < duplicateGroupKey(report.Duplicates[j])
 	})
 	return report, nil
+}
+
+
+// findEmptyArtistFolders considers only the established curated/non-curated
+// partition layout. It reports an artist only when no supported audio file
+// exists anywhere beneath that artist directory.
+func findEmptyArtistFolders(root string, audioFiles []string) ([]EmptyArtistFolder, error) {
+	result := make([]EmptyArtistFolder, 0)
+	for _, partition := range []string{"curated", "non-curated"} {
+		partitionDir := filepath.Join(root, partition)
+		entries, err := os.ReadDir(partitionDir)
+		if os.IsNotExist(err) { continue }
+		if err != nil { return nil, fmt.Errorf("read %s partition: %w", partition, err) }
+		for _, entry := range entries {
+			if !entry.IsDir() { continue }
+			artistDir := filepath.Join(partitionDir, entry.Name())
+			artistRel, err := filepath.Rel(root, artistDir)
+			if err != nil { return nil, err }
+			artistRel = filepath.ToSlash(artistRel)
+			prefix := artistRel + "/"
+			hasAudio := false
+			for _, audioPath := range audioFiles {
+				rel, relErr := filepath.Rel(root, audioPath)
+				if relErr != nil { return nil, relErr }
+				if strings.HasPrefix(filepath.ToSlash(rel), prefix) { hasAudio = true; break }
+			}
+			if hasAudio { continue }
+			albums := make([]string, 0)
+			walkErr := filepath.WalkDir(artistDir, func(path string, item os.DirEntry, walkErr error) error {
+				if walkErr != nil { return walkErr }
+				if path == artistDir || !item.IsDir() { return nil }
+				rel, relErr := filepath.Rel(root, path)
+				if relErr != nil { return relErr }
+				albums = append(albums, filepath.ToSlash(rel))
+				return nil
+			})
+			if walkErr != nil { return nil, fmt.Errorf("inspect empty artist folder %s: %w", artistRel, walkErr) }
+			sort.Strings(albums)
+			result = append(result, EmptyArtistFolder{ArtistPath: artistRel, AlbumPaths: albums})
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ArtistPath < result[j].ArtistPath })
+	return result, nil
 }
 
 func (s Scanner) validateRoot() (string, error) {
