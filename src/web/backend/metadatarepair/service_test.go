@@ -482,7 +482,7 @@ func TestAlbumRelocationRefusesDestinationCollision(t *testing.T) {
 	if _, err := s.AcceptContext(context.Background(), proposal.ID); err == nil || !strings.Contains(err.Error(), "already contains a file") {
 		t.Fatalf("expected destination collision, got %v", err)
 	}
-	if got, _ := os.ReadFile(source); string(got) != "original audio fixture" && string(got) != "source audio" {
+	if got, _ := os.ReadFile(source); string(got) != "audio" {
 		t.Fatalf("source track was unexpectedly lost: %q", got)
 	}
 	if got, _ := os.ReadFile(destination); string(got) != "destination audio" {
