@@ -998,10 +998,8 @@ func safeFolderComponent(value string) string {
 func (s Service) relocateTrackForAlbum(relativePath, albumName string) (string, error) {
 	if err := s.validateRoots(); err != nil { return "", err }
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relativePath))), "/")
-	prefix := []string{}
 	artistIndex, albumIndex := 0, 1
 	if len(parts) > 0 && (parts[0] == "curated" || parts[0] == "non-curated") {
-		prefix = append(prefix, parts[0])
 		artistIndex, albumIndex = 1, 2
 	}
 	artistName := ""
