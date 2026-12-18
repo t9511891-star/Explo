@@ -1,10 +1,10 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-17  
+> **Last reviewed:** 2026-12-18
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `d13363a48865d232aee60cb579a68a2278c71a4c`  
-> **Source branch:** `feature/artist-artwork-and-management-art`  
+> **Integrated commit:** `f189e7fc14ee32532f89b56a983d55fe267fb5cd`  
+> **Source branch:** `feature/music-management-activity-output`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
@@ -39,6 +39,10 @@ The person implementing a change is responsible for updating this document in th
 
 ## Current repository and release baseline
 
+- **2026-12-18 — Music Management action output and Navidrome matching fallback.** Added a collapsible, timestamped Music Management activity output panel matching the Find Tracks output panel's compact preview and expanded overlay dimensions. It records catalogue filtering/view/scope changes, detail navigation, scan requests and completion/failure, MusicBrainz identifier preview/apply/accept/restore, and track deletion outcomes, retaining the latest 500 entries for the active page session. The same branch fixes Subsonic matching so MusicBrainz track-ID fallback is attempted whenever the title search produces no acceptable tenant-eligible match, including when unrelated candidates were returned and then rejected by matching or tenant path checks. Added a regression test for title candidates that fail matching but a recording-ID query that succeeds. CI is pending; runtime verification of the output panel and Navidrome playlist sync remains required. The supplied 25-track run log shows downloads/metadata work completed before playlist sync, but does not include per-track search diagnostics, so it cannot establish that this code path was the only cause of zero matches.
+
+- **2026-12-18 — Merge safe track deletion.** PR #18 was squash-merged into `release/integrated-phase3-music-management` at `f189e7fc14ee32532f89b56a983d55fe267fb5cd`. The merged deletion feature passed the Go tests, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and lint workflow. The separate runtime acceptance test in the user's ZimaOS/Navidrome environment remains outstanding.
+
 - **2026-12-17 — Add two-step tenant-scoped track deletion.** Music Management track metadata popups now expose a red Delete song action that opens a separate confirmation dialog, preventing the initial click (including a double-click) from immediately deleting anything. The confirmation shows the selected track and includes an unchecked-by-default option to purge its catalogue record and playlist memberships, clean up album/artist records that become unused, or otherwise retain the catalogue row as missing. Both modes remove only the selected regular audio file after validating that its path remains within the authenticated tenant's music root; symlink, traversal and non-file targets are rejected. Added path-safety unit tests and MariaDB-backed integration coverage for normal deletion and full catalogue purge. CI and runtime acceptance are pending. The database option purges Explo's tenant catalogue data, not external service records, backups or unrelated system logs.
 
 - **2026-12-16 — Artist artwork management and Music Management artwork presentation.** Added a third Artist mode to the existing repair-folder picker, allowing users to select an artist directory (including nested album folders), upload artist artwork, preview the proposal, and apply/accept/restore it with a verified backup. Artist images are stored as `artist.jpg` (or replace an existing `artist.*` file) at the selected artist-folder root, separate from album `cover.jpg` and embedded track artwork. Added tenant-scoped Music Management artwork delivery for embedded track art, album sidecars, and artist sidecars, and displayed thumbnails in track/album/artist lists and detail popups. Navidrome artist art uses `ArtistArtPriority` and recognizes `artist.*` in artist folders and album folders; automated remote artist-image lookup is not implemented because MusicBrainz/Cover Art Archive provides release artwork rather than artist photos. Runtime UI and Navidrome refresh behavior still require acceptance testing.
@@ -47,7 +51,7 @@ The person implementing a change is responsible for updating this document in th
 - **2026-12-16 — Isolate ReplayGain completion status from Find Tracks.** ReplayGain previously reused Find Tracks' generic `message` and `error` state, so its successful completion notice could remain visible after switching back to Find Tracks. ReplayGain now has dedicated message/error state for start, completion, stream-end and stream-error outcomes; only the Metadata Repair page renders those notices. Download/search status continues to use its own state. Frontend build and browser regression verification are required before release.
 
 
-The current integrated baseline is branch `release/integrated-phase3-music-management` at merge commit `635d1568482e02e8d3aac04fc2f4eee7c7c909d1`.
+The current integrated baseline is branch `release/integrated-phase3-music-management` at merge commit `f189e7fc14ee32532f89b56a983d55fe267fb5cd`.
 
 The integrated CI workflow checks frontend build, Go tests, Docker build, Compose/database bootstrap and tenant provisioning validation, plus integrated image publishing. The current integrated build and image-publish run is [GitHub Actions run 49764894412](https://github.com/t9511891-star/Explo/actions/runs/49764894412); all jobs completed successfully.
 
