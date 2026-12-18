@@ -227,6 +227,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	sort.Slice(report.MissingMetadata, func(i,j int) bool { return report.MissingMetadata[i].Path < report.MissingMetadata[j].Path })
 	sort.Slice(report.MissingArtwork, func(i,j int) bool { return report.MissingArtwork[i].Path < report.MissingArtwork[j].Path })
+	sort.Slice(report.RomanisationNeeded, func(i,j int) bool { return report.RomanisationNeeded[i].Path < report.RomanisationNeeded[j].Path })
 	sort.Slice(report.Duplicates, func(i,j int) bool {
 		if report.Duplicates[i].Kind != report.Duplicates[j].Kind { return report.Duplicates[i].Kind < report.Duplicates[j].Kind }
 		return duplicateGroupKey(report.Duplicates[i]) < duplicateGroupKey(report.Duplicates[j])
