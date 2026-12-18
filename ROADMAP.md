@@ -827,3 +827,14 @@ These constraints remain in force unless explicitly changed:
 
 
 **2026-12-19 — MusicBrainz-first artist-credit segmentation correction:** Fixed the YouTube Music artist-credit verifier so it no longer accepts a provider's premature punctuation split without testing adjacent name groupings. It now reconstructs candidate artist names using the original join phrases, verifies candidate groupings against MusicBrainz, and chooses the valid segmentation with the fewest artists. This preserves verified names containing punctuation (including `MYTH & ROID`) while allowing credits such as `Aiobahn +81 & DEMONDICE` to resolve as `Aiobahn +81` and `DEMONDICE` when those exact names are verified. If no complete verified segmentation exists, the original joined credit is retained and flagged for review rather than fabricating artist identities. Added regression tests for grouped names and full-credit priority. CI and runtime validation are pending; no release image has been published for this change.
+
+**2026-12-19 — In-app music player (planned / deferred):**
+
+- Add a proper in-app player for tracks already downloaded into the authenticated user's Explo music library. Playback must use tenant-authorized streaming and must not expose another user's files.
+- Provide a persistent player experience while navigating Explo, including play/pause, seek/progress, volume, track information and artwork, plus queue controls and the ability to play a track, album or selected tracks.
+- Support browser playback and seeking through an authenticated streaming endpoint with HTTP range requests; report unsupported media formats clearly.
+- The player must be fully dismissible: closing it removes the player UI completely, rather than merely collapsing it into a mini-player. It stays closed until the user explicitly starts playback or opens it again. Closing the player must not delete, alter or otherwise affect downloaded tracks.
+- Add automated coverage for tenant isolation, stream authorization, range/seek behavior, queue/player state and close/reopen behavior, followed by browser and ZimaOS runtime acceptance testing.
+
+**Status:** Scope recorded for later implementation. Deliberately deferred; no player code has been started.
+
