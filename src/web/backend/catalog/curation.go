@@ -40,7 +40,11 @@ func (m *Manager) lockCuration(w http.ResponseWriter, env tenant.Environment) bo
 // HandlePurgePreview returns the complete, tenant-scoped set that the bulk purge
 // would remove. IDs are returned for an exact-set confirmation on submission.
 func (m *Manager) HandlePurgePreview(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
-	if r.Method != http.MethodGet || env.Validate() != nil {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if env.Validate() != nil {
 		http.Error(w, "music library unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -174,7 +178,8 @@ func (m *Manager) HandlePurgeNonCurated(w http.ResponseWriter, r *http.Request, 
 
 // HandleDeletedTrackHistory exposes only title and artist, plus retention dates.
 func (m *Manager) HandleDeletedTrackHistory(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
-	if r.Method != http.MethodGet || env.Validate()!=nil { http.Error(w,"music library unavailable",http.StatusServiceUnavailable); return }
+	if r.Method != http.MethodGet { http.Error(w,"method not allowed",http.StatusMethodNotAllowed); return }
+	if env.Validate()!=nil { http.Error(w,"music library unavailable",http.StatusServiceUnavailable); return }
 	_,_ = env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_deleted_tracks WHERE expires_at <= NOW()")
 	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),"SELECT title,artist,deleted_at,expires_at FROM music_deleted_tracks WHERE expires_at>NOW() ORDER BY deleted_at DESC")
 	if err!=nil { http.Error(w,"could not load deleted music history",500); return }
