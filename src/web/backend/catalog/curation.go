@@ -225,23 +225,31 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 	if albumID.Valid {
 		var oldAlbumPath string
 		err=tx.QueryRowContext(r.Context(),"SELECT relative_path FROM music_albums WHERE album_id=?",albumID.Int64).Scan(&oldAlbumPath)
-		if err==nil && strings.HasPrefix(filepath.ToSlash(oldAlbumPath),"non-curated/") {
+		if err!=nil { _=os.Remove(destination); http.Error(w,"could not load source album",http.StatusInternalServerError); return }
+		if strings.HasPrefix(filepath.ToSlash(oldAlbumPath),"non-curated/") {
 			newAlbumPath:=filepath.ToSlash(filepath.Join("curated",strings.TrimPrefix(filepath.ToSlash(oldAlbumPath),"non-curated/")))
 			albumHash:=sha256.Sum256([]byte(newAlbumPath))
-			var existingAlbumID int64
-			lookupErr:=tx.QueryRowContext(r.Context(),"SELECT album_id FROM music_albums WHERE path_hash=? AND album_id<>? LIMIT 1",albumHash[:],albumID.Int64).Scan(&existingAlbumID)
+			var curatedAlbumID int64
+			lookupErr:=tx.QueryRowContext(r.Context(),"SELECT album_id FROM music_albums WHERE path_hash=? LIMIT 1",albumHash[:]).Scan(&curatedAlbumID)
 			if lookupErr==nil {
-				if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET album_id=? WHERE track_id=?",existingAlbumID,req.TrackID);err!=nil{_=os.Remove(destination);http.Error(w,"audio copied but curated album association failed",500);return}
-				if _,err:=tx.ExecContext(r.Context(),"DELETE FROM music_albums WHERE album_id=? AND NOT EXISTS (SELECT 1 FROM music_tracks WHERE album_id=?)",albumID.Int64,albumID.Int64);err!=nil{_=os.Remove(destination);http.Error(w,"audio copied but empty source album could not be removed",500);return}
+				if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET album_id=? WHERE track_id=?",curatedAlbumID,req.TrackID);err!=nil{_=os.Remove(destination);http.Error(w,"could not link track to existing curated album",500);return}
 			} else if errors.Is(lookupErr,sql.ErrNoRows) {
 				var remaining int
 				if err:=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND curated=0 AND track_id<>?",albumID.Int64,req.TrackID).Scan(&remaining);err!=nil{_=os.Remove(destination);http.Error(w,"could not verify remaining album tracks",500);return}
 				if remaining==0 {
-					if _,err:=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?,path_hash=?,curated=1 WHERE album_id=?",newAlbumPath,albumHash[:],albumID.Int64);err!=nil{_=os.Remove(destination);http.Error(w,"could not update curated album",500);return}
+					if _,err:=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?,path_hash=?,cover_path=REPLACE(cover_path,'non-curated/','curated/'),curated=1 WHERE album_id=?",newAlbumPath,albumHash[:],albumID.Int64);err!=nil{_=os.Remove(destination);http.Error(w,"could not update curated album",500);return}
+				} else {
+					result,err:=tx.ExecContext(r.Context(),`INSERT INTO music_albums (title,normalized_title,album_artist_id,album_artist_credit,musicbrainz_release_id,musicbrainz_release_group_id,release_year,relative_path,path_hash,cover_path,curated,is_missing,last_seen_scan_id,title_translated,title_romanized,original_date,musicbrainz_album_artist_id,metadata_json)
+						SELECT title,normalized_title,album_artist_id,album_artist_credit,musicbrainz_release_id,musicbrainz_release_group_id,release_year,?,?,REPLACE(cover_path,'non-curated/','curated/'),1,is_missing,last_seen_scan_id,title_translated,title_romanized,original_date,musicbrainz_album_artist_id,metadata_json FROM music_albums WHERE album_id=?`,newAlbumPath,albumHash[:],albumID.Int64)
+					if err!=nil{_=os.Remove(destination);http.Error(w,"could not create curated album catalogue entry",500);return}
+					curatedAlbumID,err=result.LastInsertId();if err!=nil{_=os.Remove(destination);http.Error(w,"could not identify curated album catalogue entry",500);return}
+					if _,err:=tx.ExecContext(r.Context(),"INSERT INTO music_album_artists (album_id,artist_id,artist_role,position) SELECT ?,artist_id,artist_role,position FROM music_album_artists WHERE album_id=?",curatedAlbumID,albumID.Int64);err!=nil{_=os.Remove(destination);http.Error(w,"could not copy curated album artist credits",500);return}
+					if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET album_id=? WHERE track_id=?",curatedAlbumID,req.TrackID);err!=nil{_=os.Remove(destination);http.Error(w,"could not link track to curated album",500);return}
 				}
 			} else { _=os.Remove(destination);http.Error(w,"could not check for an existing curated album",500);return }
 		}
 	}
+
 	if err:=tx.Commit();err!=nil{http.Error(w,"audio copied but catalogue update could not be committed",500);return}
 	if err:=os.Remove(source);err!=nil{http.Error(w,"track was curated but the original non-curated file could not be removed",500);return}
 	writeJSON(w,200,map[string]any{"curated":true,"trackId":req.TrackID,"relativePath":newPath})
