@@ -116,8 +116,15 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		report.FilesScanned++
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
-		if item.OriginalTitle != "" && item.TitleRomanized == "" && hasNonLatinLetters(item.OriginalTitle) { report.RomanisationNeeded = append(report.RomanisationNeeded, item) }
-		if item.OriginalTitle == "" && item.TitleRomanized == "" && hasNonLatinLetters(item.Title) { report.RomanisationNeeded = append(report.RomanisationNeeded, item) }
+		if item.TitleRomanized == "" {
+			if item.OriginalTitle != "" && hasNonLatinLetters(item.OriginalTitle) {
+				report.RomanisationNeeded = append(report.RomanisationNeeded, item)
+			} else if item.OriginalTitle == "" && hasNonLatinLetters(item.Title) && !hasLatinLetters(item.Title) {
+				// A mixed-script title may already contain a readable provider suffix.
+				// Without a separate original-title tag, do not mislabel it as missing.
+				report.RomanisationNeeded = append(report.RomanisationNeeded, item)
+			}
+		}
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
 	}
@@ -305,6 +312,15 @@ func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { 
 func hasNonLatinLetters(value string) bool {
 	for _, r := range value {
 		if unicode.IsLetter(r) && !unicode.In(r, unicode.Latin) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLatinLetters(value string) bool {
+	for _, r := range value {
+		if unicode.IsLetter(r) && unicode.In(r, unicode.Latin) {
 			return true
 		}
 	}
