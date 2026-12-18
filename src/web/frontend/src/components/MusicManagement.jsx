@@ -95,7 +95,7 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const result = await fetchMusicCatalogScan()
       setData(current => ({ ...current, scan: result.scan }))
-    } catch (err) { setError(err.message || 'Could not load scan status') }
+    } catch (err) { appendOutput('Could not refresh library scan status: ' + (err.message || 'unknown error')); setError(err.message || 'Could not load scan status') }
   }, [enabled])
 
   useEffect(() => { load() }, [load])
@@ -146,6 +146,7 @@ export default function MusicManagement({ enabled = true }) {
 
   const openDetail = async (kind, item) => {
     const key = `${kind}:${item.id}`
+    appendOutput('Opened ' + kind + ' details: ' + (item.title || item.name || item.id) + '.')
     setMetadataExpanded(false)
     setActiveDetail({ kind, item, loading: !detailCache[key], data: detailCache[key] || null })
     const result = await getDetail(kind, item.id)
@@ -182,6 +183,7 @@ export default function MusicManagement({ enabled = true }) {
       appendOutput('Identifier repair preview ready for ' + (activeDetail.data.item.title || activeDetail.data.item.relativePath) + '.')
       setIdentifierMessage('Review the proposed identifier changes before applying them.')
     } catch (err) {
+      appendOutput('Identifier repair preview failed: ' + (err.message || 'unknown error'))
       setIdentifierMessage(err.message || 'Could not prepare identifier repair')
     } finally { setIdentifierBusy(false) }
   }
@@ -197,6 +199,7 @@ export default function MusicManagement({ enabled = true }) {
       appendOutput('Identifier changes applied; awaiting acceptance or restore.')
       setIdentifierMessage('Identifiers written to the audio file. Accept to keep the changes, or restore to undo them.')
     } catch (err) {
+      appendOutput('Applying identifier changes failed: ' + (err.message || 'unknown error'))
       setIdentifierMessage(err.message || 'Could not apply identifier repair')
     } finally { setIdentifierBusy(false) }
   }
@@ -227,6 +230,7 @@ export default function MusicManagement({ enabled = true }) {
         ? 'Manual MusicBrainz identifiers saved to the audio file and catalogue.'
         : 'Identifier repair accepted.')
     } catch (err) {
+      appendOutput('Accepting identifier changes failed: ' + (err.message || 'unknown error'))
       setIdentifierMessage(err.message || 'Could not accept identifier repair')
     } finally { setIdentifierBusy(false) }
   }
@@ -242,6 +246,7 @@ export default function MusicManagement({ enabled = true }) {
       appendOutput('Original audio file restored.')
       setIdentifierMessage('Original audio file restored. The proposed identifiers were not kept.')
     } catch (err) {
+      appendOutput('Restoring original audio file failed: ' + (err.message || 'unknown error'))
       setIdentifierMessage(err.message || 'Could not restore original audio file')
     } finally { setIdentifierBusy(false) }
   }
