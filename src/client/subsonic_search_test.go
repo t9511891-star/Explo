@@ -73,3 +73,36 @@ func TestSubsonicSearchSongsUsesFreshNavidromeID(t *testing.T) {
 		t.Fatal("track.Present = false, want true for a fresh library match")
 	}
 }
+
+func TestSubsonicSearchSongsFallsBackToMBIDWhenTitleCandidatesAreRejected(t *testing.T) {
+	requests := 0
+	const recordingID = "mbid-example-123"
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("query") == recordingID {
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"navidrome-song-99","title":"Example Track","artist":"Example Artist","album":"Example Album","duration":180,"musicBrainzId":"mbid-example-123"}]}}}`))
+			return
+		}
+		// Navidrome returned candidates for the title query, but none are the
+		// requested recording. This must not prevent the MBID fallback.
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"unrelated-song","title":"Different Track","artist":"Other Artist","album":"Other Album","duration":240}]}}}`))
+	})
+	c.Cfg.MatchScore = 70
+	track := &models.Track{
+		CleanTitle: "Example Track",
+		MainArtist: "Example Artist",
+		Album: "Example Album",
+		Duration: 180000,
+		MusicBrainzTrackID: recordingID,
+	}
+	if err := c.SearchSongs([]*models.Track{track}); err != nil {
+		t.Fatalf("SearchSongs returned error: %v", err)
+	}
+	if requests != 2 {
+		t.Fatalf("search requests = %d, want title search plus MBID fallback", requests)
+	}
+	if track.ID != "navidrome-song-99" || !track.Present {
+		t.Fatalf("track match = (%q, %v), want (navidrome-song-99, true)", track.ID, track.Present)
+	}
+}
