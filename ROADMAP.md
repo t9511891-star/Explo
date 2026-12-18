@@ -39,6 +39,29 @@ The person implementing a change is responsible for updating this document in th
 
 ## Current repository and release baseline
 
+## Metadata repair filesystem consistency and empty artist cleanup
+
+**Status: implementation in progress on `feature/metadata-album-relocation-empty-folder-cleanup`.**
+
+### Album metadata changes must update the filesystem
+
+- [ ] When a Metadata Repair proposal changes a track's `album` tag, calculate its destination album directory within the same tenant/curation partition and artist directory.
+- [ ] Reuse an existing matching album folder when present; otherwise create a safely sanitized album folder name. Never let album text create path traversal, escape the tenant root, or collide with an unrelated folder.
+- [ ] Apply the tag update and track relocation as one recoverable operation: retain a verified original backup, detect external changes/collisions, update the stored proposal path, and ensure Accept/Restore operate on the relocated track correctly.
+- [ ] After a successful album move, automatically search for matching album artwork using the corrected album metadata. If a credible cover is found, save it as the album folder's conventional cover image beside the track; preserve and back up any existing destination cover before replacement.
+- [ ] If artwork search finds no reliable match or fails, keep the metadata repair usable and report that artwork was not found; do not insert an unrelated cover.
+- [ ] Refresh catalogue relative paths and album grouping after acceptance, and ensure Navidrome sees the track in the new album directory.
+- [ ] Add tests for existing/new album folders, unsafe names, case-insensitive folder matching, destination collisions, rollback/restore, artwork lookup success/no-match, existing cover preservation, and tenant/curation partition isolation.
+
+### Empty artist folder integrity findings
+
+- [ ] Extend the read-only integrity scan to identify artist directories containing no supported audio tracks anywhere beneath them, including nested album/disc directories.
+- [ ] Report the artist directory and its descendant album directories as a separate cleanup finding; do not classify a directory as empty merely because one album folder is empty if another album beneath the same artist still contains audio.
+- [ ] Display the artist and album folder paths in the integrity results and provide a separate explicit confirmation action.
+- [ ] On confirmation, revalidate the candidate tree immediately before removal. Remove only the reported artist tree when it still contains no audio tracks, reject symlinks/path escapes and unexpected changes, and report any folders that could not be removed.
+- [ ] Keep scanning read-only: no directory is removed during scan or merely by opening the finding. Do not remove any artist that has at least one audio track anywhere below it.
+- [ ] Add tests for fully empty artist trees, nested empty album folders, artists with one or more songs, race conditions where audio appears after scan, symlink/path traversal attempts, and partial filesystem errors.
+
 - **2026-12-18 — Music Management purge control layout correction (in progress).** The non-curated purge action must not become a third flex-column item between the Tracks/Albums/Artists selector and the scope/search controls. Keep the existing flat, single-row toolbar arrangement; place the text-style purge action alongside the scope controls only while Tracks + Non-curated is selected. At desktop widths the view selector, scope controls, purge action and filter should remain aligned without forcing either segmented selector into an unintended second row. Preserve the existing review-first purge flow and its visibility conditions. Add responsive/layout regression coverage where the frontend test setup permits; verify the toolbar at desktop and narrow viewport widths.
 
 - **2026-12-18 — Safe default romanisation for manual track downloads (in progress).** YouTube Music search results with a provider-verified romanised title now default to the romanised suffix during download; users can explicitly choose “Keep original only” or another alternative. The source-script title remains separately retained. Provider suffix cleanup now compares canonical alphanumeric forms and removes repeated variants such as spacing-only spellings of the same romanisation, while preserving unrelated translations/qualifiers. Han-only CJK titles are no longer guessed as Japanese when language detection is uncertain; unsupported/ambiguous readings remain untouched. Added regression tests for repeated suffix variants and translation preservation. CI/runtime verification is pending. Album title rewriting is deliberately excluded: it must be handled as one album-level operation across every track and validated against filesystem and Navidrome grouping before it can be enabled. Existing-library scans now flag non-Latin titles that lack a romanisation tag, without generating or applying a guessed reading. Language-aware suggestions and the review/apply/restore workflow remain planned follow-up work.
