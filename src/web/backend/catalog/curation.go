@@ -49,7 +49,7 @@ func (m *Manager) HandlePurgePreview(w http.ResponseWriter, r *http.Request, env
 		FROM music_tracks WHERE curated = 0 AND is_missing = 0
 		ORDER BY artist_credit, title, track_id`)
 	if err != nil { http.Error(w, "could not prepare non-curated track list", http.StatusInternalServerError); return }
-	defer func() { _ = _ = rows.Close() }()
+	defer func() { _ = rows.Close() }()
 	tracks := make([]map[string]any, 0)
 	ids := make([]int64, 0)
 	for rows.Next() {
@@ -91,7 +91,7 @@ func (m *Manager) HandlePurgeNonCurated(w http.ResponseWriter, r *http.Request, 
 	tracks := make([]purgeTrack,0)
 	for rows.Next() {
 		var t purgeTrack
-		if err := rows.Scan(&t.ID,&t.Title,&t.Artist,&t.Path,&t.AlbumID); err != nil { _ = _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
+		if err := rows.Scan(&t.ID,&t.Title,&t.Artist,&t.Path,&t.AlbumID); err != nil { _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
 		tracks=append(tracks,t)
 	}
 	if err := rows.Err(); err != nil { _ = rows.Close(); http.Error(w,"could not read non-curated tracks",500); return }
