@@ -178,12 +178,20 @@ export default function MusicSearch() {
     const options = trackOptions[track.videoId] || {}
     const preview = metadataPreview[track.videoId]?.preview
     const cover = selectedCover(track)
+    // A provider-verified romanization is the default title suffix. An explicit
+    // "Keep original only" selection remains authoritative and disables it.
+    const titleSuffixType = Object.prototype.hasOwnProperty.call(options, 'titleSuffixType')
+      ? options.titleSuffixType
+      : (track.titleRomanized ? 'romanized' : 'none')
+    const titleSuffix = Object.prototype.hasOwnProperty.call(options, 'titleSuffix')
+      ? options.titleSuffix
+      : (titleSuffixType === 'romanized' ? track.titleRomanized : '')
     return {
       ...track,
       ...cover,
-      titleSuffix: options.titleSuffix || '',
-      titleSuffixType: options.titleSuffix ? (options.titleSuffixType || '') : '',
-      titleSuffixApproved: !!(options.titleSuffix && options.titleSuffixType && options.titleSuffixType !== 'none'),
+      titleSuffix: titleSuffix || '',
+      titleSuffixType: titleSuffix ? titleSuffixType : '',
+      titleSuffixApproved: !!(titleSuffix && titleSuffixType !== 'none'),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
@@ -926,11 +934,14 @@ export default function MusicSearch() {
     const renderAlternativeEditor = (kind, label, original) => {
       const suffixKey = kind + 'Suffix'
       const typeKey = kind + 'SuffixType'
+      const defaultAlternativeType = kind === 'title' && track.titleRomanized ? 'romanized' : 'none'
+      const selectedAlternativeType = options[typeKey] || defaultAlternativeType
+      const defaultAlternative = selectedAlternativeType === 'romanized' && kind === 'title' ? track.titleRomanized : ''
       return (
         <div className="mt-3 grid gap-2 sm:grid-cols-[150px_1fr] sm:items-center">
           <label className="text-[11px] text-[#aaa]">{label}</label>
           <div className="flex flex-wrap gap-2">
-            <select value={options[typeKey] || 'none'} onChange={event => {
+            <select value={selectedAlternativeType} onChange={event => {
               const nextType = event.target.value
               const suggestion = nextType === 'romanized'
                 ? (kind === 'title' ? track.titleRomanized : track.artistRomanized)
@@ -943,8 +954,8 @@ export default function MusicSearch() {
               <option value="translated">Translation (manual entry)</option>
               <option value="manual">Manual alternative</option>
             </select>
-            {(options[typeKey] || 'none') !== 'none' && (
-              <input value={options[suffixKey] || ''} onChange={event => updateTrackOption(track.videoId, { [suffixKey]: event.target.value })}
+            {selectedAlternativeType !== 'none' && (
+              <input value={options[suffixKey] ?? defaultAlternative} onChange={event => updateTrackOption(track.videoId, { [suffixKey]: event.target.value })}
                 maxLength={300} placeholder="Readable text after the hyphen"
                 className={'min-w-[180px] flex-1 rounded-lg border border-[#444] bg-[#101010] text-white ' + (options[typeKey] === 'manual' ? 'px-2 py-1 text-[10px]' : 'px-3 py-2 text-[12px]')} />
             )}
