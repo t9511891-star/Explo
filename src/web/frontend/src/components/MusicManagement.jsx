@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -63,6 +63,16 @@ export default function MusicManagement({ enabled = true }) {
   const [purgeTrackRecord, setPurgeTrackRecord] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [purgeReviewOpen, setPurgeReviewOpen] = useState(false)
+  const [purgeLoading, setPurgeLoading] = useState(false)
+  const [purgeBusy, setPurgeBusy] = useState(false)
+  const [purgeTracks, setPurgeTracks] = useState([])
+  const [purgeTrackIds, setPurgeTrackIds] = useState([])
+  const [purgeError, setPurgeError] = useState('')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [deletedHistory, setDeletedHistory] = useState([])
+  const [curateBusy, setCurateBusy] = useState(false)
   const [outputLines, setOutputLines] = useState([])
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
@@ -278,6 +288,70 @@ export default function MusicManagement({ enabled = true }) {
     }
   }
 
+  const openPurgeReview = async () => {
+    setPurgeReviewOpen(true)
+    setPurgeLoading(true)
+    setPurgeError('')
+    appendOutput('Preparing the complete non-curated purge review list.')
+    try {
+      const result = await fetchNonCuratedPurgePreview()
+      setPurgeTracks(result.tracks || [])
+      setPurgeTrackIds(result.trackIds || [])
+      appendOutput('Purge review loaded: ' + (result.total || 0) + ' non-curated tracks.')
+    } catch (err) {
+      setPurgeError(err.message || 'Could not load the non-curated track list')
+      appendOutput('Purge review failed: ' + (err.message || 'unknown error'))
+    } finally { setPurgeLoading(false) }
+  }
+
+  const confirmPurgeNonCurated = async () => {
+    if (!purgeTrackIds.length || purgeBusy) return
+    setPurgeBusy(true)
+    setPurgeError('')
+    appendOutput('Permanently purging ' + purgeTrackIds.length + ' non-curated tracks.')
+    try {
+      const result = await purgeNonCuratedMusic(purgeTrackIds)
+      appendOutput('Non-curated purge completed: ' + result.deleted + ' tracks removed. Deletion history retained for ' + result.historyRetentionDays + ' days.')
+      setPurgeReviewOpen(false)
+      setPurgeTracks([])
+      setPurgeTrackIds([])
+      await load()
+    } catch (err) {
+      setPurgeError(err.message || 'Could not purge non-curated music')
+      appendOutput('Non-curated purge failed: ' + (err.message || 'unknown error'))
+    } finally { setPurgeBusy(false) }
+  }
+
+  const openDeletedHistory = async () => {
+    setHistoryOpen(true)
+    setHistoryLoading(true)
+    try {
+      const result = await fetchDeletedMusicHistory()
+      setDeletedHistory(result.entries || [])
+      appendOutput('Viewed recently deleted music history.')
+    } catch (err) {
+      setPurgeError(err.message || 'Could not load deleted music history')
+    } finally { setHistoryLoading(false) }
+  }
+
+  const handleCurateTrack = async () => {
+    const trackId = activeDetail?.data?.item?.id || activeDetail?.item?.id
+    const title = activeDetail?.data?.item?.title || activeDetail?.item?.title || 'selected track'
+    if (!trackId || curateBusy) return
+    setCurateBusy(true)
+    appendOutput('Curating song: ' + title + '.')
+    try {
+      await curateMusicTrack(trackId)
+      appendOutput('Song curated successfully: ' + title + '.')
+      setActiveDetail(null)
+      setDetailCache(current => { const next = { ...current }; delete next['track:' + trackId]; return next })
+      await load()
+    } catch (err) {
+      appendOutput('Song curation failed for ' + title + ': ' + (err.message || 'unknown error'))
+      setError(err.message || 'Could not curate this song')
+    } finally { setCurateBusy(false) }
+  }
+
   const toggleExpanded = async (kind, id) => {
     const key = `${kind}:${id}`
     const opening = !expanded[key]
@@ -387,6 +461,7 @@ export default function MusicManagement({ enabled = true }) {
         <button type="button" className={buttonClass(view === 'albums')} onClick={() => changeView('albums')}>Albums</button>
         <button type="button" className={buttonClass(view === 'artists')} onClick={() => changeView('artists')}>Artists</button>
       </div>
+      {view === 'tracks' && scope === 'non-curated' && <button type="button" onClick={openPurgeReview} className="self-center px-2 py-1 text-xs text-white/40 transition hover:text-white/75">Purge non-curated music</button>}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
           <button type="button" className={buttonClass(scope === 'all')} onClick={() => changeScope('all')}>All music</button>
@@ -564,7 +639,8 @@ export default function MusicManagement({ enabled = true }) {
               </div>}
             </div>
           })()}
-          {detail && activeDetail.kind === 'track' && <div className="border-t border-white/10 pt-4">
+          {detail && activeDetail.kind === 'track' && <div className="space-y-2 border-t border-white/10 pt-4">
+            {!detail.item.curated && <button type="button" onClick={handleCurateTrack} disabled={curateBusy || deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-4 py-2.5 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-300/15 disabled:cursor-not-allowed disabled:opacity-40">{curateBusy ? 'Curating…' : 'Curate song'}</button>}
             <button type="button" onClick={() => { setPurgeTrackRecord(false); setDeleteError(''); setDeleteConfirmOpen(true) }} disabled={deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-red-400/40 bg-red-500/15 px-4 py-2.5 text-sm font-semibold text-red-100 transition hover:border-red-300/60 hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40">Delete song</button>
             {identifierProposal?.status === 'applied' && <p className="mt-2 text-xs text-amber-100/70">Accept or restore the pending metadata repair before deleting this song.</p>}
           </div>}
@@ -576,6 +652,39 @@ export default function MusicManagement({ enabled = true }) {
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Artist" value={detail.item.name} /><DetailField label="Sort name" value={detail.item.sortName} /><DetailField label="MusicBrainz artist ID" value={detail.musicBrainzArtistId} /><DetailField label="Albums" value={detail.item.albumCount} /><DetailField label="Tracks" value={detail.item.trackCount} /></div>
             <div><h3 className="mb-2 text-sm font-medium text-white">Albums</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.albums || []).map(album => <button key={album.id} type="button" onClick={() => openDetail('album', album)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.05]"><span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="album" id={album.id} size="h-10 w-10" /><span className="min-w-0"><span className="block truncate text-sm text-white">{album.title}</span><span className="text-xs text-white/45">{album.releaseYear || 'Year unknown'} · {album.trackCount} tracks</span></span></span><span className="text-xs text-white/40">View album</span></button>)}</div></div>
           </div>}
+        </div>
+      </section>
+    </div>}
+
+    {purgeReviewOpen && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 p-4">
+      <section role="alertdialog" aria-modal="true" aria-labelledby="purge-review-title" className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-red-400/30 bg-[#151817] p-5 shadow-2xl">
+        <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-red-200/70">Permanent library cleanup</div>
+        <h2 id="purge-review-title" className="mt-2 text-lg font-semibold text-white">This is everything that will be deleted</h2>
+        <p className="mt-2 text-sm text-white/60">All non-curated songs in your library are listed below. Their audio files and catalogue entries will be permanently removed. Empty album folders will be removed; artist folders are retained when they still contain artwork or other files. Deleted song titles and artists remain in history for 30 days.</p>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <span className="text-sm font-semibold text-white">{purgeLoading ? 'Loading complete list…' : purgeTracks.length.toLocaleString() + ' songs to delete'}</span>
+          <button type="button" onClick={openDeletedHistory} className="text-xs text-white/50 underline decoration-white/20 underline-offset-4 hover:text-white/80">Recently deleted</button>
+        </div>
+        {purgeError && <p role="alert" className="mt-2 rounded-lg border border-red-300/20 bg-red-300/10 px-3 py-2 text-xs text-red-100">{purgeError}</p>}
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-lg border border-white/10 bg-black/20">
+          {purgeLoading ? <p className="p-5 text-sm text-white/45">Loading every non-curated song…</p> : purgeTracks.length ? purgeTracks.map(track => <div key={track.id} className="border-b border-white/[0.06] px-3 py-2 last:border-0"><div className="text-sm text-white/85">{track.title}</div><div className="mt-0.5 text-xs text-white/45">{track.artist || 'Unknown artist'}</div></div>) : <p className="p-5 text-sm text-white/45">There are no non-curated songs to purge.</p>}
+        </div>
+        <div className="mt-4 flex flex-wrap justify-between gap-2">
+          <button type="button" onClick={openDeletedHistory} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/65 hover:bg-white/10">View deletion history</button>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setPurgeReviewOpen(false)} disabled={purgeBusy} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-white/75 hover:bg-white/10">Cancel</button>
+            <button type="button" onClick={confirmPurgeNonCurated} disabled={purgeLoading || purgeBusy || !purgeTrackIds.length} className="rounded-lg border border-red-300/40 bg-red-500/80 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40">{purgeBusy ? 'Purging…' : 'Permanently purge all ' + purgeTrackIds.length + ' songs'}</button>
+          </div>
+        </div>
+      </section>
+    </div>}
+
+    {historyOpen && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 p-4">
+      <section className="flex max-h-[80vh] w-full max-w-xl flex-col rounded-2xl border border-white/15 bg-[#151817] p-5 shadow-2xl">
+        <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold text-white">Recently deleted music</h2><button type="button" onClick={() => setHistoryOpen(false)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white/65">Close</button></div>
+        <p className="mt-2 text-xs text-white/45">Only title and artist are retained. Entries expire after 30 days.</p>
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-lg border border-white/10 bg-black/20">
+          {historyLoading ? <p className="p-4 text-sm text-white/45">Loading history…</p> : deletedHistory.length ? deletedHistory.map((entry,index) => <div key={index} className="border-b border-white/[0.06] px-3 py-2 last:border-0"><div className="text-sm text-white/85">{entry.title}</div><div className="mt-0.5 text-xs text-white/45">{entry.artist || 'Unknown artist'}</div><div className="mt-1 text-[10px] text-white/30">Deleted {new Date(entry.deletedAt).toLocaleString()}</div></div>) : <p className="p-4 text-sm text-white/45">No recent deletion history.</p>}
         </div>
       </section>
     </div>}
