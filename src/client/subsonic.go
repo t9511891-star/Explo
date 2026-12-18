@@ -126,62 +126,74 @@ func (c *Subsonic) AddLibrary() error {
 }
 
 func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
+	processed, matched, fallbackSearches := 0, 0, 0
 	for _, track := range tracks {
 		if track == nil {
 			continue
 		}
+		processed++
 
 		// Provider IDs are not Navidrome song IDs. Clear them before each library lookup.
 		track.ID = ""
 		track.Present = false
 
 		searchQuery := util.CleanSearchTitle(track.CleanTitle)
-		searchData, err := c.searchSongsByQuery(searchQuery)
+		searchData, rawTitleCandidates, err := c.searchSongsByQuery(searchQuery)
 		if err != nil {
 			return err
 		}
-
+		eligibleTitleCandidates := len(searchData)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
+		fallbackAttempted, rawFallbackCandidates, eligibleFallbackCandidates := false, 0, 0
 		// A title search can return unrelated results (including results that are
 		// later rejected by tenant-path filtering). Try the recording ID whenever
 		// the title candidates do not produce an accepted match, not only when the
 		// server returns an empty result list.
 		if !ok && strings.TrimSpace(track.MusicBrainzTrackID) != "" {
+			fallbackAttempted = true
+			fallbackSearches++
 			slog.Debug("[subsonic] title search did not produce an eligible match; trying MusicBrainz track ID",
 				"query", searchQuery, "mbid", track.MusicBrainzTrackID)
-			searchData, err = c.searchSongsByQuery(track.MusicBrainzTrackID)
+			searchData, rawFallbackCandidates, err = c.searchSongsByQuery(track.MusicBrainzTrackID)
 			if err != nil {
 				return err
 			}
+			eligibleFallbackCandidates = len(searchData)
 			trackMatch, ok = BestMatch(track, searchData, c.Cfg.MatchScore)
 		}
 
 		if !ok {
-			slog.Debug("[subsonic] no eligible Navidrome match found",
-				"query", searchQuery, "trackArtist", track.MainArtist, "trackAlbum", track.Album,
-				"candidateCount", len(searchData), "threshold", c.Cfg.MatchScore)
+			slog.Info("[subsonic] track did not match the indexed Navidrome library",
+				"title", track.CleanTitle, "artist", track.MainArtist,
+				"rawTitleCandidates", rawTitleCandidates, "eligibleTitleCandidates", eligibleTitleCandidates,
+				"mbidFallbackAttempted", fallbackAttempted, "rawMBIDCandidates", rawFallbackCandidates,
+				"eligibleMBIDCandidates", eligibleFallbackCandidates, "threshold", c.Cfg.MatchScore)
 			continue
 		}
 		track.ID = trackMatch.ID
 		track.Present = true
+		matched++
 		slog.Debug("[subsonic] matched track", "searchQuery", searchQuery,
 			"matchScore", trackMatch.Score, "trackArtist", trackMatch.Artist, "trackAlbum", trackMatch.Album)
 	}
+	slog.Info("[subsonic] Navidrome library matching completed",
+		"tracks", processed, "matched", matched, "unmatched", processed-matched,
+		"mbidFallbackSearches", fallbackSearches)
 	return nil
 }
 
-// searchSongsByQuery returns only results eligible for this tenant. Applying
-// the tenant boundary before deciding whether to use the MBID fallback ensures
-// results from another user cannot suppress a valid fallback search.
-func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, error) {
+// searchSongsByQuery returns tenant-eligible results and the raw result count.
+// Applying the tenant boundary before deciding whether to use the MBID fallback
+// ensures results from another user cannot suppress a valid fallback search.
+func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, int, error) {
 	reqParam := fmt.Sprintf("search3?query=%s&f=json", url.QueryEscape(query))
 	body, err := c.subsonicRequest(reqParam)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var resp SubResponse
 	if err := util.ParseResp(body, &resp); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	songs := resp.SubsonicResponse.SearchResult3.Song
 	searchData := make([]SearchResult, 0, len(songs))
@@ -191,7 +203,7 @@ func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, error) {
 			Path: song.Path, Duration: song.Duration, MBID: song.MusicBrainzID,
 		})
 	}
-	return filterSearchResultsForClient(searchData, c.Cfg), nil
+	return filterSearchResultsForClient(searchData, c.Cfg), len(searchData), nil
 }
 func (c *Subsonic) RefreshLibrary() error {
 	if c.Cfg.AdminCreds.User != "" && c.Cfg.AdminCreds.Password != "" {
