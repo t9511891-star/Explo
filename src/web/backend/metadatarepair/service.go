@@ -41,6 +41,7 @@ type Service struct {
 	YTMusicAuthFile string
 	FFmpeg    string
 	FFprobe   string
+	AlbumArtworkLookup func(context.Context, string) (string, error)
 }
 
 type Change struct {
@@ -1051,12 +1052,16 @@ func (s Service) applyAutomaticAlbumArtwork(ctx context.Context, relativeTrackPa
 	albumPath := filepath.ToSlash(filepath.Dir(filepath.FromSlash(relativeTrackPath)))
 	if albumPath == "." { return }
 	var coverURL string
-	if preview, err := s.SuggestArtwork(ctx, relativeTrackPath); err == nil && preview.Found {
-		coverURL = strings.TrimSpace(preview.CoverURL)
-	}
-	if coverURL == "" {
-		if suggestion, err := s.SuggestYTMusicArtwork(ctx, relativeTrackPath); err == nil && suggestion.Found {
-			coverURL = strings.TrimSpace(suggestion.CoverURL)
+	if s.AlbumArtworkLookup != nil {
+		coverURL, _ = s.AlbumArtworkLookup(ctx, relativeTrackPath)
+	} else {
+		if preview, err := s.SuggestArtwork(ctx, relativeTrackPath); err == nil && preview.Found {
+			coverURL = strings.TrimSpace(preview.CoverURL)
+		}
+		if coverURL == "" {
+			if suggestion, err := s.SuggestYTMusicArtwork(ctx, relativeTrackPath); err == nil && suggestion.Found {
+				coverURL = strings.TrimSpace(suggestion.CoverURL)
+			}
 		}
 	}
 	if coverURL == "" { return }
