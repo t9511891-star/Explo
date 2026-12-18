@@ -29,6 +29,8 @@ type Scanner struct {
 type Track struct {
 	Path          string   `json:"path"`
 	Title         string   `json:"title,omitempty"`
+	OriginalTitle string   `json:"original_title,omitempty"`
+	TitleRomanized string  `json:"title_romanized,omitempty"`
 	Artist        string   `json:"artist,omitempty"`
 	Album         string   `json:"album,omitempty"`
 	Date          string   `json:"date,omitempty"`
@@ -62,6 +64,7 @@ type Report struct {
 	ScanErrors      []string         `json:"scan_errors,omitempty"`
 	MissingMetadata []Track          `json:"missing_metadata"`
 	MissingArtwork  []Track          `json:"missing_artwork"`
+	RomanisationNeeded []Track       `json:"romanisation_needed"`
 	Duplicates      []DuplicateGroup `json:"duplicates"`
 }
 
@@ -93,7 +96,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	folderArtworkCache := map[string]artworkInfo{}
@@ -113,6 +116,8 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		report.FilesScanned++
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
+		if item.OriginalTitle != "" && item.TitleRomanized == "" && hasNonLatinLetters(item.OriginalTitle) { report.RomanisationNeeded = append(report.RomanisationNeeded, item) }
+		if item.OriginalTitle == "" && item.TitleRomanized == "" && hasNonLatinLetters(item.Title) { report.RomanisationNeeded = append(report.RomanisationNeeded, item) }
 		hashGroups[item.SHA256] = append(hashGroups[item.SHA256], item)
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
 	}
@@ -262,7 +267,7 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	if !hasAudioStream { return Track{}, errors.New("ffprobe did not find an audio stream") }
 	tags := map[string]string{}
 	for key, value := range probe.Format.Tags { tags[strings.ToLower(key)] = strings.TrimSpace(value) }
-	item := Track{Path:relative, Title:firstTag(tags,"title"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid"), ISRC:firstTag(tags,"isrc","tsrc")}
+	item := Track{Path:relative, Title:firstTag(tags,"title"), OriginalTitle:firstTag(tags,"originaltitle","original_title"), TitleRomanized:firstTag(tags,"titleromanized","title_romanized","title romanized"), Artist:firstTag(tags,"artist","album_artist","albumartist"), Album:firstTag(tags,"album"), Date:firstTag(tags,"date","originaldate","original_date","year"), Genre:firstTag(tags,"genre"), TrackNumber:firstTag(tags,"track","tracknumber"), DiscNumber:firstTag(tags,"disc","discnumber"), Size:info.Size(), SHA256:hash, MusicBrainzTrackID:firstTag(tags,"musicbrainz track id","musicbrainz_track_id","musicbrainz_trackid"), ISRC:firstTag(tags,"isrc","tsrc")}
 	if duration, parseErr := fmt.Sscanf(probe.Format.Duration, "%f", &item.Duration); parseErr != nil || duration != 1 { item.Duration = 0 }
 	for field, value := range map[string]string{"title":item.Title,"artist":item.Artist,"album":item.Album,"date":item.Date,"genre":item.Genre,"track":item.TrackNumber,"disc":item.DiscNumber} {
 		if value == "" { item.MissingFields = append(item.MissingFields, field) }
@@ -293,6 +298,17 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 
 func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { return s.FFprobe }; return "ffprobe" }
 
+
+// hasNonLatinLetters detects titles whose letters use a non-Latin script.
+ // It deliberately does not infer a reading or generate a romanisation.
+func hasNonLatinLetters(value string) bool {
+	for _, r := range value {
+		if unicode.IsLetter(r) && !unicode.In(r, unicode.Latin) {
+			return true
+		}
+	}
+	return false
+}
 
 func firstTag(tags map[string]string, keys ...string) string {
 	for _, key := range keys { if value := strings.TrimSpace(tags[key]); value != "" { return value } }
