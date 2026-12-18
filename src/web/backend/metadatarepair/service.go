@@ -836,7 +836,10 @@ func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr 
 	originalRelativePath := p.Path
 	if album := strings.TrimSpace(p.Proposed["album"]); album != "" && album != strings.TrimSpace(p.Current["album"]) {
 		destination, createdDirs, destinationErr := s.albumDestination(target, album)
-		if destinationErr != nil { return Proposal{}, destinationErr }
+		if destinationErr != nil {
+			for i := len(createdDirs)-1; i >= 0; i-- { _ = os.Remove(createdDirs[i]) }
+			return Proposal{}, destinationErr
+		}
 		if destination != target {
 			if err := os.Rename(temp, destination); err != nil {
 				for i := len(createdDirs)-1; i >= 0; i-- { _ = os.Remove(createdDirs[i]) }
@@ -1006,6 +1009,14 @@ func (s Service) Accept(id string) (Proposal, error) {
 	// Once accepted, the rollback copy is no longer needed. A failed cleanup
 	// only leaves a harmless private backup behind.
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("repair accepted but backup cleanup failed: %w", err) }
+	if p.AlbumArtworkProposalID != "" {
+		artworkProposal, loadErr := s.loadProposal(p.AlbumArtworkProposalID)
+		if loadErr == nil && artworkProposal.Status == "applied" {
+			if _, acceptErr := s.acceptFolderArtwork(artworkProposal, target); acceptErr != nil {
+				return p, fmt.Errorf("metadata repair accepted but album artwork backup cleanup failed: %w", acceptErr)
+			}
+		}
+	}
 	return p, nil
 }
 
@@ -1038,7 +1049,30 @@ func (s Service) Restore(id string) (Proposal, error) {
 	backupHash, err := fileSHA256(backup)
 	if err != nil { return Proposal{}, fmt.Errorf("original backup unavailable: %w", err) }
 	if backupHash != p.OriginalSHA { return Proposal{}, errors.New("original backup failed integrity verification") }
-	if err := copyAtomic(backup, target, os.FileMode(p.OriginalMode)); err != nil { return Proposal{}, err }
+	// Restore album artwork before restoring the original audio hash it was
+	// bound to. This keeps both the cover and track rollback checks meaningful.
+	if p.AlbumArtworkProposalID != "" {
+		artworkProposal, loadErr := s.loadProposal(p.AlbumArtworkProposalID)
+		if loadErr != nil { return Proposal{}, fmt.Errorf("album artwork rollback record unavailable: %w", loadErr) }
+		if artworkProposal.Status == "applied" {
+			if _, restoreErr := s.restoreFolderArtwork(artworkProposal, target); restoreErr != nil { return Proposal{}, fmt.Errorf("restore album artwork: %w", restoreErr) }
+		}
+	}
+	restoreTarget := target
+	if p.OriginalPath != "" {
+		restoreTarget, err = tenant.ResolveWithinRoot(s.MusicRoot, p.OriginalPath)
+		if err != nil { return Proposal{}, errors.New("original album path is no longer safe") }
+		if err := os.MkdirAll(filepath.Dir(restoreTarget), 0755); err != nil { return Proposal{}, fmt.Errorf("recreate original album folder: %w", err) }
+		parentInfo, statErr := os.Lstat(filepath.Dir(restoreTarget))
+		if statErr != nil || !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 { return Proposal{}, errors.New("original album folder is not a regular directory") }
+	}
+	if err := copyAtomic(backup, restoreTarget, os.FileMode(p.OriginalMode)); err != nil { return Proposal{}, err }
+	if p.OriginalPath != "" {
+		if err := os.Remove(target); err != nil { return Proposal{}, fmt.Errorf("original track restored but moved copy could not be removed: %w", err) }
+		removeEmptyAlbumParents(filepath.Dir(target), filepath.Dir(filepath.Dir(target)))
+		p.Path = p.OriginalPath
+		p.OriginalPath = ""
+	}
 	p.Status = "restored"
 	if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("original restored but backup cleanup failed: %w", err) }
