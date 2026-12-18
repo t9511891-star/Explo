@@ -1123,7 +1123,7 @@ func (s Service) Restore(id string) (Proposal, error) {
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.AppliedSHA {
-		if currentHash == p.OriginalSHA {
+		if currentHash == p.OriginalSHA && (p.OriginalPath == "" || p.OriginalPath == p.Path) {
 			p.Status = "restored"
 			if err := s.saveProposal(p); err != nil { return Proposal{}, err }
 			return p, nil
