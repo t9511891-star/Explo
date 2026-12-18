@@ -43,13 +43,12 @@ def romanize_text(value):
         except Exception:
             language = ""
 
-    # Han-only text is ambiguous between Japanese and Chinese. Never guess a
-    # language from a fallback transliterator: an incorrect reading is worse
-    # than leaving the source title untouched for manual review.
-    if has_cjk and not has_kana and not language.startswith(("ja", "zh")):
-        return ""
-
-    if has_kana or (has_cjk and language.startswith("ja")):
+    # Han-only text is ambiguous between Japanese and Chinese. Use an
+    # explicit language result when available. If detection is inconclusive,
+    # accept Japanese only when Janome supplies dictionary readings for every
+    # token; never fall back to a guess from a generic transliterator.
+    ambiguous_han = has_cjk and not has_kana and not language
+    if has_kana or (has_cjk and language.startswith("ja")) or ambiguous_han:
         try:
             global _japanese_tokenizer, _japanese_converter
             if _japanese_tokenizer is None:
@@ -60,7 +59,11 @@ def romanize_text(value):
                 _japanese_converter = kakasi()
             words = []
             for token in _japanese_tokenizer.tokenize(value):
-                reading = token.reading if token.reading and token.reading != "*" else token.surface
+                reading = token.reading if token.reading and token.reading != "*" else ""
+                if ambiguous_han and not reading:
+                    return ""
+                if not reading:
+                    reading = token.surface
                 romanized = "".join(part["hepburn"] for part in _japanese_converter.convert(reading)).strip()
                 if romanized:
                     words.append(romanized)
@@ -68,6 +71,8 @@ def romanize_text(value):
             if converted:
                 return converted.title()
         except ImportError:
+            if ambiguous_han:
+                return ""
             try:
                 from pykakasi import kakasi
                 converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
@@ -85,9 +90,9 @@ def romanize_text(value):
         except ImportError:
             return ""
 
-    # Hangul romanization needs language-aware syllable rules; generic ASCII
-    # transliteration can produce a plausible-looking but non-standard result.
-    if has_hangul:
+    # Han-only text without a confident language or complete Japanese
+    # dictionary reading is left unchanged rather than assigned a false reading.
+    if has_cjk or has_hangul:
         return ""
 
     try:
