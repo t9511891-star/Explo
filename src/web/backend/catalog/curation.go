@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -216,11 +217,8 @@ func copyRegularFile(source,destination string) error {
 	in,err:=os.Open(source);if err!=nil{return err};defer in.Close()
 	info,err:=in.Stat();if err!=nil||!info.Mode().IsRegular(){return errors.New("source is not a regular file")}
 	out,err:=os.OpenFile(destination,os.O_WRONLY|os.O_CREATE|os.O_EXCL,info.Mode().Perm());if err!=nil{return err}
-	_,copyErr:=ioCopy(out,in);closeErr:=out.Close();if copyErr!=nil{_ = os.Remove(destination);return copyErr};return closeErr
+	_,copyErr:=io.Copy(out,in);closeErr:=out.Close();if copyErr!=nil{_ = os.Remove(destination);return copyErr};return closeErr
 }
-func ioCopy(dst *os.File,src *os.File)(int64,error){ return copyFileContents(dst,src) }
-func copyFileContents(dst,src *os.File)(int64,error){ return osCopy(dst,src) }
-func osCopy(dst,src *os.File)(int64,error){ return io.Copy(dst,src) }
 
 func copyArtworkSidecars(sourceDir,destinationDir string) error {
 	entries,err:=os.ReadDir(sourceDir);if err!=nil{return err}
