@@ -67,10 +67,10 @@ export default function MusicManagement({ enabled = true }) {
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
   const scanStatusRef = useRef(null)
-  const appendOutput = message => {
+  const appendOutput = useCallback(message => {
     const timestamp = new Date().toLocaleTimeString()
     setOutputLines(current => [...current, timestamp + ' ' + message].slice(-500))
-  }
+  }, [])
 
   const load = useCallback(async () => {
     if (!enabled) return
@@ -96,7 +96,7 @@ export default function MusicManagement({ enabled = true }) {
       const result = await fetchMusicCatalogScan()
       setData(current => ({ ...current, scan: result.scan }))
     } catch (err) { appendOutput('Could not refresh library scan status: ' + (err.message || 'unknown error')); setError(err.message || 'Could not load scan status') }
-  }, [enabled])
+  }, [enabled, appendOutput])
 
   useEffect(() => { load() }, [load])
   useEffect(() => {
@@ -110,7 +110,7 @@ export default function MusicManagement({ enabled = true }) {
       else if (status === 'failed') appendOutput('Library scan failed: ' + (data.scan.error || 'unknown error'))
     }
     scanStatusRef.current = status || null
-  }, [data.scan?.status, data.scan?.processedFiles, data.scan?.totalFiles, data.scan?.error])
+  }, [data.scan?.status, data.scan?.processedFiles, data.scan?.totalFiles, data.scan?.error, appendOutput])
   useEffect(() => {
     const nextSearch = searchInput.trim()
     if (nextSearch === search) return undefined
