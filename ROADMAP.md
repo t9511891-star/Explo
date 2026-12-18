@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-18
+> **Last reviewed:** 2026-12-19
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `569a4ca571893ed3aa6397d30f6011e3480793d8`  
@@ -88,7 +88,8 @@ The following order is intentional: stabilize file discovery and catalogue corre
 2. [x] **Safe catalogue reconciliation:** only mark tracks/albums missing after a complete, error-free scan; expose partial/failed scans clearly. Failed and partial scans are surfaced with path diagnostics and never mark older tracks/albums missing.
 3. [x] **Music Management live filtering:** implement view-specific, debounced filtering with correct empty states and stale-response protection. Tracks/Albums/Artists and the independent all/curated/non-curated scope are applied separately.
 4. [x] **Safe track deletion and optional catalogue purge:** delete the selected tenant-owned audio file through a two-step confirmation; optionally purge the track row, playlist associations and newly orphaned album/artist records. Path-safety unit tests and MariaDB integration coverage are present; CI and runtime acceptance remain pending.
-5. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
+5. **Library Integrity filepath ↔ metadata conflict detection and correction (high priority):** compare each audio file's actual artist/album/track folder path with its embedded and catalogue metadata; flag mismatches and offer a reviewable move proposal. Allow either accepting the suggested folder correction or manually editing the relevant metadata first, then move the file to the canonical artist/album/disc hierarchy, creating missing destination folders safely. Preserve curation partition, filename/extension and disc structure unless explicitly changed; prevent collisions and traversal, keep tags/catalogue/path synchronized, and provide rollback/recovery. Add tests for detection, manual edits, folder creation, existing destinations, collisions, multi-artist credits, curated/non-curated paths and tenant isolation.
+6. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
 6. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
 7. **Incremental Metadata Repair updates:** update only findings affected by a repair.
 8. **Library Integrity romanisation workflow (partial):** the scanner now detects non-Latin titles without a romanisation tag and exposes those candidates in the integrity report without changing metadata. Still required: language-aware suggestions, verification of existing romanisation, review/apply/restore through the metadata-repair pipeline, and the requested finding order.
@@ -827,6 +828,18 @@ These constraints remain in force unless explicitly changed:
 
 
 **2026-12-19 — MusicBrainz-first artist-credit segmentation correction:** Fixed the YouTube Music artist-credit verifier so it no longer accepts a provider's premature punctuation split without testing adjacent name groupings. It now reconstructs candidate artist names using the original join phrases, verifies candidate groupings against MusicBrainz, and chooses the valid segmentation with the fewest artists. This preserves verified names containing punctuation (including `MYTH & ROID`) while allowing credits such as `Aiobahn +81 & DEMONDICE` to resolve as `Aiobahn +81` and `DEMONDICE` when those exact names are verified. If no complete verified segmentation exists, the original joined credit is retained and flagged for review rather than fabricating artist identities. Added regression tests for grouped names and full-credit priority. CI and runtime validation are pending; no release image has been published for this change.
+
+**2026-12-19 — Library Integrity filepath ↔ metadata conflict detection and correction (high priority / planned):**
+
+- Extend the Library Integrity scan to compare the actual relative filepath and directory hierarchy with the track's embedded metadata and the corresponding catalogue values. At minimum, check artist, album and track-title components, while accounting for the library's established artist/album/disc layout, sanitisation rules, multi-artist credits and curated/non-curated partition.
+- Report each conflict with the file path, the relevant metadata values, the expected canonical path and a clear reason for the mismatch. Distinguish a path that is inconsistent with otherwise coherent metadata from metadata that is itself incomplete or conflicting; do not silently assume that either side is correct.
+- Offer a review-first action to move the file to the path suggested by the verified metadata, without changing its tags. Also allow the user to manually edit the relevant metadata fields in the finding, review the resulting destination path, and then apply the metadata change and move together.
+- Create missing artist, album and disc destination folders as part of the approved operation. Reuse existing folders case-insensitively where appropriate; preserve the filename and extension by default, preserve disc subfolders where they remain valid, and keep the file within the authenticated tenant's music root and its existing curated/non-curated partition.
+- Make the filesystem move, audio-tag write and catalogue path/metadata update one recoverable operation. Validate canonical paths and sanitised components, reject traversal and symlinks, detect destination collisions before applying, never overwrite another file, and provide rollback/recovery if any step fails.
+- Show a preview of the old path, proposed path and metadata changes, require explicit confirmation, and report per-file outcomes. A scan alone must never move files or rewrite metadata.
+- Add automated coverage for filepath/metadata mismatch detection, false-positive avoidance, manual metadata entry, destination-folder creation, reuse of existing folders, collision and rollback handling, multi-artist credits, disc hierarchy, curated/non-curated partition preservation, subsequent scan consistency and tenant isolation. Follow with runtime acceptance against a representative ZimaOS/Navidrome library.
+
+**Status:** Requirements recorded as a high-priority Phase 3 work package. Detection, review UI, manual correction and safe relocation are not yet implemented as a complete workflow; do not treat existing album-folder relocation or metadata editing as satisfying this requirement.
 
 **2026-12-19 — In-app music player (planned / deferred):**
 
