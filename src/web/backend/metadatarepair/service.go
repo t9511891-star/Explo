@@ -41,6 +41,7 @@ type Service struct {
 	YTMusicAuthFile string
 	FFmpeg    string
 	FFprobe   string
+	AlbumArtworkLookup func(context.Context, string) (string, error)
 }
 
 type Change struct {
@@ -52,6 +53,8 @@ type Change struct {
 type Proposal struct {
 	ID          string            `json:"id"`
 	Path        string            `json:"path"`
+	OriginalPath string           `json:"_original_path,omitempty"`
+	AlbumArtworkStatus string     `json:"album_artwork_status,omitempty"`
 	Current     map[string]string `json:"current"`
 	Proposed    map[string]string `json:"proposed"`
 	Changes     []Change          `json:"changes"`
@@ -260,7 +263,7 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Field < changes[j].Field })
 
 	proposal := Proposal{
-		ID: id, Path: filepath.Clean(relativePath), Current: current, Proposed: cleaned,
+		ID: id, Path: filepath.Clean(relativePath), OriginalPath: filepath.Clean(relativePath), Current: current, Proposed: cleaned,
 		Changes: changes, Status: "pending", CreatedAt: nowUTC(),
 		OriginalSHA: hash, OriginalMode: uint32(info.Mode().Perm()),
 	}
@@ -929,6 +932,10 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 }
 
 func (s Service) Accept(id string) (Proposal, error) {
+	return s.AcceptContext(context.Background(), id)
+}
+
+func (s Service) AcceptContext(ctx context.Context, id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
 	p, err := s.loadProposal(id)
@@ -940,15 +947,164 @@ func (s Service) Accept(id string) (Proposal, error) {
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.AppliedSHA { return Proposal{}, ErrConflict }
+
+	// A changed album tag also changes the on-disk album location. Keep the
+	// move inside the same curation partition and preserve the track filename
+	// and any disc subdirectory. Never overwrite an existing destination.
+	if proposedAlbum := strings.TrimSpace(p.Proposed["album"]); proposedAlbum != "" && proposedAlbum != strings.TrimSpace(p.Current["album"]) {
+		newRelative, moveErr := s.relocateTrackForAlbum(p.Path, proposedAlbum)
+		if moveErr != nil { return Proposal{}, moveErr }
+		if newRelative != p.Path {
+			oldRelative := p.Path
+			p.Path = newRelative
+			if err := s.saveProposal(p); err != nil {
+				newTarget, resolveErr := s.safeTarget(newRelative)
+				if resolveErr == nil { _ = os.Rename(newTarget, target) }
+				p.Path = oldRelative
+				return Proposal{}, fmt.Errorf("could not save relocated metadata repair; original location restored: %w", err)
+			}
+			target, err = s.safeTarget(newRelative)
+			if err != nil { return Proposal{}, err }
+			// Artwork lookup is best-effort and deliberately follows the
+			// successful tag+path update. A missing match must not undo the
+			// user's accepted album correction.
+			p.AlbumArtworkStatus = s.applyAutomaticAlbumArtwork(ctx, newRelative)
+		}
+	}
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
 	if err != nil { return Proposal{}, err }
 	backup := filepath.Join(backupDir, p.ID+filepath.Ext(target))
 	p.Status = "accepted"
 	if err := s.saveProposal(p); err != nil { return Proposal{}, err }
-	// Once accepted, the rollback copy is no longer needed. A failed cleanup
-	// only leaves a harmless private backup behind.
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("repair accepted but backup cleanup failed: %w", err) }
 	return p, nil
+}
+
+func safeFolderComponent(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.Contains(value, "..") { return "" }
+	var b strings.Builder
+	for _, r := range value {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\\:*?"<>|\x00`, r) {
+			b.WriteRune('-')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	value = strings.Trim(b.String(), " .")
+	if value == "" || value == "." || value == ".." { return "" }
+	runes := []rune(value)
+	if len(runes) > 120 { value = string(runes[:120]) }
+	return value
+}
+
+func (s Service) relocateTrackForAlbum(relativePath, albumName string) (string, error) {
+	if err := s.validateRoots(); err != nil { return "", err }
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relativePath))), "/")
+	artistIndex, albumIndex := 0, 1
+	if len(parts) > 0 && (parts[0] == "curated" || parts[0] == "non-curated") {
+		artistIndex, albumIndex = 1, 2
+	}
+	artistName := ""
+	if len(parts) > artistIndex+1 { artistName = parts[artistIndex] }
+	if artistName == "" { return "", errors.New("cannot relocate album: artist folder is missing") }
+	if len(parts) <= albumIndex+1 {
+		// A track stored directly under its artist folder can be moved into a
+		// newly created album directory without changing its filename.
+		parts = append(parts[:albumIndex], append([]string{""}, parts[albumIndex:]...)...)
+	}
+	safeAlbum := safeFolderComponent(albumName)
+	if safeAlbum == "" { return "", errors.New("album name cannot be used as a folder name") }
+	artistDirRel := filepath.Join(parts[:albumIndex]...)
+	artistDir, err := tenant.ResolveWithinRoot(s.MusicRoot, artistDirRel)
+	if err != nil { return "", err }
+	artistInfo, err := os.Lstat(artistDir)
+	if err != nil || !artistInfo.IsDir() || artistInfo.Mode()&os.ModeSymlink != 0 { return "", errors.New("artist folder is missing or unsafe") }
+	artistResolved, err := filepath.EvalSymlinks(artistDir)
+	if err != nil || artistResolved != artistDir { return "", errors.New("artist folder must be canonical and must not be a symlink") }
+	artistEntries, err := os.ReadDir(artistDir)
+	if err != nil { return "", err }
+	for _, entry := range artistEntries {
+		if entry.IsDir() && entry.Type()&os.ModeSymlink == 0 && strings.EqualFold(entry.Name(), safeAlbum) {
+			safeAlbum = entry.Name()
+			break
+		}
+	}
+	newParts := append([]string{}, parts[:albumIndex]...)
+	newParts = append(newParts, safeAlbum)
+	if len(parts) > albumIndex+1 { newParts = append(newParts, parts[albumIndex+1:]...) }
+	newRelative := filepath.ToSlash(filepath.Join(newParts...))
+	if filepath.ToSlash(filepath.Clean(filepath.FromSlash(newRelative))) != newRelative { return "", errors.New("invalid album destination path") }
+	source, err := tenant.ResolveWithinRoot(s.MusicRoot, filepath.FromSlash(relativePath))
+	if err != nil { return "", err }
+	sourceInfo, err := os.Lstat(source)
+	if err != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { return "", errors.New("source track is no longer a regular file") }
+	destination, err := tenant.ResolveWithinRoot(s.MusicRoot, filepath.FromSlash(newRelative))
+	if err != nil { return "", err }
+	if source == destination { return filepath.ToSlash(relativePath), nil }
+	if _, err := os.Lstat(destination); err == nil { return "", fmt.Errorf("%w: album move destination already contains a file: %s", ErrConflict, newRelative) } else if !os.IsNotExist(err) { return "", err }
+	root, err := filepath.Abs(s.MusicRoot)
+	if err != nil { return "", err }
+	dirRel := filepath.Dir(filepath.FromSlash(newRelative))
+	dir, err := tenant.ResolveWithinRoot(root, dirRel)
+	if err != nil { return "", err }
+	current := root
+	relDir, err := filepath.Rel(root, dir)
+	if err != nil { return "", err }
+	for _, part := range strings.Split(relDir, string(filepath.Separator)) {
+		if part == "." || part == "" { continue }
+		current = filepath.Join(current, part)
+		if info, statErr := os.Lstat(current); statErr == nil {
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { return "", errors.New("album destination contains a non-directory or symlink") }
+		} else if os.IsNotExist(statErr) {
+			if err := os.Mkdir(current, 0755); err != nil && !os.IsExist(err) { return "", err }
+		} else { return "", statErr }
+	}
+	if err := os.Rename(source, destination); err != nil { return "", fmt.Errorf("move track into corrected album folder: %w", err) }
+	return newRelative, nil
+}
+
+func (s Service) applyAutomaticAlbumArtwork(ctx context.Context, relativeTrackPath string) string {
+	if ctx == nil { ctx = context.Background() }
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relativeTrackPath))), "/")
+	albumIndex := 1
+	if len(parts) > 0 && (parts[0] == "curated" || parts[0] == "non-curated") { albumIndex = 2 }
+	if len(parts) <= albumIndex+1 { return "not_applicable" }
+	albumPath := filepath.ToSlash(filepath.Join(parts[:albumIndex+1]...))
+	var coverURL string
+	if s.AlbumArtworkLookup != nil {
+		coverURL, _ = s.AlbumArtworkLookup(ctx, relativeTrackPath)
+	} else {
+		if preview, err := s.SuggestArtwork(ctx, relativeTrackPath); err == nil && preview.Found {
+			coverURL = strings.TrimSpace(preview.CoverURL)
+		}
+		if coverURL == "" {
+			if suggestion, err := s.SuggestYTMusicArtwork(ctx, relativeTrackPath); err == nil && suggestion.Found {
+				coverURL = strings.TrimSpace(suggestion.CoverURL)
+			}
+		}
+	}
+	if coverURL == "" { return "not_found" }
+	proposal, err := s.CreateAlbumArtworkURLProposal(ctx, relativeTrackPath, albumPath, coverURL)
+	if err != nil { return "failed" }
+	trackTarget := filepath.Join(s.MusicRoot, filepath.FromSlash(relativeTrackPath))
+	applied, err := s.applyFolderArtwork(ctx, proposal, trackTarget)
+	if err != nil {
+		s.removeTemporaryArtworkProposal(proposal)
+		return "failed"
+	}
+	if _, err := s.acceptFolderArtwork(applied, trackTarget); err != nil {
+		// Keep the durable proposal and backup for manual recovery if acceptance
+		// fails; never remove a cover whose state is uncertain.
+		return "failed"
+	}
+	return "saved"
+}
+
+func (s Service) removeTemporaryArtworkProposal(p Proposal) {
+	dir := filepath.Join(s.DataRoot, "metadata-repairs", "proposals")
+	_ = os.Remove(filepath.Join(dir, p.ID+".json"))
+	if p.ArtworkPath != "" { _ = os.Remove(p.ArtworkPath) }
 }
 
 func (s Service) Restore(id string) (Proposal, error) {
@@ -967,7 +1123,7 @@ func (s Service) Restore(id string) (Proposal, error) {
 	currentHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if currentHash != p.AppliedSHA {
-		if currentHash == p.OriginalSHA {
+		if currentHash == p.OriginalSHA && (p.OriginalPath == "" || p.OriginalPath == p.Path) {
 			p.Status = "restored"
 			if err := s.saveProposal(p); err != nil { return Proposal{}, err }
 			return p, nil
@@ -981,8 +1137,26 @@ func (s Service) Restore(id string) (Proposal, error) {
 	if err != nil { return Proposal{}, fmt.Errorf("original backup unavailable: %w", err) }
 	if backupHash != p.OriginalSHA { return Proposal{}, errors.New("original backup failed integrity verification") }
 	if err := copyAtomic(backup, target, os.FileMode(p.OriginalMode)); err != nil { return Proposal{}, err }
-	p.Status = "restored"
-	if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
+	if p.OriginalPath != "" && p.OriginalPath != p.Path {
+		originalTarget, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot, filepath.FromSlash(p.OriginalPath))
+		if resolveErr != nil { return Proposal{}, resolveErr }
+		if _, statErr := os.Lstat(originalTarget); statErr == nil {
+			return Proposal{}, fmt.Errorf("%w: original track path is occupied; restored file remains at %s", ErrConflict, p.Path)
+		} else if !os.IsNotExist(statErr) { return Proposal{}, statErr }
+		if err := os.MkdirAll(filepath.Dir(originalTarget), 0755); err != nil { return Proposal{}, err }
+		if err := os.Rename(target, originalTarget); err != nil { return Proposal{}, fmt.Errorf("restore original audio but could not return it to its original album folder: %w", err) }
+		currentPath := p.Path
+		p.Path = p.OriginalPath
+		p.Status = "restored"
+		if err := s.saveProposal(p); err != nil {
+			p.Path = currentPath
+			_ = os.Rename(originalTarget, target)
+			return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err)
+		}
+	} else {
+		p.Status = "restored"
+		if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
+	}
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("original restored but backup cleanup failed: %w", err) }
 	return p, nil
 }

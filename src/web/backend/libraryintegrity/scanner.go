@@ -56,6 +56,12 @@ type DuplicateGroup struct {
 	Tracks     []Track  `json:"tracks"`
 }
 
+type EmptyArtistFolder struct {
+	Path string `json:"path"`
+	Artist string `json:"artist"`
+	Albums []string `json:"albums"`
+}
+
 type Report struct {
 	ScannedAt       string           `json:"scanned_at"`
 	FilesScanned    int              `json:"files_scanned"`
@@ -66,6 +72,7 @@ type Report struct {
 	MissingArtwork  []Track          `json:"missing_artwork"`
 	RomanisationNeeded []Track       `json:"romanisation_needed"`
 	Duplicates      []DuplicateGroup `json:"duplicates"`
+	EmptyArtistFolders []EmptyArtistFolder `json:"empty_artist_folders"`
 }
 
 type artworkInfo struct {
@@ -96,7 +103,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}, EmptyArtistFolders: []EmptyArtistFolder{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	folderArtworkCache := map[string]artworkInfo{}
@@ -104,6 +111,8 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	if walkErr != nil { return Report{}, walkErr }
 	report.FilesSkipped = skipped
 	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
+	report.EmptyArtistFolders, err = findEmptyArtistFolders(ctx, root, files)
+	if err != nil { return Report{}, err }
 	for _, path := range files {
 		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
@@ -512,4 +521,53 @@ func fingerprintSimilarity(a, b []uint32) float64 {
 		}
 	}
 	return best
+}
+
+
+// findEmptyArtistFolders identifies empty artist trees in the two curation
+// partitions. An empty tree is not offered for removal when the same artist
+// folder on the opposite side still contains audio; that folder may carry
+// shared artist artwork or other sidecar files.
+func findEmptyArtistFolders(ctx context.Context, root string, audioFiles []string) ([]EmptyArtistFolder, error) {
+	audioByArtist := map[string]int{}
+	for _, file := range audioFiles {
+		rel, err := filepath.Rel(root, file)
+		if err != nil { return nil, err }
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if len(parts) >= 3 && (parts[0] == "curated" || parts[0] == "non-curated") {
+			audioByArtist[parts[0]+"/"+parts[1]]++
+		}
+	}
+	results := make([]EmptyArtistFolder, 0)
+	for _, partition := range []string{"curated", "non-curated"} {
+		partitionDir := filepath.Join(root, partition)
+		entries, err := os.ReadDir(partitionDir)
+		if os.IsNotExist(err) { continue }
+		if err != nil { return nil, fmt.Errorf("inspect %s artist folders: %w", partition, err) }
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil { return nil, err }
+			if !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 { continue }
+			artistRel := filepath.ToSlash(filepath.Join(partition, entry.Name()))
+			if audioByArtist[artistRel] != 0 { continue }
+			other := "curated"
+			if partition == "curated" { other = "non-curated" }
+			if audioByArtist[other+"/"+entry.Name()] != 0 { continue }
+			artistDir := filepath.Join(partitionDir, entry.Name())
+			info, err := os.Lstat(artistDir)
+			if err != nil { return nil, err }
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { continue }
+			albumEntries, err := os.ReadDir(artistDir)
+			if err != nil { return nil, fmt.Errorf("inspect empty artist folder %s: %w", artistRel, err) }
+			albums := make([]string, 0)
+			for _, album := range albumEntries {
+				if album.IsDir() && album.Type()&os.ModeSymlink == 0 {
+					albums = append(albums, filepath.ToSlash(filepath.Join(artistRel, album.Name())))
+				}
+			}
+			sort.Strings(albums)
+			results = append(results, EmptyArtistFolder{Path: artistRel, Artist: entry.Name(), Albums: albums})
+		}
+	}
+	sort.Slice(results, func(i,j int) bool { return results[i].Path < results[j].Path })
+	return results, nil
 }

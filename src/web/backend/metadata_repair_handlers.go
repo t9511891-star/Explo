@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -213,7 +214,7 @@ func (s *Server) handleMetadataRepairApply(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
-	proposal, err := service.Accept(r.PathValue("id"))
+	proposal, err := service.AcceptContext(r.Context(), r.PathValue("id"))
 	if err != nil { writeMetadataRepairError(w, err); return }
 
 	// The audio file tags are the durable source of truth. Keep the tenant
@@ -222,6 +223,14 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 	env, err := tenant.FromContext(r.Context())
 	if err != nil { http.Error(w, "repair accepted but catalogue context is unavailable", http.StatusInternalServerError); return }
 	if env.WriteDB != nil {
+		if proposal.OriginalPath != "" && proposal.Path != proposal.OriginalPath {
+			pathHash := sha256.Sum256([]byte(filepath.ToSlash(proposal.Path)))
+			if _, err := env.WriteDB.ExecContext(r.Context(), `
+				UPDATE music_tracks SET relative_path = ?, path_hash = ?
+				WHERE relative_path = ? AND is_missing = 0`, filepath.ToSlash(proposal.Path), pathHash[:], filepath.ToSlash(proposal.OriginalPath)); err != nil {
+				http.Error(w, "repair accepted but catalogue track path could not be refreshed", http.StatusInternalServerError); return
+			}
+		}
 		if recordingID, ok := proposal.Proposed["musicbrainz_track_id"]; ok {
 			_, err = env.WriteDB.ExecContext(r.Context(), `
 				UPDATE music_tracks

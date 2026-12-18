@@ -503,6 +503,16 @@ export async function scanLibraryIntegrity() {
   return res.json()
 }
 
+export async function removeEmptyArtistFolders(paths) {
+  const res = await apiFetch('/api/ui/library/integrity/empty-artists/remove', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ paths }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function suggestTrackMetadataRepair(path) {
   const res = await apiFetch('/api/ui/metadata/repair/suggest', {
     method: 'POST',

@@ -418,3 +418,108 @@ func TestSuggestYTMusicArtworkRequiresConfiguredAuthPath(t *testing.T) {
 		t.Fatalf("expected a clear missing-auth-path error, got %v", err)
 	}
 }
+
+
+func TestAcceptMovesTrackIntoExistingAlbumFolderAndKeepsCurationSide(t *testing.T) {
+	s := testService(t)
+	s.AlbumArtworkLookup = func(context.Context, string) (string, error) { return "", nil }
+	oldAlbum := filepath.Join(s.MusicRoot, "non-curated", "Example Artist", "Old Album")
+	newAlbum := filepath.Join(s.MusicRoot, "non-curated", "Example Artist", "New Album")
+	if err := os.MkdirAll(oldAlbum, 0700); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(newAlbum, 0700); err != nil { t.Fatal(err) }
+	source := filepath.Join(oldAlbum, "01 - Song.mp3")
+	if err := os.WriteFile(source, []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(newAlbum, "02 - Existing.mp3"), []byte("other audio"), 0600); err != nil { t.Fatal(err) }
+	relative := "non-curated/Example Artist/Old Album/01 - Song.mp3"
+	proposal, err := s.CreateProposal(context.Background(), relative, map[string]string{"album":"New Album"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	accepted, err := s.AcceptContext(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	expected := filepath.Join(newAlbum, "01 - Song.mp3")
+	if _, err := os.Stat(expected); err != nil { t.Fatalf("track was not moved into existing album: %v", err) }
+	if _, err := os.Stat(source); !os.IsNotExist(err) { t.Fatalf("old track location still exists: %v", err) }
+	if accepted.Path != "non-curated/Example Artist/New Album/01 - Song.mp3" {
+		t.Fatalf("proposal path was not updated: %q", accepted.Path)
+	}
+	if accepted.OriginalPath != relative { t.Fatalf("original path should remain available for catalogue synchronization: %q", accepted.OriginalPath) }
+}
+
+func TestAcceptCreatesAlbumFolderAndPreservesDiscSubfolder(t *testing.T) {
+	s := testService(t)
+	s.AlbumArtworkLookup = func(context.Context, string) (string, error) { return "", nil }
+	oldAlbum := filepath.Join(s.MusicRoot, "curated", "Example Artist", "Old Album", "Disc 1")
+	if err := os.MkdirAll(oldAlbum, 0700); err != nil { t.Fatal(err) }
+	source := filepath.Join(oldAlbum, "01 - Song.flac")
+	if err := os.WriteFile(source, []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	relative := "curated/Example Artist/Old Album/Disc 1/01 - Song.flac"
+	proposal, err := s.CreateProposal(context.Background(), relative, map[string]string{"album":"New: Album?"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	accepted, err := s.AcceptContext(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	expected := filepath.Join(s.MusicRoot, "curated", "Example Artist", "New- Album-", "Disc 1", "01 - Song.flac")
+	if _, err := os.Stat(expected); err != nil { t.Fatalf("track was not moved into sanitized album folder with disc path preserved: %v", err) }
+	if accepted.Path != "curated/Example Artist/New- Album-/Disc 1/01 - Song.flac" {
+		t.Fatalf("unexpected relocated path: %q", accepted.Path)
+	}
+}
+
+func TestAlbumRelocationRefusesDestinationCollision(t *testing.T) {
+	s := testService(t)
+	s.AlbumArtworkLookup = func(context.Context, string) (string, error) { return "", nil }
+	oldAlbum := filepath.Join(s.MusicRoot, "Artist", "Old Album")
+	newAlbum := filepath.Join(s.MusicRoot, "Artist", "New Album")
+	if err := os.MkdirAll(oldAlbum, 0700); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(newAlbum, 0700); err != nil { t.Fatal(err) }
+	source := filepath.Join(oldAlbum, "song.mp3")
+	destination := filepath.Join(newAlbum, "song.mp3")
+	if err := os.WriteFile(source, []byte("source audio"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(destination, []byte("destination audio"), 0600); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "Artist/Old Album/song.mp3", map[string]string{"album":"New Album"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	if _, err := s.AcceptContext(context.Background(), proposal.ID); err == nil || !strings.Contains(err.Error(), "already contains a file") {
+		t.Fatalf("expected destination collision, got %v", err)
+	}
+	if got, _ := os.ReadFile(source); string(got) != "audio" {
+		t.Fatalf("source track was unexpectedly lost: %q", got)
+	}
+	if got, _ := os.ReadFile(destination); string(got) != "destination audio" {
+		t.Fatalf("existing destination track was overwritten: %q", got)
+	}
+}
+
+func TestSafeFolderComponentRejectsTraversalAndSanitizesSeparators(t *testing.T) {
+	if got := safeFolderComponent("../"); got != "" { t.Fatalf("expected traversal-only album name to be rejected, got %q", got) }
+	if got := safeFolderComponent("New: Album?"); got != "New- Album-" { t.Fatalf("unexpected sanitized album name %q", got) }
+}
+
+
+func TestRestoreReturnsRelocatedTrackToOriginalAlbumPath(t *testing.T) {
+	s := testService(t)
+	oldDir := filepath.Join(s.MusicRoot, "Artist", "Old Album")
+	if err := os.MkdirAll(oldDir, 0700); err != nil { t.Fatal(err) }
+	source := filepath.Join(oldDir, "song.mp3")
+	original := []byte("audio before metadata change")
+	if err := os.WriteFile(source, original, 0600); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "Artist/Old Album/song.mp3", map[string]string{"album":"New Album"})
+	if err != nil { t.Fatal(err) }
+	applied, err := s.Apply(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	newRelative, err := s.relocateTrackForAlbum(applied.Path, "New Album")
+	if err != nil { t.Fatal(err) }
+	applied.Path = newRelative
+	if err := s.saveProposal(applied); err != nil { t.Fatal(err) }
+	restored, err := s.Restore(proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if restored.Path != "Artist/Old Album/song.mp3" || restored.Status != "restored" {
+		t.Fatalf("restore did not reset original path/state: %#v", restored)
+	}
+	got, err := os.ReadFile(source)
+	if err != nil { t.Fatal(err) }
+	if string(got) != string(original) { t.Fatal("restore did not recover original audio bytes") }
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "Artist", "New Album", "song.mp3")); !os.IsNotExist(err) {
+		t.Fatalf("relocated copy should no longer exist after restore: %v", err)
+	}
+}

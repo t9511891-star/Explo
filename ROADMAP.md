@@ -39,6 +39,31 @@ The person implementing a change is responsible for updating this document in th
 
 ## Current repository and release baseline
 
+## Metadata Repair: album relocation and empty artist-folder cleanup
+
+**Status: implementation in progress; not ready for release.**
+
+- [ ] When an accepted Metadata Repair changes a track's album, move the audio file into the matching artist/album directory under the same curated or non-curated partition.
+- [ ] Reuse an existing destination album directory when it exists; otherwise create a safely sanitized album directory based on the proposed album name.
+- [ ] Preserve the track filename, extension, disc/subfolder placement where applicable, curation partition, and Navidrome-visible path.
+- [ ] Keep the operation recoverable: validate source/destination and collisions, retain a verified backup until the move and metadata/catalogue path updates are durable, and restore the original location if any step fails. A path collision must stop the operation rather than overwrite another track.
+- [ ] After the album move, automatically search for matching album artwork using the existing MusicBrainz/Cover Art Archive and YouTube Music providers. Only accept a result that meets the existing strict title/artist/album matching and safe HTTPS-host validation; download and place it as the album folder's cover image beside the track. If no trustworthy result is available, keep the album move successful and report that artwork was not found rather than choosing an unrelated cover.
+- [ ] Update catalogue relative paths, album identity/path and artwork references consistently when the catalogue is available; DB-independent file/tag behavior must continue to work without the optional catalogue.
+- [ ] Add regression tests for existing/new album destinations, curated and non-curated paths, nested disc folders, Unicode/punctuation in album names, destination collisions, rollback, artwork provider no-match, successful artwork placement and tenant isolation.
+
+### Integrity scan: empty artist-folder review
+
+- [x] Scan curated/ and non-curated/ artist trees and report artist folders that contain no audio files anywhere beneath their album folders, including the album paths for review.
+- [x] Exclude an artist folder from cleanup candidates when the same artist folder on the opposite curation side still contains audio.
+- [x] Add an explicit confirmation endpoint that rechecks emptiness and the opposite-side artist before removal; the scan itself never deletes folders.
+- [x] Display the artist and album folders in the integrity report and require a separate confirmation before removal.
+- [ ] Add endpoint tests for stale scan results, newly added audio, symlink/path traversal attempts, opposite-side music protection, and partial filesystem failures.
+- [ ] Run Go tests, lint, frontend build and full Docker/ZimaOS Compose CI; verify the review/removal flow against a disposable test library.
+
+**2026-12-18 implementation note:** Empty artist-folder discovery, opposite-curation-side protection, review UI, and a revalidating removal endpoint have been added on feature/metadata-relocation-and-empty-folder-cleanup. Album relocation and automatic album-art search/placement remain to be implemented; this feature set is not complete and must not be merged or published yet.
+
+- **2026-12-18 — Inline track curation in the Tracks list (implemented; CI/runtime verification pending).** In the main Tracks view, every track row exposes a transparent, text-style **Curate** action immediately to the left of the duration. The first click arms that row and changes the action to green **Confirm**; the second click invokes the existing track-curation endpoint. Clicking elsewhere (or pressing Escape) cancels the pending confirmation. Already-curated tracks retain the row action in a disabled state to keep the control position consistent and avoid redundant requests. The control is not added to nested track rows under Albums/Artists. Verify first-click/cancel/confirm behavior, API error handling, and refresh state in the browser.
+
 - **2026-12-18 — Music Management purge control layout correction (in progress).** The non-curated purge action must not become a third flex-column item between the Tracks/Albums/Artists selector and the scope/search controls. Keep the existing flat, single-row toolbar arrangement; place the text-style purge action alongside the scope controls only while Tracks + Non-curated is selected. At desktop widths the view selector, scope controls, purge action and filter should remain aligned without forcing either segmented selector into an unintended second row. Preserve the existing review-first purge flow and its visibility conditions. Add responsive/layout regression coverage where the frontend test setup permits; verify the toolbar at desktop and narrow viewport widths.
 
 - **2026-12-18 — Safe default romanisation for manual track downloads (in progress).** YouTube Music search results with a provider-verified romanised title now default to the romanised suffix during download; users can explicitly choose “Keep original only” or another alternative. The source-script title remains separately retained. Provider suffix cleanup now compares canonical alphanumeric forms and removes repeated variants such as spacing-only spellings of the same romanisation, while preserving unrelated translations/qualifiers. Han-only CJK titles are no longer guessed as Japanese when language detection is uncertain; unsupported/ambiguous readings remain untouched. Added regression tests for repeated suffix variants and translation preservation. CI/runtime verification is pending. Album title rewriting is deliberately excluded: it must be handled as one album-level operation across every track and validated against filesystem and Navidrome grouping before it can be enabled. Existing-library scans now flag non-Latin titles that lack a romanisation tag, without generating or applying a guessed reading. Language-aware suggestions and the review/apply/restore workflow remain planned follow-up work.

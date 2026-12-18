@@ -227,3 +227,38 @@ fi
 		t.Fatalf("unexpected romanisation finding: %#v", report.RomanisationNeeded[0])
 	}
 }
+
+
+func TestFindEmptyArtistFoldersExcludesArtistsWithMusicOnOtherCurationSide(t *testing.T) {
+	root := t.TempDir()
+	for _, path := range []string{
+		"curated/Shared Artist/Old Album",
+		"non-curated/Shared Artist/Old Album",
+		"non-curated/Truly Empty/Unused Album",
+		"curated/Empty On Both/Album One",
+		"non-curated/Empty On Both/Album Two",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(path)), 0700); err != nil { t.Fatal(err) }
+	}
+	sharedTrack := filepath.Join(root, "curated", "Shared Artist", "Current Album", "song.mp3")
+	if err := os.MkdirAll(filepath.Dir(sharedTrack), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(sharedTrack, []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	files := []string{sharedTrack}
+	found, err := findEmptyArtistFolders(context.Background(), root, files)
+	if err != nil { t.Fatal(err) }
+	paths := map[string]bool{}
+	for _, folder := range found { paths[folder.Path] = true }
+	if paths["non-curated/Shared Artist"] {
+		t.Fatal("empty folder on one side must be protected while the artist has music on the other side")
+	}
+	for _, expected := range []string{"non-curated/Truly Empty", "curated/Empty On Both", "non-curated/Empty On Both"} {
+		if !paths[expected] { t.Fatalf("expected empty artist folder %q in result: %#v", expected, found) }
+	}
+	for _, folder := range found {
+		if folder.Path == "non-curated/Truly Empty" {
+			if len(folder.Albums) != 1 || folder.Albums[0] != "non-curated/Truly Empty/Unused Album" {
+				t.Fatalf("expected album folder paths in preview, got %#v", folder.Albums)
+			}
+		}
+	}
+}
