@@ -33,6 +33,7 @@ def romanize_text(value):
         return ""
 
     has_kana = any("\u3040" <= char <= "\u30ff" for char in value)
+    has_hangul = any("\uac00" <= char <= "\ud7af" for char in value)
     has_cjk = any("\u4e00" <= char <= "\u9fff" for char in value)
     language = ""
     if has_cjk and not has_kana:
@@ -42,7 +43,13 @@ def romanize_text(value):
         except Exception:
             language = ""
 
-    if has_kana or (has_cjk and language.startswith("ja")) or (has_cjk and not language.startswith("zh")):
+    # Han-only text is ambiguous between Japanese and Chinese. Never guess a
+    # language from a fallback transliterator: an incorrect reading is worse
+    # than leaving the source title untouched for manual review.
+    if has_cjk and not has_kana and language not in ("ja", "zh-cn", "zh-tw"):
+        return ""
+
+    if has_kana or (has_cjk and language == "ja"):
         try:
             global _japanese_tokenizer, _japanese_converter
             if _japanese_tokenizer is None:
@@ -67,16 +74,21 @@ def romanize_text(value):
                 if converted.strip():
                     return converted.strip().title()
             except ImportError:
-                pass
+                return ""
 
-    if has_cjk and language.startswith("zh"):
+    if has_cjk and language in ("zh-cn", "zh-tw"):
         try:
             from pypinyin import lazy_pinyin
             converted = " ".join(lazy_pinyin(value, errors=lambda chars: chars))
             if converted.strip():
                 return converted.strip().title()
         except ImportError:
-            pass
+            return ""
+
+    # Hangul romanization needs language-aware syllable rules; generic ASCII
+    # transliteration can produce a plausible-looking but non-standard result.
+    if has_hangul:
+        return ""
 
     try:
         from unidecode import unidecode
@@ -94,7 +106,7 @@ def split_title_romanization(value):
     qualifiers remain untouched.
     """
     title = (value or "").strip()
-    parts = re.split(r"\s+-\s+", title)
+    parts = re.split(r"\s+[-–—]\s+", title)
     if len(parts) < 2:
         return title, romanize_text(title)
 
@@ -102,12 +114,15 @@ def split_title_romanization(value):
     if not candidate:
         return title, ""
 
+    # Compare canonical alphanumeric forms, not token boundaries. This strips
+    # repeated provider spellings such as "Otonoke", "Otono ke" and "Oto noke"
+    # without splitting the source title or removing unrelated translations.
     normalized_candidate = re.sub(r"[^a-z0-9]", "", candidate.casefold())
     retained = [parts[0]]
     separated = False
     for part in parts[1:]:
         normalized_part = re.sub(r"[^a-z0-9]", "", part.casefold())
-        if normalized_part == normalized_candidate:
+        if normalized_part and normalized_part == normalized_candidate:
             separated = True
             continue
         retained.append(part)
