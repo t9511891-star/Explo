@@ -33,16 +33,25 @@ def romanize_text(value):
         return ""
 
     has_kana = any("\u3040" <= char <= "\u30ff" for char in value)
+    has_hangul = any("\uac00" <= char <= "\ud7af" for char in value)
     has_cjk = any("\u4e00" <= char <= "\u9fff" for char in value)
     language = ""
-    if has_cjk and not has_kana:
+    han_only = has_cjk and not has_kana
+    if han_only:
         try:
-            from langdetect import detect
+            # langdetect uses a randomized seed by default. A fixed seed keeps
+            # short-title classification reproducible across runs and hosts.
+            from langdetect import DetectorFactory, detect
+            DetectorFactory.seed = 0
             language = detect(value)
         except Exception:
             language = ""
 
-    if has_kana or (has_cjk and language.startswith("ja")) or (has_cjk and not language.startswith("zh")):
+    # Han-only titles can be Japanese even when langdetect labels a very
+    # short sample as Chinese (or another language). Prefer a complete set of
+    # Japanese dictionary readings when Janome can substantiate every token;
+    # otherwise retain the language detector's Chinese -> pinyin fallback.
+    if has_kana or han_only:
         try:
             global _japanese_tokenizer, _japanese_converter
             if _japanese_tokenizer is None:
@@ -52,22 +61,31 @@ def romanize_text(value):
                 from pykakasi import kakasi
                 _japanese_converter = kakasi()
             words = []
+            complete_dictionary_readings = True
             for token in _japanese_tokenizer.tokenize(value):
-                reading = token.reading if token.reading and token.reading != "*" else token.surface
+                reading = token.reading if token.reading and token.reading != "*" else ""
+                if han_only and not reading:
+                    complete_dictionary_readings = False
+                    break
+                if not reading:
+                    reading = token.surface
                 romanized = "".join(part["hepburn"] for part in _japanese_converter.convert(reading)).strip()
                 if romanized:
                     words.append(romanized)
             converted = " ".join(words)
-            if converted:
+            if converted and (not han_only or complete_dictionary_readings):
                 return converted.title()
         except ImportError:
-            try:
-                from pykakasi import kakasi
-                converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
-                if converted.strip():
-                    return converted.strip().title()
-            except ImportError:
-                pass
+            # Kana still has a safe pykakasi-only fallback. Han-only text
+            # requires Janome's lexical readings to avoid guessing.
+            if not han_only:
+                try:
+                    from pykakasi import kakasi
+                    converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
+                    if converted.strip():
+                        return converted.strip().title()
+                except ImportError:
+                    return ""
 
     if has_cjk and language.startswith("zh"):
         try:
@@ -76,7 +94,12 @@ def romanize_text(value):
             if converted.strip():
                 return converted.strip().title()
         except ImportError:
-            pass
+            return ""
+
+    # Han-only text without a confident language or complete Japanese
+    # dictionary reading is left unchanged rather than assigned a false reading.
+    if has_cjk or has_hangul:
+        return ""
 
     try:
         from unidecode import unidecode
@@ -94,7 +117,7 @@ def split_title_romanization(value):
     qualifiers remain untouched.
     """
     title = (value or "").strip()
-    parts = re.split(r"\s+-\s+", title)
+    parts = re.split(r"\s+[-–—]\s+", title)
     if len(parts) < 2:
         return title, romanize_text(title)
 
@@ -102,12 +125,15 @@ def split_title_romanization(value):
     if not candidate:
         return title, ""
 
+    # Compare canonical alphanumeric forms, not token boundaries. This strips
+    # repeated provider spellings such as "Otonoke", "Otono ke" and "Oto noke"
+    # without splitting the source title or removing unrelated translations.
     normalized_candidate = re.sub(r"[^a-z0-9]", "", candidate.casefold())
     retained = [parts[0]]
     separated = False
     for part in parts[1:]:
         normalized_part = re.sub(r"[^a-z0-9]", "", part.casefold())
-        if normalized_part == normalized_candidate:
+        if normalized_part and normalized_part == normalized_candidate:
             separated = True
             continue
         retained.append(part)

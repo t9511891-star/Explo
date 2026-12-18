@@ -179,3 +179,51 @@ func TestScanRejectsVideoOnlyMP4AsAudioCandidate(t *testing.T) {
 		t.Fatalf("expected a visible video-only scan diagnostic, got %#v", report.ScanErrors)
 	}
 }
+
+
+func TestHasNonLatinLetters(t *testing.T) {
+	for _, value := range []string{"オトノケ", "最低界隈", "안녕하세요", "Привет", "مرحبا", "你好"} {
+		if !hasNonLatinLetters(value) {
+			t.Errorf("expected non-Latin script to be detected in %q", value)
+		}
+	}
+	if !hasLatinLetters("オトノケ - Otonoke") {
+		t.Fatal("mixed-script titles should be recognized as already containing Latin text")
+	}
+	for _, value := range []string{"Otonoke", "Radiohead", "123 - Live", "A & B"} {
+		if hasNonLatinLetters(value) {
+			t.Errorf("Latin text should not be flagged: %q", value)
+		}
+	}
+}
+
+func TestScanFlagsNonLatinTitlesOnlyWhenRomanisationTagIsMissing(t *testing.T) {
+	root := t.TempDir()
+	music := filepath.Join(root, "music")
+	if err := os.MkdirAll(music, 0700); err != nil { t.Fatal(err) }
+	for _, name := range []string{"needs-romanisation.mp3", "already-romanised.mp3", "mixed-script-title.mp3"} {
+		if err := os.WriteFile(filepath.Join(music, name), []byte(name), 0600); err != nil { t.Fatal(err) }
+	}
+	ffprobe := filepath.Join(root, "ffprobe")
+	script := `#!/bin/sh
+case "$*" in
+  *already-romanised.mp3*) extra=',"title_romanized":"Otonoke"'; title='オトノケ' ;;
+  *mixed-script-title.mp3*) extra=''; title='オトノケ - Otonoke' ;;
+  *) extra=''; title='オトノケ' ;;
+esac
+if [ "$title" = 'オトノケ - Otonoke' ]; then
+  printf '{"format":{"duration":"180.0","tags":{"title":"%s","artist":"Creepy Nuts","album":"Legion","date":"2024","genre":"Hip-Hop","track":"1","disc":"1"%s}},"streams":[{"codec_type":"audio","disposition":{"attached_pic":0}}]}' "$title" "$extra"
+else
+  printf '{"format":{"duration":"180.0","tags":{"title":"%s","originaltitle":"オトノケ","artist":"Creepy Nuts","album":"Legion","date":"2024","genre":"Hip-Hop","track":"1","disc":"1"%s}},"streams":[{"codec_type":"audio","disposition":{"attached_pic":0}}]}' "$title" "$extra"
+fi
+`
+	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	report, err := (Scanner{MusicRoot: music, FFprobe: ffprobe}).Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(report.RomanisationNeeded) != 1 {
+		t.Fatalf("expected exactly one missing-romanisation finding, got %#v", report.RomanisationNeeded)
+	}
+	if report.RomanisationNeeded[0].Path != "needs-romanisation.mp3" {
+		t.Fatalf("unexpected romanisation finding: %#v", report.RomanisationNeeded[0])
+	}
+}

@@ -3,7 +3,7 @@
 > **Last reviewed:** 2026-12-18
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `e7e7ab5dbb6fc382709e4aaf782a0d4ad96b4b38`  
+> **Integrated commit:** `f19d60b49a099c36e1a5d68102ddd4e81a407686`  
 > **Source branch:** `feature/music-curation-and-purge-release`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
@@ -38,6 +38,9 @@ The person implementing a change is responsible for updating this document in th
 ---
 
 ## Current repository and release baseline
+
+- **2026-12-18 — Safe default romanisation for manual track downloads (in progress).** YouTube Music search results with a provider-verified romanised title now default to the romanised suffix during download; users can explicitly choose “Keep original only” or another alternative. The source-script title remains separately retained. Provider suffix cleanup now compares canonical alphanumeric forms and removes repeated variants such as spacing-only spellings of the same romanisation, while preserving unrelated translations/qualifiers. Han-only CJK titles are no longer guessed as Japanese when language detection is uncertain; unsupported/ambiguous readings remain untouched. Added regression tests for repeated suffix variants and translation preservation. CI/runtime verification is pending. Album title rewriting is deliberately excluded: it must be handled as one album-level operation across every track and validated against filesystem and Navidrome grouping before it can be enabled. Existing-library scans now flag non-Latin titles that lack a romanisation tag, without generating or applying a guessed reading. Language-aware suggestions and the review/apply/restore workflow remain planned follow-up work.
+
 
 - **2026-12-18 — Merge Music curation and non-curated bulk purge (PR #20).** Merged at `e7e7ab5dbb6fc382709e4aaf782a0d4ad96b4b38`. Music Management exposes the greyed text-style purge entry only for Tracks + Non-curated. The review modal enumerates the complete active non-curated track set and submits the exact reviewed ID set; if the catalogue changes after review, the server rejects the stale confirmation. The final purge removes tenant-owned audio files, playlist memberships, track rows, orphaned album/artist records and empty non-curated album folders. Audio files are staged within the same filesystem and restored if the database transaction fails. Deleted-track history stores title and artist with a 30-day expiry. Per-track curation copies the audio file plus artist/album image sidecars into the curated folder hierarchy, reuses existing destination folders, refuses audio-file overwrites, and splits album catalogue entries when an album is only partially curated or reuses an existing curated album record. Added MariaDB-backed integration coverage for the full purge/history flow and partial-album curation, plus file-copy tests. PR #20 CI run `50367283489` passed Go tests, Docker build, Go lint and ZimaOS Compose/MariaDB bootstrap. Runtime acceptance against the user's live ZimaOS/Navidrome library remains outstanding; the release image build is tracked separately.
 
@@ -86,11 +89,11 @@ The following order is intentional: stabilize file discovery and catalogue corre
 5. **Safe filename editing:** implement tenant-root-confined renames and consistent catalogue/path updates.
 6. **File-browser clear/reset:** distinguish clearing a selection from resetting the browser to its initial root.
 7. **Incremental Metadata Repair updates:** update only findings affected by a repair.
-8. **Library Integrity detection and prioritisation:** add romanisation-only title and artist-artwork findings and enforce the requested order.
+8. **Library Integrity romanisation workflow (partial):** the scanner now detects non-Latin titles without a romanisation tag and exposes those candidates in the integrity report without changing metadata. Still required: language-aware suggestions, verification of existing romanisation, review/apply/restore through the metadata-repair pipeline, and the requested finding order.
 9. **Artwork improvements:** add safe URL-based artwork input and complete artist-artwork lookup/repair.
 10. **Navidrome playlist reliability:** reproduce and fix current track matching and playlist publishing before adding management UI.
 11. **Playlist Management:** add tenant-scoped CRUD, track ordering and non-destructive two-way Navidrome synchronization.
-12. **Curated/non-curated entity consistency:** synchronize corresponding album and artist metadata/artwork safely.
+12. **Curated/non-curated entity consistency:** synchronize corresponding album and artist metadata/artwork safely. Album-title romanisation is deferred until a single canonical album-level proposal can update every track tag and catalogue record together, preserving folder identity and Navidrome grouping; do not rename album folders or rewrite individual tracks independently.
 13. **Broader Music Management and presentation improvements:** complete curation, editing, bulk actions, ratings/tags and user-selectable backgrounds.
 
 Each package must include automated tests where practical. Runtime verification against the user's ZimaOS/Navidrome environment remains a separate requirement and must not be inferred from CI success.
@@ -803,3 +806,5 @@ These constraints remain in force unless explicitly changed:
 **2026-12-17 scanner implementation validation:** CI run `50018237970` completed successfully for commit `d204398b766103a5ce02c07f31afade1aead208b`. It passed the full Go suite (including the MariaDB-backed mixed-success/no-reconciliation test and permission-denied traversal test), frontend production build, Docker image build with real ffprobe coverage, ZimaOS Compose/MariaDB bootstrap, and the newly added golangci-lint job. The only scanner acceptance check still requiring the user environment is comparing the discovered catalogue entries against the actual music root and confirming the previously missing songs appear.
 
 **2026-12-17 first work package completion:** The first three Phase 3 packages (shared scanner reliability, safe reconciliation and view-aware live filtering) are implemented. The requested YouTube Music artwork lookup was added alongside the existing MusicBrainz button within this package. CI run `50018237970` passed Go tests, actual ffprobe WAV probing, MariaDB mixed-scan/no-reconciliation coverage, frontend build, Docker build, ZimaOS Compose/MariaDB bootstrap and Go lint. The remaining user-side acceptance checks are (1) compare catalogue discovery against the real music root and confirm the previously missing songs are present, and (2) perform a live YouTube Music artwork search and review/apply/restore a suggestion. PR #17 remains open and no image has been published from this branch yet.
+
+**2026-12-18 Han-only romanisation regression fix:** Updated the YouTube Music romanisation helper to use complete Janome dictionary readings for Han-only titles before falling back to Chinese pinyin. This avoids letting a short, unreliable `langdetect` classification suppress a valid Japanese reading, while still refusing Han-only text that lacks complete Japanese dictionary evidence. Language detection now uses a fixed seed for reproducibility. Added a regression test that deliberately simulates a Chinese language misclassification for `最低界隈`. Code is committed on `feature/safe-title-romanisation`; CI validation is pending.

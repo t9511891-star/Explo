@@ -178,12 +178,20 @@ export default function MusicSearch() {
     const options = trackOptions[track.videoId] || {}
     const preview = metadataPreview[track.videoId]?.preview
     const cover = selectedCover(track)
+    // A provider-verified romanization is the default title suffix. An explicit
+    // "Keep original only" selection remains authoritative and disables it.
+    const titleSuffixType = Object.prototype.hasOwnProperty.call(options, 'titleSuffixType')
+      ? options.titleSuffixType
+      : (track.titleRomanized ? 'romanized' : 'none')
+    const titleSuffix = Object.prototype.hasOwnProperty.call(options, 'titleSuffix')
+      ? options.titleSuffix
+      : (titleSuffixType === 'romanized' ? track.titleRomanized : '')
     return {
       ...track,
       ...cover,
-      titleSuffix: options.titleSuffix || '',
-      titleSuffixType: options.titleSuffix ? (options.titleSuffixType || '') : '',
-      titleSuffixApproved: !!(options.titleSuffix && options.titleSuffixType && options.titleSuffixType !== 'none'),
+      titleSuffix: titleSuffix || '',
+      titleSuffixType: titleSuffix ? titleSuffixType : '',
+      titleSuffixApproved: !!(titleSuffix && titleSuffixType !== 'none'),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
@@ -926,11 +934,14 @@ export default function MusicSearch() {
     const renderAlternativeEditor = (kind, label, original) => {
       const suffixKey = kind + 'Suffix'
       const typeKey = kind + 'SuffixType'
+      const defaultAlternativeType = kind === 'title' && track.titleRomanized ? 'romanized' : 'none'
+      const selectedAlternativeType = options[typeKey] || defaultAlternativeType
+      const defaultAlternative = selectedAlternativeType === 'romanized' && kind === 'title' ? track.titleRomanized : ''
       return (
         <div className="mt-3 grid gap-2 sm:grid-cols-[150px_1fr] sm:items-center">
           <label className="text-[11px] text-[#aaa]">{label}</label>
           <div className="flex flex-wrap gap-2">
-            <select value={options[typeKey] || 'none'} onChange={event => {
+            <select value={selectedAlternativeType} onChange={event => {
               const nextType = event.target.value
               const suggestion = nextType === 'romanized'
                 ? (kind === 'title' ? track.titleRomanized : track.artistRomanized)
@@ -943,8 +954,8 @@ export default function MusicSearch() {
               <option value="translated">Translation (manual entry)</option>
               <option value="manual">Manual alternative</option>
             </select>
-            {(options[typeKey] || 'none') !== 'none' && (
-              <input value={options[suffixKey] || ''} onChange={event => updateTrackOption(track.videoId, { [suffixKey]: event.target.value })}
+            {selectedAlternativeType !== 'none' && (
+              <input value={options[suffixKey] ?? defaultAlternative} onChange={event => updateTrackOption(track.videoId, { [suffixKey]: event.target.value })}
                 maxLength={300} placeholder="Readable text after the hyphen"
                 className={'min-w-[180px] flex-1 rounded-lg border border-[#444] bg-[#101010] text-white ' + (options[typeKey] === 'manual' ? 'px-2 py-1 text-[10px]' : 'px-3 py-2 text-[12px]')} />
             )}
@@ -1316,26 +1327,42 @@ export default function MusicSearch() {
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
           {integrityReport && (
             <div className="mt-4 border-t border-[#333] pt-3">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.files_scanned}</div><div className="text-[9px] text-[#888]">Audio files scanned</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.files_skipped || 0}</div><div className="text-[9px] text-[#888]">Other files skipped</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_metadata?.length || 0}</div><div className="text-[9px] text-[#888]">Missing metadata</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Artwork issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.romanisation_needed?.length || 0}</div><div className="text-[9px] text-[#888]">Romanisation needed</div></div>
               </div>
-              <div className="mt-2 grid grid-cols-5 gap-2">
+              <div className="mt-2 grid grid-cols-6 gap-2">
                 <input
                   type="search"
                   value={integrityFilter}
                   onChange={event => setIntegrityFilter(event.target.value)}
                   placeholder="Filter title, artist or album…"
                   aria-label="Filter library integrity results by title, artist or album"
-                  className="col-start-5 h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none"
+                  className="col-start-6 h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none"
                 />
               </div>
-              {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
-                <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, or duplicate candidates were detected in the scanned audio files.</p>
+              {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.romanisation_needed?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
+                <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, romanisation gaps, or duplicate candidates were detected in the scanned audio files.</p>
               }
+              {!!integrityReport.romanisation_needed?.length && (
+                <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Non-Latin titles without a romanisation tag</summary>
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#999]">These tracks contain non-Latin title text but no existing TITLEROMANIZED tag. This scan only identifies candidates; it does not guess readings or change metadata.</p>
+                  <div className="mt-3 space-y-2">
+                    {integrityReport.romanisation_needed.filter(track => matchesIntegrityTrack(track, integrityFilter)).map(track => (
+                      <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
+                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        <div className="mt-1 text-[10px] text-[#c5a77a]">Romanisation tag missing · no automatic change made</div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
               {!!filteredMissingArtwork.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</summary>
