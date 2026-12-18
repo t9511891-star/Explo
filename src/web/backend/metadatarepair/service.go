@@ -1026,7 +1026,7 @@ func (s Service) relocateTrackForAlbum(relativePath, albumName string) (string, 
 	destination, err := tenant.ResolveWithinRoot(s.MusicRoot, filepath.FromSlash(newRelative))
 	if err != nil { return "", err }
 	if source == destination { return filepath.ToSlash(relativePath), nil }
-	if _, err := os.Lstat(destination); err == nil { return "", fmt.Errorf("album move destination already contains a file: %s", newRelative) } else if !os.IsNotExist(err) { return "", err }
+	if _, err := os.Lstat(destination); err == nil { return "", fmt.Errorf("%w: album move destination already contains a file: %s", ErrConflict, newRelative) } else if !os.IsNotExist(err) { return "", err }
 	root, err := filepath.Abs(s.MusicRoot)
 	if err != nil { return "", err }
 	dirRel := filepath.Dir(filepath.FromSlash(newRelative))
@@ -1116,8 +1116,26 @@ func (s Service) Restore(id string) (Proposal, error) {
 	if err != nil { return Proposal{}, fmt.Errorf("original backup unavailable: %w", err) }
 	if backupHash != p.OriginalSHA { return Proposal{}, errors.New("original backup failed integrity verification") }
 	if err := copyAtomic(backup, target, os.FileMode(p.OriginalMode)); err != nil { return Proposal{}, err }
-	p.Status = "restored"
-	if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
+	if p.OriginalPath != "" && p.OriginalPath != p.Path {
+		originalTarget, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot, filepath.FromSlash(p.OriginalPath))
+		if resolveErr != nil { return Proposal{}, resolveErr }
+		if _, statErr := os.Lstat(originalTarget); statErr == nil {
+			return Proposal{}, fmt.Errorf("%w: original track path is occupied; restored file remains at %s", ErrConflict, p.Path)
+		} else if !os.IsNotExist(statErr) { return Proposal{}, statErr }
+		if err := os.MkdirAll(filepath.Dir(originalTarget), 0755); err != nil { return Proposal{}, err }
+		if err := os.Rename(target, originalTarget); err != nil { return Proposal{}, fmt.Errorf("restore original audio but could not return it to its original album folder: %w", err) }
+		currentPath := p.Path
+		p.Path = p.OriginalPath
+		p.Status = "restored"
+		if err := s.saveProposal(p); err != nil {
+			p.Path = currentPath
+			_ = os.Rename(originalTarget, target)
+			return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err)
+		}
+	} else {
+		p.Status = "restored"
+		if err := s.saveProposal(p); err != nil { return Proposal{}, fmt.Errorf("original restored but proposal state could not be saved: %w", err) }
+	}
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("original restored but backup cleanup failed: %w", err) }
 	return p, nil
 }
