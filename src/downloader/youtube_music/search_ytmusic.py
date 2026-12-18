@@ -46,10 +46,10 @@ def romanize_text(value):
     # Han-only text is ambiguous between Japanese and Chinese. Never guess a
     # language from a fallback transliterator: an incorrect reading is worse
     # than leaving the source title untouched for manual review.
-    if has_cjk and not has_kana and language not in ("ja", "zh-cn", "zh-tw"):
+    if has_cjk and not has_kana and not language.startswith(("ja", "zh")):
         return ""
 
-    if has_kana or (has_cjk and language == "ja"):
+    if has_kana or (has_cjk and language.startswith("ja")):
         try:
             global _japanese_tokenizer, _japanese_converter
             if _japanese_tokenizer is None:
@@ -76,7 +76,7 @@ def romanize_text(value):
             except ImportError:
                 return ""
 
-    if has_cjk and language in ("zh-cn", "zh-tw"):
+    if has_cjk and language.startswith("zh"):
         try:
             from pypinyin import lazy_pinyin
             converted = " ".join(lazy_pinyin(value, errors=lambda chars: chars))
