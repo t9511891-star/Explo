@@ -494,3 +494,32 @@ func TestSafeFolderComponentRejectsTraversalAndSanitizesSeparators(t *testing.T)
 	if got := safeFolderComponent("../"); got != "" { t.Fatalf("expected traversal-only album name to be rejected, got %q", got) }
 	if got := safeFolderComponent("New: Album?"); got != "New- Album-" { t.Fatalf("unexpected sanitized album name %q", got) }
 }
+
+
+func TestRestoreReturnsRelocatedTrackToOriginalAlbumPath(t *testing.T) {
+	s := testService(t)
+	oldDir := filepath.Join(s.MusicRoot, "Artist", "Old Album")
+	if err := os.MkdirAll(oldDir, 0700); err != nil { t.Fatal(err) }
+	source := filepath.Join(oldDir, "song.mp3")
+	original := []byte("audio before metadata change")
+	if err := os.WriteFile(source, original, 0600); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "Artist/Old Album/song.mp3", map[string]string{"album":"New Album"})
+	if err != nil { t.Fatal(err) }
+	applied, err := s.Apply(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	newRelative, err := s.relocateTrackForAlbum(applied.Path, "New Album")
+	if err != nil { t.Fatal(err) }
+	applied.Path = newRelative
+	if err := s.saveProposal(applied); err != nil { t.Fatal(err) }
+	restored, err := s.Restore(proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if restored.Path != "Artist/Old Album/song.mp3" || restored.Status != "restored" {
+		t.Fatalf("restore did not reset original path/state: %#v", restored)
+	}
+	got, err := os.ReadFile(source)
+	if err != nil { t.Fatal(err) }
+	if string(got) != string(original) { t.Fatal("restore did not recover original audio bytes") }
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "Artist", "New Album", "song.mp3")); !os.IsNotExist(err) {
+		t.Fatalf("relocated copy should no longer exist after restore: %v", err)
+	}
+}
