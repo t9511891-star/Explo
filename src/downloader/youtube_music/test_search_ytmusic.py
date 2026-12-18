@@ -34,6 +34,9 @@ class SearchYouTubeMusicTests(unittest.TestCase):
         self.assertEqual(romanize_text("你好世界"), "Ni Hao Shi Jie")
         self.assertEqual(romanize_text("Radiohead"), "")
 
+    def test_hangul_is_not_given_a_generic_unverified_romanization(self):
+        self.assertEqual(romanize_text("안녕하세요"), "")
+
     def test_mixed_script_title_does_not_generate_duplicate_romanization(self):
         self.assertEqual(romanize_text("オトノケ - Otonoke"), "")
         self.assertEqual(romanize_text("よふかしのうた - Yofukashino Uta"), "")
