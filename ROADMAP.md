@@ -3,7 +3,7 @@
 > **Last reviewed:** 2026-12-18
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `e7e7ab5dbb6fc382709e4aaf782a0d4ad96b4b38`  
+> **Integrated commit:** `f19d60b49a099c36e1a5d68102ddd4e81a407686`  
 > **Source branch:** `feature/music-curation-and-purge-release`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
