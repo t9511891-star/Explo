@@ -36,19 +36,22 @@ def romanize_text(value):
     has_hangul = any("\uac00" <= char <= "\ud7af" for char in value)
     has_cjk = any("\u4e00" <= char <= "\u9fff" for char in value)
     language = ""
-    if has_cjk and not has_kana:
+    han_only = has_cjk and not has_kana
+    if han_only:
         try:
-            from langdetect import detect
+            # langdetect uses a randomized seed by default. A fixed seed keeps
+            # short-title classification reproducible across runs and hosts.
+            from langdetect import DetectorFactory, detect
+            DetectorFactory.seed = 0
             language = detect(value)
         except Exception:
             language = ""
 
-    # Han-only text is ambiguous between Japanese and Chinese. Use an
-    # explicit language result when available. If detection is inconclusive,
-    # accept Japanese only when Janome supplies dictionary readings for every
-    # token; never fall back to a guess from a generic transliterator.
-    ambiguous_han = has_cjk and not has_kana and not language
-    if has_kana or (has_cjk and language.startswith("ja")) or ambiguous_han:
+    # Han-only titles can be Japanese even when langdetect labels a very
+    # short sample as Chinese (or another language). Prefer a complete set of
+    # Japanese dictionary readings when Janome can substantiate every token;
+    # otherwise retain the language detector's Chinese -> pinyin fallback.
+    if has_kana or han_only:
         try:
             global _japanese_tokenizer, _japanese_converter
             if _japanese_tokenizer is None:
@@ -58,28 +61,31 @@ def romanize_text(value):
                 from pykakasi import kakasi
                 _japanese_converter = kakasi()
             words = []
+            complete_dictionary_readings = True
             for token in _japanese_tokenizer.tokenize(value):
                 reading = token.reading if token.reading and token.reading != "*" else ""
-                if ambiguous_han and not reading:
-                    return ""
+                if han_only and not reading:
+                    complete_dictionary_readings = False
+                    break
                 if not reading:
                     reading = token.surface
                 romanized = "".join(part["hepburn"] for part in _japanese_converter.convert(reading)).strip()
                 if romanized:
                     words.append(romanized)
             converted = " ".join(words)
-            if converted:
+            if converted and (not han_only or complete_dictionary_readings):
                 return converted.title()
         except ImportError:
-            if ambiguous_han:
-                return ""
-            try:
-                from pykakasi import kakasi
-                converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
-                if converted.strip():
-                    return converted.strip().title()
-            except ImportError:
-                return ""
+            # Kana still has a safe pykakasi-only fallback. Han-only text
+            # requires Janome's lexical readings to avoid guessing.
+            if not han_only:
+                try:
+                    from pykakasi import kakasi
+                    converted = " ".join(part["hepburn"] for part in kakasi().convert(value))
+                    if converted.strip():
+                        return converted.strip().title()
+                except ImportError:
+                    return ""
 
     if has_cjk and language.startswith("zh"):
         try:
