@@ -227,3 +227,32 @@ fi
 		t.Fatalf("unexpected romanisation finding: %#v", report.RomanisationNeeded[0])
 	}
 }
+
+
+func TestScanReportsOnlyArtistTreesWithoutAudio(t *testing.T) {
+	root := t.TempDir()
+	music := filepath.Join(root, "music")
+	emptyArtist := filepath.Join(music, "non-curated", "Empty Artist")
+	if err := os.MkdirAll(filepath.Join(emptyArtist, "Empty Album", "Disc 1"), 0700); err != nil { t.Fatal(err) }
+	liveArtist := filepath.Join(music, "curated", "Artist With Songs", "Album")
+	if err := os.MkdirAll(liveArtist, 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(liveArtist, "song.mp3"), []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	files := []string{filepath.Join(liveArtist, "song.mp3")}
+	findings, err := findEmptyArtistFolders(music, files)
+	if err != nil { t.Fatal(err) }
+	if len(findings) != 1 { t.Fatalf("expected one empty artist finding, got %#v", findings) }
+	if findings[0].ArtistPath != "non-curated/Empty Artist" { t.Fatalf("unexpected artist path %q", findings[0].ArtistPath) }
+	if len(findings[0].AlbumPaths) != 2 { t.Fatalf("expected nested empty album/disc directories, got %#v", findings[0].AlbumPaths) }
+}
+
+func TestScanDoesNotReportArtistWithAudioInNestedAlbum(t *testing.T) {
+	root := t.TempDir()
+	music := filepath.Join(root, "music")
+	artist := filepath.Join(music, "curated", "Artist", "Album", "Disc 1")
+	if err := os.MkdirAll(artist, 0700); err != nil { t.Fatal(err) }
+	audio := filepath.Join(artist, "song.flac")
+	if err := os.WriteFile(audio, []byte("audio"), 0600); err != nil { t.Fatal(err) }
+	findings, err := findEmptyArtistFolders(music, []string{audio})
+	if err != nil { t.Fatal(err) }
+	if len(findings) != 0 { t.Fatalf("artist with nested audio must not be reported: %#v", findings) }
+}
