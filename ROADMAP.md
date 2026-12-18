@@ -3,8 +3,8 @@
 > **Last reviewed:** 2026-12-18
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `f19d60b49a099c36e1a5d68102ddd4e81a407686`  
-> **Source branch:** `feature/music-curation-and-purge-release`  
+> **Integrated commit:** `569a4ca571893ed3aa6397d30f6011e3480793d8`  
+> **Source branch:** `feature/safe-title-romanisation`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
@@ -38,6 +38,8 @@ The person implementing a change is responsible for updating this document in th
 ---
 
 ## Current repository and release baseline
+
+- **2026-12-18 — Music Management purge control layout correction (in progress).** The non-curated purge action must not become a third flex-column item between the Tracks/Albums/Artists selector and the scope/search controls. Keep the existing flat, single-row toolbar arrangement; place the text-style purge action alongside the scope controls only while Tracks + Non-curated is selected. At desktop widths the view selector, scope controls, purge action and filter should remain aligned without forcing either segmented selector into an unintended second row. Preserve the existing review-first purge flow and its visibility conditions. Add responsive/layout regression coverage where the frontend test setup permits; verify the toolbar at desktop and narrow viewport widths.
 
 - **2026-12-18 — Safe default romanisation for manual track downloads (in progress).** YouTube Music search results with a provider-verified romanised title now default to the romanised suffix during download; users can explicitly choose “Keep original only” or another alternative. The source-script title remains separately retained. Provider suffix cleanup now compares canonical alphanumeric forms and removes repeated variants such as spacing-only spellings of the same romanisation, while preserving unrelated translations/qualifiers. Han-only CJK titles are no longer guessed as Japanese when language detection is uncertain; unsupported/ambiguous readings remain untouched. Added regression tests for repeated suffix variants and translation preservation. CI/runtime verification is pending. Album title rewriting is deliberately excluded: it must be handled as one album-level operation across every track and validated against filesystem and Navidrome grouping before it can be enabled. Existing-library scans now flag non-Latin titles that lack a romanisation tag, without generating or applying a guessed reading. Language-aware suggestions and the review/apply/restore workflow remain planned follow-up work.
 
