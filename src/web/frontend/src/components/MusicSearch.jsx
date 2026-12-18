@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, cleanupEmptyArtistFolders, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -61,6 +61,8 @@ export default function MusicSearch() {
   const [integrityReport, setIntegrityReport] = useState(null)
   const [integrityFilter, setIntegrityFilter] = useState('')
   const [integrityLoading, setIntegrityLoading] = useState(false)
+  const [emptyArtistConfirm, setEmptyArtistConfirm] = useState(null)
+  const [emptyArtistCleanupBusy, setEmptyArtistCleanupBusy] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
   const [repairLoading, setRepairLoading] = useState({})
@@ -574,6 +576,23 @@ export default function MusicSearch() {
       setIntegrityError(directTrackPath + ': ' + (err.message || 'Metadata repair action failed.'))
     } finally {
       setDirectTrackLoading(false)
+    }
+  }
+
+  async function handleConfirmEmptyArtistCleanup() {
+    if (!emptyArtistConfirm?.artist_path || emptyArtistCleanupBusy) return
+    setEmptyArtistCleanupBusy(true)
+    setIntegrityError('')
+    try {
+      const result = await cleanupEmptyArtistFolders([emptyArtistConfirm.artist_path])
+      setOutputLines(current => [...current, 'Removed confirmed empty artist folder: ' + (result.removed || [emptyArtistConfirm.artist_path]).join(', ') + '.'].slice(-500))
+      setEmptyArtistConfirm(null)
+      const report = await scanLibraryIntegrity()
+      setIntegrityReport(report)
+    } catch (err) {
+      setIntegrityError(err.message || 'Could not remove the empty artist folder.')
+    } finally {
+      setEmptyArtistCleanupBusy(false)
     }
   }
 
@@ -1348,6 +1367,31 @@ export default function MusicSearch() {
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.romanisation_needed?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
                 <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, romanisation gaps, or duplicate candidates were detected in the scanned audio files.</p>
               }
+              {!!integrityReport.empty_artist_folders?.length && (
+                <details open className="mt-4 rounded-lg border border-amber-300/25 bg-amber-300/[0.035] p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-amber-100">Artist folders with no songs · {integrityReport.empty_artist_folders.length}</summary>
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#aaa]">These artist folders contain no supported audio tracks anywhere beneath them. Review the artist and album folders before confirming removal. The scan itself never deletes anything.</p>
+                  <div className="mt-3 space-y-2">
+                    {integrityReport.empty_artist_folders.map(finding => (
+                      <div key={finding.artist_path} className="rounded-lg border border-[#444] bg-[#101010] p-3">
+                        <div className="break-all text-[11px] font-semibold text-white">{finding.artist_path}</div>
+                        {!!finding.album_paths?.length && <div className="mt-2 space-y-1">
+                          {finding.album_paths.map(path => <div key={path} className="break-all pl-3 text-[10px] text-[#999]">↳ {path}</div>)}
+                        </div>}
+                        {emptyArtistConfirm?.artist_path === finding.artist_path ? (
+                          <div className="mt-3 rounded-md border border-amber-300/25 bg-amber-300/[0.06] p-2">
+                            <p className="text-[10px] text-amber-100">Confirm removal of this artist folder, its album folders, and recognised artwork sidecars? Explo will recheck that no audio has appeared before deleting anything. Unexpected files or symlinks will block removal.</p>
+                            <div className="mt-2 flex gap-2">
+                              <button type="button" onClick={handleConfirmEmptyArtistCleanup} disabled={emptyArtistCleanupBusy} className="rounded-full bg-amber-300 px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">{emptyArtistCleanupBusy ? 'Removing…' : 'Confirm removal'}</button>
+                              <button type="button" onClick={() => setEmptyArtistConfirm(null)} disabled={emptyArtistCleanupBusy} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Cancel</button>
+                            </div>
+                          </div>
+                        ) : <button type="button" onClick={() => setEmptyArtistConfirm(finding)} className="mt-3 rounded-full border border-amber-300/30 px-3 py-1.5 text-[10px] text-amber-100 hover:bg-amber-300/10">Remove empty artist folder…</button>}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
               {!!integrityReport.romanisation_needed?.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Non-Latin titles without a romanisation tag</summary>
