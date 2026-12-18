@@ -1346,7 +1346,7 @@ export default function MusicSearch() {
                 />
               </div>
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.romanisation_needed?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
-                <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, or duplicate candidates were detected in the scanned audio files.</p>
+                <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, romanisation gaps, or duplicate candidates were detected in the scanned audio files.</p>
               }
               {!!integrityReport.romanisation_needed?.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
