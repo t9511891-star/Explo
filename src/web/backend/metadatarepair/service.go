@@ -54,6 +54,7 @@ type Proposal struct {
 	ID          string            `json:"id"`
 	Path        string            `json:"path"`
 	OriginalPath string           `json:"_original_path,omitempty"`
+	AlbumArtworkStatus string     `json:"album_artwork_status,omitempty"`
 	Current     map[string]string `json:"current"`
 	Proposed    map[string]string `json:"proposed"`
 	Changes     []Change          `json:"changes"`
@@ -967,7 +968,7 @@ func (s Service) AcceptContext(ctx context.Context, id string) (Proposal, error)
 			// Artwork lookup is best-effort and deliberately follows the
 			// successful tag+path update. A missing match must not undo the
 			// user's accepted album correction.
-			s.applyAutomaticAlbumArtwork(ctx, newRelative)
+			p.AlbumArtworkStatus = s.applyAutomaticAlbumArtwork(ctx, newRelative)
 		}
 	}
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
@@ -1048,12 +1049,12 @@ func (s Service) relocateTrackForAlbum(relativePath, albumName string) (string, 
 	return newRelative, nil
 }
 
-func (s Service) applyAutomaticAlbumArtwork(ctx context.Context, relativeTrackPath string) {
+func (s Service) applyAutomaticAlbumArtwork(ctx context.Context, relativeTrackPath string) string {
 	if ctx == nil { ctx = context.Background() }
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relativeTrackPath))), "/")
 	albumIndex := 1
 	if len(parts) > 0 && (parts[0] == "curated" || parts[0] == "non-curated") { albumIndex = 2 }
-	if len(parts) <= albumIndex+1 { return }
+	if len(parts) <= albumIndex+1 { return "not_applicable" }
 	albumPath := filepath.ToSlash(filepath.Join(parts[:albumIndex+1]...))
 	var coverURL string
 	if s.AlbumArtworkLookup != nil {
@@ -1068,19 +1069,21 @@ func (s Service) applyAutomaticAlbumArtwork(ctx context.Context, relativeTrackPa
 			}
 		}
 	}
-	if coverURL == "" { return }
+	if coverURL == "" { return "not_found" }
 	proposal, err := s.CreateAlbumArtworkURLProposal(ctx, relativeTrackPath, albumPath, coverURL)
-	if err != nil { return }
-	applied, err := s.applyFolderArtwork(ctx, proposal, filepath.Join(s.MusicRoot, filepath.FromSlash(relativeTrackPath)))
+	if err != nil { return "failed" }
+	trackTarget := filepath.Join(s.MusicRoot, filepath.FromSlash(relativeTrackPath))
+	applied, err := s.applyFolderArtwork(ctx, proposal, trackTarget)
 	if err != nil {
 		s.removeTemporaryArtworkProposal(proposal)
-		return
+		return "failed"
 	}
-	if _, err := s.acceptFolderArtwork(applied, filepath.Join(s.MusicRoot, filepath.FromSlash(relativeTrackPath))); err != nil {
+	if _, err := s.acceptFolderArtwork(applied, trackTarget); err != nil {
 		// Keep the durable proposal and backup for manual recovery if acceptance
 		// fails; never remove a cover whose state is uncertain.
-		return
+		return "failed"
 	}
+	return "saved"
 }
 
 func (s Service) removeTemporaryArtworkProposal(p Proposal) {
