@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork, removeEmptyArtistFolders } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -62,6 +62,8 @@ export default function MusicSearch() {
   const [integrityFilter, setIntegrityFilter] = useState('')
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
+  const [emptyFoldersBusy, setEmptyFoldersBusy] = useState(false)
+  const [emptyFoldersMessage, setEmptyFoldersMessage] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
   const [repairLoading, setRepairLoading] = useState({})
   const [manualRepairOpen, setManualRepairOpen] = useState({})
@@ -597,6 +599,25 @@ export default function MusicSearch() {
       setIntegrityError(err.message || 'Library integrity scan failed.')
     } finally {
       setIntegrityLoading(false)
+    }
+  }
+
+  async function handleRemoveEmptyArtistFolders() {
+    const paths = (integrityReport?.empty_artist_folders || []).map(folder => folder.path).filter(Boolean)
+    if (!paths.length || emptyFoldersBusy) return
+    const confirmation = window.confirm('Remove these empty artist folders and their album folders? No audio files were found in them. Artists with music on the opposite curation side are excluded.\n\n' + paths.join('\n'))
+    if (!confirmation) return
+    setEmptyFoldersBusy(true)
+    setEmptyFoldersMessage('')
+    setIntegrityError('')
+    try {
+      const result = await removeEmptyArtistFolders(paths)
+      setEmptyFoldersMessage('Removed ' + (result.count || 0) + ' empty artist folder(s).')
+      await handleIntegrityScan()
+    } catch (err) {
+      setIntegrityError(err.message || 'Could not remove empty artist folders.')
+    } finally {
+      setEmptyFoldersBusy(false)
     }
   }
 
@@ -1348,6 +1369,22 @@ export default function MusicSearch() {
               {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.romanisation_needed?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
                 <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, romanisation gaps, or duplicate candidates were detected in the scanned audio files.</p>
               }
+              {!!integrityReport.empty_artist_folders?.length && (
+                <details open className="mt-4 rounded-lg border border-amber-300/20 bg-[#101010]/60 p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Empty artist folders · {integrityReport.empty_artist_folders.length} candidate(s)</summary>
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#999]">These artist folders contain no audio files in any album folder. Artists with music on the opposite curated/non-curated side are excluded. Confirming removes the listed artist folders, their empty album folders and any remaining sidecar files.</p>
+                  <div className="mt-3 space-y-2">
+                    {integrityReport.empty_artist_folders.map(folder => <div key={folder.path} className="rounded-lg border border-[#333] bg-[#101010] p-2">
+                      <div className="text-[11px] font-medium text-white">{folder.artist || folder.path}</div>
+                      <div className="mt-1 break-all text-[10px] text-[#888]">{folder.path}</div>
+                      {!!folder.albums?.length && <div className="mt-1 text-[10px] text-[#aaa]">Album folders: {folder.albums.map(path => path.split('/').pop()).join(', ')}</div>}
+                    </div>)}
+                  </div>
+                  <button type="button" onClick={handleRemoveEmptyArtistFolders} disabled={emptyFoldersBusy} className="mt-3 rounded-full border border-red-400/40 px-3 py-1.5 text-[10px] font-semibold text-red-200 hover:bg-red-400/10 disabled:opacity-40">{emptyFoldersBusy ? 'Removing…' : 'Review and remove empty folders'}</button>
+                </details>
+              )}
+              {emptyFoldersMessage && <p role="status" className="mt-2 text-[10px] text-[#9bbf9b]">{emptyFoldersMessage}</p>}
+
               {!!integrityReport.romanisation_needed?.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Non-Latin titles without a romanisation tag</summary>
