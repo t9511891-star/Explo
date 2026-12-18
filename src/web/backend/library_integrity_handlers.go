@@ -92,7 +92,16 @@ func (s *Server) handleLibraryIntegrityRemoveEmptyArtists(w http.ResponseWriter,
 	}
 	removed := make([]string, 0, len(request.Paths))
 	for _, rel := range request.Paths {
-		dir, _ := tenant.ResolveWithinRoot(env.MusicRoot, rel)
+		dir, resolveErr := tenant.ResolveWithinRoot(env.MusicRoot, rel)
+		if resolveErr != nil { http.Error(w, "artist folder path is unsafe", http.StatusForbidden); return }
+		info, statErr := os.Lstat(dir)
+		if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			http.Error(w, "an artist folder changed after review; run the integrity scan again", http.StatusConflict); return
+		}
+		files, _, walkErrors, walkErr := audioformats.WalkAudioFiles(r.Context(), dir)
+		if walkErr != nil || len(walkErrors) > 0 || len(files) > 0 {
+			http.Error(w, "an artist folder gained audio or could not be verified; nothing further was removed", http.StatusConflict); return
+		}
 		if err := os.RemoveAll(dir); err != nil {
 			http.Error(w, "could not remove empty artist folder "+rel, http.StatusInternalServerError); return
 		}
