@@ -584,3 +584,36 @@ export async function previewManualTrackMetadataRepair(path, metadata) {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+
+export async function fetchNonCuratedPurgePreview() {
+  const res = await apiFetch('/api/ui/music/catalog/purge-preview')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load non-curated music')
+  return res.json()
+}
+
+export async function purgeNonCuratedMusic(trackIds) {
+  const res = await apiFetch('/api/ui/music/catalog/purge-non-curated', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackIds }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not purge non-curated music')
+  return res.json()
+}
+
+export async function fetchDeletedMusicHistory() {
+  const res = await apiFetch('/api/ui/music/catalog/deleted-history')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load deleted music history')
+  return res.json()
+}
+
+export async function curateMusicTrack(trackId) {
+  const res = await apiFetch('/api/ui/music/catalog/curate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackId }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not curate this track')
+  return res.json()
+}
