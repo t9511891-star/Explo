@@ -24,13 +24,14 @@ type metadataRepairResponse struct {
 	Proposed  map[string]string `json:"proposed"`
 	Changes   []metadatarepair.Change `json:"changes"`
 	Status    string            `json:"status"`
+	AlbumArtworkStatus string   `json:"album_artwork_status,omitempty"`
 	CreatedAt string            `json:"created_at"`
 }
 
 func publicMetadataRepair(p metadatarepair.Proposal) metadataRepairResponse {
 	return metadataRepairResponse{
 		ID: p.ID, Path: p.Path, Current: p.Current, Proposed: p.Proposed,
-		Changes: p.Changes, Status: p.Status, CreatedAt: p.CreatedAt,
+		Changes: p.Changes, Status: p.Status, AlbumArtworkStatus: p.AlbumArtworkStatus, CreatedAt: p.CreatedAt,
 	}
 }
 
@@ -222,6 +223,13 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 	env, err := tenant.FromContext(r.Context())
 	if err != nil { http.Error(w, "repair accepted but catalogue context is unavailable", http.StatusInternalServerError); return }
 	if env.WriteDB != nil {
+		if proposal.OriginalPath != "" {
+			_, err = env.WriteDB.ExecContext(r.Context(), `
+				UPDATE music_tracks
+				SET relative_path = ?, path_hash = UNHEX(SHA2(?, 256))
+				WHERE relative_path = ? AND is_missing = 0`, proposal.Path, proposal.Path, proposal.OriginalPath)
+			if err != nil { http.Error(w, "repair accepted but catalogue path could not be refreshed", http.StatusInternalServerError); return }
+		}
 		if recordingID, ok := proposal.Proposed["musicbrainz_track_id"]; ok {
 			_, err = env.WriteDB.ExecContext(r.Context(), `
 				UPDATE music_tracks
@@ -244,8 +252,21 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	before, err := service.GetProposal(r.PathValue("id"))
+	if err != nil { writeMetadataRepairError(w, err); return }
 	proposal, err := service.Restore(r.PathValue("id"))
 	if err != nil { writeMetadataRepairError(w, err); return }
+	if before.OriginalPath != "" {
+		env, envErr := tenant.FromContext(r.Context())
+		if envErr != nil { http.Error(w, "track restored but catalogue context is unavailable", http.StatusInternalServerError); return }
+		if env.WriteDB != nil {
+			_, err = env.WriteDB.ExecContext(r.Context(), `
+				UPDATE music_tracks
+				SET relative_path = ?, path_hash = UNHEX(SHA2(?, 256))
+				WHERE relative_path = ? AND is_missing = 0`, proposal.Path, proposal.Path, before.Path)
+			if err != nil { http.Error(w, "track restored but catalogue path could not be refreshed", http.StatusInternalServerError); return }
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
