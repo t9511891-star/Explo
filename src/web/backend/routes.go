@@ -49,6 +49,18 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("POST /api/ui/music/catalog/delete", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDeleteTrack(w, r, env) }
 		})))
+		s.mux.Handle("GET /api/ui/music/catalog/purge-preview", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandlePurgePreview(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/purge-non-curated", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandlePurgeNonCurated(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/deleted-history", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDeletedTrackHistory(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/curate", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleCurateTrack(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/artwork", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtwork(w, r, env) }
 		})))
