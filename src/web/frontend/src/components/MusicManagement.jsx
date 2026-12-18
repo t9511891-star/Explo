@@ -26,16 +26,29 @@ function DetailField({ label, value }) {
 function ArtworkThumb({ kind, id, size = 'h-12 w-12' }) {
   return <img src={musicCatalogArtworkURL(kind, id)} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden' }} className={`${size} shrink-0 rounded-lg bg-white/[0.06] object-cover`} />
 }
-function TrackRow({ track, onOpen, nested = false }) {
-  return <button type="button" onClick={onOpen} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.05] ${nested ? 'bg-black/10' : ''}`}>
-    <span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="track" id={track.id} size="h-10 w-10" /><span className="min-w-0">
-      <span className="block truncate text-sm font-medium text-white">{track.title}</span>
-      <span className="mt-1 block truncate text-xs text-white/55">{track.artistCredit || track.mainArtist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span>
-      {track.artistCreditNeedsReview && <span className="mt-1 inline-flex rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[10px] text-amber-100">Artist credit needs review</span>}
-      {track.relativePath && <span className="mt-1 block truncate text-[11px] text-white/35">{track.relativePath}</span>}
-      </span></span>
+function TrackRow({ track, onOpen, nested = false, showCurate = false, confirmPending = false, curateBusy = false, onCurateClick, onCurateConfirm }) {
+  return <div className={`flex w-full items-center gap-2 px-4 py-3 transition hover:bg-white/[0.035] ${nested ? 'bg-black/10' : ''}`}>
+    <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+      <ArtworkThumb kind="track" id={track.id} size="h-10 w-10" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-white">{track.title}</span>
+        <span className="mt-1 block truncate text-xs text-white/55">{track.artistCredit || track.mainArtist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span>
+        {track.artistCreditNeedsReview && <span className="mt-1 inline-flex rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[10px] text-amber-100">Artist credit needs review</span>}
+        {track.relativePath && <span className="mt-1 block truncate text-[11px] text-white/35">{track.relativePath}</span>}
+      </span>
+    </button>
+    {showCurate && <button
+      type="button"
+      data-curate-confirm-id={track.id}
+      onClick={() => confirmPending ? onCurateConfirm(track) : onCurateClick(track.id)}
+      disabled={track.curated || curateBusy}
+      title={track.curated ? 'This song is already curated' : confirmPending ? 'Click again to curate this song' : 'Curate this song'}
+      className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${confirmPending
+        ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-100 hover:bg-emerald-300/15'
+        : 'border-transparent bg-transparent text-white/55 hover:bg-white/[0.06] hover:text-white'}`}
+    >{curateBusy ? 'Curating…' : confirmPending ? 'Confirm' : 'Curate'}</button>}
     <span className="shrink-0 text-xs text-white/50">{formatDuration(track.durationMs)}</span>
-  </button>
+  </div>
 }
 
 export default function MusicManagement({ enabled = true }) {
@@ -73,10 +86,28 @@ export default function MusicManagement({ enabled = true }) {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [deletedHistory, setDeletedHistory] = useState([])
   const [curateBusy, setCurateBusy] = useState(false)
+  const [pendingCurateId, setPendingCurateId] = useState(null)
+  const [curateRowBusyId, setCurateRowBusyId] = useState(null)
   const [outputLines, setOutputLines] = useState([])
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
   const scanStatusRef = useRef(null)
+  useEffect(() => {
+    if (!pendingCurateId) return undefined
+    const handlePointerDown = event => {
+      if (event.target.closest?.('[data-curate-confirm-id]')) return
+      setPendingCurateId(null)
+    }
+    const handleKeyDown = event => {
+      if (event.key === 'Escape') setPendingCurateId(null)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [pendingCurateId])
   const appendOutput = useCallback(message => {
     const timestamp = new Date().toLocaleTimeString()
     setOutputLines(current => [...current, timestamp + ' ' + message].slice(-500))
@@ -352,6 +383,24 @@ export default function MusicManagement({ enabled = true }) {
     } finally { setCurateBusy(false) }
   }
 
+  const confirmInlineCurateTrack = async track => {
+    if (!track?.id || track.curated || curateRowBusyId) return
+    setCurateRowBusyId(track.id)
+    setPendingCurateId(null)
+    appendOutput('Curating song: ' + (track.title || track.id) + '.')
+    try {
+      await curateMusicTrack(track.id)
+      appendOutput('Song curated successfully: ' + (track.title || track.id) + '.')
+      setDetailCache(current => { const next = { ...current }; delete next['track:' + track.id]; return next })
+      await load()
+    } catch (err) {
+      appendOutput('Song curation failed for ' + (track.title || track.id) + ': ' + (err.message || 'unknown error'))
+      setError(err.message || 'Could not curate this song')
+    } finally {
+      setCurateRowBusyId(null)
+    }
+  }
+
   const toggleExpanded = async (kind, id) => {
     const key = `${kind}:${id}`
     const opening = !expanded[key]
@@ -489,7 +538,7 @@ export default function MusicManagement({ enabled = true }) {
         <p className="text-sm font-medium text-white/75">{loading ? 'Loading your library…' : scanning ? 'Your music is being indexed…' : scan ? `No matching ${viewLabel.toLowerCase()} found` : 'Your library has not been indexed yet'}</p>
         <p className="mt-1 text-xs text-white/45">{scan ? 'Try another search or scope, or scan the library again.' : 'Start a library scan to populate Music Management.'}</p>
       </div> : view === 'tracks' ? <div className="divide-y divide-white/[0.06]">
-        {data.tracks.map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}
+        {data.tracks.map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} showCurate confirmPending={pendingCurateId === track.id} curateBusy={curateRowBusyId === track.id} onCurateClick={setPendingCurateId} onCurateConfirm={confirmInlineCurateTrack} />)}
       </div> : view === 'albums' ? <div className="divide-y divide-white/[0.06]">
         {data.albums.map(album => {
           const key = `album:${album.id}`
