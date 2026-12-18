@@ -84,6 +84,7 @@ export default function MusicManagement({ enabled = true }) {
     } catch (err) {
       if (requestId !== requestSequence.current) return
       setData(current => ({ ...current, tracks: [], albums: [], artists: [], total: 0 }))
+      appendOutput('Catalogue load failed: ' + (err.message || 'unknown error'))
       setError(err.message || 'Could not load music library')
     } finally {
       if (requestId === requestSequence.current) setLoading(false)
@@ -138,6 +139,7 @@ export default function MusicManagement({ enabled = true }) {
       setDetailCache(current => ({ ...current, [key]: result }))
       return result
     } catch (err) {
+      appendOutput(kind + ' detail load failed: ' + (err.message || 'unknown error'))
       setError(err.message || 'Could not load music details')
       return null
     } finally {
@@ -462,8 +464,8 @@ export default function MusicManagement({ enabled = true }) {
       {data.total > PAGE_SIZE && <div className="flex items-center justify-between border-t border-white/10 px-4 py-3">
         <span className="text-xs text-white/45">Showing {offset + 1}–{Math.min(offset + rows.length, data.total)} of {data.total.toLocaleString()}</span>
         <div className="flex gap-2">
-          <button type="button" onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} disabled={offset === 0} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Previous</button>
-          <button type="button" onClick={() => setOffset(offset + PAGE_SIZE)} disabled={offset + PAGE_SIZE >= data.total} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Next</button>
+          <button type="button" onClick={() => { appendOutput('Moved to the previous catalogue page.'); setOffset(Math.max(0, offset - PAGE_SIZE)) }} disabled={offset === 0} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Previous</button>
+          <button type="button" onClick={() => { appendOutput('Moved to the next catalogue page.'); setOffset(offset + PAGE_SIZE) }} disabled={offset + PAGE_SIZE >= data.total} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 disabled:opacity-30">Next</button>
         </div>
       </div>}
     </div>
