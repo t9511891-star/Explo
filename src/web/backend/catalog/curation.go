@@ -257,6 +257,14 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 
 	if err:=tx.Commit();err!=nil{http.Error(w,"audio copied but catalogue update could not be committed",500);return}
 	if err:=os.Remove(source);err!=nil{http.Error(w,"track was curated but the original non-curated file could not be removed",500);return}
+	if len(parts)>=4 {
+		oldAlbumRel:=filepath.ToSlash(filepath.Join(parts[0],parts[1],parts[2]))
+		prefix:=oldAlbumRel+"/"
+		var remaining int
+		if err:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE LEFT(relative_path,CHAR_LENGTH(?))=?",prefix,prefix).Scan(&remaining);err==nil && remaining==0 {
+			if oldAlbumDir,resolveErr:=tenant.ResolveWithinRoot(env.MusicRoot,oldAlbumRel);resolveErr==nil { _=os.RemoveAll(oldAlbumDir) }
+		}
+	}
 	writeJSON(w,200,map[string]any{"curated":true,"trackId":req.TrackID,"relativePath":newPath})
 }
 
