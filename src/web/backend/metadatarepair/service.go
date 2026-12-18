@@ -859,7 +859,7 @@ func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr 
 			}
 			p.OriginalPath = originalRelativePath
 			p.Path = filepath.ToSlash(relative)
-			removeEmptyAlbumParents(filepath.Dir(target), filepath.Dir(filepath.Dir(target)))
+			removeEmptyAlbumParents(filepath.Dir(target), s.artistDirectoryForTrack(target))
 		} else if err := os.Rename(temp, target); err != nil {
 			return Proposal{}, fmt.Errorf("replace track atomically: %w", err)
 		}
@@ -1196,6 +1196,18 @@ func safeAlbumFolderName(value string) (string, error) {
 	value = strings.Join(strings.Fields(value), " ")
 	if value == "" || value == "." || value == ".." || len(value) > 180 { return "", errors.New("album name cannot be used as a safe folder name") }
 	return value, nil
+}
+
+func (s Service) artistDirectoryForTrack(trackPath string) string {
+	root, err := filepath.Abs(s.MusicRoot)
+	if err != nil { return root }
+	relative, err := filepath.Rel(root, trackPath)
+	if err != nil { return root }
+	parts := strings.Split(filepath.ToSlash(relative), "/")
+	artistParts := 1
+	if len(parts) > 0 && (parts[0] == "curated" || parts[0] == "non-curated") { artistParts = 2 }
+	if len(parts) < artistParts { return root }
+	return filepath.Join(append([]string{root}, parts[:artistParts]...)...)
 }
 
 func removeEmptyAlbumParents(dir, stop string) {
