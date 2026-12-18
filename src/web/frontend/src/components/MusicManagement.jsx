@@ -46,7 +46,7 @@ function TrackRow({ track, onOpen, nested = false, showCurate = false, confirmPe
       className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${confirmPending
         ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-100 hover:bg-emerald-300/15'
         : 'border-transparent bg-transparent text-white/55 hover:bg-white/[0.06] hover:text-white'}`}
-    >{curateBusy ? 'Curating…' : 'Curate'}</button>}
+    >{curateBusy ? 'Curating…' : confirmPending ? 'Confirm' : 'Curate'}</button>}
     <span className="shrink-0 text-xs text-white/50">{formatDuration(track.durationMs)}</span>
   </div>
 }
