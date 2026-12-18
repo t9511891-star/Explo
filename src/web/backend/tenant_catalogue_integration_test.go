@@ -452,6 +452,8 @@ func TestTenantMusicCurationAndNonCuratedPurge(t *testing.T) {
 	if err:=os.WriteFile(filepath.Join(curateDir,"cover.jpg"),[]byte("album-cover"),0600);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(filepath.Join(root,"non-curated","Curate Artist","artist.jpg"),[]byte("artist-cover"),0600);err!=nil{t.Fatal(err)}
 	curateTrackID,albumID,_:=insert("Curate Artist","Curate Album","Curate Song",curateRel,false,2)
+	secondTrackHash:=make([]byte,32);secondTrackHash[0]=99
+	if _,err:=db.ExecContext(ctx,"INSERT INTO music_tracks (title,normalized_title,album_id,relative_path,path_hash,curated) VALUES ('Second Song','second song',?,?,?,0)",albumID,"non-curated/Curate Artist/Curate Album/second-song.flac",secondTrackHash);err!=nil{t.Fatal(err)}
 	curateBody,_:=json.Marshal(map[string]any{"trackId":curateTrackID})
 	curateResponse:=httptest.NewRecorder()
 	manager.HandleCurateTrack(curateResponse,httptest.NewRequest(http.MethodPost,"/api/ui/music/catalog/curate",strings.NewReader(string(curateBody))),env)
@@ -466,5 +468,9 @@ func TestTenantMusicCurationAndNonCuratedPurge(t *testing.T) {
 	if err:=db.QueryRowContext(ctx,"SELECT relative_path,curated FROM music_tracks WHERE track_id=?",curateTrackID).Scan(&storedPath,&curated);err!=nil{t.Fatal(err)}
 	if storedPath!=newRel||!curated{t.Fatalf("curated track = (%q,%v); want (%q,true)",storedPath,curated,newRel)}
 	if err:=db.QueryRowContext(ctx,"SELECT relative_path,curated FROM music_albums WHERE album_id=?",albumID).Scan(&storedPath,&curated);err!=nil{t.Fatal(err)}
-	if storedPath!="curated/Curate Artist/Curate Album"||!curated{t.Fatalf("curated album = (%q,%v); want curated folder and flag",storedPath,curated)}
+	if storedPath!="non-curated/Curate Artist/Curate Album"||curated{t.Fatalf("source album = (%q,%v); expected it to remain non-curated while another track remains",storedPath,curated)}
+	var curatedAlbumID int64
+	if err:=db.QueryRowContext(ctx,"SELECT album_id FROM music_albums WHERE relative_path=? AND curated=1","curated/Curate Artist/Curate Album").Scan(&curatedAlbumID);err!=nil{t.Fatalf("curated album catalogue entry was not created: %v",err)}
+	if err:=db.QueryRowContext(ctx,"SELECT album_id FROM music_tracks WHERE track_id=?",curateTrackID).Scan(&albumID);err!=nil{t.Fatal(err)}
+	if albumID!=curatedAlbumID{t.Fatalf("curated track references album %d; want curated album %d",albumID,curatedAlbumID)}
 }
