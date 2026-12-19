@@ -471,10 +471,13 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	plan.Operations=filteredOperations
 	sort.Slice(plan.Operations, func(i,j int) bool {
 		left, right := plan.Operations[i], plan.Operations[j]
-		if left.Kind == "remove_empty_folder" && right.Kind == "remove_empty_folder" {
+		leftRemoval, rightRemoval := left.Kind == "remove_empty_folder", right.Kind == "remove_empty_folder"
+		if leftRemoval != rightRemoval { return leftRemoval }
+		if leftRemoval {
 			leftDepth := strings.Count(filepath.ToSlash(filepath.Clean(left.Destination)), "/")
 			rightDepth := strings.Count(filepath.ToSlash(filepath.Clean(right.Destination)), "/")
 			if leftDepth != rightDepth { return leftDepth > rightDepth }
+			return left.Destination < right.Destination
 		}
 		return left.ID < right.ID
 	})
