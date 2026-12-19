@@ -19,12 +19,30 @@ var ytmusicFeatureSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft
 var ytmusicCollaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 var musicBrainzArtistLookupCache sync.Map
+var musicBrainzArtistLookupMu sync.Mutex
+var musicBrainzArtistLastLookup time.Time
 
 func VerifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, name string) (bool, error) {
 	name = strings.TrimSpace(name)
 	if name == "" { return false, nil }
 	key := normalizeMBText(name)
 	if cached, ok := musicBrainzArtistLookupCache.Load(key); ok { return cached.(bool), nil }
+
+	// MusicBrainz requires a low request rate. Serialize artist lookups and
+	// maintain a one-second interval across concurrent tracks and tenants.
+	musicBrainzArtistLookupMu.Lock()
+	defer musicBrainzArtistLookupMu.Unlock()
+	if cached, ok := musicBrainzArtistLookupCache.Load(key); ok { return cached.(bool), nil }
+	if wait := time.Until(musicBrainzArtistLastLookup.Add(time.Second)); wait > 0 {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	musicBrainzArtistLastLookup = time.Now()
 	found, err := verifyMusicBrainzArtistName(ctx, client, name)
 	if err == nil { musicBrainzArtistLookupCache.Store(key, found) }
 	return found, err
@@ -217,6 +235,16 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 			}
 			resolved = append(resolved, part)
 		}
+	}
+
+	// A provider outage (including HTTP 503) is not evidence that an artist
+	// name is invalid. Preserve the complete source credit and require review
+	// rather than accepting a partial segmentation based on incomplete lookups.
+	if hadLookupError {
+		message := "MusicBrainz artist verification was temporarily unavailable; the original artist credit was preserved"
+		if len(reasons) > 0 { message += ": " + strings.Join(reasons, "; ") }
+		if joinedCredit != "" { return []string{joinedCredit}, true, message }
+		return append([]string(nil), track.Artists...), true, message
 	}
 
 	unique := make([]string, 0, len(resolved))
