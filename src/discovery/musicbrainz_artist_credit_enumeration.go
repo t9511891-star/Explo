@@ -91,7 +91,7 @@ func enumerateArtistCreditWithLookup(ctx context.Context, credit string, lookupA
 		if member, ok := lookups[key]; ok { return member, nil }
 		lookupCount++
 		if lookupCount > 256 { return nil, errors.New("artist credit requires more than 256 MusicBrainz lookups") }
-		member, err := lookupMusicBrainzArtist(ctx, client, name)
+		member, err := lookupArtist(ctx, name)
 		if err != nil { return nil, err }
 		lookups[key] = member
 		return member, nil
