@@ -235,7 +235,10 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	createdDirs := []string{}
 	createdFiles := []string{}
 	removedDirs := []string{}
+	type movedFile struct { source, destination string }
+	movedFiles := []movedFile{}
 	rollback := func() {
+		for i:=len(movedFiles)-1;i>=0;i-- { _ = os.Rename(movedFiles[i].destination,movedFiles[i].source) }
 		for i:=len(createdFiles)-1;i>=0;i-- { _ = os.Remove(createdFiles[i]) }
 		for i:=len(createdDirs)-1;i>=0;i-- { _ = os.Remove(createdDirs[i]) }
 		for i:=len(removedDirs)-1;i>=0;i-- { _ = os.Mkdir(removedDirs[i],0755) }
@@ -281,10 +284,17 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			hash, hashErr := hashFile(source)
 			if hashErr != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
-			if err := os.MkdirAll(filepath.Dir(destination),0755); err != nil { rollback(); return ApplyResult{}, err }
+			missing := []string{}
+			for current:=filepath.Dir(destination); current!=s.MusicRoot && current!="" && current!="."; current=filepath.Dir(current) {
+				if _, parentErr := os.Lstat(current); parentErr == nil { break } else if !os.IsNotExist(parentErr) { rollback(); return ApplyResult{}, parentErr }
+				missing=append(missing,current)
+			}
+			for i:=len(missing)-1;i>=0;i-- {
+				if err:=os.Mkdir(missing[i],0755);err!=nil { rollback(); return ApplyResult{}, err }
+				createdDirs=append(createdDirs,missing[i])
+			}
 			if err := os.Rename(source,destination); err != nil { rollback(); return ApplyResult{}, err }
-			createdFiles=append(createdFiles,destination)
-			removedDirs=append(removedDirs,source)
+			movedFiles=append(movedFiles,movedFile{source:source,destination:destination})
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
