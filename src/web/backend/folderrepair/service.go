@@ -58,6 +58,12 @@ type Operation struct {
 	Height      int    `json:"height,omitempty"`
 }
 
+type PathConflict struct {
+	Source string `json:"source"`
+	Destination string `json:"destination"`
+	Reason string `json:"reason"`
+}
+
 type ArtworkConflict struct {
 	Artist       string `json:"artist"`
 	CuratedPath  string `json:"curated_path"`
@@ -75,6 +81,7 @@ type Plan struct {
 	CreatedAt        string            `json:"created_at"`
 	Operations       []Operation       `json:"operations"`
 	ArtworkConflicts []ArtworkConflict `json:"artwork_conflicts"`
+	PathConflicts []PathConflict `json:"path_conflicts"`
 }
 
 type ApplyResult struct {
@@ -266,7 +273,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	nonCuratedArtists, err := artistDirectories(nonCuratedRoot)
 	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory non-curated artist folders: %w", err) }
 
-	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}}
+	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}, PathConflicts: []PathConflict{}}
 	for _, track := range s.Tracks {
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		sourceRel:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
@@ -295,7 +302,10 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
 		destination,destErr:=s.resolveNoSymlink(s.MusicRoot,destinationRel)
 		if destErr!=nil || s.isExcluded(destinationRel) { continue }
-		if _,destStatErr:=os.Lstat(destination);destStatErr==nil { continue } else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
+		if _,destStatErr:=os.Lstat(destination);destStatErr==nil {
+			plan.PathConflicts=append(plan.PathConflicts,PathConflict{Source:sourceRel,Destination:destinationRel,Reason:"The expected destination already exists. No file will be overwritten; review the two files and resolve the collision manually."})
+			continue
+		} else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
 		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:"The containing album folder does not match the indexed album title. The original filename and disc subfolder are preserved; the curated/non-curated partition and artist folder remain unchanged."}
 		op.ID=operationID(op)
@@ -383,7 +393,8 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	plan.Operations=filteredOperations
 	sort.Slice(plan.Operations, func(i,j int) bool { return plan.Operations[i].ID < plan.Operations[j].ID })
 	sort.Slice(plan.ArtworkConflicts, func(i,j int) bool { return plan.ArtworkConflicts[i].Artist < plan.ArtworkConflicts[j].Artist })
-	hashInput, _ := json.Marshal(struct { Operations []Operation; Conflicts []ArtworkConflict }{plan.Operations,plan.ArtworkConflicts})
+	sort.Slice(plan.PathConflicts,func(i,j int)bool{if plan.PathConflicts[i].Source==plan.PathConflicts[j].Source{return plan.PathConflicts[i].Destination<plan.PathConflicts[j].Destination};return plan.PathConflicts[i].Source<plan.PathConflicts[j].Source})
+	hashInput, _ := json.Marshal(struct { Operations []Operation; ArtworkConflicts []ArtworkConflict; PathConflicts []PathConflict }{plan.Operations,plan.ArtworkConflicts,plan.PathConflicts})
 	sum := sha256.Sum256(hashInput)
 	plan.ID = hex.EncodeToString(sum[:16])
 	dir, err := s.planDir()
