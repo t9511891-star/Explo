@@ -262,7 +262,9 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 		prefix:=oldAlbumRel+"/"
 		var remaining int
 		if err:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE LEFT(relative_path,CHAR_LENGTH(?))=?",prefix,prefix).Scan(&remaining);err==nil && remaining==0 {
-			if oldAlbumDir,resolveErr:=tenant.ResolveWithinRoot(env.MusicRoot,oldAlbumRel);resolveErr==nil { _=os.Remove(oldAlbumDir) // Remove only an empty directory; never recursively delete unindexed files or artwork. }
+			if oldAlbumDir,resolveErr:=tenant.ResolveWithinRoot(env.MusicRoot,oldAlbumRel);resolveErr==nil {
+				_ = os.Remove(oldAlbumDir) // Remove only an empty directory; never recursively delete unindexed files or artwork.
+			}
 		}
 	}
 	writeJSON(w,200,map[string]any{"curated":true,"trackId":req.TrackID,"relativePath":newPath})
