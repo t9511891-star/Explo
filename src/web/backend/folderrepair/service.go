@@ -1,0 +1,273 @@
+package folderrepair
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"explo/src/web/backend/tenant"
+)
+
+var ErrStalePlan = errors.New("folder repair plan is stale; scan the library again")
+
+type Service struct {
+	MusicRoot string
+	DataRoot  string
+}
+
+type Operation struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Source      string `json:"source,omitempty"`
+	Destination string `json:"destination"`
+	Reason      string `json:"reason"`
+	SourceSHA   string `json:"source_sha,omitempty"`
+	Width       int    `json:"width,omitempty"`
+	Height      int    `json:"height,omitempty"`
+}
+
+type ArtworkConflict struct {
+	Artist       string `json:"artist"`
+	CuratedPath  string `json:"curated_path"`
+	OtherPath    string `json:"non_curated_path"`
+	CuratedSHA   string `json:"curated_sha256"`
+	OtherSHA     string `json:"non_curated_sha256"`
+	CuratedWidth int    `json:"curated_width,omitempty"`
+	CuratedHeight int   `json:"curated_height,omitempty"`
+	OtherWidth   int    `json:"non_curated_width,omitempty"`
+	OtherHeight  int    `json:"non_curated_height,omitempty"`
+}
+
+type Plan struct {
+	ID               string            `json:"id"`
+	CreatedAt        string            `json:"created_at"`
+	Operations       []Operation       `json:"operations"`
+	ArtworkConflicts []ArtworkConflict `json:"artwork_conflicts"`
+}
+
+type ApplyResult struct {
+	Applied []string `json:"applied"`
+	Failed  string   `json:"failed,omitempty"`
+}
+
+func (s Service) validateRoots() error {
+	for _, root := range []string{s.MusicRoot, s.DataRoot} {
+		if !filepath.IsAbs(root) { return errors.New("folder repair roots must be absolute") }
+		absolute, err := filepath.Abs(root)
+		if err != nil { return err }
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if err != nil || resolved != absolute { return errors.New("folder repair roots must be canonical and must not be symlinks") }
+		info, err := os.Stat(absolute)
+		if err != nil || !info.IsDir() { return errors.New("folder repair root is not a directory") }
+	}
+	return nil
+}
+
+func (s Service) planDir() (string, error) {
+	if err := s.validateRoots(); err != nil { return "", err }
+	dir, err := tenant.ResolveWithinRoot(s.DataRoot, filepath.Join("folder-repairs", "plans"))
+	if err != nil { return "", err }
+	if err := os.MkdirAll(dir, 0700); err != nil { return "", err }
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil { return "", err }
+	absolute, err := filepath.Abs(dir)
+	if err != nil || resolved != absolute { return "", errors.New("folder repair plan storage must not contain symlinks") }
+	if err := os.Chmod(dir, 0700); err != nil { return "", err }
+	return dir, nil
+}
+
+func (s Service) Scan(ctx context.Context) (Plan, error) {
+	if err := s.validateRoots(); err != nil { return Plan{}, err }
+	if err := ctx.Err(); err != nil { return Plan{}, err }
+	curatedRoot, err := tenant.ResolveWithinRoot(s.MusicRoot, "curated")
+	if err != nil { return Plan{}, err }
+	nonCuratedRoot, err := tenant.ResolveWithinRoot(s.MusicRoot, "non-curated")
+	if err != nil { return Plan{}, err }
+	curatedArtists, err := artistDirectories(curatedRoot)
+	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory curated artist folders: %w", err) }
+	nonCuratedArtists, err := artistDirectories(nonCuratedRoot)
+	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory non-curated artist folders: %w", err) }
+
+	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}}
+	for artist, curatedPath := range curatedArtists {
+		if err := ctx.Err(); err != nil { return Plan{}, err }
+		otherPath, exists := nonCuratedArtists[artist]
+		if !exists {
+			op := Operation{Kind:"create_artist_mirror", Source:filepath.ToSlash(filepath.Join("curated", artist)), Destination:filepath.ToSlash(filepath.Join("non-curated", artist)), Reason:"A curated artist folder exists without its non-curated mirror."}
+			artwork, artworkErr := findArtistArtwork(curatedPath)
+			if artworkErr != nil { return Plan{}, artworkErr }
+			if artwork != "" {
+				sourceRel, _ := filepath.Rel(s.MusicRoot, artwork)
+				hash, hashErr := hashFile(artwork)
+				if hashErr != nil { return Plan{}, hashErr }
+				op.Source = filepath.ToSlash(sourceRel)
+				op.SourceSHA = hash
+				op.Destination = filepath.ToSlash(filepath.Join("non-curated", artist, filepath.Base(artwork)))
+				op.Width, op.Height = imageDimensions(artwork)
+				op.Reason += " The recognized artist artwork will be copied without overwriting an existing file."
+			}
+			op.ID = operationID(op)
+			plan.Operations = append(plan.Operations, op)
+			continue
+		}
+		curatedArtwork, err := findArtistArtwork(curatedPath)
+		if err != nil { return Plan{}, err }
+		otherArtwork, err := findArtistArtwork(otherPath)
+		if err != nil { return Plan{}, err }
+		if curatedArtwork == "" || otherArtwork == "" { continue }
+		leftHash, err := hashFile(curatedArtwork); if err != nil { return Plan{}, err }
+		rightHash, err := hashFile(otherArtwork); if err != nil { return Plan{}, err }
+		if leftHash == rightHash { continue }
+		leftRel, _ := filepath.Rel(s.MusicRoot, curatedArtwork)
+		rightRel, _ := filepath.Rel(s.MusicRoot, otherArtwork)
+		leftW,leftH := imageDimensions(curatedArtwork); rightW,rightH := imageDimensions(otherArtwork)
+		plan.ArtworkConflicts = append(plan.ArtworkConflicts, ArtworkConflict{
+			Artist:artist, CuratedPath:filepath.ToSlash(leftRel), OtherPath:filepath.ToSlash(rightRel),
+			CuratedSHA:leftHash, OtherSHA:rightHash, CuratedWidth:leftW, CuratedHeight:leftH, OtherWidth:rightW, OtherHeight:rightH,
+		})
+	}
+	sort.Slice(plan.Operations, func(i,j int) bool { return plan.Operations[i].ID < plan.Operations[j].ID })
+	sort.Slice(plan.ArtworkConflicts, func(i,j int) bool { return plan.ArtworkConflicts[i].Artist < plan.ArtworkConflicts[j].Artist })
+	hashInput, _ := json.Marshal(struct { Operations []Operation; Conflicts []ArtworkConflict }{plan.Operations,plan.ArtworkConflicts})
+	sum := sha256.Sum256(hashInput)
+	plan.ID = hex.EncodeToString(sum[:16])
+	dir, err := s.planDir()
+	if err != nil { return Plan{}, err }
+	encoded, err := json.Marshal(plan)
+	if err != nil { return Plan{}, err }
+	tmp, err := os.CreateTemp(dir, ".plan-*")
+	if err != nil { return Plan{}, err }
+	tmpName := tmp.Name()
+	defer func(){ _ = os.Remove(tmpName) }()
+	if err := tmp.Chmod(0600); err != nil { _ = tmp.Close(); return Plan{}, err }
+	if _, err := tmp.Write(encoded); err != nil { _ = tmp.Close(); return Plan{}, err }
+	if err := tmp.Sync(); err != nil { _ = tmp.Close(); return Plan{}, err }
+	if err := tmp.Close(); err != nil { return Plan{}, err }
+	if err := os.Rename(tmpName, filepath.Join(dir, plan.ID+".json")); err != nil { return Plan{}, err }
+	return plan, nil
+}
+
+func (s Service) Apply(ctx context.Context, planID string, selected []string) (ApplyResult, error) {
+	if err := s.validateRoots(); err != nil { return ApplyResult{}, err }
+	if len(planID) != 32 || strings.Trim(planID, "0123456789abcdef") != "" { return ApplyResult{}, errors.New("invalid folder repair plan ID") }
+	if len(selected) == 0 || len(selected) > 10000 { return ApplyResult{}, errors.New("select at least one folder repair operation") }
+	selectedSet := make(map[string]bool,len(selected))
+	for _, id := range selected {
+		if len(id) != 32 || strings.Trim(id,"0123456789abcdef") != "" || selectedSet[id] { return ApplyResult{}, errors.New("invalid or duplicate folder repair operation ID") }
+		selectedSet[id] = true
+	}
+	dir, err := s.planDir()
+	if err != nil { return ApplyResult{}, err }
+	planPath := filepath.Join(dir,planID+".json")
+	info, err := os.Lstat(planPath)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return ApplyResult{}, ErrStalePlan }
+	data, err := os.ReadFile(planPath)
+	if err != nil { return ApplyResult{}, err }
+	var plan Plan
+	if err := json.Unmarshal(data,&plan); err != nil || plan.ID != planID { return ApplyResult{}, ErrStalePlan }
+	operations := make(map[string]Operation,len(plan.Operations))
+	for _, op := range plan.Operations { operations[op.ID] = op }
+	for id := range selectedSet { if _, ok := operations[id]; !ok { return ApplyResult{}, errors.New("selected operation does not belong to this repair plan") } }
+
+	result := ApplyResult{Applied:[]string{}}
+	createdDirs := []string{}
+	createdFiles := []string{}
+	rollback := func() {
+		for i:=len(createdFiles)-1;i>=0;i-- { _ = os.Remove(createdFiles[i]) }
+		for i:=len(createdDirs)-1;i>=0;i-- { _ = os.Remove(createdDirs[i]) }
+	}
+	for _, op := range plan.Operations {
+		if !selectedSet[op.ID] { continue }
+		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
+		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
+		if err != nil { rollback(); return ApplyResult{}, err }
+		if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
+		if op.SourceSHA != "" {
+			source, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if err != nil { rollback(); return ApplyResult{}, err }
+			sourceInfo, err := os.Lstat(source)
+			if err != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			hash, err := hashFile(source)
+			if err != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
+		}
+		parent := filepath.Dir(destination)
+		missing := []string{}
+		for current:=parent; current!=s.MusicRoot && current!="" && current!="."; current=filepath.Dir(current) {
+			if _, statErr := os.Lstat(current); statErr == nil { break } else if !os.IsNotExist(statErr) { rollback(); return ApplyResult{}, statErr }
+			missing = append(missing,current)
+		}
+		if err := os.MkdirAll(parent,0755); err != nil { rollback(); return ApplyResult{}, err }
+		for i:=len(missing)-1;i>=0;i-- { createdDirs=append(createdDirs,missing[i]) }
+		if op.SourceSHA != "" {
+			source, _ := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if err := copyNoFollow(source,destination); err != nil { rollback(); return ApplyResult{}, err }
+			createdFiles=append(createdFiles,destination)
+		}
+		result.Applied=append(result.Applied,op.ID)
+	}
+	return result,nil
+}
+
+func artistDirectories(root string) (map[string]string,error) {
+	out:=map[string]string{}
+	entries,err:=os.ReadDir(root)
+	if err!=nil{return out,err}
+	for _,entry:=range entries{
+		if !entry.IsDir() || entry.Type()&os.ModeSymlink!=0 { continue }
+		path:=filepath.Join(root,entry.Name())
+		info,err:=os.Lstat(path);if err!=nil{return nil,err}
+		if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return nil,errors.New("artist folder contains an unsafe filesystem entry")}
+		out[entry.Name()]=path
+	}
+	return out,nil
+}
+
+func findArtistArtwork(dir string)(string,error){
+	entries,err:=os.ReadDir(dir);if err!=nil{return "",err}
+	for _,entry:=range entries{
+		name:=strings.ToLower(entry.Name())
+		if name!="artist.jpg"&&name!="artist.jpeg"&&name!="artist.png" {continue}
+		if entry.Type()&os.ModeSymlink!=0 || entry.IsDir(){return "",errors.New("artist artwork must be a regular file")}
+		path:=filepath.Join(dir,entry.Name())
+		info,err:=os.Lstat(path);if err!=nil{return "",err}
+		if !info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{return "",errors.New("artist artwork must be a regular file")}
+		return path,nil
+	}
+	return "",nil
+}
+
+func imageDimensions(path string)(int,int){
+	file,err:=os.Open(path);if err!=nil{return 0,0};defer func(){_=file.Close()}()
+	config,_,err:=image.DecodeConfig(file);if err!=nil{return 0,0};return config.Width,config.Height
+}
+
+func operationID(op Operation)string{
+	data,_:=json.Marshal(struct{Kind,Source,Destination,SourceSHA string}{op.Kind,op.Source,op.Destination,op.SourceSHA})
+	sum:=sha256.Sum256(data);return hex.EncodeToString(sum[:16])
+}
+
+func hashFile(path string)(string,error){
+	file,err:=os.Open(path);if err!=nil{return "",err};defer func(){_=file.Close()}()
+	hash:=sha256.New();if _,err:=io.Copy(hash,file);err!=nil{return "",err}
+	return hex.EncodeToString(hash.Sum(nil)),nil
+}
+
+func copyNoFollow(source,destination string)error{
+	in,err:=os.Open(source);if err!=nil{return err};defer func(){_=in.Close()}()
+	info,err:=in.Stat();if err!=nil||!info.Mode().IsRegular(){return errors.New("repair source is not a regular file")}
+	out,err:=os.OpenFile(destination,os.O_WRONLY|os.O_CREATE|os.O_EXCL,info.Mode().Perm());if err!=nil{return err}
+	_,copyErr:=io.Copy(out,in);syncErr:=out.Sync();closeErr:=out.Close()
+	return errors.Join(copyErr,syncErr,closeErr)
+}
