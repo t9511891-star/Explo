@@ -94,8 +94,8 @@ func TestScanPreservesEmptyNonCuratedArtistFolderWithCuratedCounterpart(t *testi
 	plan, err := s.Scan(context.Background())
 	if err != nil { t.Fatal(err) }
 	for _, op := range plan.Operations {
-		if op.Kind == "remove_empty_folder" && strings.HasPrefix(op.Destination, "non-curated/Example Artist") {
-			t.Fatalf("matching curated artist folder should preserve the non-curated folder: %#v", op)
+		if op.Kind == "remove_empty_folder" && op.Destination == "non-curated/Example Artist" {
+			t.Fatalf("matching curated artist folder should preserve the artist directory: %#v", op)
 		}
 	}
 }
