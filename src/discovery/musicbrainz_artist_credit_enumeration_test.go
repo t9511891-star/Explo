@@ -1,0 +1,74 @@
+package discovery
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestEnumerateArtistCreditReturnsEveryVerifiedContiguousGrouping(t *testing.T) {
+	verified := map[string]string{
+		"A": "mbid-a",
+		"B": "mbid-b",
+		"C": "mbid-c",
+		"B & C": "mbid-bc",
+		"A & B": "mbid-ab",
+	}
+	lookup := func(_ context.Context, name string) (*ArtistCreditMember,error) {
+		id,ok:=verified[name]
+		if !ok{return nil,nil}
+		return &ArtistCreditMember{Name:name,MBID:id,SortName:"Sort "+name},nil
+	}
+	candidates,complete,reason:=enumerateArtistCreditWithLookup(context.Background(),"A & B & C",lookup)
+	if !complete||reason!=""{t.Fatalf("research should complete, reason=%q",reason)}
+	if len(candidates)!=3{t.Fatalf("expected all three complete partitions, got %#v",candidates)}
+	seen:=map[string]bool{}
+	for _,candidate:=range candidates{
+		names:=make([]string,len(candidate.Artists))
+		for i,artist:=range candidate.Artists{
+			names[i]=artist.Name
+			if artist.MBID==""||artist.SortName==""{t.Fatalf("missing MusicBrainz identity evidence: %#v",artist)}
+		}
+		seen[strings.Join(names,"|")]=true
+	}
+	for _,want:=range []string{"A|B & C","A|B|C","A & B|C"}{
+		if !seen[want]{t.Fatalf("missing complete alternative %q in %#v",want,seen)}
+	}
+}
+
+func TestEnumerateArtistCreditRanksExactWholeCreditAndPreservesJoinPhrase(t *testing.T) {
+	lookup := func(_ context.Context,name string)(*ArtistCreditMember,error){
+		switch name{
+		case "MYTH & ROID": return &ArtistCreditMember{Name:name,MBID:"mbid-whole"},nil
+		case "MYTH": return &ArtistCreditMember{Name:name,MBID:"mbid-myth"},nil
+		case "ROID": return &ArtistCreditMember{Name:name,MBID:"mbid-roid"},nil
+		default:return nil,nil
+		}
+	}
+	candidates,complete,reason:=enumerateArtistCreditWithLookup(context.Background(),"MYTH & ROID",lookup)
+	if !complete||reason!=""{t.Fatalf("research should complete: %q",reason)}
+	if len(candidates)!=2{t.Fatalf("expected exact and segmented candidates, got %d",len(candidates))}
+	if !candidates[0].ExactMatch||len(candidates[0].Artists)!=1||candidates[0].Artists[0].MBID!="mbid-whole"{t.Fatalf("whole-credit match was not ranked first: %#v",candidates[0])}
+	alternative:=candidates[1]
+	if alternative.Artists[0].JoinPhrase!=" & "{t.Fatalf("original join phrase was not preserved: %#v",alternative.Artists)}
+	if alternative.Artists[0].Role!="primary"||alternative.Artists[1].Role!="contributor"{t.Fatalf("unexpected roles: %#v",alternative.Artists)}
+}
+
+func TestEnumerateArtistCreditDiscardsAllCandidatesWhenProviderFails(t *testing.T) {
+	lookup := func(_ context.Context,name string)(*ArtistCreditMember,error){
+		switch name{
+		case "A": return &ArtistCreditMember{Name:name,MBID:"mbid-a"},nil
+		case "B & C": return nil,errors.New("MusicBrainz HTTP 503")
+		default:return nil,nil
+		}
+	}
+	candidates,complete,reason:=enumerateArtistCreditWithLookup(context.Background(),"A & B & C",lookup)
+	if complete||len(candidates)!=0||!strings.Contains(reason,"503"){t.Fatalf("provider outage must not return partial alternatives: candidates=%#v complete=%v reason=%q",candidates,complete,reason)}
+}
+
+func TestEnumerateArtistCreditRejectsEmptySegments(t *testing.T) {
+	lookup:=func(context.Context,string)(*ArtistCreditMember,error){return nil,nil}
+	candidates,complete,reason:=enumerateArtistCreditWithLookup(context.Background(),"A & ",lookup)
+	if complete||len(candidates)!=0||!strings.Contains(reason,"empty segment"){t.Fatalf("expected invalid empty segment, got %#v %v %q",candidates,complete,reason)}
+}
