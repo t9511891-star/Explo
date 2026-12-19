@@ -641,6 +641,8 @@ func replaceNoFollow(source,destination,expectedSourceSHA,expectedDestinationSHA
 	if err!=nil||currentHash!=expectedDestinationSHA{return ErrStalePlan}
 	in,err:=os.Open(source);if err!=nil{return err};defer func(){_=in.Close()}()
 	opened,err:=in.Stat();if err!=nil||!os.SameFile(sourceInfo,opened){return ErrStalePlan}
+	afterOpen,err:=os.Lstat(source)
+	if err!=nil||afterOpen.Mode()&os.ModeSymlink!=0||!os.SameFile(opened,afterOpen){return ErrStalePlan}
 	temp,err:=os.CreateTemp(filepath.Dir(destination),".explo-folder-repair-replace-*");if err!=nil{return err}
 	tempPath:=temp.Name();defer func(){_=os.Remove(tempPath)}()
 	if err:=temp.Chmod(opened.Mode().Perm());err!=nil{_=temp.Close();return err}
