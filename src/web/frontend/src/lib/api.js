@@ -678,3 +678,7 @@ export async function applyMusicFolderRepair(planId, operationIds) {
   if (!res.ok) throw new Error(await res.text() || 'Could not apply folder repairs')
   return res.json()
 }
+
+export function musicFolderRepairArtworkURL(path) {
+  return '/api/ui/metadata/repair/folders/artwork?path=' + encodeURIComponent(path)
+}
