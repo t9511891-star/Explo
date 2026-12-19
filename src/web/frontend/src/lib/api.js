@@ -547,6 +547,12 @@ export async function suggestTrackMetadataRepair(path) {
   return res.json()
 }
 
+export async function getTrackMetadataRepair(id) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id))
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile metadata repair state')
+  return res.json()
+}
+
 export async function applyTrackMetadataRepair(id) {
   const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id) + '/apply', { method: 'POST' })
   if (!res.ok) throw new Error(await res.text())
