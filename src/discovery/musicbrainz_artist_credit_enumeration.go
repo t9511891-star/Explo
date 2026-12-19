@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -32,6 +33,8 @@ type ArtistCreditMember struct {
 	Role       string `json:"role"`
 }
 
+var artistCreditDelimiter = regexp.MustCompile(`(?i)\\s+(?:feat(?:uring)?\\.?|ft\\.?|with|w/)\\s+|(?:\\s*(?:&|,|\\+|×)\\s*|\\s+(?:and|x|vs\\.?|versus)\\s+)`)
+
 type artistCreditLookupResponse struct {
 	Artists []struct {
 		ID       string `json:"id"`
@@ -55,7 +58,7 @@ func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClie
 	var tokens []token
 	// Separators are retained verbatim, so the resulting credit can be
 	// reconstructed without normalizing punctuation or whitespace.
-	matches := ytmusicCollaborationSeparator.FindAllStringIndex(credit, -1)
+	matches := artistCreditDelimiter.FindAllStringIndex(credit, -1)
 	if len(matches) == 0 {
 		member, err := lookupMusicBrainzArtist(ctx, client, credit)
 		if err != nil { return nil, false, "MusicBrainz artist research is incomplete: " + err.Error() }
@@ -73,9 +76,12 @@ func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClie
 	}
 
 	lookups := make(map[string]*ArtistCreditMember)
+	lookupCount := 0
 	lookup := func(name string) (*ArtistCreditMember, error) {
 		key := normalizeMBText(name)
 		if member, ok := lookups[key]; ok { return member, nil }
+		lookupCount++
+		if lookupCount > 256 { return nil, errors.New("artist credit requires more than 256 MusicBrainz lookups") }
 		member, err := lookupMusicBrainzArtist(ctx, client, name)
 		if err != nil { return nil, err }
 		lookups[key] = member
@@ -105,7 +111,7 @@ func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClie
 			if len(prefix) < 2 { return nil }
 			copyMembers := append([]ArtistCreditMember(nil), prefix...)
 			for i := range copyMembers {
-				if i == 0 { copyMembers[i].Role = "primary" } else { copyMembers[i].Role = "contributor" }
+				if i == 0 { copyMembers[i].Role = "primary" } else if strings.Contains(strings.ToLower(copyMembers[i-1].JoinPhrase), "feat") || strings.Contains(strings.ToLower(copyMembers[i-1].JoinPhrase), "with") { copyMembers[i].Role = "featured" } else { copyMembers[i].Role = "contributor" }
 			}
 			candidates = append(candidates, ArtistCreditCandidate{
 				Original: credit, Verified: true,
