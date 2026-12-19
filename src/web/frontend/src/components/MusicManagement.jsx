@@ -183,6 +183,11 @@ export default function MusicManagement({ enabled = true }) {
     const key = `${kind}:${item.id}`
     appendOutput('Opened ' + kind + ' details: ' + (item.title || item.name || item.id) + '.')
     setMetadataExpanded(false)
+    setAlbumMetadataEditorOpen(false)
+    setAlbumMetadataTargets([])
+    setAlbumMetadataSelected([])
+    setAlbumMetadataProposals([])
+    setAlbumMetadataMessage('')
     setActiveDetail({ kind, item, loading: !detailCache[key], data: detailCache[key] || null })
     const result = await getDetail(kind, item.id)
     if (result) setActiveDetail({ kind, item, loading: false, data: result })
