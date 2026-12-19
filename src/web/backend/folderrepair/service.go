@@ -527,7 +527,8 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err := os.Mkdir(missing[i],0755); err != nil { rollback(); return ApplyResult{}, err }
 		}
 		if op.SourceSHA != "" {
-			source, _ := s.resolveNoSymlink(s.MusicRoot,op.Source)
+			source, resolveErr := s.resolveNoSymlink(s.MusicRoot,op.Source)
+			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 			artworkTarget := filepath.Join(destination,op.ArtworkName)
 			if err := copyNoFollow(source,artworkTarget,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
 		}
