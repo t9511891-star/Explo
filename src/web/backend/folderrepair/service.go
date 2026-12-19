@@ -335,9 +335,19 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if s.isExcluded(filepath.ToSlash(filepath.Join("curated",artist))) || s.isExcluded(filepath.ToSlash(filepath.Join("non-curated",artist))) { continue }
 		// Do not create a mirror for an artist while this scan has unresolved
 		// track-path collisions for that artist; the inventory is not yet stable.
-		collisionForArtist:=false
-		for _,conflict:=range plan.PathConflicts { parts:=strings.Split(conflict.Source,"/"); if len(parts)>1&&parts[1]==artist { collisionForArtist=true;break } }
-		if collisionForArtist { continue }
+		blockedMirror:=false
+		for _,conflict:=range plan.PathConflicts {
+			parts:=strings.Split(conflict.Source,"/")
+			if len(parts)>1&&parts[1]==artist { blockedMirror=true;break }
+		}
+		if !blockedMirror {
+			for _,operation:=range plan.Operations {
+				if operation.Kind!="move_misplaced_track" { continue }
+				parts:=strings.Split(operation.Source,"/")
+				if len(parts)>1&&parts[1]==artist { blockedMirror=true;break }
+			}
+		}
+		if blockedMirror { continue }
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		otherPath, exists := nonCuratedArtists[artist]
 		if !exists {
