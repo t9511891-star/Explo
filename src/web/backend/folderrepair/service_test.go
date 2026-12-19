@@ -133,7 +133,6 @@ func TestArtworkCopyRejectsExistingDestination(t *testing.T){
 func TestScanAndApplyMovesMisplacedTrackToIndexedAlbumFolder(t *testing.T) {
 	s:=testService(t)
 	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
-	albumRel:="curated/Example Artist/Correct Album"
 	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
 	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(source,[]byte("audio fixture"),0644);err!=nil{t.Fatal(err)}
