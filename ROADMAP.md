@@ -961,3 +961,18 @@ The following work is being developed on `feat/music-management-curation-control
 ### Merge gate
 
 PR #31 remains open. Do not merge or publish an image until both work packages are complete, latest Go lint/tests/frontend build/Docker build/ZimaOS Compose validation pass, and the remaining recovery and UI behaviours have automated coverage. Runtime acceptance against the user's ZimaOS/Navidrome library remains a separate required step.
+
+
+### PR #31 continuation — folder repair implementation update (2026-12-19)
+
+Additional work completed on the branch after the earlier PR #31 progress note:
+
+- Folder Structure Repair now reads each tenant's `FOLDER_REPAIR_EXCLUSIONS` personal setting. The setting is editable in Settings, validated as comma-separated paths relative to the tenant music root, and applied to track moves, empty album-folder cleanup, artist mirror operations and artwork conflicts. Apply rechecks exclusions, so a plan created before an exclusion change cannot bypass the new setting.
+- Misplaced-track candidates are now derived from the catalogue's indexed album title versus the current containing album folder, rather than comparing the track path with the album row's current path (which would be tautological). The proposed destination keeps the artist folder, partition, original filename and a detected Disc/CD subfolder.
+- Explicit artwork conflict choices are available in both directions. Each replacement checks the source and destination hashes, stores the old destination under the tenant data root, then atomically replaces the image. The UI offers one direction at a time and keeps the backup for recovery.
+- Added a durable per-tenant apply journal. It records each selected operation before mutation; the next scan or apply replays rollback for any unfinished operation. Recovery handles interrupted track moves, artwork replacements, artwork copies, artist mirrors and empty-folder removal. If recovery cannot safely complete, further repair work is blocked with an actionable recovery error rather than proceeding over uncertain filesystem state.
+- Added tests for misplaced-track moves, stale source rejection, selected artwork replacement and retained backup, tenant exclusion behaviour, interrupted move recovery, and interrupted artwork replacement recovery.
+
+**Still outstanding:** album-level metadata propagation across curated/non-curated matching tracks (including an explicit per-track review/selection step); further hardening and integration tests for concurrent filesystem changes, interrupted directory creation/removal and journal corruption; broader folder mismatch cases such as artist-folder naming, missing album directories and duplicate/collision handling; validate all UI workflows and run CI on the latest branch head. The existing journal is intentionally rollback-oriented: it restores unfinished operations rather than guessing whether a partially completed apply should be committed after a crash.
+
+**Validation note:** recent CI runs exposed and prompted fixes for an unused test variable, obsolete rollback tracking, and missing references. Do not treat earlier CI results as validation of the latest commits. The newest workflow must pass lint, all Go tests, Docker build and ZimaOS Compose validation before merge.
