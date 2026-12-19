@@ -279,7 +279,9 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		sourceRel:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
 		albumTitle:=strings.TrimSpace(track.AlbumTitle)
-		if albumTitle==""||albumTitle=="."||albumTitle==".."||filepath.Base(albumTitle)!=albumTitle||strings.ContainsAny(albumTitle,"/\\") { continue }
+		artistTitle:=strings.TrimSpace(track.ArtistTitle)
+		validComponent:=func(value string)bool{return value!=""&&value!="."&&value!=".."&&filepath.Base(value)==value&&!strings.ContainsAny(value,"/\\")}
+		if !validComponent(albumTitle) { continue }
 		sourceParts:=strings.Split(sourceRel,"/")
 		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") || s.isExcluded(sourceRel) { continue }
 		source,sourceErr:=s.resolveNoSymlink(s.MusicRoot,sourceRel)
@@ -294,12 +296,15 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			discDir=currentLeaf
 			currentAlbumDir=filepath.ToSlash(filepath.Dir(filepath.FromSlash(currentDir)))
 		}
-		if strings.EqualFold(strings.Join(strings.Fields(filepath.Base(filepath.FromSlash(currentAlbumDir)))," "),strings.Join(strings.Fields(albumTitle)," ")) { continue }
-		parent:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(currentAlbumDir)))
-		if parent=="." { continue }
-		destinationAlbum:=filepath.ToSlash(filepath.Join(filepath.FromSlash(parent),albumTitle))
-		destinationRel:=destinationAlbum
-		if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationAlbum),discDir)) }
+		currentArtist:=sourceParts[1]
+		if artistTitle=="" { artistTitle=currentArtist }
+		if !validComponent(artistTitle) { continue }
+		currentAlbum:=filepath.Base(filepath.FromSlash(currentAlbumDir))
+		artistMatches:=strings.EqualFold(strings.Join(strings.Fields(currentArtist)," "),strings.Join(strings.Fields(artistTitle)," "))
+		albumMatches:=strings.EqualFold(strings.Join(strings.Fields(currentAlbum)," "),strings.Join(strings.Fields(albumTitle)," "))
+		if artistMatches&&albumMatches { continue }
+		destinationRel:=filepath.ToSlash(filepath.Join(sourceParts[0],artistTitle,albumTitle))
+		if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),discDir)) }
 		destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
 		destination,destErr:=s.resolveNoSymlink(s.MusicRoot,destinationRel)
 		if destErr!=nil || s.isExcluded(destinationRel) { continue }
@@ -308,7 +313,8 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			continue
 		} else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
-		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:"The containing album folder does not match the indexed album title. The original filename and disc subfolder are preserved; the curated/non-curated partition and artist folder remain unchanged."}
+		reason:="The containing folder does not match the indexed artist and/or album title. The original filename and disc subfolder are preserved, and the curated/non-curated partition is unchanged."
+		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:reason}
 		op.ID=operationID(op)
 		plan.Operations=append(plan.Operations,op)
 	}
@@ -327,6 +333,11 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	}
 	for artist, curatedPath := range curatedArtists {
 		if s.isExcluded(filepath.ToSlash(filepath.Join("curated",artist))) || s.isExcluded(filepath.ToSlash(filepath.Join("non-curated",artist))) { continue }
+		// Do not create a mirror for an artist while this scan has unresolved
+		// track-path collisions for that artist; the inventory is not yet stable.
+		collisionForArtist:=false
+		for _,conflict:=range plan.PathConflicts { parts:=strings.Split(conflict.Source,"/"); if len(parts)>1&&parts[1]==artist { collisionForArtist=true;break } }
+		if collisionForArtist { continue }
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		otherPath, exists := nonCuratedArtists[artist]
 		if !exists {
