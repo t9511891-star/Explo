@@ -361,18 +361,29 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	// counterpart nor any files anywhere in their subtree. Empty nested
 	// directories are removed deepest-first; any file (including artwork,
 	// hidden files or symlinks) preserves the complete artist folder.
+	scheduledEmptyFolders := map[string]bool{}
+	for _, existing := range plan.Operations {
+		if existing.Kind == "remove_empty_folder" { scheduledEmptyFolders[existing.Destination] = true }
+	}
 	for artist, nonCuratedPath := range nonCuratedArtists {
 		if _, hasCuratedCounterpart := curatedArtists[artist]; hasCuratedCounterpart { continue }
 		artistRelative := filepath.ToSlash(filepath.Join("non-curated", artist))
-		if s.isExcluded(artistRelative) { continue }
 		directories, hasFiles, walkErr := artistDirectoryInventory(ctx, s.MusicRoot, nonCuratedPath)
 		if walkErr != nil { return Plan{}, fmt.Errorf("inventory non-curated artist folder %q: %w", artist, walkErr) }
 		if hasFiles { continue }
+		// An exclusion anywhere below this artist protects the entire tree;
+		// otherwise removing the parent could indirectly remove an excluded path.
+		excludedSubtree := false
 		for _, relative := range directories {
-			if s.isExcluded(relative) { continue }
+			if s.isExcluded(relative) { excludedSubtree = true; break }
+		}
+		if excludedSubtree || s.isExcluded(artistRelative) { continue }
+		for _, relative := range directories {
+			if scheduledEmptyFolders[relative] { continue }
 			op := Operation{Kind:"remove_empty_folder", Destination:relative, Reason:"This non-curated artist folder has no curated artist counterpart and contains no files. Empty directories are removed deepest-first; no files are deleted."}
 			op.ID = operationID(op)
 			plan.Operations = append(plan.Operations, op)
+			scheduledEmptyFolders[relative] = true
 		}
 	}
 
