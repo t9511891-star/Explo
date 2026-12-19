@@ -46,6 +46,7 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("GET /api/ui/music/catalog/detail", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDetail(w, r, env) }
 		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-metadata-targets", s.auth(s.handleAlbumMetadataTargets))
 		s.mux.Handle("POST /api/ui/music/catalog/delete", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDeleteTrack(w, r, env) }
 		})))
