@@ -59,7 +59,8 @@ func TestScanReportsArtworkConflictWithoutChoosingEitherImage(t *testing.T){
 	plan,err:=s.Scan(context.Background())
 	if err!=nil{t.Fatal(err)}
 	if len(plan.ArtworkConflicts)!=1{t.Fatalf("expected one artwork conflict, got %d",len(plan.ArtworkConflicts))}
-	if len(plan.Operations)!=0{t.Fatalf("artwork conflict must not be auto-applied: %#v",plan.Operations)}
+	if len(plan.Operations)!=2{t.Fatalf("expected two explicit, opposite-direction artwork choices: %#v",plan.Operations)}
+	for _,operation:=range plan.Operations{if operation.Kind!="replace_artist_artwork"||operation.Source==operation.Destination||operation.DestinationSHA==""||operation.BackupPath==""{t.Fatalf("artwork choice is not a reviewed backup-backed operation: %#v",operation)}}
 }
 
 func TestScanAndApplyRemovesOnlyProvenEmptyAlbumDirectory(t *testing.T){
