@@ -252,3 +252,22 @@ func TestScanRecoversInterruptedArtworkReplacementFromBackup(t *testing.T) {
 	got,err:=os.ReadFile(destination);if err!=nil{t.Fatal(err)}
 	if string(got)!="original artwork"{t.Fatalf("original artwork was not restored: %q",got)}
 }
+
+func TestFolderRepairSkipsTrackPathsThatTraverseSymlinks(t *testing.T) {
+	s:=testService(t)
+	realAlbum:=filepath.Join(s.MusicRoot,"non-curated","Example Artist","Real Album")
+	if err:=os.MkdirAll(realAlbum,0755);err!=nil{t.Fatal(err)}
+	link:=filepath.Join(s.MusicRoot,"curated","Example Artist","Linked Album")
+	if err:=os.Symlink(realAlbum,link);err!=nil{t.Fatal(err)}
+	s.Tracks=[]TrackLocation{{RelativePath:"curated/Example Artist/Linked Album/01 - Track.flac",AlbumTitle:"Expected Album"}}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	for _,operation:=range plan.Operations{if operation.Kind=="move_misplaced_track"{t.Fatalf("repair followed a symlinked track path: %#v",operation)}}
+}
+
+func TestFolderRepairRejectsSymlinkedPartitionRoot(t *testing.T) {
+	s:=testService(t)
+	curated:=filepath.Join(s.MusicRoot,"curated")
+	if err:=os.RemoveAll(curated);err!=nil{t.Fatal(err)}
+	if err:=os.Symlink(filepath.Join(s.MusicRoot,"non-curated"),curated);err!=nil{t.Fatal(err)}
+	if _,err:=s.Scan(context.Background());err==nil{t.Fatal("scan accepted a symlinked curated partition root")}
+}
