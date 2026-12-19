@@ -661,3 +661,20 @@ export async function uncurateMusicTrack(trackId) {
   if (!res.ok) throw new Error(await res.text() || 'Could not remove curation from this track')
   return res.json()
 }
+
+
+export async function scanMusicFolderRepair() {
+  const res = await apiFetch('/api/ui/metadata/repair/folders/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not scan folder structure')
+  return res.json()
+}
+
+export async function applyMusicFolderRepair(planId, operationIds) {
+  const res = await apiFetch('/api/ui/metadata/repair/folders/apply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan_id: planId, operation_ids: operationIds }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not apply folder repairs')
+  return res.json()
+}
