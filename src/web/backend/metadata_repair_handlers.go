@@ -276,18 +276,11 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 			if err != nil { http.Error(w, "repair accepted but catalogue artist identifier could not be refreshed", http.StatusInternalServerError); return }
 		}
 	}
-	if _, artistCreditChanged := proposal.Proposed["artist"]; artistCreditChanged {
-		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil {
-			if !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
-				slog.Warn("artist credit accepted but catalogue rescan could not be started", "err", scanErr)
-			}
-		}
-	}
-	if _, albumArtistChanged := proposal.Proposed["album_artist"]; albumArtistChanged {
-		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil {
-			if !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
-				slog.Warn("album artist credit accepted but catalogue rescan could not be started", "err", scanErr)
-			}
+	_, artistCreditChanged := proposal.Proposed["artist"]
+	_, albumArtistChanged := proposal.Proposed["album_artist"]
+	if (artistCreditChanged || albumArtistChanged) && s.catalogManager != nil {
+		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil && !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
+			slog.Warn("artist credit accepted but catalogue rescan could not be started", "err", scanErr)
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
