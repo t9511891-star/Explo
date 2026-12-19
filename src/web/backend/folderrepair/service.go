@@ -389,13 +389,6 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	journal:=applyJournal{PlanID:planID,Started:[]Operation{},CreatedAt:time.Now().UTC().Format(time.RFC3339)}
 	if err:=s.writeJournal(journalPath,journal);err!=nil{return ApplyResult{},err}
 	result := ApplyResult{Applied:[]string{}}
-	createdDirs := []string{}
-	createdFiles := []string{}
-	removedDirs := []string{}
-	type movedFile struct { source, destination string }
-	movedFiles := []movedFile{}
-	type replacedFile struct { destination, backup, backupSHA string }
-	replacedFiles := []replacedFile{}
 	rollback := func() {
 		if rollbackErr:=s.rollbackOperations(journal.Started);rollbackErr==nil{_=os.Remove(journalPath)}
 	}
@@ -453,7 +446,6 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if _,err:=os.Lstat(backup);err==nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
 			if err:=copyNoFollow(destination,backup,op.DestinationSHA);err!=nil { rollback(); return ApplyResult{}, err }
 			if err:=replaceNoFollow(source,destination,op.SourceSHA,op.DestinationSHA);err!=nil { rollback(); return ApplyResult{}, err }
-			replacedFiles=append(replacedFiles,replacedFile{destination:destination,backup:backup,backupSHA:op.DestinationSHA})
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -471,10 +463,8 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			}
 			for i:=len(missing)-1;i>=0;i-- {
 				if err:=os.Mkdir(missing[i],0755);err!=nil { rollback(); return ApplyResult{}, err }
-				createdDirs=append(createdDirs,missing[i])
 			}
 			if err := os.Rename(source,destination); err != nil { rollback(); return ApplyResult{}, err }
-			movedFiles=append(movedFiles,movedFile{source:source,destination:destination})
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -486,7 +476,6 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			hash, hashErr := hashFile(source)
 			if hashErr != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err := copyNoFollow(source,destination,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
-			createdFiles=append(createdFiles,destination)
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -507,7 +496,6 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			source, _ := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
 			artworkTarget := filepath.Join(destination,op.ArtworkName)
 			if err := copyNoFollow(source,artworkTarget,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
-			createdFiles=append(createdFiles,artworkTarget)
 		}
 		result.Applied=append(result.Applied,op.ID)
 	}
@@ -629,11 +617,6 @@ func replaceNoFollow(source,destination,expectedSourceSHA,expectedDestinationSHA
 	currentInfo,err:=os.Lstat(destination)
 	if err!=nil||!os.SameFile(destinationInfo,currentInfo){return ErrStalePlan}
 	return os.Rename(tempPath,destination)
-}
-
-func restoreBackup(backup,destination,expectedSHA string)error{
-	if _,err:=os.Lstat(destination);err!=nil{return err}
-	return replaceNoFollow(backup,destination,expectedSHA,hashFileMust(destination))
 }
 
 func hashFileMust(path string)string{hash,err:=hashFile(path);if err!=nil{return ""};return hash}
