@@ -507,6 +507,16 @@ export async function scanLibraryIntegrity() {
   return res.json()
 }
 
+export async function suggestTrackRomanisation(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/romanisation-suggest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
 export async function suggestTrackMetadataRepair(path) {
   const res = await apiFetch('/api/ui/metadata/repair/suggest', {
     method: 'POST',
