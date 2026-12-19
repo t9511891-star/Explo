@@ -78,6 +78,7 @@ func (s *Server) registerRoutes() {
 	s.registerMetadataRepairRoutes()
 	s.mux.Handle("POST /api/ui/metadata/repair/folders/scan", s.auth(s.handleFolderRepairScan))
 	s.mux.Handle("POST /api/ui/metadata/repair/folders/apply", s.auth(s.handleFolderRepairApply))
+	s.mux.Handle("GET /api/ui/metadata/repair/folders/artwork", s.auth(s.handleFolderRepairArtwork))
 	s.mux.Handle("GET /api/ui/metadata/repair/browse", s.auth(s.handleMetadataRepairBrowse))
 	s.mux.Handle("POST /api/ui/library/integrity/scan", s.auth(s.handleLibraryIntegrityScan))
 	s.registerMiscRoutes()
