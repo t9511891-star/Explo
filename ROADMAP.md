@@ -901,7 +901,7 @@ These constraints remain in force unless explicitly changed:
 - Added regression coverage for preserving the complete `Aiobahn +81 & DEMONDICE` source credit when MusicBrainz returns HTTP 503.
 - Added an Artist credit issues section to Metadata Repair. It can inspect supported artist-related tags on a selected track, expose primary artist, album artist, sort credit, composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist and MusicBrainz artist IDs, and prepare a backup-backed metadata proposal for manual additions, removals or edits.
 - Added a read-only tenant-scoped artist-credit inspection endpoint. Manual changes continue through the existing metadata proposal/apply/accept/restore lifecycle.
-- The Research combinations action currently uses the existing MusicBrainz metadata enrichment pipeline and displays returned artist/album-artist candidates for review. It does not apply them automatically.
+- Added a dedicated read-only MusicBrainz research endpoint that evaluates primary artist and album-artist credits independently, returns candidate artist groupings and verification/review reasons, and never applies results automatically. The UI places returned alternatives into editable fields for review.
 - Remaining work: make research enumerate and rank alternative artist-credit segmentations independently of unrelated metadata enrichment; expose MusicBrainz artist IDs and match evidence for each candidate; provide multi-credit add/remove controls rather than only text editing; automatically surface flagged artist-credit findings from scans; test role-specific tags across supported audio formats.
 
 ## Folder Structure Repair — implementation requirements (planned)
