@@ -112,7 +112,11 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		sourceRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
 		albumRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.AlbumPath)))
-		if sourceRel == "." || albumRel == "." || strings.HasPrefix(sourceRel,"../") || strings.HasPrefix(albumRel,"../") { continue }
+		sourceParts:=strings.Split(sourceRel,"/")
+		albumParts:=strings.Split(albumRel,"/")
+		if len(sourceParts)<4 || len(albumParts)<3 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") ||
+			sourceParts[0]!=albumParts[0] || sourceParts[1]!=albumParts[1] ||
+			sourceRel=="." || albumRel=="." || strings.HasPrefix(sourceRel,"../") || strings.HasPrefix(albumRel,"../") { continue }
 		source, sourceErr := tenant.ResolveWithinRoot(s.MusicRoot,sourceRel)
 		if sourceErr != nil { continue }
 		sourceInfo, statErr := os.Lstat(source)
