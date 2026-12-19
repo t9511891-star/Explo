@@ -275,7 +275,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory non-curated artist folders: %w", err) }
 
 	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}, PathConflicts: []PathConflict{}}
-	plannedDestinations:=map[string]string{}
+	plannedDestinations:=map[string][]string{}
 	conflictedDestinations:=map[string]bool{}
 	conflictedSources:=map[string]bool{}
 	addPathConflict:=func(source,destination,reason string){
@@ -321,14 +321,15 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			continue
 		} else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
 		destinationKey:=filepath.Clean(destinationRel)
-		if previousSource,exists:=plannedDestinations[destinationKey];exists {
+		if previousSources,exists:=plannedDestinations[destinationKey];exists {
 			conflictedDestinations[destinationKey]=true
 			reason:="Multiple catalogue tracks resolve to the same destination path. No move will be applied until the duplicate path mapping is reviewed manually."
-			addPathConflict(previousSource,destinationRel,reason)
+			for _,previousSource:=range previousSources { addPathConflict(previousSource,destinationRel,reason) }
 			addPathConflict(sourceRel,destinationRel,reason)
+			plannedDestinations[destinationKey]=append(previousSources,sourceRel)
 			continue
 		}
-		plannedDestinations[destinationKey]=sourceRel
+		plannedDestinations[destinationKey]=[]string{sourceRel}
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
 		reason:="The containing folder does not match the indexed artist and/or album title. The original filename and disc subfolder are preserved, and the curated/non-curated partition is unchanged."
 		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:reason}
