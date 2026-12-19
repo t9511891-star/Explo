@@ -128,6 +128,11 @@ Each package must include automated tests where practical. Runtime verification 
 - Artist blacklist filtering.
 - Links from supported discovery results to YouTube Music listings.
 
+**2026-12-19 — Daily Jams must exclude tracks already in the curated library (high priority / planned):** Daily Jams has automatically downloaded multiple songs that were already present in the curated section. Fix the acquisition eligibility and duplicate-check path so a track already represented in the user's curated library is recognised before a Daily Jam item can enter the automatic download queue. The check must be tenant-scoped and use reliable identity matching (including appropriate title/artist normalisation and available MusicBrainz/ISRC identifiers), while avoiding false positives that would suppress genuinely different recordings or versions. Apply the same protection consistently to scheduled/automatic Daily Jam downloads and any retry or refresh path; do not rely only on a UI warning or on filesystem-path equality. Add regression tests proving that curated tracks are skipped, non-curated tracks follow the intended existing policy, distinct versions remain eligible where appropriate, and one tenant's library cannot affect another tenant's recommendations. Record a clear skipped/already-in-library outcome in the activity output so the user can see why an item was not downloaded. Verify against a representative curated library and the live Daily Jams workflow before marking complete.
+
+**Status:** High-priority bug fix recorded; root cause and implementation are not yet verified.
+
+
 ### Runtime test checklist
 
 - [ ] Verify ListenBrainz playlist-based discovery with a real account.
