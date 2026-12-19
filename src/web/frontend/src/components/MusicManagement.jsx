@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -69,6 +69,11 @@ export default function MusicManagement({ enabled = true }) {
   const [purgeTracks, setPurgeTracks] = useState([])
   const [purgeTrackIds, setPurgeTrackIds] = useState([])
   const [purgeError, setPurgeError] = useState('')
+  const [folderRepairOpen, setFolderRepairOpen] = useState(false)
+  const [folderRepairBusy, setFolderRepairBusy] = useState(false)
+  const [folderRepairPlan, setFolderRepairPlan] = useState(null)
+  const [folderRepairSelected, setFolderRepairSelected] = useState([])
+  const [folderRepairError, setFolderRepairError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [deletedHistory, setDeletedHistory] = useState([])
@@ -336,6 +341,41 @@ export default function MusicManagement({ enabled = true }) {
     } finally { setHistoryLoading(false) }
   }
 
+
+  const scanFolderRepair = async () => {
+    setFolderRepairBusy(true)
+    setFolderRepairError('')
+    setFolderRepairPlan(null)
+    setFolderRepairSelected([])
+    appendOutput('Scanning curated and non-curated folder structures.')
+    try {
+      const plan = await scanMusicFolderRepair()
+      setFolderRepairPlan(plan)
+      setFolderRepairSelected((plan.operations || []).map(operation => operation.id))
+      appendOutput('Folder repair scan completed: ' + (plan.operations || []).length + ' operation(s), ' + (plan.artwork_conflicts || []).length + ' artwork conflict(s).')
+    } catch (err) {
+      setFolderRepairError(err.message || 'Could not scan folder structure')
+      appendOutput('Folder repair scan failed: ' + (err.message || 'unknown error'))
+    } finally { setFolderRepairBusy(false) }
+  }
+
+  const applyFolderRepair = async () => {
+    if (!folderRepairPlan?.id || !folderRepairSelected.length || folderRepairBusy) return
+    setFolderRepairBusy(true)
+    setFolderRepairError('')
+    appendOutput('Applying ' + folderRepairSelected.length + ' selected folder repair operation(s).')
+    try {
+      const result = await applyMusicFolderRepair(folderRepairPlan.id, folderRepairSelected)
+      appendOutput('Folder repair applied: ' + (result.applied || []).length + ' operation(s).')
+      const plan = await scanMusicFolderRepair()
+      setFolderRepairPlan(plan)
+      setFolderRepairSelected((plan.operations || []).map(operation => operation.id))
+    } catch (err) {
+      setFolderRepairError(err.message || 'Could not apply selected folder repairs')
+      appendOutput('Folder repair apply failed: ' + (err.message || 'unknown error'))
+    } finally { setFolderRepairBusy(false) }
+  }
+
   const handleCurateTrack = async () => {
     const trackId = activeDetail?.data?.item?.id || activeDetail?.item?.id
     const title = activeDetail?.data?.item?.title || activeDetail?.item?.title || 'selected track'
@@ -495,6 +535,12 @@ export default function MusicManagement({ enabled = true }) {
       </div>
     </section>
 
+
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.025] px-4 py-3">
+      <div><div className="text-sm font-medium text-white/85">Folder Structure Repair</div><p className="mt-1 text-xs text-white/45">Read-only scan; review and select each proposed folder operation.</p></div>
+      <button type="button" onClick={() => { setFolderRepairOpen(true); scanFolderRepair() }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 hover:bg-white/[0.06]">Review folder structure</button>
+    </section>
+
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
         <button type="button" className={buttonClass(view === 'tracks')} onClick={() => changeView('tracks')}>Tracks</button>
@@ -589,6 +635,37 @@ export default function MusicManagement({ enabled = true }) {
         </div>
       </div>}
     </div>
+
+
+    {folderRepairOpen && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !folderRepairBusy) setFolderRepairOpen(false) }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="folder-repair-title" className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-white/15 bg-[#111817] shadow-2xl">
+        <header className="sticky top-0 flex items-center justify-between gap-4 border-b border-white/10 bg-[#111817] px-5 py-4">
+          <div><h2 id="folder-repair-title" className="text-lg font-semibold text-white">Folder Structure Repair</h2><p className="mt-1 text-xs text-white/45">The scan is read-only. Only checked operations are applied.</p></div>
+          <button type="button" onClick={() => setFolderRepairOpen(false)} disabled={folderRepairBusy} className="rounded-lg px-3 py-1.5 text-white/60 hover:bg-white/10">✕</button>
+        </header>
+        <div className="space-y-4 p-5">
+          {folderRepairError && <p role="alert" className="rounded-lg border border-red-300/20 bg-red-300/10 p-3 text-xs text-red-100">{folderRepairError}</p>}
+          {folderRepairBusy && <p className="text-sm text-white/60">Working…</p>}
+          {folderRepairPlan && <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{folderRepairPlan.operations?.length || 0} available operation(s)</span><span>{folderRepairPlan.artwork_conflicts?.length || 0} artwork conflict(s) need manual review</span></div>
+            {(folderRepairPlan.operations || []).length === 0 && <p className="rounded-lg border border-white/10 p-3 text-sm text-white/60">No automatic artist-folder mirror repairs are currently needed.</p>}
+            {(folderRepairPlan.operations || []).map(operation => <label key={operation.id} className="flex cursor-pointer gap-3 rounded-lg border border-white/10 bg-white/[0.025] p-3">
+              <input type="checkbox" checked={folderRepairSelected.includes(operation.id)} onChange={event => setFolderRepairSelected(current => event.target.checked ? [...current, operation.id] : current.filter(id => id !== operation.id))} className="mt-1" />
+              <span className="min-w-0 flex-1"><span className="block text-sm text-white">Create missing non-curated artist folder</span><span className="mt-1 block break-all text-xs text-white/50">{operation.destination}</span><span className="mt-1 block text-xs text-white/45">{operation.reason}</span>{operation.width > 0 && <span className="mt-1 block text-[11px] text-white/35">Artwork: {operation.width} × {operation.height} pixels</span>}</span>
+            </label>)}
+            {(folderRepairPlan.artwork_conflicts || []).map(conflict => <div key={conflict.artist} className="rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
+              <div className="text-sm font-medium text-amber-100">Artwork conflict · {conflict.artist}</div>
+              <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><div className="rounded bg-black/20 p-2"><div className="text-white/45">Curated · {conflict.curated_width} × {conflict.curated_height}</div><div className="mt-1 break-all text-white/75">{conflict.curated_path}</div></div><div className="rounded bg-black/20 p-2"><div className="text-white/45">Non-curated · {conflict.non_curated_width} × {conflict.non_curated_height}</div><div className="mt-1 break-all text-white/75">{conflict.non_curated_path}</div></div></div>
+              <p className="mt-2 text-xs text-amber-100/70">Neither image was changed. Compare both; the conflict remains visible on future scans.</p>
+            </div>)}
+          </>}
+          <div className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-4">
+            <button type="button" onClick={scanFolderRepair} disabled={folderRepairBusy} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70 hover:bg-white/[0.06] disabled:opacity-50">Rescan</button>
+            <button type="button" onClick={applyFolderRepair} disabled={folderRepairBusy || !folderRepairPlan || !folderRepairSelected.length} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-4 py-2 text-xs font-medium text-emerald-100 hover:bg-emerald-300/15 disabled:opacity-40">Apply selected repairs ({folderRepairSelected.length})</button>
+          </div>
+        </div>
+      </section>
+    </div>}
 
     {activeDetail && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setActiveDetail(null) }}>
       <section role="dialog" aria-modal="true" aria-labelledby="music-detail-title" className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#111817] shadow-2xl">
