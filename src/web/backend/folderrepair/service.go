@@ -24,7 +24,7 @@ var ErrStalePlan = errors.New("folder repair plan is stale; scan the library aga
 
 type TrackLocation struct {
 	RelativePath string
-	AlbumPath    string
+	AlbumTitle   string
 }
 
 type Service struct {
@@ -112,28 +112,39 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}}
 	for _, track := range s.Tracks {
 		if err := ctx.Err(); err != nil { return Plan{}, err }
-		sourceRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
-		albumRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.AlbumPath)))
+		sourceRel:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
+		albumTitle:=strings.TrimSpace(track.AlbumTitle)
+		if albumTitle==""||albumTitle=="."||albumTitle==".."||filepath.Base(albumTitle)!=albumTitle||strings.ContainsAny(albumTitle,"/\\") { continue }
 		sourceParts:=strings.Split(sourceRel,"/")
-		albumParts:=strings.Split(albumRel,"/")
-		if len(sourceParts)<4 || len(albumParts)<3 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") ||
-			sourceParts[0]!=albumParts[0] || sourceParts[1]!=albumParts[1] ||
-			sourceRel=="." || albumRel=="." || strings.HasPrefix(sourceRel,"../") || strings.HasPrefix(albumRel,"../") { continue }
-		source, sourceErr := tenant.ResolveWithinRoot(s.MusicRoot,sourceRel)
-		if sourceErr != nil { continue }
-		sourceInfo, statErr := os.Lstat(source)
-		if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { continue }
-		destinationRel := filepath.ToSlash(filepath.Join(filepath.FromSlash(albumRel),filepath.Base(sourceRel)))
-		if filepath.ToSlash(filepath.Dir(filepath.FromSlash(sourceRel))) == albumRel { continue }
-		destination, destErr := tenant.ResolveWithinRoot(s.MusicRoot,destinationRel)
-		if destErr != nil { continue }
-		if _, destStatErr := os.Lstat(destination); destStatErr == nil { continue } else if !os.IsNotExist(destStatErr) { return Plan{}, destStatErr }
-		hash, hashErr := hashFile(source)
-		if hashErr != nil { return Plan{}, hashErr }
-		op := Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:"The indexed album directory differs from the track's current directory. The audio file will be moved without renaming it or changing its curation partition."}
+		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") { continue }
+		source,sourceErr:=tenant.ResolveWithinRoot(s.MusicRoot,sourceRel)
+		if sourceErr!=nil { continue }
+		sourceInfo,statErr:=os.Lstat(source)
+		if statErr!=nil||!sourceInfo.Mode().IsRegular()||sourceInfo.Mode()&os.ModeSymlink!=0 { continue }
+		currentDir:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(sourceRel)))
+		currentAlbumDir:=currentDir
+		discDir:=""
+		currentLeaf:=filepath.Base(currentDir)
+		if isDiscFolder(currentLeaf) {
+			discDir=currentLeaf
+			currentAlbumDir=filepath.ToSlash(filepath.Dir(filepath.FromSlash(currentDir)))
+		}
+		if strings.EqualFold(strings.Join(strings.Fields(filepath.Base(filepath.FromSlash(currentAlbumDir)))," "),strings.Join(strings.Fields(albumTitle)," ")) { continue }
+		parent:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(currentAlbumDir)))
+		if parent=="." { continue }
+		destinationAlbum:=filepath.ToSlash(filepath.Join(filepath.FromSlash(parent),albumTitle))
+		destinationRel:=destinationAlbum
+		if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationAlbum),discDir)) }
+		destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
+		destination,destErr:=tenant.ResolveWithinRoot(s.MusicRoot,destinationRel)
+		if destErr!=nil { continue }
+		if _,destStatErr:=os.Lstat(destination);destStatErr==nil { continue } else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
+		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
+		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:"The containing album folder does not match the indexed album title. The original filename and disc subfolder are preserved; the curated/non-curated partition and artist folder remain unchanged."}
 		op.ID=operationID(op)
 		plan.Operations=append(plan.Operations,op)
 	}
+
 	for _, partition := range []string{"curated","non-curated"} {
 		partitionRoot, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,partition)
 		if resolveErr != nil { return Plan{}, resolveErr }
@@ -371,6 +382,18 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		result.Applied=append(result.Applied,op.ID)
 	}
 	return result,nil
+}
+
+func isDiscFolder(name string) bool {
+	value:=strings.ToLower(strings.TrimSpace(name))
+	value=strings.TrimPrefix(value,"disc ")
+	value=strings.TrimPrefix(value,"disc")
+	value=strings.TrimPrefix(value,"cd ")
+	value=strings.TrimPrefix(value,"cd")
+	value=strings.TrimSpace(value)
+	if value=="" { return false }
+	for _,r:=range value { if r<'0'||r>'9' { return false } }
+	return true
 }
 
 func artworkCopyOperation(root,source,destinationDir string)(Operation,error){
