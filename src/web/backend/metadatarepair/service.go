@@ -684,6 +684,26 @@ func (s Service) InspectArtistCredits(ctx context.Context, relativePath string) 
 	return s.readTags(ctx, target)
 }
 
+// ResearchArtistCredits checks primary and album-artist credits independently.
+// A MusicBrainz outage is returned as a review message, never as an invalid
+// credit or a partially accepted segmentation.
+func (s Service) ResearchArtistCredits(ctx context.Context, relativePath string) (map[string]any, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return nil, err }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return nil, err }
+	result := map[string]any{"path": relativePath, "credits": map[string]any{}}
+	credits := map[string]string{"artist": current["artist"], "album_artist": current["album_artist"]}
+	out := result["credits"].(map[string]any)
+	client := util.NewHttp(util.HttpClientConfig{Timeout: 15})
+	for field, credit := range credits {
+		if strings.TrimSpace(credit) == "" { continue }
+		names, needsReview, reason := discovery.ResearchMusicBrainzArtistCredit(ctx, client, credit)
+		out[field] = map[string]any{"original": credit, "artists": names, "needs_review": needsReview, "reason": reason}
+	}
+	return result, nil
+}
+
 // SuggestMetadata runs the existing MusicBrainz enrichment pipeline against an
 // already-owned track and returns candidate tags. It never writes to the file.
 func (s Service) SuggestMetadata(ctx context.Context, relativePath string) (map[string]string, error) {
