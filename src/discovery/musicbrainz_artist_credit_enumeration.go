@@ -33,7 +33,7 @@ type ArtistCreditMember struct {
 	Role       string `json:"role"`
 }
 
-var artistCreditDelimiter = regexp.MustCompile(`(?i)\\s+(?:feat(?:uring)?\\.?|ft\\.?|with|w/)\\s+|(?:\\s*(?:&|,|\\+|×)\\s*|\\s+(?:and|x|vs\\.?|versus)\\s+)`)
+var artistCreditDelimiter = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+|(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 type artistCreditLookupResponse struct {
 	Artists []struct {
