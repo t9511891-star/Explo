@@ -180,3 +180,21 @@ func TestTenantMPDRejectsMissingMusicRoot(t *testing.T) {
 		t.Fatal("tenant MPD lookup should fail when its music root is missing")
 	}
 }
+
+
+func TestTenantLibraryMatchesCuratedFilesAndRejectsOtherTenantCuratedFiles(t *testing.T) {
+	parent := t.TempDir()
+	tenantRoot := filepath.Join(parent, "tim2")
+	otherRoot := filepath.Join(parent, "admin-library")
+	if err := os.MkdirAll(filepath.Join(tenantRoot, "curated", "Artist", "Album"), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Join(otherRoot, "curated", "Artist", "Album"), 0755); err != nil { t.Fatal(err) }
+	ownFile := filepath.Join(tenantRoot, "curated", "Artist", "Album", "own.flac")
+	otherFile := filepath.Join(otherRoot, "curated", "Artist", "Album", "other.flac")
+	if err := os.WriteFile(ownFile, []byte("own"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(otherFile, []byte("other"), 0644); err != nil { t.Fatal(err) }
+	navidromeOwn := filepath.Join(string(filepath.Separator), "navidrome", "music", "explo-test", "tim2", "curated", "Artist", "Album", "own.flac")
+	navidromeOther := filepath.Join(string(filepath.Separator), "navidrome", "music", "explo-test", "admin-library", "curated", "Artist", "Album", "other.flac")
+	got := filterSearchResultsToTenantRoot([]SearchResult{{ID: "own", Path: ownFile}, {ID: "mapped-own", Path: navidromeOwn}, {ID: "other", Path: otherFile}, {ID: "mapped-other", Path: navidromeOther}}, tenantRoot)
+	if len(got) != 2 { t.Fatalf("got %d tenant curated matches, want 2: %#v", len(got), got) }
+	for _, result := range got { if result.ID == "other" || result.ID == "mapped-other" { t.Fatalf("another tenant's curated file was accepted: %#v", result) } }
+}
