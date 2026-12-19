@@ -395,11 +395,11 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	for _, op := range plan.Operations {
 		if !selectedSet[op.ID] { continue }
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
-		journal.Started=append(journal.Started,op)
-		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
+		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
 		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
-		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
+		journal.Started=append(journal.Started,op)
+		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
 		if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
 			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 		} else {
