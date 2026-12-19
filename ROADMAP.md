@@ -986,3 +986,12 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Added a MariaDB integration test for finding matching tracks in both curation partitions.
 
 **Still required:** run the new integration test on CI; improve the partial-apply recovery presentation and add tests for one track failing during apply/restore/accept; confirm matching rules against real-world releases with differing album-artist credits; verify album title/artist/year propagation across supported audio formats and Navidrome grouping. Album artwork is deliberately not part of this metadata batch; it continues through the separate artwork proposal workflow.
+
+
+### PR #31 continuation — recovery and validation hardening (2026-12-19)
+
+- Folder repair now rejects symlink traversal in every resolved music/data path and rejects symlinked curated/non-curated partition roots. Scan and apply operations are serialized per tenant music root.
+- Added a multi-operation failure test proving that when a later selected operation is stale, earlier file-copy operations are rolled back and pre-existing destinations remain untouched.
+- The rollback journal records each operation only after its common source/destination/exclusion preconditions pass and immediately before mutation. Recovery is rollback-oriented and blocks subsequent scans/applies if it cannot safely restore the filesystem.
+- Validation at commit `7afa60226f9200e147c5cc71dfb13fe6c400cb5f`: Go lint, Go tests, Docker build and ZimaOS Compose validation all passed. This includes the album metadata target integration test, exclusion validation, symlink rejection and interrupted move/artwork recovery tests.
+- The multi-operation rollback test added after that validated commit is awaiting its own CI result. No release image was published.
