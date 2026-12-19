@@ -1004,3 +1004,11 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Existing expected destinations are reported as explicit path conflicts in the scan result. No file is overwritten; conflicts participate in deterministic plan identity and are sorted for stable review.
 - Added regression coverage for simultaneous artist+album folder mismatch with Disc 2 preservation, destination collision preservation, corrupt recovery journals blocking scan, and idempotent journal recovery.
 - Automated validation is pending. Actual ZimaOS/Navidrome runtime verification remains a manual gate; no merge or release image is authorized by this note.
+
+
+### PR #31 continuation — album metadata apply-state reconciliation (2026-12-20)
+
+- Album metadata propagation now reads the server-side proposal state after an apply request fails, because a lost HTTP response does not prove that the file operation failed.
+- Any proposal confirmed as applied is included in rollback; proposals whose state cannot be fetched are marked unknown and surfaced as recovery issues rather than being silently treated as pending.
+- Added a dedicated GET proposal API helper for this reconciliation path. The accept control remains available only when every proposal is confirmed applied.
+- CI is running for the folder-repair and frontend changes. Failure-injection tests for restore/accept and live ZimaOS/Navidrome validation remain outstanding.
