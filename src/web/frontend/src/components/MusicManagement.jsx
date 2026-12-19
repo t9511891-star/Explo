@@ -461,13 +461,15 @@ export default function MusicManagement({ enabled = true }) {
         <button type="button" className={buttonClass(view === 'albums')} onClick={() => changeView('albums')}>Albums</button>
         <button type="button" className={buttonClass(view === 'artists')} onClick={() => changeView('artists')}>Artists</button>
       </div>
+      <div className="flex h-9 w-[180px] shrink-0 items-center justify-center">
+        {view === 'tracks' && scope === 'non-curated' && <button type="button" onClick={openPurgeReview} className="whitespace-nowrap px-2 py-2 text-xs text-white/40 transition hover:text-white/75">Purge non-curated music</button>}
+      </div>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center lg:flex-nowrap">
         <div className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
           <button type="button" className={buttonClass(scope === 'all')} onClick={() => changeScope('all')}>All music</button>
           <button type="button" className={buttonClass(scope === 'curated')} onClick={() => changeScope('curated')}>Curated</button>
           <button type="button" className={buttonClass(scope === 'non-curated')} onClick={() => changeScope('non-curated')}>Non-curated</button>
         </div>
-        {view === 'tracks' && scope === 'non-curated' && <button type="button" onClick={openPurgeReview} className="shrink-0 whitespace-nowrap px-2 py-2 text-xs text-white/40 transition hover:text-white/75">Purge non-curated music</button>}
         <form onSubmit={submitSearch} className="flex w-full gap-2 sm:w-auto lg:max-w-md">
           <div className="relative min-w-0 flex-1">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-white/35">⌕</span>
