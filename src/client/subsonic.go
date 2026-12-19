@@ -158,6 +158,9 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 			if err != nil {
 				return err
 			}
+			// An MBID lookup is an identity fallback, not another fuzzy title
+			// search. Only an exact recording-ID result may establish presence.
+			searchData = filterExactMusicBrainzRecording(searchData, track.MusicBrainzTrackID)
 			eligibleFallbackCandidates = len(searchData)
 			trackMatch, ok = BestMatch(track, searchData, c.Cfg.MatchScore)
 		}
@@ -186,7 +189,9 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 // Applying the tenant boundary before deciding whether to use the MBID fallback
 // ensures results from another user cannot suppress a valid fallback search.
 func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, int, error) {
-	reqParam := fmt.Sprintf("search3?query=%s&f=json", url.QueryEscape(query))
+	// Subsonic search3 defaults to only 20 songs. Increase the candidate window.
+	// This avoids hiding an existing curated copy beyond the first page.
+	reqParam := fmt.Sprintf("search3?query=%s&songCount=500&albumCount=0&artistCount=0&f=json", url.QueryEscape(query))
 	body, err := c.subsonicRequest(reqParam)
 	if err != nil {
 		return nil, 0, err
@@ -205,6 +210,24 @@ func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, int, error)
 	}
 	return filterSearchResultsForClient(searchData, c.Cfg), len(searchData), nil
 }
+
+// filterExactMusicBrainzRecording keeps only results whose recording ID exactly
+// matches the requested MusicBrainz recording. It prevents a fuzzy candidate
+// returned for an MBID query from incorrectly suppressing a download.
+func filterExactMusicBrainzRecording(results []SearchResult, recordingID string) []SearchResult {
+	recordingID = strings.TrimSpace(recordingID)
+	if recordingID == "" {
+		return nil
+	}
+	filtered := make([]SearchResult, 0, len(results))
+	for _, result := range results {
+		if strings.EqualFold(strings.TrimSpace(result.MBID), recordingID) {
+			filtered = append(filtered, result)
+		}
+	}
+	return filtered
+}
+
 func (c *Subsonic) RefreshLibrary() error {
 	if c.Cfg.AdminCreds.User != "" && c.Cfg.AdminCreds.Password != "" {
 		adminCfg := c.Cfg

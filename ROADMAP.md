@@ -856,3 +856,8 @@ These constraints remain in force unless explicitly changed:
 
 **Status:** Scope recorded for later implementation. Deliberately deferred; no player code has been started.
 
+
+
+**2026-12-19 — Daily Jams curated-library duplicate investigation and first hardening change:** The automatic Daily Jams path uses the same Navidrome search3 presence check as other acquisition runs; there is no separate curated-library exclusion. A track is only marked present when a search result passes both tenant filepath validation and BestMatch. The Subsonic request previously omitted songCount, leaving the server's default 20-song result window. For common/ambiguous titles, the matching curated file could therefore be omitted from the candidates before scoring, causing a false “not present” result. Expanded the search window to 500 songs and explicitly disabled unused album/artist result groups. Added request-parameter regression coverage and tenant-path tests for both curated and non-curated files, including rejection of another tenant's curated path.
+
+**Investigation caveat:** This fixes a concrete candidate-truncation weakness, but the exact historical duplicate reports cannot be attributed conclusively without their Navidrome search responses/logs. Continue validating title/artist scoring, MusicBrainz fallback semantics and real ZimaOS/Navidrome paths before calling the Daily Jams duplicate issue fully resolved.
