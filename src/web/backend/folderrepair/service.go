@@ -38,6 +38,8 @@ type Operation struct {
 	Kind        string `json:"kind"`
 	Source      string `json:"source,omitempty"`
 	Destination string `json:"destination"`
+	DestinationSHA string `json:"destination_sha,omitempty"`
+	BackupPath string `json:"backup_path,omitempty"`
 	ArtworkName string `json:"artwork_name,omitempty"`
 	Reason      string `json:"reason"`
 	SourceSHA   string `json:"source_sha,omitempty"`
@@ -191,6 +193,15 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			Artist:artist, CuratedPath:filepath.ToSlash(leftRel), OtherPath:filepath.ToSlash(rightRel),
 			CuratedSHA:leftHash, OtherSHA:rightHash, CuratedWidth:leftW, CuratedHeight:leftH, OtherWidth:rightW, OtherHeight:rightH,
 		})
+		for _, choice := range []struct{source,destination,sourceSHA,destinationSHA string; label string}{
+			{filepath.ToSlash(leftRel),filepath.ToSlash(rightRel),leftHash,rightHash,"Use curated artwork in non-curated folder."},
+			{filepath.ToSlash(rightRel),filepath.ToSlash(leftRel),rightHash,leftHash,"Use non-curated artwork in curated folder."},
+		} {
+			op:=Operation{Kind:"replace_artist_artwork",Source:choice.source,Destination:choice.destination,SourceSHA:choice.sourceSHA,DestinationSHA:choice.destinationSHA,Reason:choice.label+" The current destination is backed up before replacement."}
+			op.ID=operationID(op)
+			op.BackupPath=filepath.ToSlash(filepath.Join("folder-repair-backups",op.ID+".bak"))
+			plan.Operations=append(plan.Operations,op)
+		}
 	}
 	sort.Slice(plan.Operations, func(i,j int) bool { return plan.Operations[i].ID < plan.Operations[j].ID })
 	sort.Slice(plan.ArtworkConflicts, func(i,j int) bool { return plan.ArtworkConflicts[i].Artist < plan.ArtworkConflicts[j].Artist })
@@ -241,7 +252,10 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	removedDirs := []string{}
 	type movedFile struct { source, destination string }
 	movedFiles := []movedFile{}
+	type replacedFile struct { destination, backup, backupSHA string }
+	replacedFiles := []replacedFile{}
 	rollback := func() {
+		for i:=len(replacedFiles)-1;i>=0;i-- { _ = restoreBackup(replacedFiles[i].backup,replacedFiles[i].destination,replacedFiles[i].backupSHA) }
 		for i:=len(movedFiles)-1;i>=0;i-- { _ = os.Rename(movedFiles[i].destination,movedFiles[i].source) }
 		for i:=len(createdFiles)-1;i>=0;i-- { _ = os.Remove(createdFiles[i]) }
 		for i:=len(createdDirs)-1;i>=0;i-- { _ = os.Remove(createdDirs[i]) }
@@ -278,6 +292,27 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if readErr != nil || len(entries) != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err := os.Remove(destination); err != nil { rollback(); return ApplyResult{}, err }
 			removedDirs = append(removedDirs,destination)
+			result.Applied=append(result.Applied,op.ID)
+			continue
+		}
+		if op.Kind == "replace_artist_artwork" {
+			source, sourceErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if sourceErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
+			sourceInfo, sourceStatErr := os.Lstat(source)
+			if sourceStatErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			sourceHash, sourceHashErr := hashFile(source)
+			if sourceHashErr != nil || sourceHash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
+			destinationInfo, destinationStatErr := os.Lstat(destination)
+			if destinationStatErr != nil || !destinationInfo.Mode().IsRegular() || destinationInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			destinationHash, destinationHashErr := hashFile(destination)
+			if destinationHashErr != nil || destinationHash != op.DestinationSHA { rollback(); return ApplyResult{}, ErrStalePlan }
+			backup, backupErr := tenant.ResolveWithinRoot(s.DataRoot,op.BackupPath)
+			if backupErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
+			if err:=os.MkdirAll(filepath.Dir(backup),0700);err!=nil { rollback(); return ApplyResult{}, err }
+			if _,err:=os.Lstat(backup);err==nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
+			if err:=copyNoFollow(destination,backup,op.DestinationSHA);err!=nil { rollback(); return ApplyResult{}, err }
+			if err:=replaceNoFollow(source,destination,op.SourceSHA,op.DestinationSHA);err!=nil { rollback(); return ApplyResult{}, err }
+			replacedFiles=append(replacedFiles,replacedFile{destination:destination,backup:backup,backupSHA:op.DestinationSHA})
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -410,7 +445,7 @@ func imageDimensions(path string)(int,int){
 }
 
 func operationID(op Operation)string{
-	data,_:=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA string}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA})
+	data,_:=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA,DestinationSHA string}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA,op.DestinationSHA})
 	sum:=sha256.Sum256(data);return hex.EncodeToString(sum[:16])
 }
 
@@ -419,6 +454,35 @@ func hashFile(path string)(string,error){
 	hash:=sha256.New();if _,err:=io.Copy(hash,file);err!=nil{return "",err}
 	return hex.EncodeToString(hash.Sum(nil)),nil
 }
+
+func replaceNoFollow(source,destination,expectedSourceSHA,expectedDestinationSHA string)error{
+	sourceInfo,err:=os.Lstat(source)
+	if err!=nil||!sourceInfo.Mode().IsRegular()||sourceInfo.Mode()&os.ModeSymlink!=0{return errors.New("replacement source is not a regular file")}
+	destinationInfo,err:=os.Lstat(destination)
+	if err!=nil||!destinationInfo.Mode().IsRegular()||destinationInfo.Mode()&os.ModeSymlink!=0{return ErrStalePlan}
+	currentHash,err:=hashFile(destination)
+	if err!=nil||currentHash!=expectedDestinationSHA{return ErrStalePlan}
+	in,err:=os.Open(source);if err!=nil{return err};defer func(){_=in.Close()}()
+	opened,err:=in.Stat();if err!=nil||!os.SameFile(sourceInfo,opened){return ErrStalePlan}
+	temp,err:=os.CreateTemp(filepath.Dir(destination),".explo-folder-repair-replace-*");if err!=nil{return err}
+	tempPath:=temp.Name();defer func(){_=os.Remove(tempPath)}()
+	if err:=temp.Chmod(opened.Mode().Perm());err!=nil{_=temp.Close();return err}
+	hash:=sha256.New()
+	if _,err:=io.Copy(io.MultiWriter(temp,hash),in);err!=nil{_=temp.Close();return err}
+	if hex.EncodeToString(hash.Sum(nil))!=expectedSourceSHA{_=temp.Close();return ErrStalePlan}
+	if err:=temp.Sync();err!=nil{_=temp.Close();return err}
+	if err:=temp.Close();err!=nil{return err}
+	currentInfo,err:=os.Lstat(destination)
+	if err!=nil||!os.SameFile(destinationInfo,currentInfo){return ErrStalePlan}
+	return os.Rename(tempPath,destination)
+}
+
+func restoreBackup(backup,destination,expectedSHA string)error{
+	if _,err:=os.Lstat(destination);err!=nil{return err}
+	return replaceNoFollow(backup,destination,expectedSHA,hashFileMust(destination))
+}
+
+func hashFileMust(path string)string{hash,err:=hashFile(path);if err!=nil{return ""};return hash}
 
 func copyNoFollow(source,destination,expectedSHA string)error{
 	before,err:=os.Lstat(source)
