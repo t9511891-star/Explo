@@ -137,7 +137,7 @@ func TestScanAndApplyMovesMisplacedTrackToIndexedAlbumFolder(t *testing.T) {
 	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
 	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(source,[]byte("audio fixture"),0644);err!=nil{t.Fatal(err)}
-	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumPath:albumRel}}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumTitle:"Correct Album"}}
 	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
 	var operation *Operation
 	for i:=range plan.Operations{if plan.Operations[i].Kind=="move_misplaced_track"{operation=&plan.Operations[i];break}}
@@ -157,7 +157,7 @@ func TestMisplacedTrackRepairRejectsChangedSource(t *testing.T) {
 	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
 	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(source,[]byte("original"),0644);err!=nil{t.Fatal(err)}
-	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumPath:"curated/Example Artist/Correct Album"}}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumTitle:"Correct Album"}}
 	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
 	var operation *Operation
 	for i:=range plan.Operations{if plan.Operations[i].Kind=="move_misplaced_track"{operation=&plan.Operations[i];break}}
