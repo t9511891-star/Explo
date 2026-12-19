@@ -43,6 +43,8 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		Release    string `json:"release"`
 		CoverURL   string `json:"coverUrl"`
 		CoverPath          string `json:"coverPath"`
+		TitleRomanized string `json:"titleRomanized,omitempty"`
+		ArtistRomanized string `json:"artistRomanized,omitempty"`
 		MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 		YoutubeID          string `json:"youtubeId,omitempty"`
 		DurationMS         int    `json:"durationMs,omitempty"`
@@ -96,6 +98,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		metadata := &models.Track{
 			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, Artists: t.Artists, MainArtist: mainArtist,
 			OriginalTitle: t.Title, OriginalArtist: t.Artist,
+			TitleRomanized: t.TitleRomanized, ArtistRomanized: t.ArtistRomanized,
 			Album: t.Release, CoverURL: t.CoverURL, CoverPath: t.CoverPath,
 			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
 			Duration: t.DurationMS, StrictMatch: t.StrictMatch,

@@ -1,6 +1,9 @@
 package run
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestNormalizeSearchQueries(t *testing.T) {
 	queries, err := normalizeSearchQueries([]string{"  Artist   - Song ", "", "artist - song", "Other Song"})
@@ -96,5 +99,22 @@ func TestIsAllowedSearchArtworkURL(t *testing.T) {
 	}
 	if isAllowedSearchArtworkURL("https://user:pass@lh3.googleusercontent.com/example") {
 		t.Fatal("credentials in artwork URL must be rejected")
+	}
+}
+
+
+func TestSearchedTrackJSONPreservesRomanisationAndApproval(t *testing.T) {
+	payload := `{"videoId":"abcdefghijk","title":"オトノケ","artist":"Creepy Nuts","titleRomanized":"Otonoke","artistRomanized":"Creepy Nuts","titleSuffix":"Otonoke","titleSuffixType":"romanized","titleSuffixApproved":true}`
+	var track SearchTrackResult
+	if err := json.Unmarshal([]byte(payload), &track); err != nil { t.Fatal(err) }
+	if track.TitleRomanized != "Otonoke" || track.ArtistRomanized != "Creepy Nuts" {
+		t.Fatalf("romanisation fields were lost: %#v", track)
+	}
+	if !track.TitleSuffixApproved {
+		t.Fatal("explicit title approval flag was lost during JSON decoding")
+	}
+	got, _, err := deduplicateSearchedTracks([]SearchTrackResult{track})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("approved romanised track should pass validation: tracks=%#v err=%v", got, err)
 	}
 }

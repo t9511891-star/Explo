@@ -59,77 +59,179 @@ func verifyYTMusicArtistCredit(ctx context.Context, client *util.HttpClient, tra
 }
 
 func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Track, verify func(context.Context, string) (bool, error)) ([]string, bool, string) {
-	if track == nil { return nil, false, "" }
+	if track == nil {
+		return nil, false, ""
+	}
 	joinedCredit := strings.TrimSpace(track.Artist)
-	if ytmusicCollaborationSeparator.MatchString(joinedCredit) {
-		combined, err := verify(ctx, joinedCredit)
-		if err == nil && combined { return []string{joinedCredit}, false, "" }
+	if joinedCredit == "" && len(track.Artists) == 0 {
+		return nil, false, ""
 	}
-	names := append([]string(nil), track.Artists...)
-	if len(names) == 0 { names = []string{track.Artist} }
-	forceVerifySingles := len(track.Artists) > 1
-	resolved := make([]string, 0, len(names))
-	review := false
+
+	// Keep the provider's original joined credit as the source of truth for
+	// punctuation. Its pre-split Artists array may already have split a real
+	// artist name (for example, "Aiobahn +81") into separate entries.
+	sources := []string{joinedCredit}
+	if joinedCredit == "" {
+		sources = append([]string(nil), track.Artists...)
+	}
+	if len(sources) == 1 && len(track.Artists) > 1 && !ytmusicCollaborationSeparator.MatchString(joinedCredit) {
+		sources = append([]string(nil), track.Artists...)
+	}
+
 	reasons := make([]string, 0)
-	verifySingle := func(name string) {
-		ok, err := verify(ctx, name)
-		if err != nil {
-			review = true
-			reasons = append(reasons, "MusicBrainz could not verify artist "+name+": "+err.Error())
-		} else if !ok {
-			review = true
-			reasons = append(reasons, "MusicBrainz could not find artist "+name)
+	hadLookupError := false
+	lookupCache := make(map[string]struct {
+		found bool
+		err error
+	})
+	lookup := func(name string) (bool, error) {
+		name = strings.TrimSpace(name)
+		key := normalizeMBText(name)
+		if cached, ok := lookupCache[key]; ok {
+			return cached.found, cached.err
 		}
-		resolved = append(resolved, name)
+		found, err := verify(ctx, name)
+		lookupCache[key] = struct {
+			found bool
+			err error
+		}{found: found, err: err}
+		if err != nil {
+			hadLookupError = true
+			reasons = append(reasons, "MusicBrainz could not verify artist "+name+": "+err.Error())
+		}
+		return found, err
 	}
-	for _, source := range names {
+
+	// A complete, MusicBrainz-verified credit always takes precedence over
+	// punctuation-based segmentation. This is essential for legitimate names
+	// such as "MYTH & ROID" that contain collaboration-looking separators.
+	if len(sources) == 1 && !ytmusicFeatureSeparator.MatchString(joinedCredit) {
+		if found, err := lookup(joinedCredit); found && err == nil {
+			return []string{joinedCredit}, false, ""
+		}
+	}
+
+	// Find the segmentation with the fewest verified artists. Candidate
+	// names are reconstructed with their exact original join phrases, so
+	// "Aiobahn +81" is tested as a single name before "Aiobahn" and "81".
+	resolvePunctuationCredit := func(credit string) ([]string, bool) {
+		matches := ytmusicCollaborationSeparator.FindAllStringIndex(credit, -1)
+		if len(matches) == 0 {
+			found, err := lookup(credit)
+			return []string{credit}, found && err == nil
+		}
+		parts := make([]string, 0, len(matches)+1)
+		joins := make([]string, 0, len(matches))
+		last := 0
+		for _, match := range matches {
+			parts = append(parts, strings.TrimSpace(credit[last:match[0]]))
+			joins = append(joins, credit[match[0]:match[1]])
+			last = match[1]
+		}
+		parts = append(parts, strings.TrimSpace(credit[last:]))
+		for _, part := range parts {
+			if part == "" {
+				return nil, false
+			}
+		}
+
+		type solution struct {
+			names []string
+			ok bool
+		}
+		memo := make(map[int]solution)
+		visited := make(map[int]bool)
+		var solve func(int) solution
+		solve = func(index int) solution {
+			if index == len(parts) {
+				return solution{ok: true}
+			}
+			if visited[index] {
+				return memo[index]
+			}
+			visited[index] = true
+			best := solution{}
+			for next := len(parts); next > index; next-- {
+				candidate := parts[index]
+				for joinIndex := index; joinIndex < next-1; joinIndex++ {
+					candidate += joins[joinIndex] + parts[joinIndex+1]
+				}
+				found, err := lookup(candidate)
+				if err != nil || !found {
+					continue
+				}
+				tail := solve(next)
+				if !tail.ok {
+					continue
+				}
+				names := append([]string{candidate}, tail.names...)
+				if !best.ok || len(names) < len(best.names) {
+					best = solution{names: names, ok: true}
+				}
+			}
+			memo[index] = best
+			return best
+		}
+		result := solve(0)
+		return result.names, result.ok
+	}
+
+	resolved := make([]string, 0)
+	for _, source := range sources {
 		source = strings.TrimSpace(source)
-		if source == "" { continue }
+		if source == "" {
+			continue
+		}
 		featureParts := ytmusicFeatureSeparator.Split(source, -1)
 		for _, rawPart := range featureParts {
 			part := strings.TrimSpace(rawPart)
-			if part == "" { continue }
-			if ytmusicCollaborationSeparator.MatchString(part) {
-				combined, err := verify(ctx, part)
-				if err == nil && combined {
-					resolved = append(resolved, part)
-					continue
-				}
-				components := ytmusicCollaborationSeparator.Split(part, -1)
-				verifiedComponents := make([]string, 0, len(components))
-				allComponentsFound := len(components) > 1
-				for _, component := range components {
-					component = strings.TrimSpace(component)
-					if component == "" { continue }
-					ok, lookupErr := verify(ctx, component)
-					if lookupErr != nil || !ok {
-						allComponentsFound = false
-						if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+component+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+component) }
-					}
-					verifiedComponents = append(verifiedComponents, component)
-				}
-				if allComponentsFound {
-					resolved = append(resolved, verifiedComponents...)
-				} else {
-					review = true
-					if err != nil { reasons = append(reasons, "MusicBrainz could not verify combined artist credit "+part+": "+err.Error()) }
-					resolved = append(resolved, part)
-				}
+			if part == "" {
 				continue
 			}
-			if len(featureParts) > 1 || forceVerifySingles { verifySingle(part) } else { resolved = append(resolved, part) }
+			if ytmusicCollaborationSeparator.MatchString(part) {
+				names, ok := resolvePunctuationCredit(part)
+				if !ok {
+					reasons = append(reasons, "MusicBrainz could not verify a complete artist-credit segmentation for "+part)
+					if joinedCredit != "" {
+						return []string{joinedCredit}, true, strings.Join(reasons, "; ")
+					}
+					return []string{part}, true, strings.Join(reasons, "; ")
+				}
+				resolved = append(resolved, names...)
+				continue
+			}
+			// A featured entry or a provider-supplied separate artist must
+			// be verified; a lone, unsplit provider credit remains untouched.
+			mustVerify := len(featureParts) > 1 || len(sources) > 1 || len(track.Artists) > 1
+			if mustVerify {
+				found, err := lookup(part)
+				if err != nil || !found {
+					if err == nil {
+						reasons = append(reasons, "MusicBrainz could not find artist "+part)
+					}
+					if joinedCredit != "" {
+						return []string{joinedCredit}, true, strings.Join(reasons, "; ")
+					}
+					return []string{part}, true, strings.Join(reasons, "; ")
+				}
+			}
+			resolved = append(resolved, part)
 		}
 	}
+
 	unique := make([]string, 0, len(resolved))
 	seen := map[string]bool{}
 	for _, name := range resolved {
 		key := normalizeMBText(name)
-		if key != "" && !seen[key] { seen[key] = true; unique = append(unique, name) }
+		if key != "" && !seen[key] {
+			seen[key] = true
+			unique = append(unique, name)
+		}
 	}
-	if review && joinedCredit != "" {
+	if hadLookupError && len(unique) == 0 {
 		return []string{joinedCredit}, true, strings.Join(reasons, "; ")
 	}
-	return unique, review, strings.Join(reasons, "; ")
+	return unique, false, ""
 }
 
 type mbRecordingSearchResponse struct {

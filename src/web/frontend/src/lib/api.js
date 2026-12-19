@@ -450,10 +450,14 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     durationMs: Number.isFinite(track.durationMs) ? track.durationMs : 0,
     coverUrl: typeof track.coverUrl === 'string' ? track.coverUrl : '',
     coverPath: typeof track.coverPath === 'string' ? track.coverPath : '',
+    titleRomanized: typeof track.titleRomanized === 'string' ? track.titleRomanized : '',
+    artistRomanized: typeof track.artistRomanized === 'string' ? track.artistRomanized : '',
     titleSuffix: typeof track.titleSuffix === 'string' ? track.titleSuffix : '',
     titleSuffixType: typeof track.titleSuffixType === 'string' ? track.titleSuffixType : '',
+    titleSuffixApproved: track.titleSuffixApproved === true,
     artistSuffix: typeof track.artistSuffix === 'string' ? track.artistSuffix : '',
     artistSuffixType: typeof track.artistSuffixType === 'string' ? track.artistSuffixType : '',
+    artistSuffixApproved: track.artistSuffixApproved === true,
     musicBrainzTrackId: typeof track.musicBrainzTrackId === 'string' ? track.musicBrainzTrackId : '',
   }))
   const res = await apiFetch('/api/ui/run/search', {

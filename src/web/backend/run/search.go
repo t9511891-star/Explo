@@ -269,6 +269,8 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		Release    string `json:"release"`
 		CoverURL   string `json:"coverUrl"`
 		CoverPath string `json:"coverPath,omitempty"`
+		TitleRomanized string `json:"titleRomanized,omitempty"`
+		ArtistRomanized string `json:"artistRomanized,omitempty"`
 		YoutubeID  string `json:"youtubeId"`
 		DurationMS int    `json:"durationMs"`
 		StrictMatch bool `json:"strictMatch"`
@@ -291,6 +293,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		cache.Tracks = append(cache.Tracks, cachedTrack{
 			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist, Artists: track.Artists,
 			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
+			TitleRomanized: track.TitleRomanized, ArtistRomanized: track.ArtistRomanized,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
 			TitleSuffix: track.TitleSuffix, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
 			ArtistSuffix: track.ArtistSuffix, ArtistSuffixType: track.ArtistSuffixType, ArtistSuffixApproved: track.ArtistSuffixApproved,
