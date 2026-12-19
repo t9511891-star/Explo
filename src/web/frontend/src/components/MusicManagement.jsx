@@ -290,8 +290,14 @@ export default function MusicManagement({ enabled = true }) {
   const acceptAlbumMetadataPropagation = async () => {
     if (albumMetadataBusy || !albumMetadataProposals.length) return
     setAlbumMetadataBusy(true)
+    const updated = [...albumMetadataProposals]
     try {
-      for (const entry of albumMetadataProposals) await acceptTrackMetadataRepair(entry.proposal.id)
+      for (let i = 0; i < updated.length; i++) {
+        if (updated[i].proposal.status !== 'applied') continue
+        const accepted = await acceptTrackMetadataRepair(updated[i].proposal.id)
+        updated[i] = { ...updated[i], proposal: accepted }
+        setAlbumMetadataProposals([...updated])
+      }
       setAlbumMetadataMessage('Album metadata changes accepted for all selected tracks. Refreshing the catalogue…')
       await startMusicCatalogScan()
       await load()
@@ -299,7 +305,20 @@ export default function MusicManagement({ enabled = true }) {
       setAlbumMetadataProposals([])
       setAlbumMetadataEditorOpen(false)
     } catch (err) {
-      setAlbumMetadataMessage('Some track proposals may already have been accepted. Check the catalogue scan and review the remaining proposal states. ' + (err.message || 'Accept failed.'))
+      // Acceptance also has an ambiguous-response window: the server may
+      // have committed the proposal and removed its backup before the client
+      // receives the response. Reconcile every state before enabling actions.
+      const reconciliationFailures = []
+      for (let i = 0; i < updated.length; i++) {
+        try {
+          updated[i] = { ...updated[i], proposal: await getTrackMetadataRepair(updated[i].proposal.id), recoveryError: undefined }
+        } catch (stateErr) {
+          updated[i] = { ...updated[i], proposal: { ...updated[i].proposal, status: 'unknown' }, recoveryError: stateErr.message || 'could not verify proposal state' }
+          reconciliationFailures.push(updated[i].path + ': ' + (stateErr.message || 'state unavailable'))
+        }
+      }
+      setAlbumMetadataProposals(updated)
+      setAlbumMetadataMessage('Acceptance was interrupted. Server states have been reconciled; accepted tracks are kept and remaining applied tracks can still be accepted or restored. ' + (reconciliationFailures.length ? 'Manual state verification is required for: ' + reconciliationFailures.join(' · ') + '. ' : '') + (err.message || 'Accept failed.'))
     } finally { setAlbumMetadataBusy(false) }
   }
 
@@ -1075,7 +1094,7 @@ export default function MusicManagement({ enabled = true }) {
               <div className="flex flex-wrap gap-2">
                 {albumMetadataProposals.length === 0 && <button type="button" onClick={previewAlbumMetadataPropagation} disabled={albumMetadataBusy || !albumMetadataSelected.length} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">Preview selected tracks ({albumMetadataSelected.length})</button>}
                 {albumMetadataProposals.some(entry => entry.proposal.status === 'pending') && <button type="button" onClick={applyAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply pending previews</button>}
-                {albumMetadataProposals.length > 0 && albumMetadataProposals.every(entry => entry.proposal.status === 'applied') && <button type="button" onClick={acceptAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept all changes</button>}
+                {albumMetadataProposals.some(entry => entry.proposal.status === 'applied') && albumMetadataProposals.every(entry => ['applied', 'accepted'].includes(entry.proposal.status)) && <button type="button" onClick={acceptAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">{albumMetadataProposals.some(entry => entry.proposal.status === 'accepted') ? 'Accept remaining changes' : 'Accept all changes'}</button>}
                 {albumMetadataProposals.some(entry => entry.proposal.status === 'applied') && <button type="button" onClick={restoreAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore applied originals</button>}
               </div>
             </div>}
