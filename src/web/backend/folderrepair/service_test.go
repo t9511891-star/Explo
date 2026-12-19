@@ -375,3 +375,28 @@ func TestRecoveryIsIdempotentAfterJournalRemoval(t *testing.T) {
 	got,err:=os.ReadFile(source);if err!=nil{t.Fatal(err)}
 	if string(got)!="recover once"{t.Fatalf("recovered source changed: %q",got)}
 }
+
+
+func TestScanReportsTracksThatShareOneRepairDestination(t *testing.T) {
+	s:=testService(t)
+	firstRel:="curated/Example Artist/Old Album A/01 - Track.flac"
+	secondRel:="curated/Example Artist/Old Album B/01 - Track.flac"
+	for rel,content:=range map[string]string{firstRel:"first audio",secondRel:"second audio"} {
+		path:=filepath.Join(s.MusicRoot,filepath.FromSlash(rel))
+		if err:=os.MkdirAll(filepath.Dir(path),0755);err!=nil{t.Fatal(err)}
+		if err:=os.WriteFile(path,[]byte(content),0644);err!=nil{t.Fatal(err)}
+	}
+	s.Tracks=[]TrackLocation{
+		{RelativePath:firstRel,ArtistTitle:"Example Artist",AlbumTitle:"Correct Album"},
+		{RelativePath:secondRel,ArtistTitle:"Example Artist",AlbumTitle:"Correct Album"},
+	}
+	plan,err:=s.Scan(context.Background())
+	if err!=nil{t.Fatal(err)}
+	if len(plan.PathConflicts)!=2{t.Fatalf("expected both source tracks to be identified as conflicting, got %#v",plan.PathConflicts)}
+	if len(plan.Operations)!=0{t.Fatalf("conflicting destination must not authorize either move or unrelated mirror operation: %#v",plan.Operations)}
+	for rel,want:=range map[string]string{firstRel:"first audio",secondRel:"second audio"} {
+		got,readErr:=os.ReadFile(filepath.Join(s.MusicRoot,filepath.FromSlash(rel)))
+		if readErr!=nil{t.Fatal(readErr)}
+		if string(got)!=want{t.Fatalf("source %q changed: %q",rel,got)}
+	}
+}
