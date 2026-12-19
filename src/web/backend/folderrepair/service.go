@@ -138,6 +138,18 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if err != nil { return Plan{}, err }
 		otherArtwork, err := findArtistArtwork(otherPath)
 		if err != nil { return Plan{}, err }
+		if curatedArtwork != "" && otherArtwork == "" {
+			op, opErr := artworkCopyOperation(s.MusicRoot,curatedArtwork,filepath.Join("non-curated",artist))
+			if opErr != nil { return Plan{}, opErr }
+			plan.Operations = append(plan.Operations,op)
+			continue
+		}
+		if curatedArtwork == "" && otherArtwork != "" {
+			op, opErr := artworkCopyOperation(s.MusicRoot,otherArtwork,filepath.Join("curated",artist))
+			if opErr != nil { return Plan{}, opErr }
+			plan.Operations = append(plan.Operations,op)
+			continue
+		}
 		if curatedArtwork == "" || otherArtwork == "" { continue }
 		leftHash, err := hashFile(curatedArtwork); if err != nil { return Plan{}, err }
 		rightHash, err := hashFile(otherArtwork); if err != nil { return Plan{}, err }
@@ -236,6 +248,18 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
+		if op.Kind == "copy_artist_artwork" {
+			source, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
+			sourceInfo, statErr := os.Lstat(source)
+			if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			hash, hashErr := hashFile(source)
+			if hashErr != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
+			if err := copyNoFollow(source,destination,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
+			createdFiles=append(createdFiles,destination)
+			result.Applied=append(result.Applied,op.ID)
+			continue
+		}
 		if op.Kind != "create_artist_mirror" { rollback(); return ApplyResult{}, errors.New("unsupported folder repair operation") }
 		// Create the artist mirror as a new directory. Track each directory
 		// created by this operation so a later failure can remove only empty
@@ -258,6 +282,22 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		result.Applied=append(result.Applied,op.ID)
 	}
 	return result,nil
+}
+
+func artworkCopyOperation(root,source,destinationDir string)(Operation,error){
+	sourceHash,err:=hashFile(source);if err!=nil{return Operation{},err}
+	sourceRelative,err:=filepath.Rel(root,source);if err!=nil{return Operation{},err}
+	op:=Operation{
+		Kind:"copy_artist_artwork",
+		Source:filepath.ToSlash(sourceRelative),
+		Destination:filepath.ToSlash(filepath.Join(destinationDir,filepath.Base(source))),
+		ArtworkName:filepath.Base(source),
+		SourceSHA:sourceHash,
+		Reason:"Copy recognized artist artwork into the matching artist folder without overwriting existing files.",
+	}
+	op.Width,op.Height=imageDimensions(source)
+	op.ID=operationID(op)
+	return op,nil
 }
 
 func emptyAlbumDirectories(ctx context.Context,root string)([]string,error){
