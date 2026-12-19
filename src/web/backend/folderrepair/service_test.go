@@ -84,3 +84,14 @@ func TestEmptyDirectoryRemovalRejectsFolderThatGainedContent(t *testing.T){
 	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
 	if _,err:=os.Stat(file);err!=nil{t.Fatalf("folder content was removed: %v",err)}
 }
+
+func TestArtistMirrorApplyRejectsRemovedSourceFolder(t *testing.T){
+	s:=testService(t)
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="create_artist_mirror"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatal("expected missing artist mirror operation")}
+	if err:=os.RemoveAll(filepath.Join(s.MusicRoot,"curated","Example Artist"));err!=nil{t.Fatal(err)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
+	if _,err:=os.Stat(filepath.Join(s.MusicRoot,"non-curated","Example Artist"));!os.IsNotExist(err){t.Fatalf("mirror was created after its source disappeared: %v",err)}
+}
