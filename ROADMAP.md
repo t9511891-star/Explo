@@ -1023,3 +1023,11 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Album metadata acceptance now updates proposal state after each successful accept. If an accept response is lost or a later accept fails, the UI re-reads server-side proposal states and exposes only safe remaining actions; it does not pretend an already accepted proposal is still restorable.
 - CI run #1434 (commit 7a7db114) reported Go lint, Docker build and ZimaOS Compose validation passing; the Go test job was still running when this note was written. Follow-up UI and mirror-planning changes have their own workflow runs and must be validated on the latest branch head.
 - No release image has been published. Merge/release remains blocked until the latest head passes all CI jobs and the remaining album metadata failure/recovery tests are completed. Live ZimaOS/Navidrome behaviour still requires deployment verification.
+
+
+### PR #31 continuation — stale-plan rollback safety (2026-12-20)
+
+- A further review of the folder-repair journal found that an operation was being written to the rollback journal before its source/destination preconditions were checked. Re-applying an already-used plan could therefore cause rollback to treat an existing artist mirror as if the failed invocation had created it.
+- Reordered apply so the operation's common preconditions are verified before the intent record is persisted; the journal is still durably written immediately before any possible filesystem mutation.
+- Extended the artist-mirror stale-reapply regression test to verify that existing artwork remains byte-for-byte intact and that a subsequent scan is not blocked by a spurious recovery journal.
+- Latest validation for this journal-ordering fix is running in CI run #1439; do not infer success from the earlier green runs. Publish remains blocked until this run and all follow-up checks pass.
