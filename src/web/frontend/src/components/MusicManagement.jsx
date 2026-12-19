@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits, musicFolderRepairArtworkURL } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -80,6 +80,7 @@ export default function MusicManagement({ enabled = true }) {
   const [folderRepairBusy, setFolderRepairBusy] = useState(false)
   const [folderRepairPlan, setFolderRepairPlan] = useState(null)
   const [folderRepairSelected, setFolderRepairSelected] = useState([])
+  const [folderRepairIgnoredConflicts, setFolderRepairIgnoredConflicts] = useState([])
   const [folderRepairError, setFolderRepairError] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -443,6 +444,7 @@ export default function MusicManagement({ enabled = true }) {
     setFolderRepairError('')
     setFolderRepairPlan(null)
     setFolderRepairSelected([])
+    setFolderRepairIgnoredConflicts([])
     appendOutput('Scanning curated and non-curated folder structures.')
     try {
       const plan = await scanMusicFolderRepair()
@@ -749,10 +751,13 @@ export default function MusicManagement({ enabled = true }) {
               <input type="checkbox" checked={folderRepairSelected.includes(operation.id)} onChange={event => setFolderRepairSelected(current => event.target.checked ? [...current, operation.id] : current.filter(id => id !== operation.id))} className="mt-1" />
               <span className="min-w-0 flex-1"><span className="block text-sm text-white">{operation.kind === 'create_artist_mirror' ? 'Create missing non-curated artist folder' : operation.kind === 'remove_empty_folder' ? 'Remove empty album folder' : operation.kind === 'copy_artist_artwork' ? 'Copy missing artist artwork' : operation.kind}</span><span className="mt-1 block break-all text-xs text-white/50">{operation.destination}</span><span className="mt-1 block text-xs text-white/45">{operation.reason}</span>{operation.width > 0 && <span className="mt-1 block text-[11px] text-white/35">Artwork: {operation.width} × {operation.height} pixels</span>}</span>
             </label>)}
-            {(folderRepairPlan.artwork_conflicts || []).map(conflict => <div key={conflict.artist} className="rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
+            {(folderRepairPlan.artwork_conflicts || []).filter(conflict => !folderRepairIgnoredConflicts.includes(conflict.artist)).map(conflict => <div key={conflict.artist} className="rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
               <div className="text-sm font-medium text-amber-100">Artwork conflict · {conflict.artist}</div>
-              <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2"><div className="rounded bg-black/20 p-2"><div className="text-white/45">Curated · {conflict.curated_width} × {conflict.curated_height}</div><div className="mt-1 break-all text-white/75">{conflict.curated_path}</div></div><div className="rounded bg-black/20 p-2"><div className="text-white/45">Non-curated · {conflict.non_curated_width} × {conflict.non_curated_height}</div><div className="mt-1 break-all text-white/75">{conflict.non_curated_path}</div></div></div>
-              <p className="mt-2 text-xs text-amber-100/70">Neither image was changed. Compare both; the conflict remains visible on future scans.</p>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <div className="rounded bg-black/20 p-2"><div className="text-white/45">Curated · {conflict.curated_width} × {conflict.curated_height}</div><img src={musicFolderRepairArtworkURL(conflict.curated_path)} alt={'Curated artist artwork for ' + conflict.artist} className="mt-2 max-h-48 w-full rounded object-contain" /><div className="mt-1 break-all text-[10px] text-white/55">{conflict.curated_path}</div></div>
+                <div className="rounded bg-black/20 p-2"><div className="text-white/45">Non-curated · {conflict.non_curated_width} × {conflict.non_curated_height}</div><img src={musicFolderRepairArtworkURL(conflict.non_curated_path)} alt={'Non-curated artist artwork for ' + conflict.artist} className="mt-2 max-h-48 w-full rounded object-contain" /><div className="mt-1 break-all text-[10px] text-white/55">{conflict.non_curated_path}</div></div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-amber-100/70">Neither image was changed. Choose an image after comparing the previews, or ignore this conflict for this review only.</p><button type="button" onClick={() => setFolderRepairIgnoredConflicts(current => [...current, conflict.artist])} className="shrink-0 rounded-lg border border-white/15 px-3 py-1.5 text-[11px] text-white/65 hover:bg-white/[0.06]">Ignore this review</button></div>
             </div>)}
           </>}
           <div className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-4">
