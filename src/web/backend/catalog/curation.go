@@ -268,6 +268,93 @@ func (m *Manager) HandleCurateTrack(w http.ResponseWriter,r *http.Request,env te
 	writeJSON(w,200,map[string]any{"curated":true,"trackId":req.TrackID,"relativePath":newPath})
 }
 
+
+ // HandleUncurateTrack moves one curated audio file back into the non-curated
+ // tree. The authenticated tenant environment is the only filesystem/database
+ // scope used by this operation.
+ func (m *Manager) HandleUncurateTrack(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+  if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+  if env.Validate() != nil { http.Error(w, "music library unavailable", http.StatusServiceUnavailable); return }
+  if !m.lockCuration(w, env) { return }
+  defer m.mu.Unlock()
+
+  var req struct { TrackID int64 `json:"trackId"` }
+  dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+  dec.DisallowUnknownFields()
+  if err := dec.Decode(&req); err != nil || req.TrackID < 1 { http.Error(w, "invalid curation removal request", http.StatusBadRequest); return }
+
+  tx, err := env.WriteDB.BeginTx(r.Context(), nil)
+  if err != nil { http.Error(w, "could not begin curation removal", http.StatusInternalServerError); return }
+  defer func() { _ = tx.Rollback() }()
+
+  var oldPath string
+  var albumID sql.NullInt64
+  err = tx.QueryRowContext(r.Context(), "SELECT relative_path, album_id FROM music_tracks WHERE track_id=? AND curated=1 AND is_missing=0 FOR UPDATE", req.TrackID).Scan(&oldPath, &albumID)
+  if errors.Is(err, sql.ErrNoRows) { http.NotFound(w, r); return }
+  if err != nil { http.Error(w, "could not locate curated track", http.StatusInternalServerError); return }
+
+  oldClean := filepath.Clean(filepath.FromSlash(oldPath))
+  oldSlash := filepath.ToSlash(oldClean)
+  if !strings.HasPrefix(oldSlash, "curated/") { http.Error(w, "track is not inside the curated library", http.StatusForbidden); return }
+  newPath := filepath.ToSlash(filepath.Join("non-curated", strings.TrimPrefix(oldSlash, "curated/")))
+  source, exists, err := resolveTrackFile(env.MusicRoot, oldPath)
+  if err != nil || !exists { http.Error(w, "source audio file is missing or unsafe", http.StatusForbidden); return }
+  destination, err := tenant.ResolveWithinRoot(env.MusicRoot, newPath)
+  if err != nil { http.Error(w, "non-curated destination is unsafe", http.StatusForbidden); return }
+  if _, err := os.Lstat(destination); err == nil { http.Error(w, "a file already exists at the non-curated destination; resolve the filename conflict first", http.StatusConflict); return
+  } else if !errors.Is(err, os.ErrNotExist) { http.Error(w, "could not inspect non-curated destination", http.StatusInternalServerError); return }
+  if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil { http.Error(w, "could not create non-curated folders", http.StatusInternalServerError); return }
+  if err := copyRegularFile(source, destination); err != nil { http.Error(w, "could not copy audio file into non-curated library: "+err.Error(), http.StatusInternalServerError); return }
+
+  parts := strings.Split(oldSlash, "/")
+  if len(parts) >= 4 {
+   for _, depth := range []int{2, 3} {
+    sourceRel := filepath.ToSlash(filepath.Join(parts[:depth]...))
+    destinationRel := filepath.ToSlash(filepath.Join(append([]string{"non-curated"}, parts[1:depth]...)...))
+    srcDir, resolveErr := tenant.ResolveWithinRoot(env.MusicRoot, sourceRel)
+    if resolveErr != nil { _ = os.Remove(destination); http.Error(w, "artist or album artwork folder is unsafe", http.StatusForbidden); return }
+    dstDir, resolveErr := tenant.ResolveWithinRoot(env.MusicRoot, destinationRel)
+    if resolveErr != nil { _ = os.Remove(destination); http.Error(w, "non-curated artwork destination is unsafe", http.StatusForbidden); return }
+    if copyErr := copyArtworkSidecars(srcDir, dstDir); copyErr != nil && !errors.Is(copyErr, os.ErrNotExist) { _ = os.Remove(destination); http.Error(w, "could not copy artist or album artwork: "+copyErr.Error(), http.StatusInternalServerError); return }
+   }
+  }
+
+  hash := sha256.Sum256([]byte(newPath))
+  if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=?, curated=0 WHERE track_id=?", newPath, hash[:], req.TrackID); err != nil { _ = os.Remove(destination); http.Error(w, "audio copied but catalogue update failed", http.StatusInternalServerError); return }
+
+  if albumID.Valid {
+   var oldAlbumPath string
+   if err := tx.QueryRowContext(r.Context(), "SELECT relative_path FROM music_albums WHERE album_id=?", albumID.Int64).Scan(&oldAlbumPath); err != nil { _ = os.Remove(destination); http.Error(w, "could not load curated album", http.StatusInternalServerError); return }
+   if strings.HasPrefix(filepath.ToSlash(oldAlbumPath), "curated/") {
+    newAlbumPath := filepath.ToSlash(filepath.Join("non-curated", strings.TrimPrefix(filepath.ToSlash(oldAlbumPath), "curated/")))
+    albumHash := sha256.Sum256([]byte(newAlbumPath))
+    var nonCuratedAlbumID int64
+    lookupErr := tx.QueryRowContext(r.Context(), "SELECT album_id FROM music_albums WHERE path_hash=? LIMIT 1", albumHash[:]).Scan(&nonCuratedAlbumID)
+    if lookupErr == nil {
+     if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET album_id=? WHERE track_id=?", nonCuratedAlbumID, req.TrackID); err != nil { _ = os.Remove(destination); http.Error(w, "could not link track to existing non-curated album", http.StatusInternalServerError); return }
+    } else if errors.Is(lookupErr, sql.ErrNoRows) {
+     var remaining int
+     if err := tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND curated=1 AND track_id<>?", albumID.Int64, req.TrackID).Scan(&remaining); err != nil { _ = os.Remove(destination); http.Error(w, "could not verify remaining curated album tracks", http.StatusInternalServerError); return }
+     if remaining == 0 {
+      if _, err := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?, path_hash=?, cover_path=REPLACE(cover_path,'curated/','non-curated/'), curated=0 WHERE album_id=?", newAlbumPath, albumHash[:], albumID.Int64); err != nil { _ = os.Remove(destination); http.Error(w, "could not update non-curated album", http.StatusInternalServerError); return }
+     } else {
+      result, err := tx.ExecContext(r.Context(), `INSERT INTO music_albums (title,normalized_title,album_artist_id,album_artist_credit,musicbrainz_release_id,musicbrainz_release_group_id,release_year,relative_path,path_hash,cover_path,curated,is_missing,last_seen_scan_id,title_translated,title_romanized,original_date,musicbrainz_album_artist_id,metadata_json)
+       SELECT title,normalized_title,album_artist_id,album_artist_credit,musicbrainz_release_id,musicbrainz_release_group_id,release_year,?,?,REPLACE(cover_path,'curated/','non-curated/'),0,is_missing,last_seen_scan_id,title_translated,title_romanized,original_date,musicbrainz_album_artist_id,metadata_json FROM music_albums WHERE album_id=?`, newAlbumPath, albumHash[:], albumID.Int64)
+      if err != nil { _ = os.Remove(destination); http.Error(w, "could not create non-curated album catalogue entry", http.StatusInternalServerError); return }
+      nonCuratedAlbumID, err = result.LastInsertId()
+      if err != nil { _ = os.Remove(destination); http.Error(w, "could not identify non-curated album catalogue entry", http.StatusInternalServerError); return }
+      if _, err := tx.ExecContext(r.Context(), "INSERT INTO music_album_artists (album_id,artist_id,artist_role,position) SELECT ?,artist_id,artist_role,position FROM music_album_artists WHERE album_id=?", nonCuratedAlbumID, albumID.Int64); err != nil { _ = os.Remove(destination); http.Error(w, "could not copy non-curated album artist credits", http.StatusInternalServerError); return }
+      if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET album_id=? WHERE track_id=?", nonCuratedAlbumID, req.TrackID); err != nil { _ = os.Remove(destination); http.Error(w, "could not link track to non-curated album", http.StatusInternalServerError); return }
+     }
+    } else { _ = os.Remove(destination); http.Error(w, "could not check for an existing non-curated album", http.StatusInternalServerError); return }
+   }
+  }
+
+  if err := tx.Commit(); err != nil { _ = os.Remove(destination); http.Error(w, "catalogue update could not be committed; source file was retained", http.StatusInternalServerError); return }
+  if err := os.Remove(source); err != nil { http.Error(w, "curation was removed in the catalogue, but the original curated file could not be removed; both copies were retained", http.StatusInternalServerError); return }
+  writeJSON(w, http.StatusOK, map[string]any{"curated": false, "trackId": req.TrackID, "relativePath": newPath})
+}
+
 func copyRegularFile(source,destination string) error {
 	in,err:=os.Open(source);if err!=nil{return err};defer func(){ _ = in.Close() }()
 	info,err:=in.Stat();if err!=nil||!info.Mode().IsRegular(){return errors.New("source is not a regular file")}
