@@ -476,8 +476,9 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
 		destination, err := s.resolveNoSymlink(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
-		journal.Started=append(journal.Started,op)
-		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
+		// Validate the full precondition set before journaling this operation.
+		// A stale plan must never cause recovery to undo a change that this
+		// apply invocation did not make.
 		if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
 			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 		} else {
@@ -497,6 +498,9 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			hash, err := hashFile(source)
 			if err != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
 		}
+		// Persist intent immediately before the first possible mutation.
+		journal.Started=append(journal.Started,op)
+		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
 		if op.Kind == "remove_empty_folder" {
 			info, statErr := os.Lstat(destination)
 			if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
