@@ -2,6 +2,7 @@ package backend
 
 import (
 	"encoding/json"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -14,7 +15,20 @@ import (
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
 	if err!=nil{return folderrepair.Service{},err}
-	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot},nil
+	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.relative_path
+		FROM music_tracks t JOIN music_albums a ON a.album_id=t.album_id
+		WHERE t.is_missing=0 ORDER BY t.track_id`)
+	if err!=nil{return folderrepair.Service{},err}
+	defer func(){ _ = rows.Close() }()
+	tracks:=make([]folderrepair.TrackLocation,0)
+	for rows.Next(){
+		var trackPath,albumPath sql.NullString
+		if err:=rows.Scan(&trackPath,&albumPath);err!=nil{return folderrepair.Service{},err}
+		if !trackPath.Valid||!albumPath.Valid{continue}
+		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,AlbumPath:albumPath.String})
+	}
+	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
+	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks},nil
 }
 
 func (s *Server) handleFolderRepairScan(w http.ResponseWriter,r *http.Request) {
