@@ -102,7 +102,7 @@ var allowedFields = map[string]string{
 	"musicbrainz_album_artist_id": "musicbrainz_album_artist_id",
 	"musicbrainz_release_group_id": "musicbrainz_release_group_id",
 	"musicbrainz_release_track_id": "musicbrainz_release_track_id",
-	"composer": "composer", "comment": "comment",
+	"composer": "composer", "performer": "performer", "conductor": "conductor", "lyricist": "lyricist", "arranger": "arranger", "remixer": "remixer", "producer": "producer", "engineer": "engineer", "writer": "writer", "orchestra": "orchestra", "ensemble": "ensemble", "soloist": "soloist", "comment": "comment",
 }
 
 func metadataTag(field, extension string) string {
@@ -673,6 +673,15 @@ func (s Service) SuggestProposal(ctx context.Context, relativePath string) (Prop
 		return Proposal{}, ErrConflict
 	}
 	return proposal, nil
+}
+
+// InspectArtistCredits returns the artist-related fields currently embedded in
+// one tenant-owned audio file. It is read-only and exposes every supported
+// artist accreditation separately for manual review.
+func (s Service) InspectArtistCredits(ctx context.Context, relativePath string) (map[string]string, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return nil, err }
+	return s.readTags(ctx, target)
 }
 
 // SuggestMetadata runs the existing MusicBrainz enrichment pipeline against an
