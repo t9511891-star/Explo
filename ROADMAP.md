@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-19
+> **Last reviewed:** 2026-12-20
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `569a4ca571893ed3aa6397d30f6011e3480793d8`  
@@ -872,3 +872,171 @@ These constraints remain in force unless explicitly changed:
 - Regression coverage must prove the suggestion endpoint returns no unrelated fields, the preview contains only `title_romanized`, and the existing backup/restore lifecycle remains intact across supported formats.
 
 **Status:** UI and endpoint implementation underway; CI and runtime verification pending.
+
+
+## Track curation controls and reverse curation
+
+**Status: Partial implementation — automated validation pending; runtime testing required.**
+
+- The Tracks list now has a compact outlined **Curate** action for non-curated tracks. The first click arms the action and changes it to a green **Confirm** button; the second click invokes the existing tenant-scoped curation endpoint.
+- Track details now expose **Remove curation** for curated tracks. This calls a new authenticated tenant-scoped reverse operation that copies the audio into the corresponding non-curated path, creates missing directories, copies recognised artist/album artwork sidecars without overwriting existing files, updates the track path/hash/curation state, and reuses or creates the matching non-curated album catalogue entry.
+- Both operations are blocked while a catalogue scan is running and reject missing, unsafe, or colliding source/destination paths.
+- Curation source-folder cleanup now removes only an empty directory rather than recursively deleting it, protecting unindexed files and artwork.
+- Remaining work before release: add integration tests for both directions (including album split/reuse, sidecar conflicts, missing source, destination collision, and rollback); review failure recovery when filesystem and database commits disagree; implement the separately specified Folder Structure Repair scan/preview/apply workflow; then run the full CI suite and test on ZimaOS/Navidrome.
+- The current implementation is not yet a full implementation of the broader Folder Structure Repair specification. In particular, artist-folder mirroring, configurable exclusions, 1425×1425 artwork conflict previews/selection, album-wide cross-partition selection, multi-primary-artist folder ownership and the user-confirmed repair-plan popup remain planned.
+
+### Change log — 2026-12-19
+
+- Added two-step Curate confirmation to the Tracks list and a Remove curation action in track details.
+- Added the reverse curation backend endpoint and API client.
+- Changed curation cleanup to avoid recursive deletion of source folders.
+
+
+## Artist credit repair and MusicBrainz verification reliability
+
+**Status: Initial implementation added to PR #31; full validation pending.**
+
+- MusicBrainz artist lookups are now serialized with a one-request-per-second interval so concurrent artist-credit checks do not burst the service.
+- If any artist lookup fails (including HTTP 503), the discovery pipeline preserves the complete original artist credit and marks verification as temporarily unavailable. A provider outage is not treated as proof that an artist or segmentation is invalid.
+- Added regression coverage for preserving the complete `Aiobahn +81 & DEMONDICE` source credit when MusicBrainz returns HTTP 503.
+- Added an Artist credit issues section to Metadata Repair. It can inspect supported artist-related tags on a selected track, expose primary artist, album artist, sort credit, composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist and MusicBrainz artist IDs, and prepare a backup-backed metadata proposal for manual additions, removals or edits.
+- Added a read-only tenant-scoped artist-credit inspection endpoint. Manual changes continue through the existing metadata proposal/apply/accept/restore lifecycle.
+- Added a dedicated read-only MusicBrainz research endpoint that evaluates primary artist and album-artist credits independently, returns candidate artist groupings and verification/review reasons, and never applies results automatically. The UI places returned alternatives into editable fields for review.
+- Remaining work: make research enumerate and rank alternative artist-credit segmentations independently of unrelated metadata enrichment; expose MusicBrainz artist IDs and match evidence for each candidate; provide multi-credit add/remove controls rather than only text editing; automatically surface flagged artist-credit findings from scans; test role-specific tags across supported audio formats.
+
+## Folder Structure Repair — implementation requirements (planned)
+
+- Build a dedicated Metadata Repair workflow with read-only scan, complete proposed-change preview, per-operation selection, explicit confirmation, apply and post-repair rescan.
+- Enforce one-way artist-folder mirroring: curated-only artists require a matching non-curated folder and artist artwork copy; non-curated-only artists are valid and do not require curated counterparts.
+- Detect and repair album-folder mismatches, missing album folders, misplaced tracks and obsolete empty folders. Never remove a folder containing an audio track.
+- Respect all configured exclusions during both scan and repair. Excluded folders are not flagged, recreated or removed.
+- Resolve artwork conflicts with side-by-side previews and image dimensions formatted as `1425×1425 pixels`; let the user keep either image or ignore the conflict for the current repair only. Ignored conflicts remain visible on future scans.
+- For album metadata changes, find matching tracks across curated and non-curated partitions and ask which additional tracks should receive the same album metadata/folder change.
+- For multiple primary artists, default folder ownership to the first listed primary artist. Allow selection of another credited primary artist and reorder the metadata so that artist is first without removing any other primary credit.
+- Maintain strict tenant-root isolation, reject traversal/symlink escapes and collisions, preserve filenames/disc structure/curation state, and support recovery from multi-step failures.
+- Status: implementation contract defined; engine not yet implemented.
+
+### Implementation contract for the repair engine
+
+1. Build a tenant-scoped inventory from both `curated/` and `non-curated/` roots in one read-only pass. Each inventory item must retain its partition, relative path, file identity, embedded artist/album/disc metadata, and filesystem identity (including symlink status).
+2. Load the same configured exclusion rules used by the normal library scanner and apply them before any mismatch analysis. Excluded subtrees must not generate proposals or be used as evidence for folder cleanup.
+3. Produce a deterministic repair plan with stable operation IDs. Include source/destination paths, reason, partition, affected tracks, and dependent artwork/folder operations. The preview must represent every proposed filesystem and metadata change, not a sampled subset.
+4. Validate the entire selected plan again immediately before apply: source file identity/hash, destination absence, tenant-root confinement, no symlink traversal, no duplicate destinations, and no operation dependency conflicts. A stale plan must be rejected and rescanned.
+5. Apply only explicitly selected operations. Stage file moves/copies and metadata updates with a journal; on any failure, roll back completed steps in reverse order and retain a recovery record if rollback itself fails. Never recursively delete folders; remove only directories proven empty after successful moves.
+6. Re-scan both partitions after apply and report applied, skipped, conflicted, and failed operations separately. A successful response must not be emitted until the post-repair scan completes.
+
+The scan and preview endpoints must be read-only. The apply endpoint must accept only plan IDs plus an explicit selected-operation ID set; it must never accept arbitrary source or destination paths from the browser. Artwork conflict choices are scoped to the current plan and must not silently become permanent exclusions.
+
+### Alternative artist-credit enumeration contract
+
+- Enumerate every MusicBrainz-verified contiguous grouping of the source credit, not only the minimum-artist segmentation currently selected by the resolver.
+- Return each candidate as a separate editable credit set, preserving original join phrases, candidate artist names, MusicBrainz artist IDs, sort names, and per-artist match evidence.
+- Rank exact whole-credit matches first, then complete multi-artist segmentations, while retaining all valid alternatives for review. Do not rank an unverified guess as a valid candidate.
+- Research primary artist and album artist independently. A MusicBrainz outage or rate-limit response must preserve the untouched source credit and mark research incomplete rather than return partial alternatives.
+- Candidate enumeration is read-only. Only a user-selected candidate may be converted into a backup-backed metadata proposal; no candidate is auto-applied.
+
+
+## PR #31 — Folder Structure Repair and full artist-credit enumeration (in progress, 2026-12-19)
+
+The following work is being developed on `feat/music-management-curation-controls-and-reversal`. It is not yet complete and is not approved for merge.
+
+### Full alternative artist-credit enumeration — partial implementation
+
+- Added a separate read-only MusicBrainz enumeration path that checks the complete joined credit first, then enumerates all verified contiguous segmentations.
+- Candidate data retains exact source join phrases, MusicBrainz artist IDs, sort names, roles, and verification evidence. Exact whole-credit matches rank first; all other complete verified groupings remain available.
+- Primary artist and album-artist credits are researched independently. Provider failures return an incomplete result with no partial candidate list.
+- Added a Music Management review panel with editable credit fields and the existing backup-backed preview/apply/accept/restore flow. Accepting a changed credit starts a catalogue rescan so artist relationships can be rebuilt from the accepted tags.
+- Added deterministic tests for alternative enumeration, exact-match ranking, join-phrase preservation, and discarding partial results after provider errors.
+- **Still required:** run the complete CI suite against the latest branch head; exercise real MusicBrainz responses/rate limits; verify accepted credits and catalogue relationships across supported audio formats; check the UI interaction and failure paths.
+
+### Folder Structure Repair — partial implementation
+
+- Added a tenant-scoped, persisted, deterministic scan plan and an apply endpoint that accepts only a plan ID and selected operation IDs. Browser-supplied filesystem paths are not accepted by the apply operation.
+- Current safe operations include creating a missing non-curated artist mirror for a curated artist, copying missing recognized artist artwork without overwriting existing files, and removing only revalidated empty album-level directories.
+- Different artist artwork files are reported as conflicts with side-by-side previews. Ignoring a conflict is local to the current review; a later scan reports it again.
+- Apply revalidates the tenant-root path, source identity/hash, destination state, and emptiness before modifying anything. Artist artwork installation is staged and uses a no-overwrite atomic link. Empty-folder removal uses a single-directory remove, never recursive deletion.
+- Added unit tests for artist mirror creation, non-curated-only artists, artwork copying and overwrite protection, artwork conflicts, empty-folder cleanup, and stale-plan rejection.
+- **Still required:** complete album-folder mismatch and misplaced-track detection/correction; artwork conflict resolution (choose either image with backup/rollback); ensure configured exclusions are honoured; add crash-recovery journaling for multi-operation apply; finish album metadata propagation across curated and non-curated tracks; expand symlink/race/recovery integration coverage; validate against representative libraries and Navidrome.
+
+### Merge gate
+
+PR #31 remains open. Do not merge or publish an image until both work packages are complete, latest Go lint/tests/frontend build/Docker build/ZimaOS Compose validation pass, and the remaining recovery and UI behaviours have automated coverage. Runtime acceptance against the user's ZimaOS/Navidrome library remains a separate required step.
+
+
+### PR #31 continuation — folder repair implementation update (2026-12-19)
+
+Additional work completed on the branch after the earlier PR #31 progress note:
+
+- Folder Structure Repair now reads each tenant's `FOLDER_REPAIR_EXCLUSIONS` personal setting. The setting is editable in Settings, validated as comma-separated paths relative to the tenant music root, and applied to track moves, empty album-folder cleanup, artist mirror operations and artwork conflicts. Apply rechecks exclusions, so a plan created before an exclusion change cannot bypass the new setting.
+- Misplaced-track candidates are now derived from the catalogue's indexed album title versus the current containing album folder, rather than comparing the track path with the album row's current path (which would be tautological). The proposed destination keeps the artist folder, partition, original filename and a detected Disc/CD subfolder.
+- Explicit artwork conflict choices are available in both directions. Each replacement checks the source and destination hashes, stores the old destination under the tenant data root, then atomically replaces the image. The UI offers one direction at a time and keeps the backup for recovery.
+- Added a durable per-tenant apply journal. It records each selected operation before mutation; the next scan or apply replays rollback for any unfinished operation. Recovery handles interrupted track moves, artwork replacements, artwork copies, artist mirrors and empty-folder removal. If recovery cannot safely complete, further repair work is blocked with an actionable recovery error rather than proceeding over uncertain filesystem state.
+- Added tests for misplaced-track moves, stale source rejection, selected artwork replacement and retained backup, tenant exclusion behaviour, interrupted move recovery, and interrupted artwork replacement recovery.
+
+**Still outstanding:** album-level metadata propagation across curated/non-curated matching tracks (including an explicit per-track review/selection step); further hardening and integration tests for concurrent filesystem changes, interrupted directory creation/removal and journal corruption; broader folder mismatch cases such as artist-folder naming, missing album directories and duplicate/collision handling; validate all UI workflows and run CI on the latest branch head. The existing journal is intentionally rollback-oriented: it restores unfinished operations rather than guessing whether a partially completed apply should be committed after a crash.
+
+**Validation note:** recent CI runs exposed and prompted fixes for an unused test variable, obsolete rollback tracking, and missing references. Do not treat earlier CI results as validation of the latest commits. The newest workflow must pass lint, all Go tests, Docker build and ZimaOS Compose validation before merge.
+
+
+### PR #31 continuation — album metadata propagation (partial implementation, 2026-12-19)
+
+- Added a tenant-scoped catalogue endpoint that finds matching album tracks across curated and non-curated partitions. Matching uses the MusicBrainz release ID where available, with normalized album title plus album-artist credit as the fallback; the current album is always included.
+- Added an album detail editor for album title, album artist and release year. Tracks in the current album are selected by default; matching tracks in the other partition are listed separately and require explicit selection.
+- Preview creates an individual metadata proposal for each selected track through the existing backup-backed metadata repair flow. Apply is sequential; if a later track fails, earlier changes are restored where possible. The UI supports accepting the full applied set or restoring applied tracks, and starts a catalogue scan after acceptance.
+- Added a MariaDB integration test for finding matching tracks in both curation partitions.
+
+**Still required:** run the new integration test on CI; improve the partial-apply recovery presentation and add tests for one track failing during apply/restore/accept; confirm matching rules against real-world releases with differing album-artist credits; verify album title/artist/year propagation across supported audio formats and Navidrome grouping. Album artwork is deliberately not part of this metadata batch; it continues through the separate artwork proposal workflow.
+
+
+### PR #31 continuation — recovery and validation hardening (2026-12-19)
+
+- Folder repair now rejects symlink traversal in every resolved music/data path and rejects symlinked curated/non-curated partition roots. Scan and apply operations are serialized per tenant music root.
+- Added a multi-operation failure test proving that when a later selected operation is stale, earlier file-copy operations are rolled back and pre-existing destinations remain untouched.
+- The rollback journal records each operation only after its common source/destination/exclusion preconditions pass and immediately before mutation. Recovery is rollback-oriented and blocks subsequent scans/applies if it cannot safely restore the filesystem.
+- Validation at commit `7afa60226f9200e147c5cc71dfb13fe6c400cb5f`: Go lint, Go tests, Docker build and ZimaOS Compose validation all passed. This includes the album metadata target integration test, exclusion validation, symlink rejection and interrupted move/artwork recovery tests.
+- Validation at commit `cf26279eff5ddab9e1452eccf5463eb10347f365`: Go lint, Go tests (including the new multi-operation rollback test), Docker build and ZimaOS Compose validation all passed. Subsequent journal/directory fsync hardening is awaiting its own CI result. No release image was published.
+
+
+### PR #31 continuation — artist-folder repair and collision/recovery coverage (2026-12-20)
+
+- Folder repair inventory now includes each track's indexed main-artist name as well as its album title. A misplaced track can be proposed for relocation when either folder disagrees with catalogue metadata.
+- Destination paths stay within the original curated/non-curated partition and preserve the original filename and recognized Disc/CD subfolder. Artist and album names are validated as individual path components.
+- Existing expected destinations are reported as explicit path conflicts in the scan result. No file is overwritten; conflicts participate in deterministic plan identity and are sorted for stable review.
+- Added regression coverage for simultaneous artist+album folder mismatch with Disc 2 preservation, destination collision preservation, corrupt recovery journals blocking scan, and idempotent journal recovery.
+- Automated validation is pending. Actual ZimaOS/Navidrome runtime verification remains a manual gate; no merge or release image is authorized by this note.
+
+
+### PR #31 continuation — album metadata apply-state reconciliation (2026-12-20)
+
+- Album metadata propagation now reads the server-side proposal state after an apply request fails, because a lost HTTP response does not prove that the file operation failed.
+- Any proposal confirmed as applied is included in rollback; proposals whose state cannot be fetched are marked unknown and surfaced as recovery issues rather than being silently treated as pending.
+- Added a dedicated GET proposal API helper for this reconciliation path. The accept control remains available only when every proposal is confirmed applied.
+- CI is running for the folder-repair and frontend changes. Failure-injection tests for restore/accept and live ZimaOS/Navidrome validation remain outstanding.
+
+
+### PR #31 continuation — folder repair CI fixes and metadata acceptance recovery (2026-12-20)
+
+- Fixed the folder-repair inventory handler to scan all three selected columns (relative path, album title and indexed main-artist name). The previous handler declared only two scan destinations and referenced an undefined artist variable; this was the compile failure in CI run #1433.
+- Folder mismatch planning now compares both indexed artist and album names, targets the correct artist/album hierarchy inside the existing curated/non-curated partition, and preserves the filename and recognized Disc/CD subfolder.
+- A pre-existing destination is surfaced as a path conflict and never overwritten. Mirror creation is suppressed for an artist with unresolved path conflicts or tracks already scheduled to move, avoiding misleading side operations while the artist's folder inventory is in transition.
+- The Music Management folder-repair panel now displays each path collision with its source, existing destination and manual-resolution reason rather than silently omitting the new conflict data.
+- Album metadata acceptance now updates proposal state after each successful accept. If an accept response is lost or a later accept fails, the UI re-reads server-side proposal states and exposes only safe remaining actions; it does not pretend an already accepted proposal is still restorable.
+- CI run #1434 (commit 7a7db114) reported Go lint, Docker build and ZimaOS Compose validation passing; the Go test job was still running when this note was written. Follow-up UI and mirror-planning changes have their own workflow runs and must be validated on the latest branch head.
+- No release image has been published. Merge/release remains blocked until the latest head passes all CI jobs and the remaining album metadata failure/recovery tests are completed. Live ZimaOS/Navidrome behaviour still requires deployment verification.
+
+
+### PR #31 continuation — stale-plan rollback safety (2026-12-20)
+
+- A further review of the folder-repair journal found that an operation was being written to the rollback journal before its source/destination preconditions were checked. Re-applying an already-used plan could therefore cause rollback to treat an existing artist mirror as if the failed invocation had created it.
+- Reordered apply so the operation's common preconditions are verified before the intent record is persisted; the journal is still durably written immediately before any possible filesystem mutation.
+- Extended the artist-mirror stale-reapply regression test to verify that existing artwork remains byte-for-byte intact and that a subsequent scan is not blocked by a spurious recovery journal.
+- Latest validation for this journal-ordering fix is running in CI run #1439; do not infer success from the earlier green runs. Publish remains blocked until this run and all follow-up checks pass.
+
+
+### PR #31 continuation — duplicate destination protection and acceptance status clarity (2026-12-20)
+
+- Folder repair now detects when multiple catalogue tracks would be moved to the same target path. It reports every conflicting source path, removes all conflicting move operations from the plan, and leaves all source files untouched for manual review.
+- Added regression coverage for two tracks mapping to one destination; no conflicting move or unrelated artist-mirror operation is authorized.
+- Album metadata acceptance and catalogue refresh failures now have separate user-facing outcomes. A catalogue refresh error after successful acceptance is reported as a refresh issue, not as an interrupted/failed acceptance.
+- CI runs #1439 and #1440 passed all required PR checks (Go tests, Go lint, Docker build and ZimaOS Compose validation). The duplicate-destination changes and subsequent latest frontend changes are still awaiting their own latest-head CI runs.
+- The release workflow publishes the consolidated multi-architecture GHCR image only after the integrated release-branch validation and required jobs pass. Do not publish from this feature branch; merge to the integrated release branch only after the latest PR checks are green.

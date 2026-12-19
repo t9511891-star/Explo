@@ -46,6 +46,7 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("GET /api/ui/music/catalog/detail", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDetail(w, r, env) }
 		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-metadata-targets", s.auth(s.handleAlbumMetadataTargets))
 		s.mux.Handle("POST /api/ui/music/catalog/delete", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDeleteTrack(w, r, env) }
 		})))
@@ -61,6 +62,9 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("POST /api/ui/music/catalog/curate", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleCurateTrack(w, r, env) }
 		})))
+		s.mux.Handle("POST /api/ui/music/catalog/uncurate", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleUncurateTrack(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/artwork", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtwork(w, r, env) }
 		})))
@@ -73,6 +77,9 @@ func (s *Server) registerRoutes() {
 	}
 
 	s.registerMetadataRepairRoutes()
+	s.mux.Handle("POST /api/ui/metadata/repair/folders/scan", s.auth(s.handleFolderRepairScan))
+	s.mux.Handle("POST /api/ui/metadata/repair/folders/apply", s.auth(s.handleFolderRepairApply))
+	s.mux.Handle("GET /api/ui/metadata/repair/folders/artwork", s.auth(s.handleFolderRepairArtwork))
 	s.mux.Handle("GET /api/ui/metadata/repair/browse", s.auth(s.handleMetadataRepairBrowse))
 	s.mux.Handle("POST /api/ui/library/integrity/scan", s.auth(s.handleLibraryIntegrityScan))
 	s.registerMiscRoutes()

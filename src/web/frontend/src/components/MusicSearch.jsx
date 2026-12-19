@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -77,6 +77,9 @@ export default function MusicSearch() {
   const [directTrackLoading, setDirectTrackLoading] = useState(false)
   const [directManualOpen, setDirectManualOpen] = useState(false)
   const [directManualValues, setDirectManualValues] = useState({})
+  const [artistCreditFields, setArtistCreditFields] = useState({})
+  const [artistCreditLoaded, setArtistCreditLoaded] = useState(false)
+  const [artistCreditResearch, setArtistCreditResearch] = useState(null)
   const [repairMode, setRepairMode] = useState('single')
   const [browserOpen, setBrowserOpen] = useState(false)
   const [browserPath, setBrowserPath] = useState('')
@@ -519,6 +522,69 @@ export default function MusicSearch() {
     } finally {
       setArtworkRepairLoading(current => ({ ...current, [key]: false }))
     }
+  }
+
+  async function handleInspectArtistCredits() {
+    const path = directTrackPath.trim()
+    if (!path) { setIntegrityError('Choose a track before inspecting artist credits.'); return }
+    setDirectTrackLoading(true)
+    setIntegrityError('')
+    try {
+      const result = await inspectTrackArtistCredits(path)
+      setArtistCreditFields(result.fields || {})
+      setArtistCreditLoaded(true)
+      setArtistCreditResearch(null)
+    } catch (err) {
+      setIntegrityError(path + ': ' + (err.message || 'Could not inspect artist credits.'))
+    } finally { setDirectTrackLoading(false) }
+  }
+
+  async function handleResearchArtistCombinations() {
+    const path = directTrackPath.trim()
+    if (!path) { setIntegrityError('Choose a track before researching artist credits.'); return }
+    setDirectTrackLoading(true)
+    setIntegrityError('')
+    try {
+      const result = await researchTrackArtistCredits(path)
+      const candidates = {}
+      const messages = []
+      for (const field of ['artist','album_artist']) {
+        const item = result.credits?.[field]
+        if (!item) continue
+        if (item.needs_review) messages.push(field.replace('_',' ') + ': ' + (item.reason || 'MusicBrainz verification is temporarily unavailable.'))
+        else if (item.artists?.length) {
+          const value = item.artists.join(' & ')
+          if (value !== item.original) candidates[field] = value
+        }
+      }
+      if (Object.keys(candidates).length) setArtistCreditFields(current => ({ ...current, ...candidates }))
+      setArtistCreditResearch({
+        candidates,
+        status: messages.length ? 'review' : Object.keys(candidates).length ? 'candidates' : 'none',
+        message: messages.length
+          ? messages.join(' · ')
+          : Object.keys(candidates).length
+            ? 'MusicBrainz returned alternative credits. They have been placed in the editor for review; nothing has been changed.'
+            : 'No alternative artist-credit segmentation was found. The current credits were preserved.'
+      })
+    } catch (err) {
+      setArtistCreditResearch({ candidates: {}, status: 'unavailable', message: err.message || 'Artist-credit research failed.' })
+    } finally { setDirectTrackLoading(false) }
+  }
+
+  async function handlePreviewArtistCredits() {
+    const path = directTrackPath.trim()
+    const fields = ['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
+    const metadata = Object.fromEntries(fields.filter(field => Object.prototype.hasOwnProperty.call(artistCreditFields, field)).map(field => [field, String(artistCreditFields[field] || '').trim()]))
+    if (!path || !Object.keys(metadata).length) { setIntegrityError('Inspect a track and edit at least one artist-credit field first.'); return }
+    setDirectTrackLoading(true)
+    setIntegrityError('')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(path, metadata)
+      setDirectTrackProposal(proposal)
+    } catch (err) {
+      setIntegrityError(path + ': ' + (err.message || 'Could not prepare artist-credit changes.'))
+    } finally { setDirectTrackLoading(false) }
   }
 
   async function handleDirectTrackSuggest() {
@@ -1152,6 +1218,26 @@ export default function MusicSearch() {
               className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
               {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
             </button>
+          </div>
+          <div className="mt-3 border-t border-[#333] pt-3">
+            <div className="text-[11px] font-semibold text-[#ddd]">Artist credit issues</div>
+            <p className="mt-1 text-[10px] text-[#888]">Inspect every supported artist accreditation on a track, manually add or remove credited names, or research possible artist combinations through MusicBrainz. Research results are suggestions only.</p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#333] bg-[#101010] p-2">
+              <div className="min-w-0 flex-1 break-all text-[10px] text-[#ccc]" dir="auto">{directTrackPath || 'No track selected yet'}</div>
+              <button type="button" onClick={() => loadMetadataBrowser('')} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Choose track</button>
+              <button type="button" onClick={handleInspectArtistCredits} disabled={directTrackLoading || !directTrackPath.trim()} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Inspect credits</button>
+              <button type="button" onClick={handleResearchArtistCombinations} disabled={directTrackLoading || !artistCreditLoaded} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Research combinations</button>
+            </div>
+            {artistCreditLoaded && <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field.replaceAll('_',' ')}
+                <textarea rows={2} value={artistCreditFields[field] || ''} onChange={event => setArtistCreditFields(current => ({ ...current, [field]:event.target.value }))} placeholder="Empty — add a credit or leave blank to remove it" className="mt-1 w-full resize-y rounded border border-[#444] bg-[#101010] px-2 py-2 text-[11px] normal-case text-white" />
+              </label>)}
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handlePreviewArtistCredits} disabled={directTrackLoading} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Preview artist-credit changes</button>
+                <span className="text-[9px] text-[#777]">Multiple names can be entered using the tag's existing join format. Blank fields remove that accreditation.</span>
+              </div>
+            </div>}
+            {artistCreditResearch?.message && <div className={'mt-2 rounded-lg border p-2 text-[10px] ' + (artistCreditResearch.status === 'unavailable' ? 'border-amber-500/30 text-amber-200' : 'border-[#333] text-[#bbb]')}>{artistCreditResearch.message}</div>}
           </div>
           <div className="mt-3 border-t border-[#333] pt-3">
             <div className="text-[11px] font-semibold text-[#ddd]">Repair existing music</div>

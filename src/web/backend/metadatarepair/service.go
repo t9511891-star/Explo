@@ -91,7 +91,7 @@ func (s Service) lockOperations() func() {
 
 var allowedFields = map[string]string{
 	"title": "title", "original_title": "originaltitle", "title_romanized": "titleromanized", "title_translated": "titletranslated", "title_alternative": "titlealternative", "original_artist": "originalartist", "artist_romanized": "artistromanized", "artist_translated": "artisttranslated", "artist_alternative": "artistalternative", "language": "language", "artist": "artist", "album": "album",
-	"album_artist": "album_artist", "artist_sort": "artist-sort",
+	"album_artist": "album_artist", "artist_sort": "artist-sort", "album_artist_sort": "albumartistsort",
 	"date": "date", "original_date": "originaldate", "original_year": "originalyear",
 	"genre": "genre", "track": "track", "track_total": "tracktotal",
 	"disc": "disc", "disc_total": "disctotal", "media": "media",
@@ -102,7 +102,7 @@ var allowedFields = map[string]string{
 	"musicbrainz_album_artist_id": "musicbrainz_album_artist_id",
 	"musicbrainz_release_group_id": "musicbrainz_release_group_id",
 	"musicbrainz_release_track_id": "musicbrainz_release_track_id",
-	"composer": "composer", "comment": "comment",
+	"composer": "composer", "performer": "performer", "conductor": "conductor", "lyricist": "lyricist", "arranger": "arranger", "remixer": "remixer", "producer": "producer", "engineer": "engineer", "writer": "writer", "orchestra": "orchestra", "ensemble": "ensemble", "soloist": "soloist", "comment": "comment",
 }
 
 func metadataTag(field, extension string) string {
@@ -155,6 +155,7 @@ func metadataTagAliases(field string) []string {
 	case "title_translated": return []string{"titletranslated", "title_translated"}
 	case "album_artist": return []string{"album_artist", "albumartist"}
 	case "artist_sort": return []string{"artist-sort", "artistsort"}
+	case "album_artist_sort": return []string{"albumartistsort", "album_artist_sort", "album-artist-sort"}
 	case "original_date": return []string{"originaldate", "original_date"}
 	case "original_year": return []string{"originalyear", "original_year"}
 	case "track_total": return []string{"tracktotal", "track_total"}
@@ -673,6 +674,35 @@ func (s Service) SuggestProposal(ctx context.Context, relativePath string) (Prop
 		return Proposal{}, ErrConflict
 	}
 	return proposal, nil
+}
+
+// InspectArtistCredits returns the artist-related fields currently embedded in
+// one tenant-owned audio file. It is read-only and exposes every supported
+// artist accreditation separately for manual review.
+func (s Service) InspectArtistCredits(ctx context.Context, relativePath string) (map[string]string, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return nil, err }
+	return s.readTags(ctx, target)
+}
+
+// ResearchArtistCredits checks primary and album-artist credits independently.
+// A MusicBrainz outage is returned as a review message, never as an invalid
+// credit or a partially accepted segmentation.
+func (s Service) ResearchArtistCredits(ctx context.Context, relativePath string) (map[string]any, error) {
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return nil, err }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return nil, err }
+	result := map[string]any{"path": relativePath, "credits": map[string]any{}}
+	credits := map[string]string{"artist": current["artist"], "album_artist": current["album_artist"]}
+	out := result["credits"].(map[string]any)
+	client := util.NewHttp(util.HttpClientConfig{Timeout: 15})
+	for field, credit := range credits {
+		if strings.TrimSpace(credit) == "" { continue }
+		names, needsReview, reason := discovery.ResearchMusicBrainzArtistCredit(ctx, client, credit)
+		out[field] = map[string]any{"original": credit, "artists": names, "needs_review": needsReview, "reason": reason}
+	}
+	return result, nil
 }
 
 // SuggestMetadata runs the existing MusicBrainz enrichment pipeline against an

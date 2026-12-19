@@ -184,3 +184,19 @@ func TestHandleSaveConfigValuesRejectsNavidromeAPIKeyAuthentication(t *testing.T
 		t.Fatalf("personal settings accepted a server administrator credential, returned %d", response.Code)
 	}
 }
+
+func TestFolderRepairExclusionsCanBeSavedAndRejectTraversal(t *testing.T) {
+	envPath:=filepath.Join(t.TempDir(),".env")
+	settings:=NewSettings(app.Config{WebEnvPath:envPath})
+	valid:=httptest.NewRecorder()
+	settings.HandleSaveConfigValues(valid,httptest.NewRequest(http.MethodPost,"/api/ui/config/values",strings.NewReader(`{"values":{"FOLDER_REPAIR_EXCLUSIONS":"curated/Artist/Live, non-curated/Artist/Compilations"}}`)))
+	if valid.Code!=http.StatusOK{t.Fatalf("valid exclusions returned %d: %s",valid.Code,valid.Body.String())}
+	data,err:=os.ReadFile(envPath);if err!=nil{t.Fatal(err)}
+	if !strings.Contains(string(data),"FOLDER_REPAIR_EXCLUSIONS="){t.Fatal("folder exclusions were not persisted")}
+	for _,value:=range []string{"../outside","curated/../outside","/absolute/path","Artist/Album"}{
+		response:=httptest.NewRecorder()
+		body:=`{"values":{"FOLDER_REPAIR_EXCLUSIONS":"`+value+`"}}`
+		settings.HandleSaveConfigValues(response,httptest.NewRequest(http.MethodPost,"/api/ui/config/values",strings.NewReader(body)))
+		if response.Code!=http.StatusBadRequest{t.Fatalf("unsafe exclusion %q returned %d",value,response.Code)}
+	}
+}

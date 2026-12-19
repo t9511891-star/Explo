@@ -710,6 +710,7 @@ const SETTINGS_GROUPS = [
       { key: 'EXTENSIONS', label: 'Accepted Soulseek file extensions', type: 'text', defaultValue: 'flac,mp3' },
       { key: 'MIN_BIT_DEPTH', label: 'Minimum bit depth', type: 'number', defaultValue: '8' },
       { key: 'MIN_BITRATE', label: 'Minimum bitrate (kbps)', type: 'number', defaultValue: '256' },
+      { key: 'FOLDER_REPAIR_EXCLUSIONS', label: 'Folder repair exclusions', type: 'text', hint: 'Comma-separated paths relative to your music root, such as curated/Artist/Live Recordings. Excluded folders are left untouched by Folder Structure Repair.' },
     ],
   },
   {

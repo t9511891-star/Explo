@@ -148,6 +148,7 @@ var settingsEditableConfigKeys = map[string]struct{}{
 	"RENAME_TRACK": {}, "SLSKD_OVERWRITE_METADATA": {}, "SLSKD_KEEP_PERMISSIONS": {}, "LIDARR_KEEP_PERMISSIONS": {},
 	"ENRICH_TRACK_METADATA": {}, "YTMUSIC_HOME_ROWS": {}, "YTMUSIC_DUTCH_FILTER": {},
 	"SUFFIX_REMOVAL": {},
+	"FOLDER_REPAIR_EXCLUSIONS": {},
 }
 
 var settingsBooleanKeys = map[string]struct{}{
@@ -224,6 +225,18 @@ func validateSettingsValue(key, value string) error {
 		if value != "250" && value != "500" && value != "1200" { return fmt.Errorf("cover art size must be 250, 500 or 1200") }
 	case "YTMUSIC_DUTCH_FILTER":
 		if value != "off" && value != "language" && value != "artists" && value != "both" { return fmt.Errorf("YouTube Music filter mode must be off, language, artists or both") }
+	case "FOLDER_REPAIR_EXCLUSIONS":
+		for _, item := range strings.Split(value,",") {
+			item=strings.TrimSpace(item)
+			if item=="" { continue }
+			clean:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(item)))
+			if filepath.IsAbs(item)||clean=="."||clean==".."||strings.HasPrefix(clean,"../")||strings.Contains(item,"\\") {
+				return fmt.Errorf("folder repair exclusions must be comma-separated paths relative to the music root")
+			}
+			parts:=strings.Split(clean,"/")
+			if len(parts)<2||(parts[0]!="curated"&&parts[0]!="non-curated") { return fmt.Errorf("folder repair exclusions must begin with curated/ or non-curated/") }
+			for _,part:=range parts { if part==""||part=="."||part==".." { return fmt.Errorf("folder repair exclusion contains an invalid path component") } }
+		}
 	}
 	return nil
 }

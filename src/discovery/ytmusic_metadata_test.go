@@ -3,6 +3,7 @@ package discovery
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"strings"
 
@@ -449,6 +450,23 @@ func TestVerifyYTMusicArtistCreditPreservesProviderArtistArrayBoundaries(t *test
 	}
 }
 
+
+func TestVerifyYTMusicArtistCreditPreservesOriginalCreditWhenMusicBrainzUnavailable(t *testing.T) {
+	track := &models.Track{
+		Artist: "Aiobahn +81 & DEMONDICE",
+		MainArtist: "Aiobahn +81",
+		Artists: []string{"Aiobahn", "81", "DEMONDICE"},
+	}
+	resolved, review, reason := verifyYTMusicArtistCreditWithLookup(context.Background(), track, func(_ context.Context, _ string) (bool, error) {
+		return false, fmt.Errorf("MusicBrainz returned HTTP 503")
+	})
+	if !review || len(resolved) != 1 || resolved[0] != track.Artist {
+		t.Fatalf("MusicBrainz outage must preserve the full original credit: resolved=%#v review=%v", resolved, review)
+	}
+	if !strings.Contains(reason, "temporarily unavailable") || !strings.Contains(reason, "503") {
+		t.Fatalf("expected a temporary-unavailability explanation, got %q", reason)
+	}
+}
 
 func TestVerifyYTMusicArtistCreditPrefersVerifiedGroupedArtistNames(t *testing.T) {
 	track := &models.Track{

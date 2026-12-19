@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
 
+	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/metadatarepair"
 	"explo/src/web/backend/tenant"
 )
@@ -99,6 +101,28 @@ func (s *Server) handleMetadataRepairRomanisationSuggest(w http.ResponseWriter, 
 	if title == "" { http.Error(w, "no verified romanised title was found for this track", http.StatusNotFound); return }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"title_romanized": title})
+}
+
+func (s *Server) handleMetadataRepairArtistCreditsResearch(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid artist credit research request", http.StatusBadRequest); return }
+	result, err := service.ResearchArtistCreditAlternatives(r.Context(), input.Path)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
+}
+
+func (s *Server) handleMetadataRepairArtistCreditsInspect(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid artist credit inspection request", http.StatusBadRequest); return }
+	fields, err := service.InspectArtistCredits(r.Context(), input.Path)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"path": input.Path, "fields": fields})
 }
 
 func (s *Server) handleMetadataRepairSuggest(w http.ResponseWriter, r *http.Request) {
@@ -252,6 +276,13 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 			if err != nil { http.Error(w, "repair accepted but catalogue artist identifier could not be refreshed", http.StatusInternalServerError); return }
 		}
 	}
+	_, artistCreditChanged := proposal.Proposed["artist"]
+	_, albumArtistChanged := proposal.Proposed["album_artist"]
+	if (artistCreditChanged || albumArtistChanged) && s.catalogManager != nil {
+		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil && !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
+			slog.Warn("artist credit accepted but catalogue rescan could not be started", "err", scanErr)
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
@@ -268,6 +299,8 @@ func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Requ
 func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/romanisation-suggest", s.auth(s.handleMetadataRepairRomanisationSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/inspect", s.auth(s.handleMetadataRepairArtistCreditsInspect))
+	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/research", s.auth(s.handleMetadataRepairArtistCreditsResearch))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/suggest", s.auth(s.handleMetadataRepairArtworkSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/ytmusic-suggest", s.auth(s.handleMetadataRepairYTMusicArtworkSuggest))

@@ -507,6 +507,26 @@ export async function scanLibraryIntegrity() {
   return res.json()
 }
 
+export async function researchTrackArtistCredits(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/artist-credits/research', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not research artist credits')
+  return res.json()
+}
+
+export async function inspectTrackArtistCredits(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/artist-credits/inspect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not inspect artist credits')
+  return res.json()
+}
+
 export async function suggestTrackRomanisation(path) {
   const res = await apiFetch('/api/ui/metadata/repair/romanisation-suggest', {
     method: 'POST',
@@ -524,6 +544,12 @@ export async function suggestTrackMetadataRepair(path) {
     body: JSON.stringify({ path }),
   })
   if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function getTrackMetadataRepair(id) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id))
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile metadata repair state')
   return res.json()
 }
 
@@ -629,5 +655,42 @@ export async function curateMusicTrack(trackId) {
     body: JSON.stringify({ trackId }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not curate this track')
+  return res.json()
+}
+
+export async function uncurateMusicTrack(trackId) {
+  const res = await apiFetch('/api/ui/music/catalog/uncurate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackId }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not remove curation from this track')
+  return res.json()
+}
+
+
+export async function scanMusicFolderRepair() {
+  const res = await apiFetch('/api/ui/metadata/repair/folders/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not scan folder structure')
+  return res.json()
+}
+
+export async function applyMusicFolderRepair(planId, operationIds) {
+  const res = await apiFetch('/api/ui/metadata/repair/folders/apply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan_id: planId, operation_ids: operationIds }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not apply folder repairs')
+  return res.json()
+}
+
+export function musicFolderRepairArtworkURL(path) {
+  return '/api/ui/metadata/repair/folders/artwork?path=' + encodeURIComponent(path)
+}
+
+export async function fetchAlbumMetadataTargets(albumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-metadata-targets?album_id=' + encodeURIComponent(albumId))
+  if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
