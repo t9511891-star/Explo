@@ -101,6 +101,17 @@ func (s *Server) handleMetadataRepairRomanisationSuggest(w http.ResponseWriter, 
 	_ = json.NewEncoder(w).Encode(map[string]string{"title_romanized": title})
 }
 
+func (s *Server) handleMetadataRepairArtistCreditsInspect(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid artist credit inspection request", http.StatusBadRequest); return }
+	fields, err := service.InspectArtistCredits(r.Context(), input.Path)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"path": input.Path, "fields": fields})
+}
+
 func (s *Server) handleMetadataRepairSuggest(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -268,6 +279,7 @@ func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Requ
 func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/romanisation-suggest", s.auth(s.handleMetadataRepairRomanisationSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/inspect", s.auth(s.handleMetadataRepairArtistCreditsInspect))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/suggest", s.auth(s.handleMetadataRepairArtworkSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/ytmusic-suggest", s.auth(s.handleMetadataRepairYTMusicArtworkSuggest))
