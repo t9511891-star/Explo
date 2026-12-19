@@ -200,14 +200,18 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	rollback := func() {
 		for i:=len(createdFiles)-1;i>=0;i-- { _ = os.Remove(createdFiles[i]) }
 		for i:=len(createdDirs)-1;i>=0;i-- { _ = os.Remove(createdDirs[i]) }
-		for i:=len(removedDirs)-1;i>=0;i-- { _ = os.MkdirAll(removedDirs[i],0755) }
+		for i:=len(removedDirs)-1;i>=0;i-- { _ = os.Mkdir(removedDirs[i],0755) }
 	}
 	for _, op := range plan.Operations {
 		if !selectedSet[op.ID] { continue }
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
 		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
-		if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
+		if op.Kind == "remove_empty_folder" {
+			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
+		} else {
+			if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
+		}
 		if op.SourceSHA != "" {
 			source, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
 			if err != nil { rollback(); return ApplyResult{}, err }
