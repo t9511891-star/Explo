@@ -619,8 +619,6 @@ func replaceNoFollow(source,destination,expectedSourceSHA,expectedDestinationSHA
 	return os.Rename(tempPath,destination)
 }
 
-func hashFileMust(path string)string{hash,err:=hashFile(path);if err!=nil{return ""};return hash}
-
 func copyNoFollow(source,destination,expectedSHA string)error{
 	before,err:=os.Lstat(source)
 	if err!=nil||!before.Mode().IsRegular()||before.Mode()&os.ModeSymlink!=0{return errors.New("repair source is not a regular file")}
