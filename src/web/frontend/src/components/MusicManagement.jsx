@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -73,6 +73,8 @@ export default function MusicManagement({ enabled = true }) {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [deletedHistory, setDeletedHistory] = useState([])
   const [curateBusy, setCurateBusy] = useState(false)
+  const [curationConfirmTrackId, setCurationConfirmTrackId] = useState(null)
+  const [rowCurationBusyTrackId, setRowCurationBusyTrackId] = useState(null)
   const [outputLines, setOutputLines] = useState([])
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
@@ -352,6 +354,44 @@ export default function MusicManagement({ enabled = true }) {
     } finally { setCurateBusy(false) }
   }
 
+  const handleUncurateTrack = async () => {
+    const trackId = activeDetail?.data?.item?.id || activeDetail?.item?.id
+    const title = activeDetail?.data?.item?.title || activeDetail?.item?.title || 'selected track'
+    if (!trackId || curateBusy) return
+    setCurateBusy(true)
+    appendOutput('Removing curation from song: ' + title + '.')
+    try {
+      await uncurateMusicTrack(trackId)
+      appendOutput('Curation removed successfully: ' + title + '.')
+      setActiveDetail(null)
+      setDetailCache(current => { const next = { ...current }; delete next['track:' + trackId]; return next })
+      await load()
+    } catch (err) {
+      appendOutput('Could not remove curation from ' + title + ': ' + (err.message || 'unknown error'))
+      setError(err.message || 'Could not remove curation from this song')
+    } finally { setCurateBusy(false) }
+  }
+
+  const handleRowCurate = async track => {
+    if (!track?.id || rowCurationBusyTrackId) return
+    if (curationConfirmTrackId !== track.id) {
+      setCurationConfirmTrackId(track.id)
+      return
+    }
+    setRowCurationBusyTrackId(track.id)
+    appendOutput('Curating song: ' + track.title + '.')
+    try {
+      await curateMusicTrack(track.id)
+      appendOutput('Song curated successfully: ' + track.title + '.')
+      setCurationConfirmTrackId(null)
+      setDetailCache(current => { const next = { ...current }; delete next['track:' + track.id]; return next })
+      await load()
+    } catch (err) {
+      appendOutput('Song curation failed for ' + track.title + ': ' + (err.message || 'unknown error'))
+      setError(err.message || 'Could not curate this song')
+    } finally { setRowCurationBusyTrackId(null) }
+  }
+
   const toggleExpanded = async (kind, id) => {
     const key = `${kind}:${id}`
     const opening = !expanded[key]
@@ -489,7 +529,12 @@ export default function MusicManagement({ enabled = true }) {
         <p className="text-sm font-medium text-white/75">{loading ? 'Loading your library…' : scanning ? 'Your music is being indexed…' : scan ? `No matching ${viewLabel.toLowerCase()} found` : 'Your library has not been indexed yet'}</p>
         <p className="mt-1 text-xs text-white/45">{scan ? 'Try another search or scope, or scan the library again.' : 'Start a library scan to populate Music Management.'}</p>
       </div> : view === 'tracks' ? <div className="divide-y divide-white/[0.06]">
-        {data.tracks.map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}
+        {data.tracks.map(track => <div key={track.id} className="flex items-center gap-2 border-b border-white/[0.04] last:border-0">
+          <div className="min-w-0 flex-1"><TrackRow track={track} onOpen={() => openDetail('track', track)} /></div>
+          {!track.curated && <button type="button" onClick={() => handleRowCurate(track)} disabled={rowCurationBusyTrackId !== null} className={`shrink-0 rounded-full border px-4 py-2 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-50 ${curationConfirmTrackId === track.id ? 'border-emerald-400/50 bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400/30' : 'border-white/20 bg-transparent text-white/65 hover:border-white/35 hover:bg-white/[0.06] hover:text-white'}`}>
+            {rowCurationBusyTrackId === track.id ? 'Curating…' : curationConfirmTrackId === track.id ? 'Confirm' : 'Curate'}
+          </button>}
+        </div>)}
       </div> : view === 'albums' ? <div className="divide-y divide-white/[0.06]">
         {data.albums.map(album => {
           const key = `album:${album.id}`
@@ -640,7 +685,9 @@ export default function MusicManagement({ enabled = true }) {
             </div>
           })()}
           {detail && activeDetail.kind === 'track' && <div className="space-y-2 border-t border-white/10 pt-4">
-            {!detail.item.curated && <button type="button" onClick={handleCurateTrack} disabled={curateBusy || deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-4 py-2.5 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-300/15 disabled:cursor-not-allowed disabled:opacity-40">{curateBusy ? 'Curating…' : 'Curate song'}</button>}
+            {!detail.item.curated
+              ? <button type="button" onClick={handleCurateTrack} disabled={curateBusy || deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-4 py-2.5 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-300/15 disabled:cursor-not-allowed disabled:opacity-40">{curateBusy ? 'Curating…' : 'Curate song'}</button>
+              : <button type="button" onClick={handleUncurateTrack} disabled={curateBusy || deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-amber-300/30 bg-amber-300/10 px-4 py-2.5 text-sm font-semibold text-amber-100 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-40">{curateBusy ? 'Updating curation…' : 'Remove curation'}</button>}
             <button type="button" onClick={() => { setPurgeTrackRecord(false); setDeleteError(''); setDeleteConfirmOpen(true) }} disabled={deleteBusy || identifierBusy || identifierProposal?.status === 'applied'} className="w-full rounded-lg border border-red-400/40 bg-red-500/15 px-4 py-2.5 text-sm font-semibold text-red-100 transition hover:border-red-300/60 hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40">Delete song</button>
             {identifierProposal?.status === 'applied' && <p className="mt-2 text-xs text-amber-100/70">Accept or restore the pending metadata repair before deleting this song.</p>}
           </div>}
