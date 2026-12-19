@@ -32,6 +32,7 @@ type Operation struct {
 	Kind        string `json:"kind"`
 	Source      string `json:"source,omitempty"`
 	Destination string `json:"destination"`
+	ArtworkName string `json:"artwork_name,omitempty"`
 	Reason      string `json:"reason"`
 	SourceSHA   string `json:"source_sha,omitempty"`
 	Width       int    `json:"width,omitempty"`
@@ -114,7 +115,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 				if hashErr != nil { return Plan{}, hashErr }
 				op.Source = filepath.ToSlash(sourceRel)
 				op.SourceSHA = hash
-				op.Destination = filepath.ToSlash(filepath.Join("non-curated", artist, filepath.Base(artwork)))
+				op.ArtworkName = filepath.Base(artwork)
 				op.Width, op.Height = imageDimensions(artwork)
 				op.Reason += " The recognized artist artwork will be copied without overwriting an existing file."
 			}
@@ -202,18 +203,24 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			hash, err := hashFile(source)
 			if err != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
 		}
-		parent := filepath.Dir(destination)
+		if op.Kind != "create_artist_mirror" { rollback(); return ApplyResult{}, errors.New("unsupported folder repair operation") }
+		// Create the artist mirror as a new directory. Track each directory
+		// created by this operation so a later failure can remove only empty
+		// directories created by this apply, never existing library folders.
 		missing := []string{}
-		for current:=parent; current!=s.MusicRoot && current!="" && current!="."; current=filepath.Dir(current) {
+		for current:=destination; current!=s.MusicRoot && current!="" && current!="."; current=filepath.Dir(current) {
 			if _, statErr := os.Lstat(current); statErr == nil { break } else if !os.IsNotExist(statErr) { rollback(); return ApplyResult{}, statErr }
 			missing = append(missing,current)
 		}
-		if err := os.MkdirAll(parent,0755); err != nil { rollback(); return ApplyResult{}, err }
-		for i:=len(missing)-1;i>=0;i-- { createdDirs=append(createdDirs,missing[i]) }
+		for i:=len(missing)-1;i>=0;i-- {
+			if err := os.Mkdir(missing[i],0755); err != nil { rollback(); return ApplyResult{}, err }
+			createdDirs=append(createdDirs,missing[i])
+		}
 		if op.SourceSHA != "" {
 			source, _ := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
-			if err := copyNoFollow(source,destination); err != nil { rollback(); return ApplyResult{}, err }
-			createdFiles=append(createdFiles,destination)
+			artworkTarget := filepath.Join(destination,op.ArtworkName)
+			if err := copyNoFollow(source,artworkTarget); err != nil { rollback(); return ApplyResult{}, err }
+			createdFiles=append(createdFiles,artworkTarget)
 		}
 		result.Applied=append(result.Applied,op.ID)
 	}
@@ -254,7 +261,7 @@ func imageDimensions(path string)(int,int){
 }
 
 func operationID(op Operation)string{
-	data,_:=json.Marshal(struct{Kind,Source,Destination,SourceSHA string}{op.Kind,op.Source,op.Destination,op.SourceSHA})
+	data,_:=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA string}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA})
 	sum:=sha256.Sum256(data);return hex.EncodeToString(sum[:16])
 }
 
