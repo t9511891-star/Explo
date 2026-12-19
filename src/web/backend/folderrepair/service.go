@@ -362,7 +362,7 @@ func emptyAlbumDirectories(ctx context.Context,root string)([]string,error){
 		relative,relErr:=filepath.Rel(filepath.Dir(absolute),path)
 		if relErr!=nil{return relErr}
 		depth:=len(strings.Split(filepath.Clean(path),string(filepath.Separator)))-len(strings.Split(filepath.Clean(absolute),string(filepath.Separator)))
-		if depth<2{return nil} // Keep partition roots and artist roots; only album-level folders are candidates.
+		if depth!=2{return nil} // Only album-level folders are candidates; never prune arbitrary nested directories.
 		children,readErr:=os.ReadDir(path)
 		if readErr!=nil{return readErr}
 		if len(children)==0{empty=append(empty,filepath.ToSlash(relative))}
