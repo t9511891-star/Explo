@@ -1031,3 +1031,12 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Reordered apply so the operation's common preconditions are verified before the intent record is persisted; the journal is still durably written immediately before any possible filesystem mutation.
 - Extended the artist-mirror stale-reapply regression test to verify that existing artwork remains byte-for-byte intact and that a subsequent scan is not blocked by a spurious recovery journal.
 - Latest validation for this journal-ordering fix is running in CI run #1439; do not infer success from the earlier green runs. Publish remains blocked until this run and all follow-up checks pass.
+
+
+### PR #31 continuation — duplicate destination protection and acceptance status clarity (2026-12-20)
+
+- Folder repair now detects when multiple catalogue tracks would be moved to the same target path. It reports every conflicting source path, removes all conflicting move operations from the plan, and leaves all source files untouched for manual review.
+- Added regression coverage for two tracks mapping to one destination; no conflicting move or unrelated artist-mirror operation is authorized.
+- Album metadata acceptance and catalogue refresh failures now have separate user-facing outcomes. A catalogue refresh error after successful acceptance is reported as a refresh issue, not as an interrupted/failed acceptance.
+- CI runs #1439 and #1440 passed all required PR checks (Go tests, Go lint, Docker build and ZimaOS Compose validation). The duplicate-destination changes and subsequent latest frontend changes are still awaiting their own latest-head CI runs.
+- The release workflow publishes the consolidated multi-architecture GHCR image only after the integrated release-branch validation and required jobs pass. Do not publish from this feature branch; merge to the integrated release branch only after the latest PR checks are green.
