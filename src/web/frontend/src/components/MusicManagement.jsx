@@ -298,12 +298,6 @@ export default function MusicManagement({ enabled = true }) {
         updated[i] = { ...updated[i], proposal: accepted }
         setAlbumMetadataProposals([...updated])
       }
-      setAlbumMetadataMessage('Album metadata changes accepted for all selected tracks. Refreshing the catalogue…')
-      await startMusicCatalogScan()
-      await load()
-      await refreshScan()
-      setAlbumMetadataProposals([])
-      setAlbumMetadataEditorOpen(false)
     } catch (err) {
       // Acceptance also has an ambiguous-response window: the server may
       // have committed the proposal and removed its backup before the client
@@ -319,6 +313,18 @@ export default function MusicManagement({ enabled = true }) {
       }
       setAlbumMetadataProposals(updated)
       setAlbumMetadataMessage('Acceptance was interrupted. Server states have been reconciled; accepted tracks are kept and remaining applied tracks can still be accepted or restored. ' + (reconciliationFailures.length ? 'Manual state verification is required for: ' + reconciliationFailures.join(' · ') + '. ' : '') + (err.message || 'Accept failed.'))
+      setAlbumMetadataBusy(false)
+      return
+    }
+    try {
+      setAlbumMetadataMessage('Album metadata changes accepted for all selected tracks. Refreshing the catalogue…')
+      await startMusicCatalogScan()
+      await load()
+      await refreshScan()
+      setAlbumMetadataProposals([])
+      setAlbumMetadataEditorOpen(false)
+    } catch (err) {
+      setAlbumMetadataMessage('All selected album metadata changes were accepted, but the catalogue refresh failed. Run a catalogue scan again. ' + (err.message || 'Refresh failed.'))
     } finally { setAlbumMetadataBusy(false) }
   }
 
