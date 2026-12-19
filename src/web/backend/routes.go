@@ -61,6 +61,9 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("POST /api/ui/music/catalog/curate", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleCurateTrack(w, r, env) }
 		})))
+		s.mux.Handle("POST /api/ui/music/catalog/uncurate", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleUncurateTrack(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/artwork", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtwork(w, r, env) }
 		})))
