@@ -151,6 +151,12 @@ func (s Service) journalDir() (string,error) {
 	return dir,nil
 }
 
+func syncDirectory(path string)error{
+	dir,err:=os.Open(path);if err!=nil{return err}
+	defer func(){_=dir.Close()}()
+	return dir.Sync()
+}
+
 func (s Service) writeJournal(path string,journal applyJournal)error {
 	data,err:=json.Marshal(journal);if err!=nil{return err}
 	tmp,err:=os.CreateTemp(filepath.Dir(path),".journal-*");if err!=nil{return err}
@@ -159,7 +165,8 @@ func (s Service) writeJournal(path string,journal applyJournal)error {
 	if _,err:=tmp.Write(data);err!=nil{_=tmp.Close();return err}
 	if err:=tmp.Sync();err!=nil{_=tmp.Close();return err}
 	if err:=tmp.Close();err!=nil{return err}
-	return os.Rename(tmpPath,path)
+	if err:=os.Rename(tmpPath,path);err!=nil{return err}
+	return syncDirectory(filepath.Dir(path))
 }
 
 func (s Service) recoverJournals(ctx context.Context)error {
@@ -461,6 +468,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			entries, readErr := os.ReadDir(destination)
 			if readErr != nil || len(entries) != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err := os.Remove(destination); err != nil { rollback(); return ApplyResult{}, err }
+			if err:=syncDirectory(filepath.Dir(destination));err!=nil{rollback();return ApplyResult{},err}
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -500,6 +508,8 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 				if err:=os.Mkdir(missing[i],0755);err!=nil { rollback(); return ApplyResult{}, err }
 			}
 			if err := os.Rename(source,destination); err != nil { rollback(); return ApplyResult{}, err }
+			if err:=syncDirectory(filepath.Dir(source));err!=nil{rollback();return ApplyResult{},err}
+			if err:=syncDirectory(filepath.Dir(destination));err!=nil{rollback();return ApplyResult{},err}
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -653,7 +663,8 @@ func replaceNoFollow(source,destination,expectedSourceSHA,expectedDestinationSHA
 	if err:=temp.Close();err!=nil{return err}
 	currentInfo,err:=os.Lstat(destination)
 	if err!=nil||!os.SameFile(destinationInfo,currentInfo){return ErrStalePlan}
-	return os.Rename(tempPath,destination)
+	if err:=os.Rename(tempPath,destination);err!=nil{return err}
+	return syncDirectory(filepath.Dir(destination))
 }
 
 func copyNoFollow(source,destination,expectedSHA string)error{
@@ -675,5 +686,5 @@ func copyNoFollow(source,destination,expectedSHA string)error{
 	// The temporary file is in the destination directory, so cross-device
 	// moves are impossible and a concurrent destination is never replaced.
 	if err:=os.Link(tempPath,destination);err!=nil{return err}
-	return nil
+	return syncDirectory(filepath.Dir(destination))
 }
