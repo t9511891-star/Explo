@@ -15,12 +15,22 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"explo/src/web/backend/tenant"
 )
 
 var ErrStalePlan = errors.New("folder repair plan is stale; scan the library again")
+
+var serviceLocks sync.Map
+
+func (s Service) lock() func() {
+	value,_:=serviceLocks.LoadOrStore(filepath.Clean(s.MusicRoot),&sync.Mutex{})
+	mutex:=value.(*sync.Mutex)
+	mutex.Lock()
+	return mutex.Unlock
+}
 
 type TrackLocation struct {
 	RelativePath string
@@ -212,6 +222,8 @@ func (s Service) rollbackOperations(operations []Operation)error {
 }
 
 func (s Service) Scan(ctx context.Context) (Plan, error) {
+	unlock:=s.lock()
+	defer unlock()
 	if err := s.validateRoots(); err != nil { return Plan{}, err }
 	if err := s.recoverJournals(ctx); err != nil { return Plan{}, err }
 	if err := ctx.Err(); err != nil { return Plan{}, err }
@@ -361,6 +373,8 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 }
 
 func (s Service) Apply(ctx context.Context, planID string, selected []string) (ApplyResult, error) {
+	unlock:=s.lock()
+	defer unlock()
 	if err := s.validateRoots(); err != nil { return ApplyResult{}, err }
 	if err := s.recoverJournals(ctx); err != nil { return ApplyResult{}, err }
 	if len(planID) != 32 || strings.Trim(planID, "0123456789abcdef") != "" { return ApplyResult{}, errors.New("invalid folder repair plan ID") }
