@@ -38,7 +38,13 @@ func TestScanAndApplyCreatesOnlyMissingArtistMirrorAndCopiesArtwork(t *testing.T
 	got,err:=os.ReadFile(filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg"))
 	if err!=nil{t.Fatal(err)}
 	if string(got)!=string(content){t.Fatal("artist artwork copy differs from source")}
-	if _,err:=s.Apply(context.Background(),plan.ID,[]string{op.ID});err==nil{t.Fatal("expected a stale plan after its destination was created")}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{op.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected a stale plan after its destination was created, got %v",err)}
+	// Re-applying an old plan must not roll back the mirror created by the
+	// successful first apply; stale preconditions are checked before journaling.
+	got,err=os.ReadFile(filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg"))
+	if err!=nil{t.Fatalf("stale re-apply removed the existing mirror artwork: %v",err)}
+	if string(got)!=string(content){t.Fatalf("stale re-apply changed mirror artwork: %q",got)}
+	if _,err:=s.Scan(context.Background());err!=nil{t.Fatalf("stale re-apply left a recovery journal that blocks scanning: %v",err)}
 }
 
 func TestScanDoesNotCreateMirrorForNonCuratedOnlyArtist(t *testing.T){
