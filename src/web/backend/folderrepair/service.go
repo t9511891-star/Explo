@@ -183,6 +183,7 @@ func (s Service) recoverJournals(ctx context.Context)error {
 		if err:=json.Unmarshal(data,&journal);err!=nil{return fmt.Errorf("folder repair recovery journal %s is corrupt: %w",entry.Name(),err)}
 		if err:=s.rollbackOperations(journal.Started);err!=nil{return fmt.Errorf("folder repair recovery for plan %s needs attention: %w",journal.PlanID,err)}
 		if err:=os.Remove(path);err!=nil{return err}
+		if err:=syncDirectory(dir);err!=nil{return err}
 	}
 	return nil
 }
@@ -398,6 +399,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err := tmp.Sync(); err != nil { _ = tmp.Close(); return Plan{}, err }
 	if err := tmp.Close(); err != nil { return Plan{}, err }
 	if err := os.Rename(tmpName, filepath.Join(dir, plan.ID+".json")); err != nil { return Plan{}, err }
+	if err:=syncDirectory(dir);err!=nil{return Plan{},err}
 	return plan, nil
 }
 
@@ -545,6 +547,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		result.Applied=append(result.Applied,op.ID)
 	}
 	if err:=os.Remove(journalPath);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal could not be cleared: %w",err)}
+	if err:=syncDirectory(journalDirectory);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal removal could not be persisted: %w",err)}
 	return result,nil
 }
 
