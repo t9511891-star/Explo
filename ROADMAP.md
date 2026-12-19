@@ -976,3 +976,13 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 **Still outstanding:** album-level metadata propagation across curated/non-curated matching tracks (including an explicit per-track review/selection step); further hardening and integration tests for concurrent filesystem changes, interrupted directory creation/removal and journal corruption; broader folder mismatch cases such as artist-folder naming, missing album directories and duplicate/collision handling; validate all UI workflows and run CI on the latest branch head. The existing journal is intentionally rollback-oriented: it restores unfinished operations rather than guessing whether a partially completed apply should be committed after a crash.
 
 **Validation note:** recent CI runs exposed and prompted fixes for an unused test variable, obsolete rollback tracking, and missing references. Do not treat earlier CI results as validation of the latest commits. The newest workflow must pass lint, all Go tests, Docker build and ZimaOS Compose validation before merge.
+
+
+### PR #31 continuation — album metadata propagation (partial implementation, 2026-12-19)
+
+- Added a tenant-scoped catalogue endpoint that finds matching album tracks across curated and non-curated partitions. Matching uses the MusicBrainz release ID where available, with normalized album title plus album-artist credit as the fallback; the current album is always included.
+- Added an album detail editor for album title, album artist and release year. Tracks in the current album are selected by default; matching tracks in the other partition are listed separately and require explicit selection.
+- Preview creates an individual metadata proposal for each selected track through the existing backup-backed metadata repair flow. Apply is sequential; if a later track fails, earlier changes are restored where possible. The UI supports accepting the full applied set or restoring applied tracks, and starts a catalogue scan after acceptance.
+- Added a MariaDB integration test for finding matching tracks in both curation partitions.
+
+**Still required:** run the new integration test on CI; improve the partial-apply recovery presentation and add tests for one track failing during apply/restore/accept; confirm matching rules against real-world releases with differing album-artist credits; verify album title/artist/year propagation across supported audio formats and Navidrome grouping. Album artwork is deliberately not part of this metadata batch; it continues through the separate artwork proposal workflow.
