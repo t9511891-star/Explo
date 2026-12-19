@@ -425,7 +425,6 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			entries, readErr := os.ReadDir(destination)
 			if readErr != nil || len(entries) != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err := os.Remove(destination); err != nil { rollback(); return ApplyResult{}, err }
-			removedDirs = append(removedDirs,destination)
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
@@ -490,7 +489,6 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		}
 		for i:=len(missing)-1;i>=0;i-- {
 			if err := os.Mkdir(missing[i],0755); err != nil { rollback(); return ApplyResult{}, err }
-			createdDirs=append(createdDirs,missing[i])
 		}
 		if op.SourceSHA != "" {
 			source, _ := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
