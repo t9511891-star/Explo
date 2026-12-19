@@ -38,6 +38,7 @@ func TestScanAndApplyCreatesOnlyMissingArtistMirrorAndCopiesArtwork(t *testing.T
 
 func TestScanDoesNotCreateMirrorForNonCuratedOnlyArtist(t *testing.T){
 	s:=testService(t)
+	if err:=os.RemoveAll(filepath.Join(s.MusicRoot,"curated"));err!=nil{t.Fatal(err)}
 	if err:=os.MkdirAll(filepath.Join(s.MusicRoot,"non-curated","Only Here"),0755);err!=nil{t.Fatal(err)}
 	plan,err:=s.Scan(context.Background())
 	if err!=nil{t.Fatal(err)}
