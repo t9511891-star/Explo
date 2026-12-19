@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits, musicFolderRepairArtworkURL, fetchAlbumMetadataTargets } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits, musicFolderRepairArtworkURL, fetchAlbumMetadataTargets } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -258,13 +258,32 @@ export default function MusicManagement({ enabled = true }) {
       }
       setAlbumMetadataMessage('All selected track tags were applied with individual backups. Accept to keep the complete set or restore them.')
     } catch (err) {
-      for (const index of applied.reverse()) {
-        try { updated[index] = { ...updated[index], proposal: await restoreTrackMetadataRepair(updated[index].proposal.id) } } catch (restoreErr) {
+      // The apply request may have reached the server even when its response
+      // was lost. Re-read every proposal before deciding what needs rollback.
+      // Never assume the failed request left its file untouched.
+      const rollbackIndexes = new Set(applied)
+      const reconciliationFailures = []
+      for (let index = 0; index < updated.length; index++) {
+        const entry = updated[index]
+        if (entry.proposal.status !== 'pending' && !rollbackIndexes.has(index)) continue
+        try {
+          const latest = await getTrackMetadataRepair(entry.proposal.id)
+          updated[index] = { ...entry, proposal: latest }
+          if (latest.status === 'applied') rollbackIndexes.add(index)
+        } catch (reconcileErr) {
+          updated[index] = { ...entry, proposal: { ...entry.proposal, status: 'unknown' }, recoveryError: reconcileErr.message || 'could not verify server-side proposal state' }
+          reconciliationFailures.push(entry.path + ': ' + (reconcileErr.message || 'state unavailable'))
+        }
+      }
+      for (const index of [...rollbackIndexes].sort((left, right) => right - left)) {
+        try { updated[index] = { ...updated[index], proposal: await restoreTrackMetadataRepair(updated[index].proposal.id), recoveryError: undefined } }
+        catch (restoreErr) {
           updated[index] = { ...updated[index], recoveryError: restoreErr.message || 'restore failed' }
+          reconciliationFailures.push(updated[index].path + ': ' + (restoreErr.message || 'restore failed'))
         }
       }
       setAlbumMetadataProposals([...updated])
-      setAlbumMetadataMessage('A track update failed. Previously applied tracks were restored where possible. ' + (err.message || 'Apply failed.'))
+      setAlbumMetadataMessage('A track update failed. Every proposal was reconciled and applied files were restored where possible. ' + (reconciliationFailures.length ? 'Manual recovery is still required for: ' + reconciliationFailures.join(' · ') + '. ' : '') + (err.message || 'Apply failed.'))
     } finally { setAlbumMetadataBusy(false) }
   }
 
