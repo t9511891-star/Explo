@@ -106,3 +106,15 @@ func TestSubsonicSearchSongsFallsBackToMBIDWhenTitleCandidatesAreRejected(t *tes
 		t.Fatalf("track match = (%q, %v), want (navidrome-song-99, true)", track.ID, track.Present)
 	}
 }
+
+
+func TestSubsonicSearchRequestsExpandedSongCandidateWindow(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("songCount"); got != "500" { t.Errorf("songCount = %q, want 500", got) }
+		if got := r.URL.Query().Get("albumCount"); got != "0" { t.Errorf("albumCount = %q, want 0", got) }
+		if got := r.URL.Query().Get("artistCount"); got != "0" { t.Errorf("artistCount = %q, want 0", got) }
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[]}}}`))
+	})
+	if _, _, err := c.searchSongsByQuery("Example Track"); err != nil { t.Fatalf("searchSongsByQuery returned error: %v", err) }
+}
