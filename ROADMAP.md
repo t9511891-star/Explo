@@ -914,4 +914,23 @@ These constraints remain in force unless explicitly changed:
 - For album metadata changes, find matching tracks across curated and non-curated partitions and ask which additional tracks should receive the same album metadata/folder change.
 - For multiple primary artists, default folder ownership to the first listed primary artist. Allow selection of another credited primary artist and reorder the metadata so that artist is first without removing any other primary credit.
 - Maintain strict tenant-root isolation, reject traversal/symlink escapes and collisions, preserve filenames/disc structure/curation state, and support recovery from multi-step failures.
-- Status: planned; no Folder Structure Repair scan/apply engine has been implemented yet.
+- Status: implementation contract defined; engine not yet implemented.
+
+### Implementation contract for the repair engine
+
+1. Build a tenant-scoped inventory from both `curated/` and `non-curated/` roots in one read-only pass. Each inventory item must retain its partition, relative path, file identity, embedded artist/album/disc metadata, and filesystem identity (including symlink status).
+2. Load the same configured exclusion rules used by the normal library scanner and apply them before any mismatch analysis. Excluded subtrees must not generate proposals or be used as evidence for folder cleanup.
+3. Produce a deterministic repair plan with stable operation IDs. Include source/destination paths, reason, partition, affected tracks, and dependent artwork/folder operations. The preview must represent every proposed filesystem and metadata change, not a sampled subset.
+4. Validate the entire selected plan again immediately before apply: source file identity/hash, destination absence, tenant-root confinement, no symlink traversal, no duplicate destinations, and no operation dependency conflicts. A stale plan must be rejected and rescanned.
+5. Apply only explicitly selected operations. Stage file moves/copies and metadata updates with a journal; on any failure, roll back completed steps in reverse order and retain a recovery record if rollback itself fails. Never recursively delete folders; remove only directories proven empty after successful moves.
+6. Re-scan both partitions after apply and report applied, skipped, conflicted, and failed operations separately. A successful response must not be emitted until the post-repair scan completes.
+
+The scan and preview endpoints must be read-only. The apply endpoint must accept only plan IDs plus an explicit selected-operation ID set; it must never accept arbitrary source or destination paths from the browser. Artwork conflict choices are scoped to the current plan and must not silently become permanent exclusions.
+
+### Alternative artist-credit enumeration contract
+
+- Enumerate every MusicBrainz-verified contiguous grouping of the source credit, not only the minimum-artist segmentation currently selected by the resolver.
+- Return each candidate as a separate editable credit set, preserving original join phrases, candidate artist names, MusicBrainz artist IDs, sort names, and per-artist match evidence.
+- Rank exact whole-credit matches first, then complete multi-artist segmentations, while retaining all valid alternatives for review. Do not rank an unverified guess as a valid candidate.
+- Research primary artist and album artist independently. A MusicBrainz outage or rate-limit response must preserve the untouched source credit and mark research incomplete rather than return partial alternatives.
+- Candidate enumeration is read-only. Only a user-selected candidate may be converted into a backup-backed metadata proposal; no candidate is auto-applied.
