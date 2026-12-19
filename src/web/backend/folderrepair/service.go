@@ -22,9 +22,15 @@ import (
 
 var ErrStalePlan = errors.New("folder repair plan is stale; scan the library again")
 
+type TrackLocation struct {
+	RelativePath string
+	AlbumPath    string
+}
+
 type Service struct {
 	MusicRoot string
 	DataRoot  string
+	Tracks    []TrackLocation
 }
 
 type Operation struct {
@@ -102,6 +108,26 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory non-curated artist folders: %w", err) }
 
 	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}}
+	for _, track := range s.Tracks {
+		if err := ctx.Err(); err != nil { return Plan{}, err }
+		sourceRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
+		albumRel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.AlbumPath)))
+		if sourceRel == "." || albumRel == "." || strings.HasPrefix(sourceRel,"../") || strings.HasPrefix(albumRel,"../") { continue }
+		source, sourceErr := tenant.ResolveWithinRoot(s.MusicRoot,sourceRel)
+		if sourceErr != nil { continue }
+		sourceInfo, statErr := os.Lstat(source)
+		if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { continue }
+		destinationRel := filepath.ToSlash(filepath.Join(filepath.FromSlash(albumRel),filepath.Base(sourceRel)))
+		if filepath.ToSlash(filepath.Dir(filepath.FromSlash(sourceRel))) == albumRel { continue }
+		destination, destErr := tenant.ResolveWithinRoot(s.MusicRoot,destinationRel)
+		if destErr != nil { continue }
+		if _, destStatErr := os.Lstat(destination); destStatErr == nil { continue } else if !os.IsNotExist(destStatErr) { return Plan{}, destStatErr }
+		hash, hashErr := hashFile(source)
+		if hashErr != nil { return Plan{}, hashErr }
+		op := Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:"The indexed album directory differs from the track's current directory. The audio file will be moved without renaming it or changing its curation partition."}
+		op.ID=operationID(op)
+		plan.Operations=append(plan.Operations,op)
+	}
 	for _, partition := range []string{"curated","non-curated"} {
 		partitionRoot, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,partition)
 		if resolveErr != nil { return Plan{}, resolveErr }
@@ -245,6 +271,20 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if readErr != nil || len(entries) != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err := os.Remove(destination); err != nil { rollback(); return ApplyResult{}, err }
 			removedDirs = append(removedDirs,destination)
+			result.Applied=append(result.Applied,op.ID)
+			continue
+		}
+		if op.Kind == "move_misplaced_track" {
+			source, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
+			sourceInfo, statErr := os.Lstat(source)
+			if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			hash, hashErr := hashFile(source)
+			if hashErr != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
+			if err := os.MkdirAll(filepath.Dir(destination),0755); err != nil { rollback(); return ApplyResult{}, err }
+			if err := os.Rename(source,destination); err != nil { rollback(); return ApplyResult{}, err }
+			createdFiles=append(createdFiles,destination)
+			removedDirs=append(removedDirs,source)
 			result.Applied=append(result.Applied,op.ID)
 			continue
 		}
