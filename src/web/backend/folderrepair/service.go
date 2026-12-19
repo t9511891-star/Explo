@@ -169,7 +169,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		}
 	}
 	for artist, curatedPath := range curatedArtists {
-		if s.isExcluded(filepath.ToSlash(filepath.Join("curated",artist))) { continue }
+		if s.isExcluded(filepath.ToSlash(filepath.Join("curated",artist))) || s.isExcluded(filepath.ToSlash(filepath.Join("non-curated",artist))) { continue }
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		otherPath, exists := nonCuratedArtists[artist]
 		if !exists {
