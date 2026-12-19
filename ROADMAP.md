@@ -890,3 +890,28 @@ These constraints remain in force unless explicitly changed:
 - Added two-step Curate confirmation to the Tracks list and a Remove curation action in track details.
 - Added the reverse curation backend endpoint and API client.
 - Changed curation cleanup to avoid recursive deletion of source folders.
+
+
+## Artist credit repair and MusicBrainz verification reliability
+
+**Status: Initial implementation added to PR #31; full validation pending.**
+
+- MusicBrainz artist lookups are now serialized with a one-request-per-second interval so concurrent artist-credit checks do not burst the service.
+- If any artist lookup fails (including HTTP 503), the discovery pipeline preserves the complete original artist credit and marks verification as temporarily unavailable. A provider outage is not treated as proof that an artist or segmentation is invalid.
+- Added regression coverage for preserving the complete `Aiobahn +81 & DEMONDICE` source credit when MusicBrainz returns HTTP 503.
+- Added an Artist credit issues section to Metadata Repair. It can inspect supported artist-related tags on a selected track, expose primary artist, album artist, sort credit, composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist and MusicBrainz artist IDs, and prepare a backup-backed metadata proposal for manual additions, removals or edits.
+- Added a read-only tenant-scoped artist-credit inspection endpoint. Manual changes continue through the existing metadata proposal/apply/accept/restore lifecycle.
+- The Research combinations action currently uses the existing MusicBrainz metadata enrichment pipeline and displays returned artist/album-artist candidates for review. It does not apply them automatically.
+- Remaining work: make research enumerate and rank alternative artist-credit segmentations independently of unrelated metadata enrichment; expose MusicBrainz artist IDs and match evidence for each candidate; provide multi-credit add/remove controls rather than only text editing; automatically surface flagged artist-credit findings from scans; test role-specific tags across supported audio formats.
+
+## Folder Structure Repair — implementation requirements (planned)
+
+- Build a dedicated Metadata Repair workflow with read-only scan, complete proposed-change preview, per-operation selection, explicit confirmation, apply and post-repair rescan.
+- Enforce one-way artist-folder mirroring: curated-only artists require a matching non-curated folder and artist artwork copy; non-curated-only artists are valid and do not require curated counterparts.
+- Detect and repair album-folder mismatches, missing album folders, misplaced tracks and obsolete empty folders. Never remove a folder containing an audio track.
+- Respect all configured exclusions during both scan and repair. Excluded folders are not flagged, recreated or removed.
+- Resolve artwork conflicts with side-by-side previews and image dimensions formatted as `1425×1425 pixels`; let the user keep either image or ignore the conflict for the current repair only. Ignored conflicts remain visible on future scans.
+- For album metadata changes, find matching tracks across curated and non-curated partitions and ask which additional tracks should receive the same album metadata/folder change.
+- For multiple primary artists, default folder ownership to the first listed primary artist. Allow selection of another credited primary artist and reorder the metadata so that artist is first without removing any other primary credit.
+- Maintain strict tenant-root isolation, reject traversal/symlink escapes and collisions, preserve filenames/disc structure/curation state, and support recovery from multi-step failures.
+- Status: planned; no Folder Structure Repair scan/apply engine has been implemented yet.
