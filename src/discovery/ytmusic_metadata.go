@@ -102,6 +102,15 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 		return found, err
 	}
 
+	// A complete, MusicBrainz-verified credit always takes precedence over
+	// punctuation-based segmentation. This is essential for legitimate names
+	// such as "MYTH & ROID" that contain collaboration-looking separators.
+	if len(sources) == 1 && !ytmusicFeatureSeparator.MatchString(joinedCredit) {
+		if found, err := lookup(joinedCredit); found && err == nil {
+			return []string{joinedCredit}, false, ""
+		}
+	}
+
 	// Find the segmentation with the fewest verified artists. Candidate
 	// names are reconstructed with their exact original join phrases, so
 	// "Aiobahn +81" is tested as a single name before "Aiobahn" and "81".
