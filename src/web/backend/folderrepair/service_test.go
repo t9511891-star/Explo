@@ -127,3 +127,40 @@ func TestArtworkCopyRejectsExistingDestination(t *testing.T){
 	got,err:=os.ReadFile(destination);if err!=nil{t.Fatal(err)}
 	if string(got)!="user artwork"{t.Fatal("existing artwork was overwritten")}
 }
+
+func TestScanAndApplyMovesMisplacedTrackToIndexedAlbumFolder(t *testing.T) {
+	s:=testService(t)
+	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
+	albumRel:="curated/Example Artist/Correct Album"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("audio fixture"),0644);err!=nil{t.Fatal(err)}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumPath:albumRel}}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="move_misplaced_track"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatalf("expected misplaced track operation: %#v",plan.Operations)}
+	if operation.Source!=sourceRel||operation.Destination!="curated/Example Artist/Correct Album/01 - Track.flac"{t.Fatalf("unexpected move plan: %#v",operation)}
+	result,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});if err!=nil{t.Fatal(err)}
+	if len(result.Applied)!=1{t.Fatalf("unexpected apply result: %#v",result)}
+	if _,err:=os.Stat(source);!os.IsNotExist(err){t.Fatalf("source file still exists: %v",err)}
+	destination:=filepath.Join(s.MusicRoot,filepath.FromSlash(operation.Destination))
+	got,err:=os.ReadFile(destination);if err!=nil{t.Fatal(err)}
+	if string(got)!="audio fixture"{t.Fatalf("audio content changed: %q",got)}
+}
+
+func TestMisplacedTrackRepairRejectsChangedSource(t *testing.T) {
+	s:=testService(t)
+	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("original"),0644);err!=nil{t.Fatal(err)}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumPath:"curated/Example Artist/Correct Album"}}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="move_misplaced_track"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatal("expected misplaced track operation")}
+	if err:=os.WriteFile(source,[]byte("changed"),0644);err!=nil{t.Fatal(err)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
+	if _,err:=os.Stat(source);err!=nil{t.Fatalf("changed source was moved: %v",err)}
+}
