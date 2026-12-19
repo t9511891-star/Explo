@@ -219,7 +219,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		if op.SourceSHA != "" {
 			source, _ := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
 			artworkTarget := filepath.Join(destination,op.ArtworkName)
-			if err := copyNoFollow(source,artworkTarget); err != nil { rollback(); return ApplyResult{}, err }
+			if err := copyNoFollow(source,artworkTarget,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
 			createdFiles=append(createdFiles,artworkTarget)
 		}
 		result.Applied=append(result.Applied,op.ID)
@@ -271,10 +271,20 @@ func hashFile(path string)(string,error){
 	return hex.EncodeToString(hash.Sum(nil)),nil
 }
 
-func copyNoFollow(source,destination string)error{
+func copyNoFollow(source,destination,expectedSHA string)error{
+	before,err:=os.Lstat(source)
+	if err!=nil||!before.Mode().IsRegular()||before.Mode()&os.ModeSymlink!=0{return errors.New("repair source is not a regular file")}
 	in,err:=os.Open(source);if err!=nil{return err};defer func(){_=in.Close()}()
-	info,err:=in.Stat();if err!=nil||!info.Mode().IsRegular(){return errors.New("repair source is not a regular file")}
-	out,err:=os.OpenFile(destination,os.O_WRONLY|os.O_CREATE|os.O_EXCL,info.Mode().Perm());if err!=nil{return err}
-	_,copyErr:=io.Copy(out,in);syncErr:=out.Sync();closeErr:=out.Close()
-	return errors.Join(copyErr,syncErr,closeErr)
+	opened,err:=in.Stat();if err!=nil||!opened.Mode().IsRegular()||!os.SameFile(before,opened){return errors.New("repair source changed while opening")}
+	after,err:=os.Lstat(source);if err!=nil||after.Mode()&os.ModeSymlink!=0||!os.SameFile(opened,after){return errors.New("repair source changed while opening")}
+	out,err:=os.OpenFile(destination,os.O_WRONLY|os.O_CREATE|os.O_EXCL,opened.Mode().Perm());if err!=nil{return err}
+	created:=true
+	defer func(){_=out.Close();if created{_=os.Remove(destination)}}()
+	hash:=sha256.New()
+	if _,err:=io.Copy(io.MultiWriter(out,hash),in);err!=nil{return err}
+	if hex.EncodeToString(hash.Sum(nil))!=expectedSHA{return ErrStalePlan}
+	if err:=out.Sync();err!=nil{return err}
+	if err:=out.Close();err!=nil{return err}
+	created=false
+	return nil
 }
