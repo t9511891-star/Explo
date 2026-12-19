@@ -507,6 +507,16 @@ export async function scanLibraryIntegrity() {
   return res.json()
 }
 
+export async function researchTrackArtistCredits(path) {
+  const res = await apiFetch('/api/ui/metadata/repair/artist-credits/research', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not research artist credits')
+  return res.json()
+}
+
 export async function inspectTrackArtistCredits(path) {
   const res = await apiFetch('/api/ui/metadata/repair/artist-credits/inspect', {
     method: 'POST',
