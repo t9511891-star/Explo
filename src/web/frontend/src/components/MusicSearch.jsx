@@ -574,7 +574,7 @@ export default function MusicSearch() {
 
   async function handlePreviewArtistCredits() {
     const path = directTrackPath.trim()
-    const fields = ['artist','album_artist','artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
+    const fields = ['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
     const metadata = Object.fromEntries(fields.filter(field => Object.prototype.hasOwnProperty.call(artistCreditFields, field)).map(field => [field, String(artistCreditFields[field] || '').trim()]))
     if (!path || !Object.keys(metadata).length) { setIntegrityError('Inspect a track and edit at least one artist-credit field first.'); return }
     setDirectTrackLoading(true)
@@ -1229,7 +1229,7 @@ export default function MusicSearch() {
               <button type="button" onClick={handleResearchArtistCombinations} disabled={directTrackLoading || !artistCreditLoaded} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Research combinations</button>
             </div>
             {artistCreditLoaded && <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {['artist','album_artist','artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field.replaceAll('_',' ')}
+              {['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field.replaceAll('_',' ')}
                 <textarea rows={2} value={artistCreditFields[field] || ''} onChange={event => setArtistCreditFields(current => ({ ...current, [field]:event.target.value }))} placeholder="Empty — add a credit or leave blank to remove it" className="mt-1 w-full resize-y rounded border border-[#444] bg-[#101010] px-2 py-2 text-[11px] normal-case text-white" />
               </label>)}
               <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
