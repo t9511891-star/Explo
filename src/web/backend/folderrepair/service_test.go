@@ -2,6 +2,7 @@ package folderrepair
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,4 +57,30 @@ func TestScanReportsArtworkConflictWithoutChoosingEitherImage(t *testing.T){
 	if err!=nil{t.Fatal(err)}
 	if len(plan.ArtworkConflicts)!=1{t.Fatalf("expected one artwork conflict, got %d",len(plan.ArtworkConflicts))}
 	if len(plan.Operations)!=0{t.Fatalf("artwork conflict must not be auto-applied: %#v",plan.Operations)}
+}
+
+func TestScanAndApplyRemovesOnlyProvenEmptyAlbumDirectory(t *testing.T){
+	s:=testService(t)
+	empty:=filepath.Join(s.MusicRoot,"curated","Example Artist","Empty Album")
+	if err:=os.MkdirAll(empty,0755);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="remove_empty_folder"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatalf("expected empty album folder operation: %#v",plan.Operations)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});err!=nil{t.Fatal(err)}
+	if _,err:=os.Stat(empty);!os.IsNotExist(err){t.Fatalf("empty album directory remains: %v",err)}
+}
+
+func TestEmptyDirectoryRemovalRejectsFolderThatGainedContent(t *testing.T){
+	s:=testService(t)
+	empty:=filepath.Join(s.MusicRoot,"curated","Example Artist","Empty Album")
+	if err:=os.MkdirAll(empty,0755);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="remove_empty_folder"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatal("expected empty folder operation")}
+	file:=filepath.Join(empty,"keep.txt")
+	if err:=os.WriteFile(file,[]byte("do not remove"),0600);err!=nil{t.Fatal(err)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
+	if _,err:=os.Stat(file);err!=nil{t.Fatalf("folder content was removed: %v",err)}
 }
