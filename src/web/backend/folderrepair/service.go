@@ -327,7 +327,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		} {
 			op:=Operation{Kind:"replace_artist_artwork",Source:choice.source,Destination:choice.destination,SourceSHA:choice.sourceSHA,DestinationSHA:choice.destinationSHA,Reason:choice.label+" The current destination is backed up before replacement."}
 			op.ID=operationID(op)
-			op.BackupPath=filepath.ToSlash(filepath.Join("folder-repair-backups",op.ID+".bak"))
+			op.BackupPath=filepath.ToSlash(filepath.Join("folder-repair-backups",fmt.Sprintf("%s-%d.bak",op.ID,time.Now().UTC().UnixNano())))
 			plan.Operations=append(plan.Operations,op)
 		}
 	}
