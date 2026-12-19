@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-19
+> **Last reviewed:** 2026-12-20
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `569a4ca571893ed3aa6397d30f6011e3480793d8`  
@@ -995,3 +995,12 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - The rollback journal records each operation only after its common source/destination/exclusion preconditions pass and immediately before mutation. Recovery is rollback-oriented and blocks subsequent scans/applies if it cannot safely restore the filesystem.
 - Validation at commit `7afa60226f9200e147c5cc71dfb13fe6c400cb5f`: Go lint, Go tests, Docker build and ZimaOS Compose validation all passed. This includes the album metadata target integration test, exclusion validation, symlink rejection and interrupted move/artwork recovery tests.
 - Validation at commit `cf26279eff5ddab9e1452eccf5463eb10347f365`: Go lint, Go tests (including the new multi-operation rollback test), Docker build and ZimaOS Compose validation all passed. Subsequent journal/directory fsync hardening is awaiting its own CI result. No release image was published.
+
+
+### PR #31 continuation — artist-folder repair and collision/recovery coverage (2026-12-20)
+
+- Folder repair inventory now includes each track's indexed main-artist name as well as its album title. A misplaced track can be proposed for relocation when either folder disagrees with catalogue metadata.
+- Destination paths stay within the original curated/non-curated partition and preserve the original filename and recognized Disc/CD subfolder. Artist and album names are validated as individual path components.
+- Existing expected destinations are reported as explicit path conflicts in the scan result. No file is overwritten; conflicts participate in deterministic plan identity and are sorted for stable review.
+- Added regression coverage for simultaneous artist+album folder mismatch with Disc 2 preservation, destination collision preservation, corrupt recovery journals blocking scan, and idempotent journal recovery.
+- Automated validation is pending. Actual ZimaOS/Navidrome runtime verification remains a manual gate; no merge or release image is authorized by this note.
