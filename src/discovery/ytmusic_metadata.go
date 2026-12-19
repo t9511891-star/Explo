@@ -67,6 +67,16 @@ func verifyMusicBrainzArtistName(ctx context.Context, client *util.HttpClient, n
 	return false, nil
 }
 
+// ResearchMusicBrainzArtistCredit evaluates possible artist groupings without
+// changing the supplied credit. It returns the original credit whenever
+// MusicBrainz cannot complete verification.
+func ResearchMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClient, credit string) ([]string, bool, string) {
+	credit = strings.TrimSpace(credit)
+	if credit == "" { return nil, false, "" }
+	track := &models.Track{Artist: credit, MainArtist: credit, Artists: []string{credit}}
+	return verifyYTMusicArtistCredit(ctx, client, track)
+}
+
 // verifyYTMusicArtistCredit never assumes a separator means multiple artists.
 // It first checks the complete name, then checks each component only when the
 // combined name is not present in MusicBrainz.
