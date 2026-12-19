@@ -102,6 +102,17 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory non-curated artist folders: %w", err) }
 
 	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}}
+	for _, partition := range []string{"curated","non-curated"} {
+		partitionRoot, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,partition)
+		if resolveErr != nil { return Plan{}, resolveErr }
+		empty, walkErr := emptyAlbumDirectories(ctx,partitionRoot)
+		if walkErr != nil && !os.IsNotExist(walkErr) { return Plan{}, walkErr }
+		for _, relative := range empty {
+			op := Operation{Kind:"remove_empty_folder",Destination:relative,Reason:"This album-level directory is empty. Only the empty directory itself will be removed; no files are deleted."}
+			op.ID = operationID(op)
+			plan.Operations = append(plan.Operations,op)
+		}
+	}
 	for artist, curatedPath := range curatedArtists {
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		otherPath, exists := nonCuratedArtists[artist]
@@ -185,9 +196,11 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	result := ApplyResult{Applied:[]string{}}
 	createdDirs := []string{}
 	createdFiles := []string{}
+	removedDirs := []string{}
 	rollback := func() {
 		for i:=len(createdFiles)-1;i>=0;i-- { _ = os.Remove(createdFiles[i]) }
 		for i:=len(createdDirs)-1;i>=0;i-- { _ = os.Remove(createdDirs[i]) }
+		for i:=len(removedDirs)-1;i>=0;i-- { _ = os.MkdirAll(removedDirs[i],0755) }
 	}
 	for _, op := range plan.Operations {
 		if !selectedSet[op.ID] { continue }
@@ -202,6 +215,16 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			hash, err := hashFile(source)
 			if err != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
+		}
+		if op.Kind == "remove_empty_folder" {
+			info, statErr := os.Lstat(destination)
+			if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			entries, readErr := os.ReadDir(destination)
+			if readErr != nil || len(entries) != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+			if err := os.Remove(destination); err != nil { rollback(); return ApplyResult{}, err }
+			removedDirs = append(removedDirs,destination)
+			result.Applied=append(result.Applied,op.ID)
+			continue
 		}
 		if op.Kind != "create_artist_mirror" { rollback(); return ApplyResult{}, errors.New("unsupported folder repair operation") }
 		// Create the artist mirror as a new directory. Track each directory
@@ -225,6 +248,28 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		result.Applied=append(result.Applied,op.ID)
 	}
 	return result,nil
+}
+
+func emptyAlbumDirectories(ctx context.Context,root string)([]string,error){
+	absolute,err:=filepath.Abs(root);if err!=nil{return nil,err}
+	var empty []string
+	err=filepath.WalkDir(absolute,func(path string,entry os.DirEntry,walkErr error)error{
+		if walkErr!=nil{return walkErr}
+		if err:=ctx.Err();err!=nil{return err}
+		if !entry.IsDir()||entry.Type()&os.ModeSymlink!=0{return nil}
+		if path==absolute{return nil}
+		if strings.HasPrefix(entry.Name(),"."){return filepath.SkipDir}
+		relative,relErr:=filepath.Rel(filepath.Dir(absolute),path)
+		if relErr!=nil{return relErr}
+		depth:=len(strings.Split(filepath.Clean(path),string(filepath.Separator)))-len(strings.Split(filepath.Clean(absolute),string(filepath.Separator)))
+		if depth<2{return nil} // Keep partition roots and artist roots; only album-level folders are candidates.
+		children,readErr:=os.ReadDir(path)
+		if readErr!=nil{return readErr}
+		if len(children)==0{empty=append(empty,filepath.ToSlash(relative))}
+		return nil
+	})
+	sort.Strings(empty)
+	return empty,err
 }
 
 func artistDirectories(root string) (map[string]string,error) {
