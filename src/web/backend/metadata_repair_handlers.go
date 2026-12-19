@@ -106,7 +106,7 @@ func (s *Server) handleMetadataRepairArtistCreditsResearch(w http.ResponseWriter
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	var input struct { Path string `json:"path"` }
 	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid artist credit research request", http.StatusBadRequest); return }
-	result, err := service.ResearchArtistCredits(r.Context(), input.Path)
+	result, err := service.ResearchArtistCreditAlternatives(r.Context(), input.Path)
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
