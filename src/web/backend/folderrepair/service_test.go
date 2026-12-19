@@ -190,3 +190,17 @@ func TestArtworkConflictChoiceReplacesOnlySelectedSideAndKeepsBackup(t *testing.
 	curatedBytes,err:=os.ReadFile(curated);if err!=nil{t.Fatal(err)}
 	if string(curatedBytes)!="curated artwork"{t.Fatalf("source artwork was changed: %q",curatedBytes)}
 }
+
+func TestFolderRepairExclusionsProtectEntireArtistSubtree(t *testing.T) {
+	s:=testService(t)
+	emptyAlbum:=filepath.Join(s.MusicRoot,"curated","Example Artist","Empty Album")
+	if err:=os.MkdirAll(emptyAlbum,0755);err!=nil{t.Fatal(err)}
+	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("audio"),0644);err!=nil{t.Fatal(err)}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,AlbumTitle:"Correct Album"}}
+	s.ExcludedPaths=[]string{"curated/Example Artist"}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	if len(plan.Operations)!=0||len(plan.ArtworkConflicts)!=0{t.Fatalf("excluded artist subtree must not produce repair work: %#v %#v",plan.Operations,plan.ArtworkConflicts)}
+}
