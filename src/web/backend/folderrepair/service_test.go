@@ -3,7 +3,6 @@ package folderrepair
 import (
 	"context"
 	"errors"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
