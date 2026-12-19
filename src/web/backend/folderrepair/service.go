@@ -82,6 +82,22 @@ type ApplyResult struct {
 	Failed  string   `json:"failed,omitempty"`
 }
 
+func (s Service) resolveNoSymlink(root,relative string)(string,error){
+	target,err:=tenant.ResolveWithinRoot(root,relative)
+	if err!=nil{return "",err}
+	clean:=filepath.Clean(filepath.FromSlash(relative))
+	current:=root
+	for _,part:=range strings.Split(clean,string(filepath.Separator)){
+		if part==""||part=="."{continue}
+		current=filepath.Join(current,part)
+		info,statErr:=os.Lstat(current)
+		if os.IsNotExist(statErr){break}
+		if statErr!=nil{return "",statErr}
+		if info.Mode()&os.ModeSymlink!=0{return "",errors.New("folder repair paths must not traverse symlinks")}
+	}
+	return target,nil
+}
+
 func (s Service) isExcluded(relative string) bool {
 	clean:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
 	for _,configured:=range s.ExcludedPaths {
@@ -107,7 +123,7 @@ func (s Service) validateRoots() error {
 
 func (s Service) planDir() (string, error) {
 	if err := s.validateRoots(); err != nil { return "", err }
-	dir, err := tenant.ResolveWithinRoot(s.DataRoot, filepath.Join("folder-repairs", "plans"))
+	dir, err := s.resolveNoSymlink(s.DataRoot, filepath.Join("folder-repairs", "plans"))
 	if err != nil { return "", err }
 	if err := os.MkdirAll(dir, 0700); err != nil { return "", err }
 	resolved, err := filepath.EvalSymlinks(dir)
@@ -126,7 +142,7 @@ type applyJournal struct {
 
 func (s Service) journalDir() (string,error) {
 	if err:=s.validateRoots();err!=nil{return "",err}
-	dir,err:=tenant.ResolveWithinRoot(s.DataRoot,filepath.Join("folder-repairs","journals"))
+	dir,err:=s.resolveNoSymlink(s.DataRoot,filepath.Join("folder-repairs","journals"))
 	if err!=nil{return "",err}
 	if err:=os.MkdirAll(dir,0700);err!=nil{return "",err}
 	resolved,err:=filepath.EvalSymlinks(dir);if err!=nil{return "",err}
@@ -168,11 +184,11 @@ func (s Service) rollbackOperations(operations []Operation)error {
 	var failures []error
 	for i:=len(operations)-1;i>=0;i-- {
 		op:=operations[i]
-		destination,err:=tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
+		destination,err:=s.resolveNoSymlink(s.MusicRoot,op.Destination)
 		if err!=nil{failures=append(failures,err);continue}
 		switch op.Kind {
 		case "replace_artist_artwork":
-			backup,backupErr:=tenant.ResolveWithinRoot(s.DataRoot,op.BackupPath)
+			backup,backupErr:=s.resolveNoSymlink(s.DataRoot,op.BackupPath)
 			if backupErr!=nil{failures=append(failures,backupErr);continue}
 			if _,statErr:=os.Lstat(backup);os.IsNotExist(statErr){continue}else if statErr!=nil{failures=append(failures,statErr);continue}
 			backupHash,hashErr:=hashFile(backup)
@@ -181,7 +197,7 @@ func (s Service) rollbackOperations(operations []Operation)error {
 			if currentErr!=nil{failures=append(failures,currentErr);continue}
 			if err:=replaceNoFollow(backup,destination,op.DestinationSHA,currentHash);err!=nil{failures=append(failures,err)}
 		case "move_misplaced_track":
-			source,sourceErr:=tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			source,sourceErr:=s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if sourceErr!=nil{failures=append(failures,sourceErr);continue}
 			_,sourceErr=os.Lstat(source)
 			_,destErr:=os.Lstat(destination)
@@ -227,10 +243,16 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err := s.validateRoots(); err != nil { return Plan{}, err }
 	if err := s.recoverJournals(ctx); err != nil { return Plan{}, err }
 	if err := ctx.Err(); err != nil { return Plan{}, err }
-	curatedRoot, err := tenant.ResolveWithinRoot(s.MusicRoot, "curated")
+	curatedRoot, err := s.resolveNoSymlink(s.MusicRoot, "curated")
 	if err != nil { return Plan{}, err }
-	nonCuratedRoot, err := tenant.ResolveWithinRoot(s.MusicRoot, "non-curated")
+	nonCuratedRoot, err := s.resolveNoSymlink(s.MusicRoot, "non-curated")
 	if err != nil { return Plan{}, err }
+	for _,partitionRoot:=range []string{curatedRoot,nonCuratedRoot}{
+		info,statErr:=os.Lstat(partitionRoot)
+		if os.IsNotExist(statErr){continue}
+		if statErr!=nil{return Plan{},statErr}
+		if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return Plan{},errors.New("music partition root must be a real directory")}
+	}
 	curatedArtists, err := artistDirectories(curatedRoot)
 	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory curated artist folders: %w", err) }
 	nonCuratedArtists, err := artistDirectories(nonCuratedRoot)
@@ -244,7 +266,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if albumTitle==""||albumTitle=="."||albumTitle==".."||filepath.Base(albumTitle)!=albumTitle||strings.ContainsAny(albumTitle,"/\\") { continue }
 		sourceParts:=strings.Split(sourceRel,"/")
 		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") || s.isExcluded(sourceRel) { continue }
-		source,sourceErr:=tenant.ResolveWithinRoot(s.MusicRoot,sourceRel)
+		source,sourceErr:=s.resolveNoSymlink(s.MusicRoot,sourceRel)
 		if sourceErr!=nil { continue }
 		sourceInfo,statErr:=os.Lstat(source)
 		if statErr!=nil||!sourceInfo.Mode().IsRegular()||sourceInfo.Mode()&os.ModeSymlink!=0 { continue }
@@ -263,7 +285,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		destinationRel:=destinationAlbum
 		if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationAlbum),discDir)) }
 		destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
-		destination,destErr:=tenant.ResolveWithinRoot(s.MusicRoot,destinationRel)
+		destination,destErr:=s.resolveNoSymlink(s.MusicRoot,destinationRel)
 		if destErr!=nil || s.isExcluded(destinationRel) { continue }
 		if _,destStatErr:=os.Lstat(destination);destStatErr==nil { continue } else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
@@ -273,7 +295,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	}
 
 	for _, partition := range []string{"curated","non-curated"} {
-		partitionRoot, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,partition)
+		partitionRoot, resolveErr := s.resolveNoSymlink(s.MusicRoot,partition)
 		if resolveErr != nil { return Plan{}, resolveErr }
 		empty, walkErr := emptyAlbumDirectories(ctx,partitionRoot)
 		if walkErr != nil && !os.IsNotExist(walkErr) { return Plan{}, walkErr }
@@ -410,7 +432,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		if !selectedSet[op.ID] { continue }
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
 		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
-		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
+		destination, err := s.resolveNoSymlink(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
 		journal.Started=append(journal.Started,op)
 		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
@@ -420,13 +442,13 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
 		}
 		if op.Kind == "create_artist_mirror" && op.SourceSHA == "" {
-			sourceDir, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			sourceDir, resolveErr := s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 			sourceInfo, statErr := os.Lstat(sourceDir)
 			if statErr != nil || !sourceInfo.IsDir() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 		}
 		if op.SourceSHA != "" {
-			source, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			source, err := s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if err != nil { rollback(); return ApplyResult{}, err }
 			sourceInfo, err := os.Lstat(source)
 			if err != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
@@ -443,7 +465,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			continue
 		}
 		if op.Kind == "replace_artist_artwork" {
-			source, sourceErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			source, sourceErr := s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if sourceErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 			sourceInfo, sourceStatErr := os.Lstat(source)
 			if sourceStatErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
@@ -453,7 +475,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if destinationStatErr != nil || !destinationInfo.Mode().IsRegular() || destinationInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
 			destinationHash, destinationHashErr := hashFile(destination)
 			if destinationHashErr != nil || destinationHash != op.DestinationSHA { rollback(); return ApplyResult{}, ErrStalePlan }
-			backup, backupErr := tenant.ResolveWithinRoot(s.DataRoot,op.BackupPath)
+			backup, backupErr := s.resolveNoSymlink(s.DataRoot,op.BackupPath)
 			if backupErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err:=os.MkdirAll(filepath.Dir(backup),0700);err!=nil { rollback(); return ApplyResult{}, err }
 			if _,err:=os.Lstat(backup);err==nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
@@ -463,7 +485,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			continue
 		}
 		if op.Kind == "move_misplaced_track" {
-			source, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			source, resolveErr := s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 			sourceInfo, statErr := os.Lstat(source)
 			if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
@@ -482,7 +504,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			continue
 		}
 		if op.Kind == "copy_artist_artwork" {
-			source, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			source, resolveErr := s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 			sourceInfo, statErr := os.Lstat(source)
 			if statErr != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
@@ -505,7 +527,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err := os.Mkdir(missing[i],0755); err != nil { rollback(); return ApplyResult{}, err }
 		}
 		if op.SourceSHA != "" {
-			source, _ := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			source, _ := s.resolveNoSymlink(s.MusicRoot,op.Source)
 			artworkTarget := filepath.Join(destination,op.ArtworkName)
 			if err := copyNoFollow(source,artworkTarget,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
 		}
