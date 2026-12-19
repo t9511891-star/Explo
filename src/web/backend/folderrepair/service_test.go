@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"explo/src/web/backend/tenant"
 )
@@ -202,4 +203,27 @@ func TestFolderRepairExclusionsProtectEntireArtistSubtree(t *testing.T) {
 	s.ExcludedPaths=[]string{"curated/Example Artist"}
 	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
 	if len(plan.Operations)!=0||len(plan.ArtworkConflicts)!=0{t.Fatalf("excluded artist subtree must not produce repair work: %#v %#v",plan.Operations,plan.ArtworkConflicts)}
+}
+
+func TestScanRecoversInterruptedMisplacedTrackMoveFromJournal(t *testing.T) {
+	s:=testService(t)
+	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
+	destinationRel:="curated/Example Artist/Correct Album/01 - Track.flac"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	destination:=filepath.Join(s.MusicRoot,filepath.FromSlash(destinationRel))
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(filepath.Dir(destination),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("recover me"),0644);err!=nil{t.Fatal(err)}
+	hash,err:=hashFile(source);if err!=nil{t.Fatal(err)}
+	op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash}
+	op.ID=operationID(op)
+	journalDir,err:=s.journalDir();if err!=nil{t.Fatal(err)}
+	journalPath:=filepath.Join(journalDir,"interrupted.json")
+	if err:=s.writeJournal(journalPath,applyJournal{PlanID:"interrupted",Started:[]Operation{op},CreatedAt:time.Now().UTC().Format(time.RFC3339)});err!=nil{t.Fatal(err)}
+	if err:=os.Rename(source,destination);err!=nil{t.Fatal(err)}
+	if _,err:=s.Scan(context.Background());err!=nil{t.Fatalf("scan recovery failed: %v",err)}
+	got,err:=os.ReadFile(source);if err!=nil{t.Fatalf("original track was not restored: %v",err)}
+	if string(got)!="recover me"{t.Fatalf("recovered track content changed: %q",got)}
+	if _,err:=os.Stat(destination);!os.IsNotExist(err){t.Fatalf("interrupted destination remains: %v",err)}
+	if _,err:=os.Stat(journalPath);!os.IsNotExist(err){t.Fatalf("recovery journal was not cleared: %v",err)}
 }
