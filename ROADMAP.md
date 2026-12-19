@@ -1012,3 +1012,14 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Any proposal confirmed as applied is included in rollback; proposals whose state cannot be fetched are marked unknown and surfaced as recovery issues rather than being silently treated as pending.
 - Added a dedicated GET proposal API helper for this reconciliation path. The accept control remains available only when every proposal is confirmed applied.
 - CI is running for the folder-repair and frontend changes. Failure-injection tests for restore/accept and live ZimaOS/Navidrome validation remain outstanding.
+
+
+### PR #31 continuation — folder repair CI fixes and metadata acceptance recovery (2026-12-20)
+
+- Fixed the folder-repair inventory handler to scan all three selected columns (relative path, album title and indexed main-artist name). The previous handler declared only two scan destinations and referenced an undefined artist variable; this was the compile failure in CI run #1433.
+- Folder mismatch planning now compares both indexed artist and album names, targets the correct artist/album hierarchy inside the existing curated/non-curated partition, and preserves the filename and recognized Disc/CD subfolder.
+- A pre-existing destination is surfaced as a path conflict and never overwritten. Mirror creation is suppressed for an artist with unresolved path conflicts or tracks already scheduled to move, avoiding misleading side operations while the artist's folder inventory is in transition.
+- The Music Management folder-repair panel now displays each path collision with its source, existing destination and manual-resolution reason rather than silently omitting the new conflict data.
+- Album metadata acceptance now updates proposal state after each successful accept. If an accept response is lost or a later accept fails, the UI re-reads server-side proposal states and exposes only safe remaining actions; it does not pretend an already accepted proposal is still restorable.
+- CI run #1434 (commit 7a7db114) reported Go lint, Docker build and ZimaOS Compose validation passing; the Go test job was still running when this note was written. Follow-up UI and mirror-planning changes have their own workflow runs and must be validated on the latest branch head.
+- No release image has been published. Merge/release remains blocked until the latest head passes all CI jobs and the remaining album metadata failure/recovery tests are completed. Live ZimaOS/Navidrome behaviour still requires deployment verification.
