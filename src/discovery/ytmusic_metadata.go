@@ -220,6 +220,12 @@ func verifyYTMusicArtistCreditWithLookup(ctx context.Context, track *models.Trac
 				names, ok := resolvePunctuationCredit(part)
 				if !ok {
 					reasons = append(reasons, "MusicBrainz could not verify a complete artist-credit segmentation for "+part)
+					if hadLookupError {
+						message := "MusicBrainz artist verification was temporarily unavailable; the original artist credit was preserved"
+						if len(reasons) > 0 { message += ": " + strings.Join(reasons, "; ") }
+						if joinedCredit != "" { return []string{joinedCredit}, true, message }
+						return append([]string(nil), track.Artists...), true, message
+					}
 					if joinedCredit != "" {
 						return []string{joinedCredit}, true, strings.Join(reasons, "; ")
 					}
