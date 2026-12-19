@@ -1,0 +1,58 @@
+package folderrepair
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func testService(t *testing.T) Service {
+	t.Helper()
+	root:=t.TempDir()
+	music:=filepath.Join(root,"music")
+	data:=filepath.Join(root,"data")
+	if err:=os.MkdirAll(filepath.Join(music,"curated","Example Artist"),0755);err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(data,0700);err!=nil{t.Fatal(err)}
+	return Service{MusicRoot:music,DataRoot:data}
+}
+
+func TestScanAndApplyCreatesOnlyMissingArtistMirrorAndCopiesArtwork(t *testing.T){
+	s:=testService(t)
+	artwork:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	content:=[]byte("image fixture")
+	if err:=os.WriteFile(artwork,content,0644);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background())
+	if err!=nil{t.Fatal(err)}
+	if len(plan.Operations)!=1{t.Fatalf("expected one operation, got %d",len(plan.Operations))}
+	op:=plan.Operations[0]
+	if op.Kind!="create_artist_mirror"||op.ArtworkName!="artist.jpg"||op.SourceSHA==""{t.Fatalf("unexpected operation: %#v",op)}
+	result,err:=s.Apply(context.Background(),plan.ID,[]string{op.ID})
+	if err!=nil{t.Fatal(err)}
+	if len(result.Applied)!=1||result.Applied[0]!=op.ID{t.Fatalf("unexpected apply result: %#v",result)}
+	got,err:=os.ReadFile(filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg"))
+	if err!=nil{t.Fatal(err)}
+	if string(got)!=string(content){t.Fatal("artist artwork copy differs from source")}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{op.ID});err==nil{t.Fatal("expected a stale plan after its destination was created")}
+}
+
+func TestScanDoesNotCreateMirrorForNonCuratedOnlyArtist(t *testing.T){
+	s:=testService(t)
+	if err:=os.MkdirAll(filepath.Join(s.MusicRoot,"non-curated","Only Here"),0755);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background())
+	if err!=nil{t.Fatal(err)}
+	if len(plan.Operations)!=0{t.Fatalf("non-curated-only artist should be valid: %#v",plan.Operations)}
+}
+
+func TestScanReportsArtworkConflictWithoutChoosingEitherImage(t *testing.T){
+	s:=testService(t)
+	curated:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	if err:=os.WriteFile(curated,[]byte("curated"),0644);err!=nil{t.Fatal(err)}
+	other:=filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg")
+	if err:=os.MkdirAll(filepath.Dir(other),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(other,[]byte("non-curated"),0644);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background())
+	if err!=nil{t.Fatal(err)}
+	if len(plan.ArtworkConflicts)!=1{t.Fatalf("expected one artwork conflict, got %d",len(plan.ArtworkConflicts))}
+	if len(plan.Operations)!=0{t.Fatalf("artwork conflict must not be auto-applied: %#v",plan.Operations)}
+}
