@@ -934,3 +934,30 @@ The scan and preview endpoints must be read-only. The apply endpoint must accept
 - Rank exact whole-credit matches first, then complete multi-artist segmentations, while retaining all valid alternatives for review. Do not rank an unverified guess as a valid candidate.
 - Research primary artist and album artist independently. A MusicBrainz outage or rate-limit response must preserve the untouched source credit and mark research incomplete rather than return partial alternatives.
 - Candidate enumeration is read-only. Only a user-selected candidate may be converted into a backup-backed metadata proposal; no candidate is auto-applied.
+
+
+## PR #31 — Folder Structure Repair and full artist-credit enumeration (in progress, 2026-12-19)
+
+The following work is being developed on `feat/music-management-curation-controls-and-reversal`. It is not yet complete and is not approved for merge.
+
+### Full alternative artist-credit enumeration — partial implementation
+
+- Added a separate read-only MusicBrainz enumeration path that checks the complete joined credit first, then enumerates all verified contiguous segmentations.
+- Candidate data retains exact source join phrases, MusicBrainz artist IDs, sort names, roles, and verification evidence. Exact whole-credit matches rank first; all other complete verified groupings remain available.
+- Primary artist and album-artist credits are researched independently. Provider failures return an incomplete result with no partial candidate list.
+- Added a Music Management review panel with editable credit fields and the existing backup-backed preview/apply/accept/restore flow. Accepting a changed credit starts a catalogue rescan so artist relationships can be rebuilt from the accepted tags.
+- Added deterministic tests for alternative enumeration, exact-match ranking, join-phrase preservation, and discarding partial results after provider errors.
+- **Still required:** run the complete CI suite against the latest branch head; exercise real MusicBrainz responses/rate limits; verify accepted credits and catalogue relationships across supported audio formats; check the UI interaction and failure paths.
+
+### Folder Structure Repair — partial implementation
+
+- Added a tenant-scoped, persisted, deterministic scan plan and an apply endpoint that accepts only a plan ID and selected operation IDs. Browser-supplied filesystem paths are not accepted by the apply operation.
+- Current safe operations include creating a missing non-curated artist mirror for a curated artist, copying missing recognized artist artwork without overwriting existing files, and removing only revalidated empty album-level directories.
+- Different artist artwork files are reported as conflicts with side-by-side previews. Ignoring a conflict is local to the current review; a later scan reports it again.
+- Apply revalidates the tenant-root path, source identity/hash, destination state, and emptiness before modifying anything. Artist artwork installation is staged and uses a no-overwrite atomic link. Empty-folder removal uses a single-directory remove, never recursive deletion.
+- Added unit tests for artist mirror creation, non-curated-only artists, artwork copying and overwrite protection, artwork conflicts, empty-folder cleanup, and stale-plan rejection.
+- **Still required:** complete album-folder mismatch and misplaced-track detection/correction; artwork conflict resolution (choose either image with backup/rollback); ensure configured exclusions are honoured; add crash-recovery journaling for multi-operation apply; finish album metadata propagation across curated and non-curated tracks; expand symlink/race/recovery integration coverage; validate against representative libraries and Navidrome.
+
+### Merge gate
+
+PR #31 remains open. Do not merge or publish an image until both work packages are complete, latest Go lint/tests/frontend build/Docker build/ZimaOS Compose validation pass, and the remaining recovery and UI behaviours have automated coverage. Runtime acceptance against the user's ZimaOS/Navidrome library remains a separate required step.
