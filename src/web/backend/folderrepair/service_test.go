@@ -2,6 +2,7 @@ package folderrepair
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -270,4 +271,32 @@ func TestFolderRepairRejectsSymlinkedPartitionRoot(t *testing.T) {
 	if err:=os.RemoveAll(curated);err!=nil{t.Fatal(err)}
 	if err:=os.Symlink(filepath.Join(s.MusicRoot,"non-curated"),curated);err!=nil{t.Fatal(err)}
 	if _,err:=s.Scan(context.Background());err==nil{t.Fatal("scan accepted a symlinked curated partition root")}
+}
+
+func TestApplyRollsBackEarlierSelectedOperationWhenLaterOperationIsStale(t *testing.T) {
+	s:=testService(t)
+	sourceOne:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	sourceTwo:=filepath.Join(s.MusicRoot,"curated","Second Artist","artist.jpg")
+	destinationOne:=filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg")
+	destinationTwo:=filepath.Join(s.MusicRoot,"non-curated","Second Artist","artist.jpg")
+	for _,path:=range []string{filepath.Dir(sourceOne),filepath.Dir(sourceTwo),filepath.Dir(destinationOne),filepath.Dir(destinationTwo)}{
+		if err:=os.MkdirAll(path,0755);err!=nil{t.Fatal(err)}
+	}
+	if err:=os.WriteFile(sourceOne,[]byte("first artwork"),0644);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(sourceTwo,[]byte("second source"),0644);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(destinationTwo,[]byte("pre-existing destination"),0644);err!=nil{t.Fatal(err)}
+	hashOne,err:=hashFile(sourceOne);if err!=nil{t.Fatal(err)}
+	hashTwo,err:=hashFile(sourceTwo);if err!=nil{t.Fatal(err)}
+	first:=Operation{Kind:"copy_artist_artwork",Source:"curated/Example Artist/artist.jpg",Destination:"non-curated/Example Artist/artist.jpg",SourceSHA:hashOne}
+	first.ID=operationID(first)
+	second:=Operation{Kind:"copy_artist_artwork",Source:"curated/Second Artist/artist.jpg",Destination:"non-curated/Second Artist/artist.jpg",SourceSHA:hashTwo}
+	second.ID=operationID(second)
+	plan:=Plan{ID:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",Operations:[]Operation{first,second},ArtworkConflicts:[]ArtworkConflict{}}
+	planDir,err:=s.planDir();if err!=nil{t.Fatal(err)}
+	encoded,err:=json.Marshal(plan);if err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(planDir,plan.ID+".json"),encoded,0600);err!=nil{t.Fatal(err)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{first.ID,second.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale second operation, got %v",err)}
+	if _,err:=os.Stat(destinationOne);!os.IsNotExist(err){t.Fatalf("earlier selected operation was not rolled back: %v",err)}
+	got,err:=os.ReadFile(destinationTwo);if err!=nil{t.Fatal(err)}
+	if string(got)!="pre-existing destination"{t.Fatalf("pre-existing destination changed: %q",got)}
 }
