@@ -861,3 +861,14 @@ These constraints remain in force unless explicitly changed:
 **2026-12-19 — Daily Jams curated-library duplicate investigation and first hardening change:** The automatic Daily Jams path uses the same Navidrome search3 presence check as other acquisition runs; there is no separate curated-library exclusion. A track is only marked present when a search result passes both tenant filepath validation and BestMatch. The Subsonic request previously omitted songCount, leaving the server's default 20-song result window. For common/ambiguous titles, the matching curated file could therefore be omitted from the candidates before scoring, causing a false “not present” result. Expanded the search window to 500 songs and explicitly disabled unused album/artist result groups. Added request-parameter regression coverage and tenant-path tests for both curated and non-curated files, including rejection of another tenant's curated path.
 
 **Investigation caveat:** This fixes a concrete candidate-truncation weakness, but the exact historical duplicate reports cannot be attributed conclusively without their Navidrome search responses/logs. Continue validating title/artist scoring, MusicBrainz fallback semantics and real ZimaOS/Navidrome paths before calling the Daily Jams duplicate issue fully resolved.
+
+
+**2026-12-19 — Actionable romanisation integrity findings (implementation in review):**
+
+- Give each missing-TITLEROMANIZED finding a MusicBrainz-backed romanisation lookup and a manual title input. The lookup must return only the romanised-title candidate; it must not create or expose a broad multi-field metadata proposal.
+- Let the user review/edit the candidate and create a preview that changes only `title_romanized` (written as `TITLEROMANIZED` for MP3 and the format-specific equivalent for other supported audio containers). Show current and proposed values before applying.
+- Reuse the existing verified-backup apply/accept/restore lifecycle. Applying requires an explicit user action; the original remains recoverable until acceptance. A scan alone never changes tags.
+- Keep the finding actionable even when no provider suggestion exists by allowing manual romanisation entry. Report provider lookup failures and empty results clearly.
+- Regression coverage must prove the suggestion endpoint returns no unrelated fields, the preview contains only `title_romanized`, and the existing backup/restore lifecycle remains intact across supported formats.
+
+**Status:** UI and endpoint implementation underway; CI and runtime verification pending.

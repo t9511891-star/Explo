@@ -86,6 +86,21 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), status)
 }
 
+// handleMetadataRepairRomanisationSuggest exposes only the verified romanised title
+// candidate. It deliberately does not create a multi-field metadata proposal.
+func (s *Server) handleMetadataRepairRomanisationSuggest(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Path string `json:"path"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid romanisation request", http.StatusBadRequest); return }
+	suggested, err := service.SuggestMetadata(r.Context(), input.Path)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	title := strings.TrimSpace(suggested["title_romanized"])
+	if title == "" { http.Error(w, "no verified romanised title was found for this track", http.StatusNotFound); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"title_romanized": title})
+}
+
 func (s *Server) handleMetadataRepairSuggest(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -252,6 +267,7 @@ func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/romanisation-suggest", s.auth(s.handleMetadataRepairRomanisationSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/suggest", s.auth(s.handleMetadataRepairArtworkSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/ytmusic-suggest", s.auth(s.handleMetadataRepairYTMusicArtworkSuggest))
