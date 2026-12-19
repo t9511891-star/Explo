@@ -300,3 +300,72 @@ func TestApplyRollsBackEarlierSelectedOperationWhenLaterOperationIsStale(t *test
 	got,err:=os.ReadFile(destinationTwo);if err!=nil{t.Fatal(err)}
 	if string(got)!="pre-existing destination"{t.Fatalf("pre-existing destination changed: %q",got)}
 }
+
+
+func TestScanRepairsArtistAndAlbumFolderMismatchAndPreservesDiscFolder(t *testing.T) {
+	s:=testService(t)
+	sourceRel:="non-curated/Old Artist/Wrong Album/Disc 2/02 - Track.flac"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("audio"),0644);err!=nil{t.Fatal(err)}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,ArtistTitle:"Correct Artist",AlbumTitle:"Correct Album"}}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var move *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="move_misplaced_track"{move=&plan.Operations[i];break}}
+	if move==nil{t.Fatalf("expected artist and album folder repair: %#v",plan)}
+	want:="non-curated/Correct Artist/Correct Album/Disc 2/02 - Track.flac"
+	if move.Destination!=want{t.Fatalf("destination %q, want %q",move.Destination,want)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{move.ID});err!=nil{t.Fatal(err)}
+	got,err:=os.ReadFile(filepath.Join(s.MusicRoot,filepath.FromSlash(want)));if err!=nil{t.Fatal(err)}
+	if string(got)!="audio"{t.Fatalf("moved audio changed: %q",got)}
+}
+
+func TestScanReportsAlbumFolderCollisionWithoutOverwriting(t *testing.T) {
+	s:=testService(t)
+	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	destination:=filepath.Join(s.MusicRoot,"curated","Example Artist","Correct Album","01 - Track.flac")
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(filepath.Dir(destination),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("source"),0644);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(destination,[]byte("keep destination"),0644);err!=nil{t.Fatal(err)}
+	s.Tracks=[]TrackLocation{{RelativePath:sourceRel,ArtistTitle:"Example Artist",AlbumTitle:"Correct Album"}}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	if len(plan.PathConflicts)!=1{t.Fatalf("expected explicit collision, got %#v",plan.PathConflicts)}
+	if len(plan.Operations)!=0{t.Fatalf("collision must not create a move operation: %#v",plan.Operations)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{"00000000000000000000000000000000"});err==nil{t.Fatal("collision plan must not authorize an unlisted operation")}
+	got,err:=os.ReadFile(destination);if err!=nil{t.Fatal(err)}
+	if string(got)!="keep destination"{t.Fatalf("destination was overwritten: %q",got)}
+}
+
+func TestCorruptRecoveryJournalBlocksScanWithoutMutatingLibrary(t *testing.T) {
+	s:=testService(t)
+	journalDir,err:=s.journalDir();if err!=nil{t.Fatal(err)}
+	journal:=filepath.Join(journalDir,"corrupt.json")
+	if err:=os.WriteFile(journal,[]byte("{not valid json"),0600);err!=nil{t.Fatal(err)}
+	artist:=filepath.Join(s.MusicRoot,"curated","Example Artist")
+	if _,err:=s.Scan(context.Background());err==nil{t.Fatal("corrupt recovery journal should block scan")}
+	if _,err:=os.Stat(artist);err!=nil{t.Fatalf("library was modified after corrupt journal: %v",err)}
+	if _,err:=os.Stat(journal);err!=nil{t.Fatalf("corrupt journal should be retained for manual recovery: %v",err)}
+}
+
+func TestRecoveryIsIdempotentAfterJournalRemoval(t *testing.T) {
+	s:=testService(t)
+	sourceRel:="curated/Example Artist/Wrong Album/01 - Track.flac"
+	destinationRel:="curated/Example Artist/Correct Album/01 - Track.flac"
+	source:=filepath.Join(s.MusicRoot,filepath.FromSlash(sourceRel))
+	destination:=filepath.Join(s.MusicRoot,filepath.FromSlash(destinationRel))
+	if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(filepath.Dir(destination),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("recover once"),0644);err!=nil{t.Fatal(err)}
+	hash,err:=hashFile(source);if err!=nil{t.Fatal(err)}
+	op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash};op.ID=operationID(op)
+	journalDir,err:=s.journalDir();if err!=nil{t.Fatal(err)}
+	journal:=filepath.Join(journalDir,"idempotent.json")
+	if err:=s.writeJournal(journal,applyJournal{PlanID:"idempotent",Started:[]Operation{op}});err!=nil{t.Fatal(err)}
+	if err:=os.Rename(source,destination);err!=nil{t.Fatal(err)}
+	if err:=s.recoverJournals(context.Background());err!=nil{t.Fatal(err)}
+	if err:=s.recoverJournals(context.Background());err!=nil{t.Fatalf("second recovery should be a no-op: %v",err)}
+	got,err:=os.ReadFile(source);if err!=nil{t.Fatal(err)}
+	if string(got)!="recover once"{t.Fatalf("recovered source changed: %q",got)}
+}
