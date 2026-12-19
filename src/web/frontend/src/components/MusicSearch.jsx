@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -60,6 +60,7 @@ export default function MusicSearch() {
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
   const [integrityFilter, setIntegrityFilter] = useState('')
+  const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
@@ -597,6 +598,40 @@ export default function MusicSearch() {
       setIntegrityError(err.message || 'Library integrity scan failed.')
     } finally {
       setIntegrityLoading(false)
+    }
+  }
+
+  async function handleFindRomanisation(track) {
+    setRepairLoading(current => ({ ...current, [track.path]: true }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
+    try {
+      const suggestion = await suggestTrackRomanisation(track.path)
+      setRomanisationInputByPath(current => ({ ...current, [track.path]: suggestion.title_romanized || '' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Found a MusicBrainz-verified romanised title. Review it before creating a proposal.' }))
+    } catch (err) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not find a verified romanisation.' }))
+    } finally {
+      setRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handlePreviewRomanisation(track) {
+    const title = String(romanisationInputByPath[track.path] || '').trim()
+    if (!title) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Enter a romanised title before previewing the change.' }))
+      return
+    }
+    setRepairLoading(current => ({ ...current, [track.path]: true }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
+    try {
+      const proposal = await previewManualTrackMetadataRepair(track.path, { title_romanized: title })
+      if (proposal.changes?.some(change => change.field !== 'title_romanized')) throw new Error('The server returned changes outside TITLEROMANIZED; no proposal was accepted.')
+      setRepairByPath(current => ({ ...current, [track.path]: proposal }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the TITLEROMANIZED-only change below.' }))
+    } catch (err) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare romanisation preview.' }))
+    } finally {
+      setRepairLoading(current => ({ ...current, [track.path]: false }))
     }
   }
 
@@ -1357,7 +1392,24 @@ export default function MusicSearch() {
                       <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                         <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
-                        <div className="mt-1 text-[10px] text-[#c5a77a]">Romanisation tag missing · no automatic change made</div>
+                        <div className="mt-1 text-[10px] text-[#c5a77a]">TITLEROMANIZED tag missing</div>
+                        {repairMessageByPath[track.path] && <p role="status" className="mt-2 text-[10px] text-[#aaa]">{repairMessageByPath[track.path]}</p>}
+                        {!repairByPath[track.path] && <button type="button" onClick={() => handleFindRomanisation(track)} disabled={!!repairLoading[track.path]} className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{repairLoading[track.path] ? 'Searching…' : 'Find romanisation'}</button>}
+                        {!repairByPath[track.path] && <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
+                          <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag change</button>
+                        </div>}
+                        {repairByPath[track.path] && <div className="mt-3 rounded-md border border-[#444] bg-[#181818] p-2">
+                          <div className="text-[10px] font-semibold text-[#ddd]">TITLEROMANIZED proposal</div>
+                          <div className="mt-1 text-[10px] text-[#aaa]">Current: {repairByPath[track.path].current?.title_romanized || '(empty)'}</div>
+                          <div className="mt-1 text-[10px] text-white">Proposed: {repairByPath[track.path].proposed?.title_romanized || '(empty)'}</div>
+                          <div className="mt-2 text-[10px] text-[#aaa]">Status: {repairByPath[track.path].status}</div>
+                          {repairByPath[track.path].status === 'pending' && <button type="button" onClick={() => handleRepairDecision(track.path, 'apply')} disabled={!!repairLoading[track.path]} className="mt-2 rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Apply with backup</button>}
+                          {repairByPath[track.path].status === 'applied' && <div className="mt-2 flex flex-wrap gap-2">
+                            <button type="button" onClick={() => handleRepairDecision(track.path, 'accept')} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#658b65] px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Accept</button>
+                            <button type="button" onClick={() => handleRepairDecision(track.path, 'restore')} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#9a6b6b] px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Restore original</button>
+                          </div>}
+                        </div>}
                       </div>
                     ))}
                   </div>
