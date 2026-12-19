@@ -872,3 +872,21 @@ These constraints remain in force unless explicitly changed:
 - Regression coverage must prove the suggestion endpoint returns no unrelated fields, the preview contains only `title_romanized`, and the existing backup/restore lifecycle remains intact across supported formats.
 
 **Status:** UI and endpoint implementation underway; CI and runtime verification pending.
+
+
+## Track curation controls and reverse curation
+
+**Status: Partial implementation — automated validation pending; runtime testing required.**
+
+- The Tracks list now has a compact outlined **Curate** action for non-curated tracks. The first click arms the action and changes it to a green **Confirm** button; the second click invokes the existing tenant-scoped curation endpoint.
+- Track details now expose **Remove curation** for curated tracks. This calls a new authenticated tenant-scoped reverse operation that copies the audio into the corresponding non-curated path, creates missing directories, copies recognised artist/album artwork sidecars without overwriting existing files, updates the track path/hash/curation state, and reuses or creates the matching non-curated album catalogue entry.
+- Both operations are blocked while a catalogue scan is running and reject missing, unsafe, or colliding source/destination paths.
+- Curation source-folder cleanup now removes only an empty directory rather than recursively deleting it, protecting unindexed files and artwork.
+- Remaining work before release: add integration tests for both directions (including album split/reuse, sidecar conflicts, missing source, destination collision, and rollback); review failure recovery when filesystem and database commits disagree; implement the separately specified Folder Structure Repair scan/preview/apply workflow; then run the full CI suite and test on ZimaOS/Navidrome.
+- The current implementation is not yet a full implementation of the broader Folder Structure Repair specification. In particular, artist-folder mirroring, configurable exclusions, 1425×1425 artwork conflict previews/selection, album-wide cross-partition selection, multi-primary-artist folder ownership and the user-confirmed repair-plan popup remain planned.
+
+### Change log — 2026-12-19
+
+- Added two-step Curate confirmation to the Tracks list and a Remove curation action in track details.
+- Added the reverse curation backend endpoint and API client.
+- Changed curation cleanup to avoid recursive deletion of source folders.
