@@ -110,15 +110,22 @@ func TestSubsonicSearchSongsFallsBackToMBIDWhenTitleCandidatesAreRejected(t *tes
 
 func TestSubsonicSearchRequestsExpandedSongCandidateWindow(t *testing.T) {
 	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("songCount"); got != "500" { t.Errorf("songCount = %q, want 500", got) }
-		if got := r.URL.Query().Get("albumCount"); got != "0" { t.Errorf("albumCount = %q, want 0", got) }
-		if got := r.URL.Query().Get("artistCount"); got != "0" { t.Errorf("artistCount = %q, want 0", got) }
+		if got := r.URL.Query().Get("songCount"); got != "500" {
+			t.Errorf("songCount = %q, want 500", got)
+		}
+		if got := r.URL.Query().Get("albumCount"); got != "0" {
+			t.Errorf("albumCount = %q, want 0", got)
+		}
+		if got := r.URL.Query().Get("artistCount"); got != "0" {
+			t.Errorf("artistCount = %q, want 0", got)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[]}}}`))
 	})
-	if _, _, err := c.searchSongsByQuery("Example Track"); err != nil { t.Fatalf("searchSongsByQuery returned error: %v", err) }
+	if _, _, err := c.searchSongsByQuery("Example Track"); err != nil {
+		t.Fatalf("searchSongsByQuery returned error: %v", err)
+	}
 }
-
 
 func TestSubsonicMBIDFallbackRequiresExactRecordingID(t *testing.T) {
 	requests := 0
@@ -133,18 +140,32 @@ func TestSubsonicMBIDFallbackRequiresExactRecordingID(t *testing.T) {
 		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[]}}}`))
 	})
 	c.Cfg.MatchScore = 60
-	track := &models.Track{CleanTitle:"Example Track", MainArtist:"Example Artist", Album:"Example Album", Duration:180000, MusicBrainzTrackID:recordingID}
-	if err := c.SearchSongs([]*models.Track{track}); err != nil { t.Fatalf("SearchSongs returned error: %v", err) }
-	if requests != 2 { t.Fatalf("search requests = %d, want title plus MBID fallback", requests) }
-	if track.Present || track.ID != "" { t.Fatalf("non-matching recording was accepted: ID=%q Present=%v", track.ID, track.Present) }
+	track := &models.Track{
+		CleanTitle: "Example Track",
+		MainArtist: "Example Artist",
+		Album: "Example Album",
+		Duration: 180000,
+		MusicBrainzTrackID: recordingID,
+	}
+	if err := c.SearchSongs([]*models.Track{track}); err != nil {
+		t.Fatalf("SearchSongs returned error: %v", err)
+	}
+	if requests != 2 {
+		t.Fatalf("search requests = %d, want title plus MBID fallback", requests)
+	}
+	if track.Present || track.ID != "" {
+		t.Fatalf("non-matching recording was accepted: ID=%q Present=%v", track.ID, track.Present)
+	}
 }
 
 func TestFilterExactMusicBrainzRecording(t *testing.T) {
 	got := filterExactMusicBrainzRecording([]SearchResult{
-		{ID:"exact", MBID:"recording-id"},
-		{ID:"case-exact", MBID:"RECORDING-ID"},
-		{ID:"missing"},
-		{ID:"different", MBID:"another-recording"},
+		{ID: "exact", MBID: "recording-id"},
+		{ID: "case-exact", MBID: "RECORDING-ID"},
+		{ID: "missing"},
+		{ID: "different", MBID: "another-recording"},
 	}, "recording-id")
-	if len(got) != 2 { t.Fatalf("got %d exact recording candidates, want 2: %#v", len(got), got) }
+	if len(got) != 2 {
+		t.Fatalf("got %d exact recording candidates, want 2: %#v", len(got), got)
+	}
 }
