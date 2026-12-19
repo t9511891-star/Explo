@@ -212,6 +212,12 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		} else {
 			if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
 		}
+		if op.Kind == "create_artist_mirror" && op.SourceSHA == "" {
+			sourceDir, resolveErr := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if resolveErr != nil { rollback(); return ApplyResult{}, ErrStalePlan }
+			sourceInfo, statErr := os.Lstat(sourceDir)
+			if statErr != nil || !sourceInfo.IsDir() || sourceInfo.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
+		}
 		if op.SourceSHA != "" {
 			source, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
 			if err != nil { rollback(); return ApplyResult{}, err }
