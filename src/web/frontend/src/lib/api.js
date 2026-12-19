@@ -631,3 +631,13 @@ export async function curateMusicTrack(trackId) {
   if (!res.ok) throw new Error(await res.text() || 'Could not curate this track')
   return res.json()
 }
+
+export async function uncurateMusicTrack(trackId) {
+  const res = await apiFetch('/api/ui/music/catalog/uncurate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackId }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not remove curation from this track')
+  return res.json()
+}
