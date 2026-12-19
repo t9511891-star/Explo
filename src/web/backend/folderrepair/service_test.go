@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"explo/src/web/backend/tenant"
 )
 
 func testService(t *testing.T) Service {
@@ -163,4 +165,28 @@ func TestMisplacedTrackRepairRejectsChangedSource(t *testing.T) {
 	if err:=os.WriteFile(source,[]byte("changed"),0644);err!=nil{t.Fatal(err)}
 	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
 	if _,err:=os.Stat(source);err!=nil{t.Fatalf("changed source was moved: %v",err)}
+}
+
+func TestArtworkConflictChoiceReplacesOnlySelectedSideAndKeepsBackup(t *testing.T) {
+	s:=testService(t)
+	curated:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	nonCurated:=filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg")
+	if err:=os.MkdirAll(filepath.Dir(nonCurated),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(curated,[]byte("curated artwork"),0644);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(nonCurated,[]byte("non-curated artwork"),0644);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var selected *Operation
+	for i:=range plan.Operations{
+		op:=&plan.Operations[i]
+		if op.Kind=="replace_artist_artwork"&&op.Source=="curated/Example Artist/artist.jpg"&&op.Destination=="non-curated/Example Artist/artist.jpg"{selected=op;break}
+	}
+	if selected==nil{t.Fatalf("expected explicit artwork choice operations: %#v",plan.Operations)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{selected.ID});err!=nil{t.Fatal(err)}
+	got,err:=os.ReadFile(nonCurated);if err!=nil{t.Fatal(err)}
+	if string(got)!="curated artwork"{t.Fatalf("destination was not replaced with selected artwork: %q",got)}
+	backup,err:=tenant.ResolveWithinRoot(s.DataRoot,selected.BackupPath);if err!=nil{t.Fatal(err)}
+	backupBytes,err:=os.ReadFile(backup);if err!=nil{t.Fatal(err)}
+	if string(backupBytes)!="non-curated artwork"{t.Fatalf("original destination backup was not retained: %q",backupBytes)}
+	curatedBytes,err:=os.ReadFile(curated);if err!=nil{t.Fatal(err)}
+	if string(curatedBytes)!="curated artwork"{t.Fatalf("source artwork was changed: %q",curatedBytes)}
 }
