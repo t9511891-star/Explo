@@ -3,6 +3,7 @@ package folderrepair
 import (
 	"context"
 	"errors"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -94,4 +95,36 @@ func TestArtistMirrorApplyRejectsRemovedSourceFolder(t *testing.T){
 	if err:=os.RemoveAll(filepath.Join(s.MusicRoot,"curated","Example Artist"));err!=nil{t.Fatal(err)}
 	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
 	if _,err:=os.Stat(filepath.Join(s.MusicRoot,"non-curated","Example Artist"));!os.IsNotExist(err){t.Fatalf("mirror was created after its source disappeared: %v",err)}
+}
+
+func TestScanAndApplyCopiesMissingArtistArtworkWithoutOverwriting(t *testing.T){
+	s:=testService(t)
+	source:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	if err:=os.WriteFile(source,[]byte("artwork bytes"),0644);err!=nil{t.Fatal(err)}
+	destinationDir:=filepath.Join(s.MusicRoot,"non-curated","Example Artist")
+	if err:=os.MkdirAll(destinationDir,0755);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="copy_artist_artwork"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatalf("expected artwork copy operation: %#v",plan.Operations)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});err!=nil{t.Fatal(err)}
+	got,err:=os.ReadFile(filepath.Join(destinationDir,"artist.jpg"));if err!=nil{t.Fatal(err)}
+	if string(got)!="artwork bytes"{t.Fatalf("unexpected copied artwork %q",got)}
+}
+
+func TestArtworkCopyRejectsExistingDestination(t *testing.T){
+	s:=testService(t)
+	source:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	if err:=os.WriteFile(source,[]byte("source artwork"),0644);err!=nil{t.Fatal(err)}
+	destinationDir:=filepath.Join(s.MusicRoot,"non-curated","Example Artist")
+	if err:=os.MkdirAll(destinationDir,0755);err!=nil{t.Fatal(err)}
+	plan,err:=s.Scan(context.Background());if err!=nil{t.Fatal(err)}
+	var operation *Operation
+	for i:=range plan.Operations{if plan.Operations[i].Kind=="copy_artist_artwork"{operation=&plan.Operations[i];break}}
+	if operation==nil{t.Fatal("expected artwork copy operation")}
+	destination:=filepath.Join(destinationDir,"artist.jpg")
+	if err:=os.WriteFile(destination,[]byte("user artwork"),0644);err!=nil{t.Fatal(err)}
+	if _,err:=s.Apply(context.Background(),plan.ID,[]string{operation.ID});!errors.Is(err,ErrStalePlan){t.Fatalf("expected stale plan, got %v",err)}
+	got,err:=os.ReadFile(destination);if err!=nil{t.Fatal(err)}
+	if string(got)!="user artwork"{t.Fatal("existing artwork was overwritten")}
 }
