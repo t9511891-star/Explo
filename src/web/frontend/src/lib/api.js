@@ -682,3 +682,9 @@ export async function applyMusicFolderRepair(planId, operationIds) {
 export function musicFolderRepairArtworkURL(path) {
   return '/api/ui/metadata/repair/folders/artwork?path=' + encodeURIComponent(path)
 }
+
+export async function fetchAlbumMetadataTargets(albumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-metadata-targets?album_id=' + encodeURIComponent(albumId))
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
