@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits, musicFolderRepairArtworkURL } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits, musicFolderRepairArtworkURL, fetchAlbumMetadataTargets } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -66,6 +66,13 @@ export default function MusicManagement({ enabled = true }) {
   const [artistCreditProposal, setArtistCreditProposal] = useState(null)
   const [artistCreditBusy, setArtistCreditBusy] = useState(false)
   const [artistCreditMessage, setArtistCreditMessage] = useState('')
+  const [albumMetadataEditorOpen, setAlbumMetadataEditorOpen] = useState(false)
+  const [albumMetadataBusy, setAlbumMetadataBusy] = useState(false)
+  const [albumMetadataTargets, setAlbumMetadataTargets] = useState([])
+  const [albumMetadataSelected, setAlbumMetadataSelected] = useState([])
+  const [albumMetadataDraft, setAlbumMetadataDraft] = useState({ album: '', album_artist: '', date: '' })
+  const [albumMetadataProposals, setAlbumMetadataProposals] = useState([])
+  const [albumMetadataMessage, setAlbumMetadataMessage] = useState('')
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [purgeTrackRecord, setPurgeTrackRecord] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -181,6 +188,111 @@ export default function MusicManagement({ enabled = true }) {
     if (result) setActiveDetail({ kind, item, loading: false, data: result })
     else setActiveDetail(current => current?.kind === kind && current?.item?.id === item.id ? { ...current, loading: false } : current)
   }
+  const openAlbumMetadataEditor = async () => {
+    const album = activeDetail?.data?.item
+    if (!album?.id || albumMetadataBusy) return
+    setAlbumMetadataBusy(true)
+    setAlbumMetadataMessage('')
+    setAlbumMetadataProposals([])
+    try {
+      const result = await fetchAlbumMetadataTargets(album.id)
+      const targets = result.targets || []
+      setAlbumMetadataTargets(targets)
+      setAlbumMetadataSelected(targets.filter(target => Number(target.album_id) === Number(album.id)).map(target => target.track_id))
+      setAlbumMetadataDraft({ album: album.title || '', album_artist: album.artistCredit || '', date: album.releaseYear ? String(album.releaseYear) : '' })
+      setAlbumMetadataEditorOpen(true)
+      setAlbumMetadataMessage('Matching tracks were found across both curation partitions. Tracks in this album are selected; matching tracks in the other partition are optional.')
+    } catch (err) {
+      setAlbumMetadataMessage(err.message || 'Could not find matching album tracks')
+    } finally { setAlbumMetadataBusy(false) }
+  }
+
+  const previewAlbumMetadataPropagation = async () => {
+    if (albumMetadataBusy) return
+    const album = activeDetail?.data?.item
+    if (!album) return
+    const metadata = {}
+    if (albumMetadataDraft.album.trim() !== (album.title || '')) metadata.album = albumMetadataDraft.album.trim()
+    if (albumMetadataDraft.album_artist.trim() !== (album.artistCredit || '')) metadata.album_artist = albumMetadataDraft.album_artist.trim()
+    if (albumMetadataDraft.date.trim() !== (album.releaseYear ? String(album.releaseYear) : '')) metadata.date = albumMetadataDraft.date.trim()
+    if (!Object.keys(metadata).length) { setAlbumMetadataMessage('Change at least one album field before previewing.'); return }
+    const selected = albumMetadataTargets.filter(target => albumMetadataSelected.includes(target.track_id))
+    if (!selected.length) { setAlbumMetadataMessage('Select at least one track to receive the album metadata changes.'); return }
+    setAlbumMetadataBusy(true)
+    setAlbumMetadataProposals([])
+    setAlbumMetadataMessage('Preparing a separate backup-backed preview for each selected track…')
+    const proposals = []
+    const failures = []
+    for (const target of selected) {
+      try {
+        const proposal = await previewManualTrackMetadataRepair(target.relative_path, metadata)
+        proposals.push({ track_id: target.track_id, title: target.title, path: target.relative_path, curated: target.curated, proposal })
+      } catch (err) {
+        failures.push(target.relative_path + ': ' + (err.message || 'preview failed'))
+      }
+    }
+    setAlbumMetadataProposals(proposals)
+    setAlbumMetadataMessage(proposals.length
+      ? 'Prepared ' + proposals.length + ' track preview(s).' + (failures.length ? ' ' + failures.length + ' track(s) could not be previewed; review the details below.' : ' Nothing has been written yet.')
+      : 'No selected track needed these changes, or every preview failed. ' + failures.join(' · '))
+    setAlbumMetadataBusy(false)
+  }
+
+  const applyAlbumMetadataPropagation = async () => {
+    if (albumMetadataBusy || !albumMetadataProposals.length) return
+    setAlbumMetadataBusy(true)
+    const updated = [...albumMetadataProposals]
+    const applied = []
+    try {
+      for (let i = 0; i < updated.length; i++) {
+        const result = await applyTrackMetadataRepair(updated[i].proposal.id)
+        updated[i] = { ...updated[i], proposal: result }
+        applied.push(i)
+        setAlbumMetadataProposals([...updated])
+      }
+      setAlbumMetadataMessage('All selected track tags were applied with individual backups. Accept to keep the complete set or restore them.')
+    } catch (err) {
+      for (const index of applied.reverse()) {
+        try { updated[index] = { ...updated[index], proposal: await restoreTrackMetadataRepair(updated[index].proposal.id) } } catch (restoreErr) {
+          updated[index] = { ...updated[index], recoveryError: restoreErr.message || 'restore failed' }
+        }
+      }
+      setAlbumMetadataProposals([...updated])
+      setAlbumMetadataMessage('A track update failed. Previously applied tracks were restored where possible. ' + (err.message || 'Apply failed.'))
+    } finally { setAlbumMetadataBusy(false) }
+  }
+
+  const acceptAlbumMetadataPropagation = async () => {
+    if (albumMetadataBusy || !albumMetadataProposals.length) return
+    setAlbumMetadataBusy(true)
+    try {
+      for (const entry of albumMetadataProposals) await acceptTrackMetadataRepair(entry.proposal.id)
+      setAlbumMetadataMessage('Album metadata changes accepted for all selected tracks. Refreshing the catalogue…')
+      await startMusicCatalogScan()
+      await load()
+      await refreshScan()
+      setAlbumMetadataProposals([])
+      setAlbumMetadataEditorOpen(false)
+    } catch (err) {
+      setAlbumMetadataMessage('Some track proposals may already have been accepted. Check the catalogue scan and review the remaining proposal states. ' + (err.message || 'Accept failed.'))
+    } finally { setAlbumMetadataBusy(false) }
+  }
+
+  const restoreAlbumMetadataPropagation = async () => {
+    if (albumMetadataBusy || !albumMetadataProposals.length) return
+    setAlbumMetadataBusy(true)
+    const updated = [...albumMetadataProposals]
+    const failures = []
+    for (let i = updated.length - 1; i >= 0; i--) {
+      if (updated[i].proposal.status !== 'applied') continue
+      try { updated[i] = { ...updated[i], proposal: await restoreTrackMetadataRepair(updated[i].proposal.id) } }
+      catch (err) { failures.push(updated[i].path + ': ' + (err.message || 'restore failed')) }
+    }
+    setAlbumMetadataProposals(updated)
+    setAlbumMetadataMessage(failures.length ? 'Some original tags could not be restored: ' + failures.join(' · ') : 'Original tags restored for the selected tracks.')
+    setAlbumMetadataBusy(false)
+  }
+
   useEffect(() => {
     if (activeDetail?.kind !== 'track' || !activeDetail.data?.item) return
     const item = activeDetail.data.item
@@ -915,6 +1027,31 @@ export default function MusicManagement({ enabled = true }) {
           </div>}
           {detail && activeDetail.kind === 'album' && <div className="space-y-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><DetailField label="Album" value={detail.item.title} /><DetailField label="Album artist" value={detail.item.artistCredit} /><DetailField label="Release year" value={detail.item.releaseYear || null} /><DetailField label="Track count" value={detail.item.trackCount} /><DetailField label="MusicBrainz release ID" value={detail.musicBrainzReleaseId} /><DetailField label="Release group ID" value={detail.musicBrainzReleaseGroupId} /><DetailField label="Folder" value={detail.item.relativePath} /><DetailField label="Curated" value={detail.item.curated ? 'Yes' : 'No'} /></div>
+            <button type="button" onClick={openAlbumMetadataEditor} disabled={albumMetadataBusy} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">{albumMetadataBusy ? 'Finding matching tracks…' : 'Edit album metadata across matching tracks'}</button>
+            {albumMetadataEditorOpen && <div className="space-y-3 rounded-xl border border-violet-300/20 bg-violet-300/[0.035] p-4">
+              <div><h3 className="text-sm font-semibold text-white">Propagate album metadata</h3><p className="mt-1 text-xs text-white/55">Matching releases are found using MusicBrainz release ID where available, otherwise album title and album artist. Choose exactly which tracks receive the changes; matching tracks in the other curation partition are not selected automatically.</p></div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <label className="text-xs text-white/65">Album title<input value={albumMetadataDraft.album} onChange={event => { setAlbumMetadataDraft(current => ({ ...current, album: event.target.value })); setAlbumMetadataProposals([]) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
+                <label className="text-xs text-white/65">Album artist<input value={albumMetadataDraft.album_artist} onChange={event => { setAlbumMetadataDraft(current => ({ ...current, album_artist: event.target.value })); setAlbumMetadataProposals([]) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
+                <label className="text-xs text-white/65">Release year<input value={albumMetadataDraft.date} onChange={event => { setAlbumMetadataDraft(current => ({ ...current, date: event.target.value })); setAlbumMetadataProposals([]) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
+              </div>
+              <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-black/15 p-2">
+                {albumMetadataTargets.map(target => <label key={target.track_id} className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-2 hover:bg-white/[0.04]">
+                  <input type="checkbox" checked={albumMetadataSelected.includes(target.track_id)} disabled={albumMetadataBusy || albumMetadataProposals.length > 0} onChange={event => setAlbumMetadataSelected(current => event.target.checked ? [...current, target.track_id] : current.filter(id => id !== target.track_id))} className="mt-1" />
+                  <span className="min-w-0 flex-1"><span className="block truncate text-xs text-white/85">{target.title} · {target.artist || 'Unknown artist'}</span><span className="mt-0.5 block break-all text-[10px] text-white/40">{target.album_title} · {target.curated ? 'Curated' : 'Non-curated'} · {target.relative_path}</span></span>
+                </label>)}
+              </div>
+              {albumMetadataProposals.length > 0 && <div className="space-y-1 rounded-lg border border-white/10 bg-black/15 p-2">
+                <div className="mb-1 text-xs font-semibold text-white/65">Per-track preview and status</div>
+                {albumMetadataProposals.map(entry => <div key={entry.track_id} className="border-b border-white/[0.06] py-1.5 last:border-0"><div className="text-xs text-white/80">{entry.title} · {entry.curated ? 'Curated' : 'Non-curated'}</div><div className="break-all text-[10px] text-white/40">{entry.path}</div><div className="text-[10px] text-violet-100/70">{entry.proposal.status}{entry.recoveryError ? ' · restore error: ' + entry.recoveryError : ''}</div></div>)}
+              </div>}
+              {albumMetadataMessage && <p role="status" className="text-xs text-violet-100/80">{albumMetadataMessage}</p>}
+              <div className="flex flex-wrap gap-2">
+                {albumMetadataProposals.length === 0 && <button type="button" onClick={previewAlbumMetadataPropagation} disabled={albumMetadataBusy || !albumMetadataSelected.length} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">Preview selected tracks ({albumMetadataSelected.length})</button>}
+                {albumMetadataProposals.length > 0 && albumMetadataProposals.every(entry => entry.proposal.status === 'pending') && <button type="button" onClick={applyAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply all previews</button>}
+                {albumMetadataProposals.length > 0 && albumMetadataProposals.every(entry => entry.proposal.status === 'applied') && <><button type="button" onClick={acceptAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept all changes</button><button type="button" onClick={restoreAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore all originals</button></>}
+              </div>
+            </div>}
             <div><h3 className="mb-2 text-sm font-medium text-white">Tracks</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.tracks || []).map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}</div></div>
           </div>}
           {detail && activeDetail.kind === 'artist' && <div className="space-y-4">
