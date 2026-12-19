@@ -49,9 +49,18 @@ type artistCreditLookupResponse struct {
 // Provider errors invalidate the whole research result: callers must not
 // display a partial list as if it were exhaustive.
 func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClient, credit string) ([]ArtistCreditCandidate, bool, string) {
+	if client == nil {
+		return nil, false, "a MusicBrainz client is required"
+	}
+	return enumerateArtistCreditWithLookup(ctx, credit, func(ctx context.Context, name string) (*ArtistCreditMember, error) {
+		return lookupArtist(ctx, name)
+	})
+}
+
+func enumerateArtistCreditWithLookup(ctx context.Context, credit string, lookupArtist func(context.Context, string) (*ArtistCreditMember, error)) ([]ArtistCreditCandidate, bool, string) {
 	credit = strings.TrimSpace(credit)
-	if credit == "" || client == nil {
-		return nil, false, "an artist credit and MusicBrainz client are required"
+	if credit == "" || lookupArtist == nil {
+		return nil, false, "an artist credit and MusicBrainz lookup are required"
 	}
 
 	type token struct { text, separator string }
@@ -60,7 +69,7 @@ func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClie
 	// reconstructed without normalizing punctuation or whitespace.
 	matches := artistCreditDelimiter.FindAllStringIndex(credit, -1)
 	if len(matches) == 0 {
-		member, err := lookupMusicBrainzArtist(ctx, client, credit)
+		member, err := lookupArtist(ctx, credit)
 		if err != nil { return nil, false, "MusicBrainz artist research is incomplete: " + err.Error() }
 		if member == nil { return nil, true, "MusicBrainz did not verify the complete artist credit" }
 		return []ArtistCreditCandidate{{Original: credit, ExactMatch: true, Verified: true, Evidence: "Exact complete artist-name match in MusicBrainz", Artists: []ArtistCreditMember{*member}}}, true, ""
