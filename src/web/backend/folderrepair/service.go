@@ -176,6 +176,7 @@ func (s Service) rollbackOperations(operations []Operation)error {
 			_,sourceErr=os.Lstat(source)
 			_,destErr:=os.Lstat(destination)
 			if sourceErr==nil&&os.IsNotExist(destErr){continue}
+			if os.IsNotExist(sourceErr)&&os.IsNotExist(destErr){continue}
 			if sourceErr==nil&&destErr==nil{failures=append(failures,errors.New("both original and repaired track paths exist; manual recovery is required"));continue}
 			if !os.IsNotExist(sourceErr)||destErr!=nil{failures=append(failures,ErrStalePlan);continue}
 			hash,hashErr:=hashFile(destination)
@@ -330,6 +331,14 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			plan.Operations=append(plan.Operations,op)
 		}
 	}
+	moveTargets:=map[string]bool{}
+	for _,op:=range plan.Operations { if op.Kind=="move_misplaced_track" { moveTargets[filepath.ToSlash(filepath.Dir(filepath.FromSlash(op.Destination)))]=true } }
+	filteredOperations:=plan.Operations[:0]
+	for _,op:=range plan.Operations {
+		if op.Kind=="remove_empty_folder"&&moveTargets[op.Destination] { continue }
+		filteredOperations=append(filteredOperations,op)
+	}
+	plan.Operations=filteredOperations
 	sort.Slice(plan.Operations, func(i,j int) bool { return plan.Operations[i].ID < plan.Operations[j].ID })
 	sort.Slice(plan.ArtworkConflicts, func(i,j int) bool { return plan.ArtworkConflicts[i].Artist < plan.ArtworkConflicts[j].Artist })
 	hashInput, _ := json.Marshal(struct { Operations []Operation; Conflicts []ArtworkConflict }{plan.Operations,plan.ArtworkConflicts})
