@@ -91,7 +91,7 @@ func (s Service) lockOperations() func() {
 
 var allowedFields = map[string]string{
 	"title": "title", "original_title": "originaltitle", "title_romanized": "titleromanized", "title_translated": "titletranslated", "title_alternative": "titlealternative", "original_artist": "originalartist", "artist_romanized": "artistromanized", "artist_translated": "artisttranslated", "artist_alternative": "artistalternative", "language": "language", "artist": "artist", "album": "album",
-	"album_artist": "album_artist", "artist_sort": "artist-sort",
+	"album_artist": "album_artist", "artist_sort": "artist-sort", "album_artist_sort": "albumartistsort",
 	"date": "date", "original_date": "originaldate", "original_year": "originalyear",
 	"genre": "genre", "track": "track", "track_total": "tracktotal",
 	"disc": "disc", "disc_total": "disctotal", "media": "media",
@@ -155,6 +155,7 @@ func metadataTagAliases(field string) []string {
 	case "title_translated": return []string{"titletranslated", "title_translated"}
 	case "album_artist": return []string{"album_artist", "albumartist"}
 	case "artist_sort": return []string{"artist-sort", "artistsort"}
+	case "album_artist_sort": return []string{"albumartistsort", "album_artist_sort", "album-artist-sort"}
 	case "original_date": return []string{"originaldate", "original_date"}
 	case "original_year": return []string{"originalyear", "original_year"}
 	case "track_total": return []string{"tracktotal", "track_total"}
