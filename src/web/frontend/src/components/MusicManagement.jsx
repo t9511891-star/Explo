@@ -245,6 +245,7 @@ export default function MusicManagement({ enabled = true }) {
     const applied = []
     try {
       for (let i = 0; i < updated.length; i++) {
+        if (updated[i].proposal.status !== 'pending') continue
         const result = await applyTrackMetadataRepair(updated[i].proposal.id)
         updated[i] = { ...updated[i], proposal: result }
         applied.push(i)
@@ -1048,8 +1049,9 @@ export default function MusicManagement({ enabled = true }) {
               {albumMetadataMessage && <p role="status" className="text-xs text-violet-100/80">{albumMetadataMessage}</p>}
               <div className="flex flex-wrap gap-2">
                 {albumMetadataProposals.length === 0 && <button type="button" onClick={previewAlbumMetadataPropagation} disabled={albumMetadataBusy || !albumMetadataSelected.length} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">Preview selected tracks ({albumMetadataSelected.length})</button>}
-                {albumMetadataProposals.length > 0 && albumMetadataProposals.every(entry => entry.proposal.status === 'pending') && <button type="button" onClick={applyAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply all previews</button>}
-                {albumMetadataProposals.length > 0 && albumMetadataProposals.every(entry => entry.proposal.status === 'applied') && <><button type="button" onClick={acceptAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept all changes</button><button type="button" onClick={restoreAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore all originals</button></>}
+                {albumMetadataProposals.some(entry => entry.proposal.status === 'pending') && <button type="button" onClick={applyAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply pending previews</button>}
+                {albumMetadataProposals.length > 0 && albumMetadataProposals.every(entry => entry.proposal.status === 'applied') && <button type="button" onClick={acceptAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept all changes</button>}
+                {albumMetadataProposals.some(entry => entry.proposal.status === 'applied') && <button type="button" onClick={restoreAlbumMetadataPropagation} disabled={albumMetadataBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore applied originals</button>}
               </div>
             </div>}
             <div><h3 className="mb-2 text-sm font-medium text-white">Tracks</h3><div className="divide-y divide-white/[0.07] rounded-lg border border-white/10">{(detail.tracks || []).map(track => <TrackRow key={track.id} track={track} onOpen={() => openDetail('track', track)} />)}</div></div>
