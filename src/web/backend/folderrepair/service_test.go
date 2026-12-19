@@ -227,3 +227,27 @@ func TestScanRecoversInterruptedMisplacedTrackMoveFromJournal(t *testing.T) {
 	if _,err:=os.Stat(destination);!os.IsNotExist(err){t.Fatalf("interrupted destination remains: %v",err)}
 	if _,err:=os.Stat(journalPath);!os.IsNotExist(err){t.Fatalf("recovery journal was not cleared: %v",err)}
 }
+
+func TestScanRecoversInterruptedArtworkReplacementFromBackup(t *testing.T) {
+	s:=testService(t)
+	source:=filepath.Join(s.MusicRoot,"curated","Example Artist","artist.jpg")
+	destination:=filepath.Join(s.MusicRoot,"non-curated","Example Artist","artist.jpg")
+	if err:=os.MkdirAll(filepath.Dir(destination),0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(source,[]byte("selected artwork"),0644);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(destination,[]byte("original artwork"),0644);err!=nil{t.Fatal(err)}
+	sourceSHA,err:=hashFile(source);if err!=nil{t.Fatal(err)}
+	destinationSHA,err:=hashFile(destination);if err!=nil{t.Fatal(err)}
+	op:=Operation{Kind:"replace_artist_artwork",Source:"curated/Example Artist/artist.jpg",Destination:"non-curated/Example Artist/artist.jpg",SourceSHA:sourceSHA,DestinationSHA:destinationSHA}
+	op.ID=operationID(op)
+	op.BackupPath=filepath.ToSlash(filepath.Join("folder-repair-backups",op.ID+".bak"))
+	backup,err:=tenant.ResolveWithinRoot(s.DataRoot,op.BackupPath);if err!=nil{t.Fatal(err)}
+	if err:=os.MkdirAll(filepath.Dir(backup),0700);err!=nil{t.Fatal(err)}
+	if err:=copyNoFollow(destination,backup,destinationSHA);err!=nil{t.Fatal(err)}
+	if err:=replaceNoFollow(source,destination,sourceSHA,destinationSHA);err!=nil{t.Fatal(err)}
+	journalDir,err:=s.journalDir();if err!=nil{t.Fatal(err)}
+	journalPath:=filepath.Join(journalDir,"interrupted-artwork.json")
+	if err:=s.writeJournal(journalPath,applyJournal{PlanID:"interrupted-artwork",Started:[]Operation{op},CreatedAt:time.Now().UTC().Format(time.RFC3339)});err!=nil{t.Fatal(err)}
+	if _,err:=s.Scan(context.Background());err!=nil{t.Fatalf("scan recovery failed: %v",err)}
+	got,err:=os.ReadFile(destination);if err!=nil{t.Fatal(err)}
+	if string(got)!="original artwork"{t.Fatalf("original artwork was not restored: %q",got)}
+}
