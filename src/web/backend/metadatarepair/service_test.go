@@ -111,6 +111,18 @@ func TestAcceptRefusesToDiscardBackupAfterExternalChange(t *testing.T) {
 	if _, err := os.Stat(applied.BackupPath); err != nil { t.Fatal("rollback backup was discarded after an external edit") }
 }
 
+func TestRomanisationProposalChangesOnlyRomanisedTitle(t *testing.T) {
+	s := testService(t)
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title_romanized": "Saitei Kaiwai"})
+	if err != nil { t.Fatal(err) }
+	if len(proposal.Proposed) != 1 || proposal.Proposed["title_romanized"] != "Saitei Kaiwai" {
+		t.Fatalf("romanisation proposal included unexpected fields: %#v", proposal.Proposed)
+	}
+	if len(proposal.Changes) != 1 || proposal.Changes[0].Field != "title_romanized" {
+		t.Fatalf("expected exactly one TITLEROMANIZED change, got %#v", proposal.Changes)
+	}
+}
+
 func TestMultilingualTitleDetectionAndTagMapping(t *testing.T) {
 	if !hasCJK("夜に駆ける") { t.Fatal("Japanese title was not recognized") }
 	if !hasCJK("夜") { t.Fatal("Chinese character was not recognized") }
