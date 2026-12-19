@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -545,14 +545,28 @@ export default function MusicSearch() {
     setDirectTrackLoading(true)
     setIntegrityError('')
     try {
-      const result = await suggestTrackMetadataRepair(path)
-      const proposed = result.proposed || {}
+      const result = await researchTrackArtistCredits(path)
       const candidates = {}
-      for (const field of ['artist','album_artist','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist']) {
-        if (String(proposed[field] || '').trim() && proposed[field] !== artistCreditFields[field]) candidates[field] = proposed[field]
+      const messages = []
+      for (const field of ['artist','album_artist']) {
+        const item = result.credits?.[field]
+        if (!item) continue
+        if (item.needs_review) messages.push(field.replace('_',' ') + ': ' + (item.reason || 'MusicBrainz verification is temporarily unavailable.'))
+        else if (item.artists?.length) {
+          const value = item.artists.join(' & ')
+          if (value !== item.original) candidates[field] = value
+        }
       }
-      setArtistCreditResearch({ candidates, status: Object.keys(candidates).length ? 'candidates' : 'none', message: Object.keys(candidates).length ? 'MusicBrainz returned candidate artist credits. Review them before creating a proposal.' : 'No different artist-credit candidates were returned. This can also happen when MusicBrainz is temporarily unavailable.' })
       if (Object.keys(candidates).length) setArtistCreditFields(current => ({ ...current, ...candidates }))
+      setArtistCreditResearch({
+        candidates,
+        status: messages.length ? 'review' : Object.keys(candidates).length ? 'candidates' : 'none',
+        message: messages.length
+          ? messages.join(' · ')
+          : Object.keys(candidates).length
+            ? 'MusicBrainz returned alternative credits. They have been placed in the editor for review; nothing has been changed.'
+            : 'No alternative artist-credit segmentation was found. The current credits were preserved.'
+      })
     } catch (err) {
       setArtistCreditResearch({ candidates: {}, status: 'unavailable', message: err.message || 'Artist-credit research failed.' })
     } finally { setDirectTrackLoading(false) }
