@@ -374,6 +374,11 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	for _, op := range plan.Operations { operations[op.ID] = op }
 	for id := range selectedSet { if _, ok := operations[id]; !ok { return ApplyResult{}, errors.New("selected operation does not belong to this repair plan") } }
 
+	journalDirectory,err:=s.journalDir()
+	if err!=nil{return ApplyResult{},err}
+	journalPath:=filepath.Join(journalDirectory,planID+".json")
+	journal:=applyJournal{PlanID:planID,Started:[]Operation{},CreatedAt:time.Now().UTC().Format(time.RFC3339)}
+	if err:=s.writeJournal(journalPath,journal);err!=nil{return ApplyResult{},err}
 	result := ApplyResult{Applied:[]string{}}
 	createdDirs := []string{}
 	createdFiles := []string{}
@@ -383,15 +388,13 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	type replacedFile struct { destination, backup, backupSHA string }
 	replacedFiles := []replacedFile{}
 	rollback := func() {
-		for i:=len(replacedFiles)-1;i>=0;i-- { _ = restoreBackup(replacedFiles[i].backup,replacedFiles[i].destination,replacedFiles[i].backupSHA) }
-		for i:=len(movedFiles)-1;i>=0;i-- { _ = os.Rename(movedFiles[i].destination,movedFiles[i].source) }
-		for i:=len(createdFiles)-1;i>=0;i-- { _ = os.Remove(createdFiles[i]) }
-		for i:=len(createdDirs)-1;i>=0;i-- { _ = os.Remove(createdDirs[i]) }
-		for i:=len(removedDirs)-1;i>=0;i-- { _ = os.Mkdir(removedDirs[i],0755) }
+		if rollbackErr:=s.rollbackOperations(journal.Started);rollbackErr==nil{_=os.Remove(journalPath)}
 	}
 	for _, op := range plan.Operations {
 		if !selectedSet[op.ID] { continue }
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
+		journal.Started=append(journal.Started,op)
+		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
 		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
 		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
@@ -499,6 +502,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		}
 		result.Applied=append(result.Applied,op.ID)
 	}
+	if err:=os.Remove(journalPath);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal could not be cleared: %w",err)}
 	return result,nil
 }
 
