@@ -31,6 +31,7 @@ type Service struct {
 	MusicRoot string
 	DataRoot  string
 	Tracks    []TrackLocation
+	ExcludedPaths []string
 }
 
 type Operation struct {
@@ -69,6 +70,16 @@ type Plan struct {
 type ApplyResult struct {
 	Applied []string `json:"applied"`
 	Failed  string   `json:"failed,omitempty"`
+}
+
+func (s Service) isExcluded(relative string) bool {
+	clean:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(relative)))
+	for _,configured:=range s.ExcludedPaths {
+		excluded:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(strings.TrimSpace(configured))))
+		if excluded==""||excluded=="."||strings.HasPrefix(excluded,"../")||filepath.IsAbs(excluded){continue}
+		if clean==excluded||strings.HasPrefix(clean,excluded+"/"){return true}
+	}
+	return false
 }
 
 func (s Service) validateRoots() error {
@@ -116,7 +127,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		albumTitle:=strings.TrimSpace(track.AlbumTitle)
 		if albumTitle==""||albumTitle=="."||albumTitle==".."||filepath.Base(albumTitle)!=albumTitle||strings.ContainsAny(albumTitle,"/\\") { continue }
 		sourceParts:=strings.Split(sourceRel,"/")
-		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") { continue }
+		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") || s.isExcluded(sourceRel) { continue }
 		source,sourceErr:=tenant.ResolveWithinRoot(s.MusicRoot,sourceRel)
 		if sourceErr!=nil { continue }
 		sourceInfo,statErr:=os.Lstat(source)
@@ -137,7 +148,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationAlbum),discDir)) }
 		destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
 		destination,destErr:=tenant.ResolveWithinRoot(s.MusicRoot,destinationRel)
-		if destErr!=nil { continue }
+		if destErr!=nil || s.isExcluded(destinationRel) { continue }
 		if _,destStatErr:=os.Lstat(destination);destStatErr==nil { continue } else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
 		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:"The containing album folder does not match the indexed album title. The original filename and disc subfolder are preserved; the curated/non-curated partition and artist folder remain unchanged."}
@@ -151,12 +162,14 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		empty, walkErr := emptyAlbumDirectories(ctx,partitionRoot)
 		if walkErr != nil && !os.IsNotExist(walkErr) { return Plan{}, walkErr }
 		for _, relative := range empty {
+			if s.isExcluded(relative) { continue }
 			op := Operation{Kind:"remove_empty_folder",Destination:relative,Reason:"This album-level directory is empty. Only the empty directory itself will be removed; no files are deleted."}
 			op.ID = operationID(op)
 			plan.Operations = append(plan.Operations,op)
 		}
 	}
 	for artist, curatedPath := range curatedArtists {
+		if s.isExcluded(filepath.ToSlash(filepath.Join("curated",artist))) { continue }
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		otherPath, exists := nonCuratedArtists[artist]
 		if !exists {
@@ -277,6 +290,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
 		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
+		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
 		if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
 			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 		} else {
