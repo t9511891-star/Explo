@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"explo/src/web/backend/folderrepair"
@@ -28,7 +30,20 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,AlbumTitle:albumTitle.String})
 	}
 	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
-	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks},nil
+	excluded:=[]string{}
+	configPath,pathErr:=tenant.ResolveWithinRoot(env.DataRoot,filepath.Join("config",".env"))
+	if pathErr==nil {
+		if data,readErr:=os.ReadFile(configPath);readErr==nil {
+			for _,line:=range strings.Split(string(data),"\n") {
+				key,value,ok:=strings.Cut(strings.TrimSpace(line),"=")
+				if !ok||strings.TrimSpace(key)!="FOLDER_REPAIR_EXCLUSIONS"{continue}
+				value=strings.TrimSpace(value)
+				if len(value)>=2&&((value[0]=='"'&&value[len(value)-1]=='"')||(value[0]=='\\''&&value[len(value)-1]=='\\'')){value=value[1:len(value)-1]}
+				for _,item:=range strings.Split(value,","){if item=strings.TrimSpace(item);item!=""{excluded=append(excluded,item)}}
+			}
+		} else if !os.IsNotExist(readErr) { return folderrepair.Service{},readErr }
+	}
+	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks,ExcludedPaths:excluded},nil
 }
 
 func (s *Server) handleFolderRepairScan(w http.ResponseWriter,r *http.Request) {
