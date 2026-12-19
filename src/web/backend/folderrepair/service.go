@@ -275,6 +275,14 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err != nil && !os.IsNotExist(err) { return Plan{}, fmt.Errorf("inventory non-curated artist folders: %w", err) }
 
 	plan := Plan{CreatedAt: time.Now().UTC().Format(time.RFC3339), Operations: []Operation{}, ArtworkConflicts: []ArtworkConflict{}, PathConflicts: []PathConflict{}}
+	plannedDestinations:=map[string]string{}
+	conflictedDestinations:=map[string]bool{}
+	conflictedSources:=map[string]bool{}
+	addPathConflict:=func(source,destination,reason string){
+		if conflictedSources[source] { return }
+		conflictedSources[source]=true
+		plan.PathConflicts=append(plan.PathConflicts,PathConflict{Source:source,Destination:destination,Reason:reason})
+	}
 	for _, track := range s.Tracks {
 		if err := ctx.Err(); err != nil { return Plan{}, err }
 		sourceRel:=filepath.ToSlash(filepath.Clean(filepath.FromSlash(track.RelativePath)))
@@ -309,14 +317,31 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		destination,destErr:=s.resolveNoSymlink(s.MusicRoot,destinationRel)
 		if destErr!=nil || s.isExcluded(destinationRel) { continue }
 		if _,destStatErr:=os.Lstat(destination);destStatErr==nil {
-			plan.PathConflicts=append(plan.PathConflicts,PathConflict{Source:sourceRel,Destination:destinationRel,Reason:"The expected destination already exists. No file will be overwritten; review the two files and resolve the collision manually."})
+			addPathConflict(sourceRel,destinationRel,"The expected destination already exists. No file will be overwritten; review the two files and resolve the collision manually.")
 			continue
 		} else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
+		destinationKey:=filepath.Clean(destinationRel)
+		if previousSource,exists:=plannedDestinations[destinationKey];exists {
+			conflictedDestinations[destinationKey]=true
+			reason:="Multiple catalogue tracks resolve to the same destination path. No move will be applied until the duplicate path mapping is reviewed manually."
+			addPathConflict(previousSource,destinationRel,reason)
+			addPathConflict(sourceRel,destinationRel,reason)
+			continue
+		}
+		plannedDestinations[destinationKey]=sourceRel
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
 		reason:="The containing folder does not match the indexed artist and/or album title. The original filename and disc subfolder are preserved, and the curated/non-curated partition is unchanged."
 		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:reason}
 		op.ID=operationID(op)
 		plan.Operations=append(plan.Operations,op)
+	}
+	if len(conflictedDestinations)>0 {
+		filtered:=plan.Operations[:0]
+		for _,operation:=range plan.Operations {
+			if operation.Kind=="move_misplaced_track"&&conflictedDestinations[filepath.Clean(operation.Destination)] { continue }
+			filtered=append(filtered,operation)
+		}
+		plan.Operations=filtered
 	}
 
 	for _, partition := range []string{"curated","non-curated"} {
