@@ -38,7 +38,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 				key,value,ok:=strings.Cut(strings.TrimSpace(line),"=")
 				if !ok||strings.TrimSpace(key)!="FOLDER_REPAIR_EXCLUSIONS"{continue}
 				value=strings.TrimSpace(value)
-				if len(value)>=2&&((value[0]=='"'&&value[len(value)-1]=='"')||(value[0]=='\\''&&value[len(value)-1]=='\\'')){value=value[1:len(value)-1]}
+				value=strings.Trim(value,"'\\\"")
 				for _,item:=range strings.Split(value,","){if item=strings.TrimSpace(item);item!=""{excluded=append(excluded,item)}}
 			}
 		} else if !os.IsNotExist(readErr) { return folderrepair.Service{},readErr }
