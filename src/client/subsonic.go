@@ -186,7 +186,9 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 // Applying the tenant boundary before deciding whether to use the MBID fallback
 // ensures results from another user cannot suppress a valid fallback search.
 func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, int, error) {
-	// Subsonic search3 defaults to only 20 songs. Increase the candidate window\n\t// so common titles cannot hide an existing curated copy beyond page one.\n\treqParam := fmt.Sprintf("search3?query=%s&songCount=500&albumCount=0&artistCount=0&f=json", url.QueryEscape(query))
+	// Subsonic search3 defaults to only 20 songs. Increase the candidate window.
+	// This avoids hiding an existing curated copy beyond the first page.
+	reqParam := fmt.Sprintf("search3?query=%s&songCount=500&albumCount=0&artistCount=0&f=json", url.QueryEscape(query))
 	body, err := c.subsonicRequest(reqParam)
 	if err != nil {
 		return nil, 0, err
