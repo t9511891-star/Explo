@@ -190,6 +190,11 @@ export default function MusicManagement({ enabled = true }) {
     setIdentifierDirty({ track: false, artist: false })
     setIdentifierProposal(null)
     setIdentifierMessage('')
+    setArtistCreditResearch(null)
+    setArtistCreditResearchError('')
+    setArtistCreditDraft({ artist: item.artistCredit || '', album_artist: item.albumArtistCredit || '' })
+    setArtistCreditProposal(null)
+    setArtistCreditMessage('')
   }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
 
   const researchArtistCredits = async () => {
