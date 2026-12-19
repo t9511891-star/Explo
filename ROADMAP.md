@@ -1040,3 +1040,13 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Album metadata acceptance and catalogue refresh failures now have separate user-facing outcomes. A catalogue refresh error after successful acceptance is reported as a refresh issue, not as an interrupted/failed acceptance.
 - CI runs #1439 and #1440 passed all required PR checks (Go tests, Go lint, Docker build and ZimaOS Compose validation). The duplicate-destination changes and subsequent latest frontend changes are still awaiting their own latest-head CI runs.
 - The release workflow publishes the consolidated multi-architecture GHCR image only after the integrated release-branch validation and required jobs pass. Do not publish from this feature branch; merge to the integrated release branch only after the latest PR checks are green.
+
+
+## Follow-up — purge layout and orphan artist-folder cleanup
+
+- Music Management's **Purge non-curated music** action is now independent of the selected catalogue view and scope. It is rendered in a dedicated, reserved action row so it cannot change the position or width of the filters/search controls.
+- The catalogue view and scope filters remain horizontally grouped; the scope options do not wrap independently.
+- Folder Structure Repair now removes a non-curated artist directory only when there is no corresponding curated artist directory and there are no files anywhere in the non-curated artist subtree. Artwork, hidden files, ordinary files and symlinks all preserve the artist folder.
+- Empty nested directories in a qualifying orphan artist subtree are planned as individual non-recursive removals and applied deepest-first. Each directory is revalidated as empty immediately before removal; no recursive deletion is used.
+- Added regression coverage for orphan artist cleanup, preservation when files/artwork/hidden files exist, and preservation when a curated counterpart exists.
+- Validation and release publication are pending CI on `fix/purge-layout-and-orphan-artist-folders`.
