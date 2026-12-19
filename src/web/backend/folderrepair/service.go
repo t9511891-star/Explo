@@ -277,14 +277,18 @@ func copyNoFollow(source,destination,expectedSHA string)error{
 	in,err:=os.Open(source);if err!=nil{return err};defer func(){_=in.Close()}()
 	opened,err:=in.Stat();if err!=nil||!opened.Mode().IsRegular()||!os.SameFile(before,opened){return errors.New("repair source changed while opening")}
 	after,err:=os.Lstat(source);if err!=nil||after.Mode()&os.ModeSymlink!=0||!os.SameFile(opened,after){return errors.New("repair source changed while opening")}
-	out,err:=os.OpenFile(destination,os.O_WRONLY|os.O_CREATE|os.O_EXCL,opened.Mode().Perm());if err!=nil{return err}
-	created:=true
-	defer func(){_=out.Close();if created{_=os.Remove(destination)}}()
+	temp,err:=os.CreateTemp(filepath.Dir(destination),".explo-folder-repair-*");if err!=nil{return err}
+	tempPath:=temp.Name()
+	defer func(){_=os.Remove(tempPath)}()
+	if err:=temp.Chmod(opened.Mode().Perm());err!=nil{_=temp.Close();return err}
 	hash:=sha256.New()
-	if _,err:=io.Copy(io.MultiWriter(out,hash),in);err!=nil{return err}
-	if hex.EncodeToString(hash.Sum(nil))!=expectedSHA{return ErrStalePlan}
-	if err:=out.Sync();err!=nil{return err}
-	if err:=out.Close();err!=nil{return err}
-	created=false
+	if _,err:=io.Copy(io.MultiWriter(temp,hash),in);err!=nil{_=temp.Close();return err}
+	if hex.EncodeToString(hash.Sum(nil))!=expectedSHA{_=temp.Close();return ErrStalePlan}
+	if err:=temp.Sync();err!=nil{_=temp.Close();return err}
+	if err:=temp.Close();err!=nil{return err}
+	// A hard link is an atomic no-overwrite install on the same filesystem.
+	// The temporary file is in the destination directory, so cross-device
+	// moves are impossible and a concurrent destination is never replaced.
+	if err:=os.Link(tempPath,destination);err!=nil{return err}
 	return nil
 }
