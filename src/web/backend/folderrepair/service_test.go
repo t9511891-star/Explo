@@ -103,7 +103,9 @@ func TestScanPreservesEmptyNonCuratedArtistFolderWithCuratedCounterpart(t *testi
 func TestScanDoesNotCreateMirrorForNonCuratedOnlyArtist(t *testing.T){
 	s:=testService(t)
 	if err:=os.RemoveAll(filepath.Join(s.MusicRoot,"curated"));err!=nil{t.Fatal(err)}
-	if err:=os.MkdirAll(filepath.Join(s.MusicRoot,"non-curated","Only Here"),0755);err!=nil{t.Fatal(err)}
+	artistFolder := filepath.Join(s.MusicRoot,"non-curated","Only Here")
+	if err:=os.MkdirAll(artistFolder,0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(artistFolder,"track.flac"),[]byte("audio"),0644);err!=nil{t.Fatal(err)}
 	plan,err:=s.Scan(context.Background())
 	if err!=nil{t.Fatal(err)}
 	if len(plan.Operations)!=0{t.Fatalf("non-curated-only artist should be valid: %#v",plan.Operations)}
