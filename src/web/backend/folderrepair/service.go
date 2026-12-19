@@ -34,6 +34,7 @@ func (s Service) lock() func() {
 
 type TrackLocation struct {
 	RelativePath string
+	ArtistTitle  string
 	AlbumTitle   string
 }
 
