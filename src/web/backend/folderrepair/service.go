@@ -108,8 +108,111 @@ func (s Service) planDir() (string, error) {
 	return dir, nil
 }
 
+type applyJournal struct {
+	PlanID string `json:"plan_id"`
+	Started []Operation `json:"started"`
+	CreatedAt string `json:"created_at"`
+}
+
+func (s Service) journalDir() (string,error) {
+	if err:=s.validateRoots();err!=nil{return "",err}
+	dir,err:=tenant.ResolveWithinRoot(s.DataRoot,filepath.Join("folder-repairs","journals"))
+	if err!=nil{return "",err}
+	if err:=os.MkdirAll(dir,0700);err!=nil{return "",err}
+	resolved,err:=filepath.EvalSymlinks(dir);if err!=nil{return "",err}
+	absolute,err:=filepath.Abs(dir);if err!=nil||resolved!=absolute{return "",errors.New("folder repair journal storage must not contain symlinks")}
+	if err:=os.Chmod(dir,0700);err!=nil{return "",err}
+	return dir,nil
+}
+
+func (s Service) writeJournal(path string,journal applyJournal)error {
+	data,err:=json.Marshal(journal);if err!=nil{return err}
+	tmp,err:=os.CreateTemp(filepath.Dir(path),".journal-*");if err!=nil{return err}
+	tmpPath:=tmp.Name();defer func(){_=os.Remove(tmpPath)}()
+	if err:=tmp.Chmod(0600);err!=nil{_=tmp.Close();return err}
+	if _,err:=tmp.Write(data);err!=nil{_=tmp.Close();return err}
+	if err:=tmp.Sync();err!=nil{_=tmp.Close();return err}
+	if err:=tmp.Close();err!=nil{return err}
+	return os.Rename(tmpPath,path)
+}
+
+func (s Service) recoverJournals(ctx context.Context)error {
+	dir,err:=s.journalDir();if err!=nil{return err}
+	entries,err:=os.ReadDir(dir);if err!=nil{return err}
+	for _,entry:=range entries {
+		if entry.IsDir()||!strings.HasSuffix(entry.Name(),".json"){continue}
+		if err:=ctx.Err();err!=nil{return err}
+		path:=filepath.Join(dir,entry.Name())
+		info,statErr:=os.Lstat(path)
+		if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{return errors.New("folder repair recovery journal is unsafe")}
+		data,readErr:=os.ReadFile(path);if readErr!=nil{return readErr}
+		var journal applyJournal
+		if err:=json.Unmarshal(data,&journal);err!=nil{return fmt.Errorf("folder repair recovery journal %s is corrupt: %w",entry.Name(),err)}
+		if err:=s.rollbackOperations(journal.Started);err!=nil{return fmt.Errorf("folder repair recovery for plan %s needs attention: %w",journal.PlanID,err)}
+		if err:=os.Remove(path);err!=nil{return err}
+	}
+	return nil
+}
+
+func (s Service) rollbackOperations(operations []Operation)error {
+	var failures []error
+	for i:=len(operations)-1;i>=0;i-- {
+		op:=operations[i]
+		destination,err:=tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
+		if err!=nil{failures=append(failures,err);continue}
+		switch op.Kind {
+		case "replace_artist_artwork":
+			backup,backupErr:=tenant.ResolveWithinRoot(s.DataRoot,op.BackupPath)
+			if backupErr!=nil{failures=append(failures,backupErr);continue}
+			if _,statErr:=os.Lstat(backup);os.IsNotExist(statErr){continue}else if statErr!=nil{failures=append(failures,statErr);continue}
+			backupHash,hashErr:=hashFile(backup)
+			if hashErr!=nil||backupHash!=op.DestinationSHA{failures=append(failures,ErrStalePlan);continue}
+			currentHash,currentErr:=hashFile(destination)
+			if currentErr!=nil{failures=append(failures,currentErr);continue}
+			if err:=replaceNoFollow(backup,destination,op.DestinationSHA,currentHash);err!=nil{failures=append(failures,err)}
+		case "move_misplaced_track":
+			source,sourceErr:=tenant.ResolveWithinRoot(s.MusicRoot,op.Source)
+			if sourceErr!=nil{failures=append(failures,sourceErr);continue}
+			_,sourceErr=os.Lstat(source)
+			_,destErr:=os.Lstat(destination)
+			if sourceErr==nil&&os.IsNotExist(destErr){continue}
+			if sourceErr==nil&&destErr==nil{failures=append(failures,errors.New("both original and repaired track paths exist; manual recovery is required"));continue}
+			if !os.IsNotExist(sourceErr)||destErr!=nil{failures=append(failures,ErrStalePlan);continue}
+			hash,hashErr:=hashFile(destination)
+			if hashErr!=nil||hash!=op.SourceSHA{failures=append(failures,ErrStalePlan);continue}
+			if err:=os.MkdirAll(filepath.Dir(source),0755);err!=nil{failures=append(failures,err);continue}
+			if err:=os.Rename(destination,source);err!=nil{failures=append(failures,err)}
+		case "copy_artist_artwork":
+			if _,statErr:=os.Lstat(destination);os.IsNotExist(statErr){continue}else if statErr!=nil{failures=append(failures,statErr);continue}
+			hash,hashErr:=hashFile(destination)
+			if hashErr!=nil||hash!=op.SourceSHA{failures=append(failures,errors.New("artist artwork destination changed during recovery"));continue}
+			if err:=os.Remove(destination);err!=nil{failures=append(failures,err)}
+		case "create_artist_mirror":
+			if _,statErr:=os.Lstat(destination);os.IsNotExist(statErr){continue}else if statErr!=nil{failures=append(failures,statErr);continue}
+			if op.ArtworkName!=""&&op.SourceSHA!=""{
+				artwork:=filepath.Join(destination,op.ArtworkName)
+				if _,statErr:=os.Lstat(artwork);statErr==nil{
+					hash,hashErr:=hashFile(artwork)
+					if hashErr!=nil||hash!=op.SourceSHA{failures=append(failures,errors.New("artist mirror artwork changed during recovery"));continue}
+					if err:=os.Remove(artwork);err!=nil{failures=append(failures,err);continue}
+				}
+			}
+			if err:=os.Remove(destination);err!=nil&&!os.IsNotExist(err){failures=append(failures,errors.New("artist mirror is no longer empty; manual recovery is required"))}
+		case "remove_empty_folder":
+			if _,statErr:=os.Lstat(destination);os.IsNotExist(statErr){
+				if err:=os.MkdirAll(filepath.Dir(destination),0755);err!=nil{failures=append(failures,err);continue}
+				if err:=os.Mkdir(destination,0755);err!=nil&&!os.IsExist(err){failures=append(failures,err)}
+			}else if statErr!=nil{failures=append(failures,statErr)}
+		default:
+			failures=append(failures,fmt.Errorf("unknown recovery operation %q",op.Kind))
+		}
+	}
+	return errors.Join(failures...)
+}
+
 func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err := s.validateRoots(); err != nil { return Plan{}, err }
+	if err := s.recoverJournals(ctx); err != nil { return Plan{}, err }
 	if err := ctx.Err(); err != nil { return Plan{}, err }
 	curatedRoot, err := tenant.ResolveWithinRoot(s.MusicRoot, "curated")
 	if err != nil { return Plan{}, err }
@@ -250,6 +353,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 
 func (s Service) Apply(ctx context.Context, planID string, selected []string) (ApplyResult, error) {
 	if err := s.validateRoots(); err != nil { return ApplyResult{}, err }
+	if err := s.recoverJournals(ctx); err != nil { return ApplyResult{}, err }
 	if len(planID) != 32 || strings.Trim(planID, "0123456789abcdef") != "" { return ApplyResult{}, errors.New("invalid folder repair plan ID") }
 	if len(selected) == 0 || len(selected) > 10000 { return ApplyResult{}, errors.New("select at least one folder repair operation") }
 	selectedSet := make(map[string]bool,len(selected))
