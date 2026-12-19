@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, scanMusicFolderRepair, applyMusicFolderRepair, researchTrackArtistCredits } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -59,6 +59,13 @@ export default function MusicManagement({ enabled = true }) {
   const [identifierProposal, setIdentifierProposal] = useState(null)
   const [identifierBusy, setIdentifierBusy] = useState(false)
   const [identifierMessage, setIdentifierMessage] = useState('')
+  const [artistCreditResearch, setArtistCreditResearch] = useState(null)
+  const [artistCreditResearchBusy, setArtistCreditResearchBusy] = useState(false)
+  const [artistCreditResearchError, setArtistCreditResearchError] = useState('')
+  const [artistCreditDraft, setArtistCreditDraft] = useState({ artist: '', album_artist: '' })
+  const [artistCreditProposal, setArtistCreditProposal] = useState(null)
+  const [artistCreditBusy, setArtistCreditBusy] = useState(false)
+  const [artistCreditMessage, setArtistCreditMessage] = useState('')
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [purgeTrackRecord, setPurgeTrackRecord] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -184,6 +191,90 @@ export default function MusicManagement({ enabled = true }) {
     setIdentifierProposal(null)
     setIdentifierMessage('')
   }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
+
+  const researchArtistCredits = async () => {
+    const path = activeDetail?.data?.item?.relativePath
+    if (!path || artistCreditResearchBusy) return
+    setArtistCreditResearchBusy(true)
+    setArtistCreditResearchError('')
+    setArtistCreditResearch(null)
+    setArtistCreditProposal(null)
+    setArtistCreditMessage('')
+    appendOutput('Researching all verified MusicBrainz artist-credit alternatives.')
+    try {
+      const result = await researchTrackArtistCredits(path)
+      setArtistCreditResearch(result)
+      setArtistCreditDraft({
+        artist: result.credits?.artist?.original || activeDetail.data.item.artistCredit || '',
+        album_artist: result.credits?.album_artist?.original || activeDetail.data.item.albumArtistCredit || '',
+      })
+      appendOutput('Artist-credit research completed. Review the independently verified primary and album-artist alternatives.')
+    } catch (err) {
+      setArtistCreditResearchError(err.message || 'Could not research artist credits')
+      appendOutput('Artist-credit research failed: ' + (err.message || 'unknown error'))
+    } finally { setArtistCreditResearchBusy(false) }
+  }
+
+  const useArtistCreditCandidate = (field, candidate) => {
+    const credit = (candidate.artists || []).map(artist => artist.name + (artist.join_phrase || '')).join('')
+    setArtistCreditDraft(current => ({ ...current, [field]: credit }))
+    setArtistCreditProposal(null)
+    setArtistCreditMessage('Selected alternative copied into the editable ' + (field === 'artist' ? 'artist' : 'album artist') + ' credit. Preview it before applying.')
+  }
+
+  const previewArtistCreditChanges = async () => {
+    const path = activeDetail?.data?.item?.relativePath
+    if (!path || artistCreditBusy) return
+    const metadata = {}
+    const originalArtist = artistCreditResearch?.credits?.artist?.original || activeDetail?.data?.item?.artistCredit || ''
+    const originalAlbumArtist = artistCreditResearch?.credits?.album_artist?.original || activeDetail?.data?.item?.albumArtistCredit || ''
+    if (artistCreditDraft.artist.trim() !== originalArtist) metadata.artist = artistCreditDraft.artist.trim()
+    if (artistCreditDraft.album_artist.trim() !== originalAlbumArtist) metadata.album_artist = artistCreditDraft.album_artist.trim()
+    if (!Object.keys(metadata).length) { setArtistCreditMessage('Select or edit an artist-credit value before requesting a preview.'); return }
+    setArtistCreditBusy(true)
+    setArtistCreditMessage('')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(path, metadata)
+      setArtistCreditProposal(proposal)
+      setArtistCreditMessage('Review the exact tag changes. Nothing has been written yet.')
+    } catch (err) {
+      setArtistCreditMessage(err.message || 'Could not prepare artist-credit changes')
+    } finally { setArtistCreditBusy(false) }
+  }
+
+  const applyArtistCreditChanges = async () => {
+    if (!artistCreditProposal?.id || artistCreditBusy) return
+    setArtistCreditBusy(true)
+    try {
+      const proposal = await applyTrackMetadataRepair(artistCreditProposal.id)
+      setArtistCreditProposal(proposal)
+      setArtistCreditMessage('Artist-credit tags have been written with a backup. Accept to keep them or restore the original file.')
+    } catch (err) { setArtistCreditMessage(err.message || 'Could not apply artist-credit changes') }
+    finally { setArtistCreditBusy(false) }
+  }
+
+  const acceptArtistCreditChanges = async () => {
+    if (!artistCreditProposal?.id || artistCreditBusy) return
+    setArtistCreditBusy(true)
+    try {
+      const proposal = await acceptTrackMetadataRepair(artistCreditProposal.id)
+      setArtistCreditProposal(proposal)
+      setArtistCreditMessage('Artist-credit changes accepted. Run a library scan to refresh the catalogue artist relationships.')
+      appendOutput('Artist-credit metadata accepted; a library scan is needed to refresh artist relationships.')
+    } catch (err) { setArtistCreditMessage(err.message || 'Could not accept artist-credit changes') }
+    finally { setArtistCreditBusy(false) }
+  }
+
+  const restoreArtistCreditChanges = async () => {
+    if (!artistCreditProposal?.id || artistCreditBusy) return
+    setArtistCreditBusy(true)
+    try {
+      const proposal = await restoreTrackMetadataRepair(artistCreditProposal.id)
+      setArtistCreditProposal(proposal)
+      setArtistCreditMessage('Original artist-credit tags restored. The proposed changes were not kept.')
+    } catch (err) { setArtistCreditMessage(err.message || 'Could not restore the original artist credit') }
+    finally { setArtistCreditBusy(false) }
+  }
 
   const previewIdentifierRepair = async () => {
     if (!activeDetail?.data?.item?.relativePath) return
@@ -698,6 +789,37 @@ export default function MusicManagement({ enabled = true }) {
                 <DetailField label="Translated album" value={item.albumTranslated || item.translatedAlbum} />
                 <DetailField label="Duration" value={formatDuration(item.durationMs)} />
                 <DetailField label="Curation" value={item.curated ? 'Curated' : 'Not curated'} />
+              </div>
+              <div className="space-y-3 rounded-xl border border-violet-300/20 bg-violet-300/[0.035] p-4">
+                <div><h3 className="text-sm font-semibold text-white">MusicBrainz artist-credit alternatives</h3><p className="mt-1 text-xs leading-relaxed text-white/55">Research checks the complete credit and every contiguous grouping independently for both the track artist and album artist. Provider errors return no partial alternatives.</p></div>
+                {!artistCreditResearch && <button type="button" onClick={researchArtistCredits} disabled={artistCreditResearchBusy} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 hover:bg-violet-300/15 disabled:opacity-50">{artistCreditResearchBusy ? 'Researching MusicBrainz…' : 'Research artist-credit alternatives'}</button>}
+                {artistCreditResearchError && <p role="alert" className="text-xs text-amber-100">{artistCreditResearchError}</p>}
+                {artistCreditResearch && ['artist', 'album_artist'].map(field => {
+                  const credit = artistCreditResearch.credits?.[field]
+                  if (!credit) return null
+                  return <div key={field} className="space-y-2 rounded-lg border border-white/10 bg-black/15 p-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-white/65">{field === 'artist' ? 'Track artist credit' : 'Album artist credit'}</div>
+                    <div className="break-words text-xs text-white/45">Original: {credit.original}</div>
+                    {!credit.complete && <p className="text-xs text-amber-100">{credit.reason || 'MusicBrainz research was incomplete; no partial alternatives are shown.'}</p>}
+                    {(credit.candidates || []).map((candidate, index) => <div key={candidate.artists?.map(artist => artist.mbid).join('|') || index} className="rounded-lg border border-white/10 p-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-medium text-white/85">{candidate.artists?.map(artist => artist.name + (artist.join_phrase || '')).join('')}</span>{candidate.exact_match && <span className="rounded-full bg-emerald-300/10 px-2 py-0.5 text-[10px] text-emerald-100">Exact whole-credit match</span>}</div>
+                      <div className="mt-1 space-y-1">{(candidate.artists || []).map(artist => <div key={artist.mbid} className="break-all text-[10px] text-white/40">{artist.role}: {artist.name} · MBID {artist.mbid}{artist.sort_name ? ' · sort: ' + artist.sort_name : ''}</div>)}</div>
+                      <p className="mt-1 text-[10px] text-white/35">{candidate.evidence}</p>
+                      <button type="button" onClick={() => useArtistCreditCandidate(field, candidate)} className="mt-2 rounded-md border border-violet-300/25 px-2.5 py-1.5 text-[11px] text-violet-100 hover:bg-violet-300/10">Use this alternative</button>
+                    </div>)}
+                  </div>
+                })}
+                {artistCreditResearch && <>
+                  <label className="block text-xs text-white/65">Editable track artist credit<input value={artistCreditDraft.artist} onChange={event => { setArtistCreditDraft(current => ({ ...current, artist: event.target.value })); setArtistCreditProposal(null) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
+                  <label className="block text-xs text-white/65">Editable album artist credit<input value={artistCreditDraft.album_artist} onChange={event => { setArtistCreditDraft(current => ({ ...current, album_artist: event.target.value })); setArtistCreditProposal(null) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
+                  {artistCreditProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3"><div className="mb-2 text-xs font-semibold text-white/60">Proposed tag changes</div>{artistCreditProposal.changes.map(change => <div key={change.field} className="grid gap-1 py-1 text-xs sm:grid-cols-2"><span className="text-white/45">{change.field}</span><span className="break-words text-white/80">{change.current || '—'} → {change.proposed || '—'}</span></div>)}</div>}
+                  {artistCreditMessage && <p role="status" className="text-xs text-violet-100/80">{artistCreditMessage}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    {!artistCreditProposal && <button type="button" onClick={previewArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">Preview credit changes</button>}
+                    {artistCreditProposal?.status === 'pending' && <button type="button" onClick={applyArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply changes</button>}
+                    {artistCreditProposal?.status === 'applied' && <><button type="button" onClick={acceptArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>}
+                  </div>
+                </>}
               </div>
               <button type="button" onClick={() => setMetadataExpanded(value => !value)} aria-expanded={metadataExpanded} className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-white">
                 <span>{metadataExpanded ? 'Hide additional metadata' : 'Show all metadata'}</span>
