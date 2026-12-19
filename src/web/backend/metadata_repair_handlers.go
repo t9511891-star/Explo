@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
 
+	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/metadatarepair"
 	"explo/src/web/backend/tenant"
 )
@@ -272,6 +274,20 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 				UPDATE music_tracks SET musicbrainz_artist_id = NULLIF(?, '')
 				WHERE relative_path = ? AND is_missing = 0`, artistID, proposal.Path)
 			if err != nil { http.Error(w, "repair accepted but catalogue artist identifier could not be refreshed", http.StatusInternalServerError); return }
+		}
+	}
+	if _, artistCreditChanged := proposal.Proposed["artist"]; artistCreditChanged {
+		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil {
+			if !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
+				slog.Warn("artist credit accepted but catalogue rescan could not be started", "err", scanErr)
+			}
+		}
+	}
+	if _, albumArtistChanged := proposal.Proposed["album_artist"]; albumArtistChanged {
+		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil {
+			if !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
+				slog.Warn("album artist credit accepted but catalogue rescan could not be started", "err", scanErr)
+			}
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
