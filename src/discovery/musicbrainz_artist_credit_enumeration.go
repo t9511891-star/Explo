@@ -107,8 +107,6 @@ func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClie
 			for i := range copyMembers {
 				if i == 0 { copyMembers[i].Role = "primary" } else { copyMembers[i].Role = "contributor" }
 			}
-			names := make([]string, len(copyMembers))
-			for i := range copyMembers { names[i] = copyMembers[i].Name }
 			candidates = append(candidates, ArtistCreditCandidate{
 				Original: credit, Verified: true,
 				Evidence: fmt.Sprintf("All %d contiguous artist segments independently matched exact MusicBrainz artist names", len(copyMembers)),
