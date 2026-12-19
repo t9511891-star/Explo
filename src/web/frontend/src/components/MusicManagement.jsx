@@ -264,7 +264,7 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await acceptTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      setArtistCreditMessage('Artist-credit changes accepted. Run a library scan to refresh the catalogue artist relationships.')
+      setArtistCreditMessage('Artist-credit changes accepted. A catalogue scan has been started to refresh artist relationships.')
       appendOutput('Artist-credit metadata accepted; a library scan is needed to refresh artist relationships.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not accept artist-credit changes') }
     finally { setArtistCreditBusy(false) }
