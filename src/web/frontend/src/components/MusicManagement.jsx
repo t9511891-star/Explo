@@ -746,7 +746,7 @@ export default function MusicManagement({ enabled = true }) {
           {folderRepairBusy && <p className="text-sm text-white/60">Working…</p>}
           {folderRepairPlan && <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{folderRepairPlan.operations?.length || 0} available operation(s)</span><span>{folderRepairPlan.artwork_conflicts?.length || 0} artwork conflict(s) need manual review</span></div>
-            {(folderRepairPlan.operations || []).length === 0 && <p className="rounded-lg border border-white/10 p-3 text-sm text-white/60">No automatic artist-folder mirror repairs are currently needed.</p>}
+            {(folderRepairPlan.operations || []).length === 0 && <p className="rounded-lg border border-white/10 p-3 text-sm text-white/60">No folder structure repair operations were found in this scan.</p>}
             {(folderRepairPlan.operations || []).map(operation => <label key={operation.id} className="flex cursor-pointer gap-3 rounded-lg border border-white/10 bg-white/[0.025] p-3">
               <input type="checkbox" checked={folderRepairSelected.includes(operation.id)} onChange={event => setFolderRepairSelected(current => {
                 const alternatives = (folderRepairPlan.operations || []).filter(candidate => candidate.kind === 'replace_artist_artwork' && candidate.id !== operation.id && candidate.source.split('/')[1] === operation.source.split('/')[1]).map(candidate => candidate.id)
