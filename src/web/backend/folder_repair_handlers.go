@@ -17,8 +17,9 @@ import (
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
 	if err!=nil{return folderrepair.Service{},err}
-	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.title
+	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.title,COALESCE(artist.name,'')
 		FROM music_tracks t JOIN music_albums a ON a.album_id=t.album_id
+		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
 		WHERE t.is_missing=0 ORDER BY t.track_id`)
 	if err!=nil{return folderrepair.Service{},err}
 	defer func(){ _ = rows.Close() }()
@@ -27,7 +28,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 		var trackPath,albumTitle sql.NullString
 		if err:=rows.Scan(&trackPath,&albumTitle);err!=nil{return folderrepair.Service{},err}
 		if !trackPath.Valid||!albumTitle.Valid{continue}
-		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,AlbumTitle:albumTitle.String})
+		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String})
 	}
 	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
 	excluded:=[]string{}
