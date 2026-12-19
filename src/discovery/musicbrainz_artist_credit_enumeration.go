@@ -53,7 +53,7 @@ func EnumerateMusicBrainzArtistCredit(ctx context.Context, client *util.HttpClie
 		return nil, false, "a MusicBrainz client is required"
 	}
 	return enumerateArtistCreditWithLookup(ctx, credit, func(ctx context.Context, name string) (*ArtistCreditMember, error) {
-		return lookupArtist(ctx, name)
+		return lookupMusicBrainzArtist(ctx, client, name)
 	})
 }
 
