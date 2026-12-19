@@ -25,8 +25,8 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 	defer func(){ _ = rows.Close() }()
 	tracks:=make([]folderrepair.TrackLocation,0)
 	for rows.Next(){
-		var trackPath,albumTitle sql.NullString
-		if err:=rows.Scan(&trackPath,&albumTitle);err!=nil{return folderrepair.Service{},err}
+		var trackPath,albumTitle,artistTitle sql.NullString
+		if err:=rows.Scan(&trackPath,&albumTitle,&artistTitle);err!=nil{return folderrepair.Service{},err}
 		if !trackPath.Valid||!albumTitle.Valid{continue}
 		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String})
 	}
