@@ -266,7 +266,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
 		destination, err := tenant.ResolveWithinRoot(s.MusicRoot,op.Destination)
 		if err != nil { rollback(); return ApplyResult{}, err }
-		if op.Kind == "remove_empty_folder" {
+		if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
 			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 		} else {
 			if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
