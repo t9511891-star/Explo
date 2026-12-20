@@ -1,6 +1,14 @@
 package discovery
 
-import (\n\t"context"\n\t"net/http"\n\t"net/http/httptest"\n\t"testing"\n\t"time"\n\n\t"explo/src/util"\n)
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"explo/src/util"
+)
 
 func TestPreferredEnglishAlias(t *testing.T) {
 	aliases := []mbAlias{
