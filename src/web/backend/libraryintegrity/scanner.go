@@ -27,6 +27,7 @@ type Scanner struct {
 }
 
 type Track struct {
+	ID            int64    `json:"id,omitempty"`
 	Path          string   `json:"path"`
 	Title         string   `json:"title,omitempty"`
 	OriginalTitle string   `json:"original_title,omitempty"`
