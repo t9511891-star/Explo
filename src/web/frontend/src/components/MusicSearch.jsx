@@ -983,6 +983,7 @@ export default function MusicSearch() {
       return
     }
     setDirectURLLookupBusy(true)
+    setDirectURLCoverURL('')
     setDirectURLLookupMessage('Searching MusicBrainz using the manually entered title and artist…')
     try {
       const preview = await fetchSearchMetadataPreview({
