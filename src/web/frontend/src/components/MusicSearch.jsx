@@ -853,7 +853,22 @@ export default function MusicSearch() {
     if (!canonicalId || canonicalId === Number(sourceArtist.id)) return
     const canonical = group.artists.find(artist => Number(artist.id) === canonicalId)
     if (!canonical) return
-    const warning = 'Merge ' + sourceArtist.name + ' into ' + canonical.name + '? Track and album references will be reassigned. Conflicting MusicBrainz IDs or ordered-credit collisions are rejected without changes.'
+    const previewLines = [
+      'Source: ' + sourceArtist.name + ' (#' + sourceArtist.id + ')',
+      'Canonical: ' + canonical.name + ' (#' + canonical.id + ')',
+      'Affected records: ' + sourceArtist.trackCount + ' tracks and ' + sourceArtist.albumCount + ' albums.',
+      '',
+      'Tracks:',
+      ...(sourceArtist.tracks || []).slice(0, 12).map(track => '• ' + track.title + (track.album ? ' — ' + track.album : '') + ' [' + track.path + ']'),
+      ...((sourceArtist.tracks || []).length > 12 ? ['… and more tracks'] : []),
+      '',
+      'Albums:',
+      ...(sourceArtist.albums || []).slice(0, 12).map(album => '• ' + album.title + ' [' + album.path + ']'),
+      ...((sourceArtist.albums || []).length > 12 ? ['… and more albums'] : []),
+      '',
+      'Continue with this reassignment? Conflicting MusicBrainz IDs or ordered-credit collisions are rejected without changes.'
+    ]
+    const warning = previewLines.join('\\n')
     if (!window.confirm(warning)) return
     setDuplicateArtistBusy(current => ({ ...current, [group.normalizedName]: true }))
     setDuplicateArtistError('')
