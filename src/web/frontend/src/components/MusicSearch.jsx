@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -56,8 +56,8 @@ class LibraryIntegrityReportBoundary extends Component {
   }
 }
 
-function ArtworkPreview({ kind = 'track', id, src }) {
-  const imageSource = src || (id ? musicCatalogArtworkURL(kind, id) : '')
+function ArtworkPreview({ kind = 'track', id, path, src }) {
+  const imageSource = src || (path ? metadataRepairArtworkURL(path) : (id ? musicCatalogArtworkURL(kind, id) : ''))
   const [failed, setFailed] = useState(!imageSource)
   if (failed) return <div aria-label="Embedded artwork unavailable" title="No embedded or catalogue artwork available" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[8px] text-white/40">No cover</div>
   return <img
@@ -1693,7 +1693,7 @@ export default function MusicSearch() {
                   <div className="mt-3 space-y-2">
                     {filteredRomanisationNeeded.slice(0, integrityVisible.romanisation).map(track => (
                       <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
-                        <ArtworkPreview id={track.id} />
+                        <ArtworkPreview path={track.path} />
                         <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
@@ -1732,7 +1732,7 @@ export default function MusicSearch() {
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
                       return <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
-                        <ArtworkPreview id={track.id} src={suggestion?.coverUrl || ytMusicArtworkSuggestionByPath[track.path]?.coverUrl} />
+                        <ArtworkPreview path={track.path} src={suggestion?.coverUrl || ytMusicArtworkSuggestionByPath[track.path]?.coverUrl} />
                         <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
@@ -1797,7 +1797,7 @@ export default function MusicSearch() {
                       const secondaryFields = ['original_artist','artist_romanized','artist_translated','artist_alternative','artist_sort','album_artist_sort','performer','composer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
                       return <div key={track.path} className="rounded-lg border border-[#3b352b] bg-[#101010] p-3">
                         <div className="flex min-w-0 items-start gap-3">
-                          <ArtworkPreview kind="track" id={track.id} />
+                          <ArtworkPreview path={track.path} />
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                             {track.album_artist && <div className="mt-1 text-[10px] text-[#aaa]">Album artist: {track.album_artist}</div>}
@@ -1865,7 +1865,7 @@ export default function MusicSearch() {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
                       return <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
-                        <ArtworkPreview id={track.id} />
+                        <ArtworkPreview path={track.path} />
                         <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
@@ -1916,7 +1916,7 @@ export default function MusicSearch() {
                     {filteredDuplicateGroups.slice(0, integrityVisible.duplicates).map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
-                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 flex items-start gap-2 text-[10px] text-[#bbb]"><ArtworkPreview id={track.id} /><span className="min-w-0 break-all">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</span></div>)}
+                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 flex items-start gap-2 text-[10px] text-[#bbb]"><ArtworkPreview path={track.path} /><span className="min-w-0 break-all">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</span></div>)}
                       {group.tracks.length > 20 && <div className="mt-2 text-[10px] text-[#888]">And {group.tracks.length - 20} more file(s) in this group.</div>}
                     </div>)}
                   </div>
