@@ -1202,3 +1202,30 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 - **Root cause remains unconfirmed.** The next diagnostic step is to correlate a reproduction with browser console/network errors and ZimaOS container logs/resource usage. In particular, determine whether the container restarts/OOMs, the request returns a timeout/5xx, or a successful response triggers a frontend render exception. Do not label this resolved based on source inspection alone.
 
 - Added structured diagnostic logging at scan request start/failure/report-ready and scanner traversal/inspection milestones (every 500 successfully inspected tracks), including elapsed time, candidate counts, issue counts, duplicate bucket counts and report sizes. This should distinguish a slow/stalled scan from a request timeout or a crash/OOM when correlated with the ZimaOS container logs. The instrumentation is diagnostic only; runtime reproduction is still required.
+
+
+### PR #38 progress — direct URL metadata and artist-credit tag corrections (2026-12-20)
+
+#### Item 2 — direct YouTube URL metadata editor and lookup added
+
+- Replaced the title-only direct URL editor with editable track title, track artist, album, album artist, release date and genre fields, plus an expandable editor for identifiers and other supported tags (language, track/disc numbering, media, release type/status, MusicBrainz IDs, artist credits/sort names, original/romanised/translated/alternative titles and artist names, contributors, release country and ISRC).
+- Added an explicit **Look up metadata by title and artist** action. It uses the existing read-only MusicBrainz preview endpoint, fills editable values and optional Cover Art Archive artwork, and leaves the user in control of every suggested value.
+- Direct URL requests validate the metadata field allowlist, UUIDs, control characters, value lengths and artwork URL. The bounded request body was increased to accommodate the full editable form.
+- Metadata overrides are persisted in the private download queue and restored to the track model. Track artist and album overrides are applied before the managed path is built, so they determine the final artist and album folders. The title override remains authoritative; the exact pasted video ID remains the download source; duplicate matching continues to use the original source metadata.
+- Extra supported metadata fields are passed to the FFmpeg metadata writer. Added direct metadata validation and queue-to-model tests. Browser interaction and a real video download remain to be tested.
+
+#### Item 4 — Music Management artist-credit correction added
+
+- Music Management now submits both standard audio tags (`artist` / `album_artist`) and explicit credit tags (`artist_credit` / `album_artist_credit`) for each edited credit. This keeps the player-facing tags and the separate credit metadata in sync.
+- Added explicit MP3 ID3 and Vorbis-comment tag mappings for artist-credit fields, with matching aliases for reading current values. The MP3 mappings now match the tags already emitted by Explo's normal download metadata writer.
+- Manual artist-credit editing is now available without requiring a successful MusicBrainz research call. Research remains optional. Accepting a change refreshes the catalogue and reloads the edited track detail.
+- Added mapping tests for MP3 and FLAC/Vorbis formats. A live file/tag round-trip and Navidrome verification are still required.
+
+#### Item 3 — additional blank-screen diagnostics and frontend mitigation
+
+- Added per-track slow-inspection warnings with separate hashing and ffprobe timings, plus progress and elapsed-time logging for the fingerprint phase. This covers the phase after all files have been inspected, which the earlier progress logs did not measure.
+- Added timing for the post-scan artist-credit database query and response-write diagnostics, including encoded response bytes and client write errors. These measurements distinguish a slow individual file, a fingerprint-stage stall, a slow database query, an oversized report and a client disconnect.
+- The frontend now renders bounded initial pages of each integrity-result category (100 rows per track section and 50 duplicate groups), with explicit **Show next** controls. This prevents a large completed report from creating thousands of interactive repair cards in one React render.
+- This is a mitigation and diagnostic expansion, not a confirmed root-cause fix. A real reproduction with correlated browser console/network output and ZimaOS logs is still required to determine whether the screen loss occurs during scanning, response delivery or React rendering.
+
+**Validation status:** latest PR #38 code has not yet completed CI. Do not treat items 1, 2 or 4 as fully verified until Go tests, lint, frontend build, Docker build and ZimaOS Compose validation pass. Runtime video download, artist-tag round-trip and large-library integrity scan verification remain outstanding.
