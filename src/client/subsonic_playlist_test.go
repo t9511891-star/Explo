@@ -106,6 +106,7 @@ func TestBuildSubsonicRequestURL(t *testing.T) {
 		name, base, request, wantPath string
 	}{
 		{name: "server root", base: "http://navidrome:4533", request: "getPlaylists?f=json", wantPath: "/rest/getPlaylists"},
+		{name: "bare LAN host and port", base: "192.168.2.14:4533", request: "getPlaylists?f=json", wantPath: "/rest/getPlaylists"},
 		{name: "configured rest path", base: "https://music.example.test/rest/", request: "getPlaylists?f=json", wantPath: "/rest/getPlaylists"},
 		{name: "reverse proxy base path", base: "https://music.example.test/navidrome", request: "getPlaylists?f=json", wantPath: "/navidrome/rest/getPlaylists"},
 	}
@@ -120,6 +121,20 @@ func TestBuildSubsonicRequestURL(t *testing.T) {
 				t.Fatalf("missing request or auth query parameters: %s", parsed.RawQuery)
 			}
 		})
+	}
+}
+
+func TestBuildSubsonicRequestURLDefaultsBareHostToHTTP(t *testing.T) {
+	got, err := buildSubsonicRequestURL("192.168.2.14:4533", "getPlaylists?f=json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Scheme != "http" || parsed.Host != "192.168.2.14:4533" {
+		t.Fatalf("URL = %q, want http://192.168.2.14:4533", got)
 	}
 }
 
