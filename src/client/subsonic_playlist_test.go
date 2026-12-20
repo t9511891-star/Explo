@@ -2,9 +2,12 @@ package client
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"os"
+	"path/filepath"
 
 	"explo/src/models"
 )
@@ -151,4 +154,56 @@ func TestBuildSubsonicRequestURLRejectsMalformedBase(t *testing.T) {
 	if _, err := buildSubsonicRequestURL("http://navidrome:bad%zz", "getPlaylists?f=json", nil); err == nil {
 		t.Fatal("expected malformed server URL to be rejected")
 	}
+}
+
+
+func TestPlaylistAddTracksSearchValidateUpdateAndReload(t *testing.T) {
+	musicRoot := t.TempDir()
+	relativePath := filepath.Join("curated", "Example Artist", "Example Album", "Example Track.flac")
+	fullPath := filepath.Join(musicRoot, relativePath)
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(fullPath, []byte("audio"), 0600); err != nil { t.Fatal(err) }
+
+	playlistEntries := []string{}
+	requests := []string{}
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/search3":
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"song-1","title":"Example Track","artist":"Example Artist","album":"Example Album","duration":180}]}}}`))
+		case "/rest/getSong":
+			if r.URL.Query().Get("id") != "song-1" { t.Errorf("getSong ID = %q", r.URL.Query().Get("id")) }
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"song-1","title":"Example Track","artist":"Example Artist","album":"Example Album","duration":180,"path":"curated/Example Artist/Example Album/Example Track.flac"}}}`))
+		case "/rest/updatePlaylist":
+			if got := r.URL.Query().Get("playlistId"); got != "playlist-1" { t.Errorf("playlistId = %q", got) }
+			if got := r.URL.Query().Get("songIdToAdd"); got != "song-1" { t.Errorf("songIdToAdd = %q, want song-1", got) }
+			playlistEntries = append(playlistEntries, r.URL.Query().Get("songIdToAdd"))
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok"}}`))
+		case "/rest/getPlaylist":
+			entries := ""
+			for _, id := range playlistEntries { entries += `{"id":"` + id + `","title":"Example Track","artist":"Example Artist","album":"Example Album"},` }
+			entries = strings.TrimSuffix(entries, ",")
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","playlist":{"id":"playlist-1","name":"Mix","owner":"test","entry":[` + entries + `]}}}`))
+		default:
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	c.Cfg.TenantMode = true
+	c.Cfg.MusicRoot = musicRoot
+
+	results, err := c.SearchLibrary("Example Track")
+	if err != nil { t.Fatalf("search: %v", err) }
+	if len(results) != 1 || results[0].ID != "song-1" || results[0].Path != relativePath {
+		t.Fatalf("search results = %#v", results)
+	}
+	if err := c.ValidateLibrarySongIDs([]string{results[0].ID}); err != nil { t.Fatalf("tenant song validation: %v", err) }
+	if err := c.UpdateManagedPlaylist("playlist-1", "", nil, nil, []string{results[0].ID}, nil); err != nil { t.Fatalf("add track: %v", err) }
+	updated, err := c.GetPlaylist("playlist-1")
+	if err != nil { t.Fatalf("reload playlist: %v", err) }
+	if len(updated.Entry) != 1 || updated.Entry[0].ID != "song-1" {
+		t.Fatalf("reloaded playlist entries = %#v, want song-1", updated.Entry)
+	}
+	if len(requests) != 5 { t.Fatalf("Subsonic requests = %#v, want search, detail, validation, update and reload", requests) }
 }
