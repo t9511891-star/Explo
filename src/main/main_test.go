@@ -41,6 +41,20 @@ func TestLoadCustomTracksAppliesDirectMetadataOverridesToTagsAndFolders(t *testi
 		t.Fatalf("manual metadata tags were not restored: %#v", track)
 	}
 }
+func TestLoadCustomTracksUsesArtistCreditAsFolderArtistWhenTrackArtistIsNotOverridden(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := filepath.Join(root, "cache")
+	if err := os.MkdirAll(cacheDir, 0700); err != nil { t.Fatal(err) }
+	cache := `{"tracks":[{"title":"Provider title","artist":"Provider artist","mainArtist":"Provider artist","release":"Provider album","youtubeId":"abcdefghijk","metadataOverrides":{"artist_credit":"Manual artist credit","album":"Manual album"}}]}`
+	if err := os.WriteFile(filepath.Join(cacheDir, "credit-only.json"), []byte(cache), 0600); err != nil { t.Fatal(err) }
+	tracks, _, err := loadCustomTracks(root, "credit-only")
+	if err != nil { t.Fatal(err) }
+	if len(tracks) != 1 { t.Fatalf("got %d tracks; want 1", len(tracks)) }
+	if tracks[0].Artist != "Manual artist credit" || tracks[0].MainArtist != "Manual artist credit" || tracks[0].Album != "Manual album" {
+		t.Fatalf("artist-credit override did not drive final track/folder metadata: %#v", tracks[0])
+	}
+}
+
 func TestLoadCustomTracksUsesFullTitleOverrideWithoutSuffixConcatenation(t *testing.T) {
 	root := t.TempDir()
 	cacheDir := filepath.Join(root, "cache")
