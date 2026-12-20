@@ -133,10 +133,14 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 			default: metadata.ArtistAlternative = suffix
 			}
 		}
-		if value := strings.TrimSpace(t.MetadataOverrides["artist"]); value != "" {
-			metadata.Artist = value
-			metadata.MainArtist = value
-			metadata.Artists = []string{value}
+		artistOverride := strings.TrimSpace(t.MetadataOverrides["artist"])
+		if artistOverride == "" {
+			artistOverride = strings.TrimSpace(t.MetadataOverrides["artist_credit"])
+		}
+		if artistOverride != "" {
+			metadata.Artist = artistOverride
+			metadata.MainArtist = artistOverride
+			metadata.Artists = []string{artistOverride}
 		} else {
 			metadata.Artist = displayArtist
 		}
