@@ -3,39 +3,105 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
-	"unicode"
 	"sync"
 	"time"
+	"unicode"
 
 	"explo/src/models"
 	"explo/src/util"
 )
 
+const musicBrainzRequestInterval = 1100 * time.Millisecond
+const musicBrainzMaxAttempts = 4
+
 var musicBrainzRequestMu sync.Mutex
 var musicBrainzLastRequest time.Time
 
-// makeMusicBrainzRequest serializes all MusicBrainz calls in this process and
-// spaces them by at least one second, including parallel UI previews.
+// makeMusicBrainzRequest serializes all MusicBrainz calls in this process,
+// leaves a small margin below the one-request-per-second limit, and retries
+// temporary upstream throttling/availability failures.
 func makeMusicBrainzRequest(ctx context.Context, client *util.HttpClient, endpoint string) ([]byte, error) {
 	musicBrainzRequestMu.Lock()
 	defer musicBrainzRequestMu.Unlock()
-	if !musicBrainzLastRequest.IsZero() {
-		wait := time.Second - time.Since(musicBrainzLastRequest)
-		if wait > 0 {
-			timer := time.NewTimer(wait)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-timer.C:
+	waitForSlot := func(ctx context.Context) error {
+		if !musicBrainzLastRequest.IsZero() {
+			wait := musicBrainzRequestInterval - time.Since(musicBrainzLastRequest)
+			if wait > 0 {
+				if err := sleepMusicBrainzContext(ctx, wait); err != nil { return err }
 			}
 		}
+		musicBrainzLastRequest = time.Now()
+		return nil
 	}
-	body, err := client.MakeRequest("GET", endpoint, nil, nil)
-	musicBrainzLastRequest = time.Now()
-	return body, err
+	return makeMusicBrainzRequestWithRetry(ctx, client, endpoint, waitForSlot, sleepMusicBrainzContext)
+}
+
+func sleepMusicBrainzContext(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 { return nil }
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done(): return ctx.Err()
+	case <-timer.C: return nil
+	}
+}
+
+func makeMusicBrainzRequestWithRetry(
+	ctx context.Context,
+	client *util.HttpClient,
+	endpoint string,
+	waitForSlot func(context.Context) error,
+	sleep func(context.Context, time.Duration) error,
+) ([]byte, error) {
+	if client == nil || client.Client == nil { return nil, fmt.Errorf("MusicBrainz HTTP client is unavailable") }
+	if waitForSlot == nil || sleep == nil { return nil, fmt.Errorf("MusicBrainz request pacing is unavailable") }
+	for attempt := 1; attempt <= musicBrainzMaxAttempts; attempt++ {
+		if err := waitForSlot(ctx); err != nil { return nil, err }
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil { return nil, fmt.Errorf("failed to initialize MusicBrainz request: %w", err) }
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", client.UserAgent)
+		resp, err := client.Client.Do(req)
+		if err != nil { return nil, fmt.Errorf("MusicBrainz request failed: %w", err) }
+		body, readErr := io.ReadAll(resp.Body)
+		closeErr := resp.Body.Close()
+		if readErr != nil { return nil, fmt.Errorf("failed to read MusicBrainz response: %w", readErr) }
+		if closeErr != nil { return nil, fmt.Errorf("failed to close MusicBrainz response: %w", closeErr) }
+		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices { return body, nil }
+		if !isRetryableMusicBrainzStatus(resp.StatusCode) || attempt == musicBrainzMaxAttempts {
+			return nil, fmt.Errorf("MusicBrainz returned HTTP %d from %s", resp.StatusCode, requestEndpointForMusicBrainz(endpoint))
+		}
+		delay := time.Duration(1<<uint(attempt)) * time.Second
+		if retryAfter := musicBrainzRetryAfter(resp.Header.Get("Retry-After"), time.Now()); retryAfter > delay { delay = retryAfter }
+		if err := sleep(ctx, delay); err != nil { return nil, err }
+	}
+	return nil, fmt.Errorf("MusicBrainz request attempts exhausted")
+}
+
+func isRetryableMusicBrainzStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable ||
+		status == http.StatusBadGateway || status == http.StatusGatewayTimeout
+}
+
+func musicBrainzRetryAfter(value string, now time.Time) time.Duration {
+	value = strings.TrimSpace(value)
+	if value == "" { return 0 }
+	if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 { return time.Duration(seconds) * time.Second }
+	if when, err := http.ParseTime(value); err == nil && when.After(now) { return when.Sub(now) }
+	return 0
+}
+
+func requestEndpointForMusicBrainz(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil { return "remote endpoint" }
+	u.RawQuery = ""
+	u.ForceQuery = false
+	return u.String()
 }
 
 // MusicBrainzPreview is a read-only metadata lookup for the manual search UI.

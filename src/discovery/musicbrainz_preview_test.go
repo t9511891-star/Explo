@@ -1,6 +1,14 @@
 package discovery
 
-import "testing"
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"explo/src/util"
+)
 
 func TestPreferredEnglishAlias(t *testing.T) {
 	aliases := []mbAlias{
@@ -29,5 +37,59 @@ func TestIsLatinScript(t *testing.T) {
 	}
 	if isLatinScript("最低界隈") {
 		t.Fatal("expected Japanese text not to be Latin script")
+	}
+}
+
+
+func TestMusicBrainzRequestRetriesTemporary503(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("User-Agent") != "Explo/test ( https://github.com/t9511891-star/Explo )" {
+			t.Errorf("unexpected User-Agent: %q", r.Header.Get("User-Agent"))
+		}
+		if calls < 3 { http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable); return }
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"artists":[]}`))
+	}))
+	defer server.Close()
+
+	var delays []time.Duration
+	body, err := makeMusicBrainzRequestWithRetry(
+		context.Background(),
+		&util.HttpClient{Client: server.Client(), UserAgent: "Explo/test ( https://github.com/t9511891-star/Explo )"},
+		server.URL,
+		func(context.Context) error { return nil },
+		func(_ context.Context, delay time.Duration) error { delays = append(delays, delay); return nil },
+	)
+	if err != nil { t.Fatalf("request should recover after temporary 503s: %v", err) }
+	if string(body) != `{"artists":[]}` { t.Fatalf("unexpected response body: %s", body) }
+	if calls != 3 { t.Fatalf("got %d requests, want 3", calls) }
+	if len(delays) != 2 || delays[0] != 2*time.Second || delays[1] != 4*time.Second {
+		t.Fatalf("unexpected retry delays: %#v", delays)
+	}
+}
+
+func TestMusicBrainzRetryAfterHeaderIsRespected(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 { w.Header().Set("Retry-After", "7"); http.Error(w, "busy", http.StatusServiceUnavailable); return }
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	var delays []time.Duration
+	_, err := makeMusicBrainzRequestWithRetry(
+		context.Background(),
+		&util.HttpClient{Client: server.Client(), UserAgent: "Explo/test"},
+		server.URL,
+		func(context.Context) error { return nil },
+		func(_ context.Context, delay time.Duration) error { delays = append(delays, delay); return nil },
+	)
+	if err != nil { t.Fatal(err) }
+	if len(delays) != 1 || delays[0] != 7*time.Second {
+		t.Fatalf("Retry-After was not respected: %#v", delays)
 	}
 }
