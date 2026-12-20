@@ -19,6 +19,7 @@ type Track struct {
 	CleanTitle                string // Title as returned by LB
 	Title                     string // Title as built in listenbrainz.go
 	TitleManualOverride       string // Explicit complete title supplied during a manual download
+	FilenameManualOverride      string
 	OriginalTitle             string // Original-script title retained when a readable suffix is selected
 	TitleRomanized            string
 	TitleTranslated           string
