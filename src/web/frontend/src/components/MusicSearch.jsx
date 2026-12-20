@@ -182,6 +182,7 @@ export default function MusicSearch() {
   const [duplicateArtistBusy, setDuplicateArtistBusy] = useState({})
   const [duplicateArtistError, setDuplicateArtistError] = useState('')
   const [duplicateArtistMessage, setDuplicateArtistMessage] = useState('')
+  const [duplicateArtistScanBusy, setDuplicateArtistScanBusy] = useState(false)
   const [integrityFilter, setIntegrityFilter] = useState('')
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
@@ -838,6 +839,15 @@ export default function MusicSearch() {
     finally { setDuplicateArtistLoading(false) }
   }
 
+  async function handleRetryCatalogueAfterArtistMerge() {
+    setDuplicateArtistScanBusy(true)
+    setDuplicateArtistError('')
+    try {
+      await startMusicCatalogScan()
+      setDuplicateArtistMessage('Catalogue scan started. It will retry previously failed files; wait for completion before checking the scan results.')
+    } catch (err) { setDuplicateArtistError(err.message || 'Could not start the catalogue retry scan.') }
+    finally { setDuplicateArtistScanBusy(false) }
+  }
   async function handleReconcileDuplicateArtist(group, sourceArtist) {
     const canonicalId = Number(duplicateArtistCanonical[group.normalizedName])
     if (!canonicalId || canonicalId === Number(sourceArtist.id)) return
@@ -1516,6 +1526,7 @@ export default function MusicSearch() {
           </div>
           {duplicateArtistError && <p role="alert" className="mt-2 text-[10px] text-[#ef8585]">{duplicateArtistError}</p>}
           {duplicateArtistMessage && <p role="status" className="mt-2 text-[10px] text-[#b8c99e]">{duplicateArtistMessage}</p>}
+          {duplicateArtistMessage && <button type="button" onClick={handleRetryCatalogueAfterArtistMerge} disabled={duplicateArtistScanBusy} className="mt-2 rounded-full border border-[#555] px-3 py-1 text-[10px] text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateArtistScanBusy ? "Starting scan…" : "Retry catalogue scan"}</button>}
           {duplicateArtistGroups.length > 0 && <div className="mt-3 space-y-3">
             {duplicateArtistGroups.map(group => {
               const canonicalId = String(duplicateArtistCanonical[group.normalizedName] || "")
