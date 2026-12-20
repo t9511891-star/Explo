@@ -117,3 +117,52 @@ func TestArtistReconciliationRejectsOrderedCreditCollisionWithoutChanges(t *test
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_track_artists WHERE track_id=?", trackID).Scan(&count); err != nil { t.Fatal(err) }
 	if count != 2 { t.Fatalf("credit rows = %d, want unchanged two rows", count) }
 }
+
+
+func TestArtistDuplicateListIncludesAffectedTrackAndAlbumPreview(t *testing.T) {
+	db := newArtistReconciliationTestDB(t)
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		if _, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name) VALUES ('9Lana', '9lana')"); err != nil { t.Fatal(err) }
+	}
+	artistID, err := func() (int64, error) {
+		var id int64
+		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name='9lana' ORDER BY artist_id LIMIT 1").Scan(&id)
+		return id, err
+	}()
+	if err != nil { t.Fatal(err) }
+	albumResult, err := db.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, relative_path, path_hash) VALUES ('BALALAIKA', 'balalaika', ?, 'curated/9Lana/BALALAIKA', UNHEX(SHA2('preview-album', 256)))", artistID)
+	if err != nil { t.Fatal(err) }
+	albumID, _ := albumResult.LastInsertId()
+	trackResult, err := db.ExecContext(ctx, "INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, relative_path, path_hash) VALUES ('BALALAIKA', 'balalaika', ?, ?, 'curated/9Lana/BALALAIKA/BALALAIKA.mp3', UNHEX(SHA2('preview-track', 256)))", albumID, artistID)
+	if err != nil { t.Fatal(err) }
+	trackID, _ := trackResult.LastInsertId()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/artist-duplicates", nil)
+	recorder := httptest.NewRecorder()
+	catalog.NewManager().HandleArtistDuplicateList(recorder, req, tenant.Environment{ReadOnlyDB: db, WriteDB: db})
+	if recorder.Code != http.StatusOK { t.Fatalf("list status = %d, body=%s", recorder.Code, recorder.Body.String()) }
+	var response struct {
+		Groups []struct {
+			Artists []struct {
+				ID int64 `json:"id"`
+				Tracks []struct { ID int64 `json:"id"`; Title string `json:"title"`; Path string `json:"path"` } `json:"tracks"`
+				Albums []struct { ID int64 `json:"id"`; Title string `json:"title"`; Path string `json:"path"` } `json:"albums"`
+			} `json:"artists"`
+		} `json:"groups"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil { t.Fatal(err) }
+	if len(response.Groups) != 1 { t.Fatalf("groups = %d, want 1", len(response.Groups)) }
+	var previewFound bool
+	for _, artist := range response.Groups[0].Artists {
+		if artist.ID != artistID { continue }
+		if len(artist.Tracks) != 1 || artist.Tracks[0].ID != trackID || artist.Tracks[0].Title != "BALALAIKA" {
+			t.Fatalf("track preview = %#v", artist.Tracks)
+		}
+		if len(artist.Albums) != 1 || artist.Albums[0].ID != albumID || artist.Albums[0].Title != "BALALAIKA" {
+			t.Fatalf("album preview = %#v", artist.Albums)
+		}
+		previewFound = true
+	}
+	if !previewFound { t.Fatal("affected artist identity was not included in duplicate group") }
+}
