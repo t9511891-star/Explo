@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -111,6 +112,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	report.FilesSkipped = skipped
 	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
 	slog.Info("library integrity scan traversal completed", "candidate_files", len(files), "skipped_files", skipped, "traversal_errors", len(traversalErrors), "elapsed", time.Since(scanStarted))
+	logIntegrityMemory("after traversal")
 	for _, path := range files {
 		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
@@ -140,6 +142,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	}
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	slog.Info("library integrity scan inspection completed", "inspected_files", report.FilesScanned, "hash_groups", len(hashGroups), "near_duplicate_buckets", len(nearGroups), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "romanisation_needed", len(report.RomanisationNeeded), "scan_errors", len(report.ScanErrors), "elapsed", time.Since(scanStarted))
+	logIntegrityMemory("after inspection")
 	for _, tracks := range hashGroups {
 		if len(tracks) > 1 {
 			report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"exact", Confidence:1, Basis:"sha256", Tracks:tracks})
@@ -255,6 +258,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		}
 	}
 	slog.Info("library integrity fingerprint analysis completed", "candidate_buckets", len(nearGroups), "processed_buckets", fingerprintGroups, "fingerprinted_tracks", fingerprintTracks, "fingerprint_failures", fingerprintFailures, "elapsed", time.Since(fingerprintStarted))
+	logIntegrityMemory("after fingerprint analysis")
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	sort.Slice(report.MissingMetadata, func(i,j int) bool { return report.MissingMetadata[i].Path < report.MissingMetadata[j].Path })
 	sort.Slice(report.MissingArtwork, func(i,j int) bool { return report.MissingArtwork[i].Path < report.MissingArtwork[j].Path })
@@ -335,6 +339,12 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 		slog.Warn("library integrity track inspection was slow", "path", relative, "file_size", info.Size(), "hash_elapsed", hashElapsed, "ffprobe_elapsed", probeElapsed, "total_elapsed", elapsed)
 	}
 	return item, nil
+}
+
+func logIntegrityMemory(stage string) {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	slog.Info("library integrity memory snapshot", "stage", stage, "heap_alloc_bytes", stats.HeapAlloc, "heap_in_use_bytes", stats.HeapInuse, "heap_sys_bytes", stats.HeapSys, "total_alloc_bytes", stats.TotalAlloc, "gc_cycles", stats.NumGC)
 }
 
 func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { return s.FFprobe }; return "ffprobe" }
