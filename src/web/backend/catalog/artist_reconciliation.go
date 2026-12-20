@@ -38,7 +38,7 @@ func (m *Manager) HandleArtistDuplicateList(w http.ResponseWriter, r *http.Reque
 		          ON d.normalized_name = a.normalized_name
 		 ORDER BY a.normalized_name, a.artist_id`)
 	if err != nil { http.Error(w, "could not load duplicate artist identities", http.StatusInternalServerError); return }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	groups := make([]DuplicateArtist, 0)
 	index := make(map[string]int)
 	for rows.Next() {
