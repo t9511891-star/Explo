@@ -91,7 +91,7 @@ func (s Service) lockOperations() func() {
 
 var allowedFields = map[string]string{
 	"title": "title", "original_title": "originaltitle", "title_romanized": "titleromanized", "title_translated": "titletranslated", "title_alternative": "titlealternative", "original_artist": "originalartist", "artist_romanized": "artistromanized", "artist_translated": "artisttranslated", "artist_alternative": "artistalternative", "language": "language", "artist": "artist", "artist_credit": "ARTIST_CREDIT", "album": "album",
-	"album_artist": "album_artist", "album_artist_credit": "ALBUMARTIST_CREDIT", "artist_sort": "artist-sort", "album_artist_sort": "albumartistsort",
+	"album_artist": "album_artist", "album_artist_credit": "ALBUMARTIST_CREDIT", "release_country": "MusicBrainz Album Release Country", "isrc": "ISRC", "artist_sort": "artist-sort", "album_artist_sort": "albumartistsort",
 	"date": "date", "original_date": "originaldate", "original_year": "originalyear",
 	"genre": "genre", "track": "track", "track_total": "tracktotal",
 	"disc": "disc", "disc_total": "disctotal", "media": "media",
@@ -111,7 +111,7 @@ func metadataTag(field, extension string) string {
 	switch ext {
 	case "mp3":
 		overrides = map[string]string{
-			"media":"TMED", "release_type":"MusicBrainz Album Type", "release_status":"MusicBrainz Album Status",
+			"artist_credit":"ARTIST_CREDIT", "album_artist_credit":"ALBUM_ARTIST_CREDIT", "media":"TMED", "release_type":"MusicBrainz Album Type", "release_status":"MusicBrainz Album Status",
 			"musicbrainz_track_id":"MusicBrainz Track Id", "musicbrainz_album_id":"MusicBrainz Album Id",
 			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id",
 			"musicbrainz_release_group_id":"MusicBrainz Release Group Id", "musicbrainz_release_track_id":"MusicBrainz Release Track Id",
@@ -156,6 +156,8 @@ func metadataTagAliases(field string) []string {
 	case "album_artist": return []string{"album_artist", "albumartist"}
 	case "artist_credit": return []string{"artist_credit", "artist credit"}
 	case "album_artist_credit": return []string{"albumartist_credit", "album_artist_credit", "album artist credit"}
+	case "release_country": return []string{"musicbrainz album release country", "releasecountry", "release_country"}
+	case "isrc": return []string{"isrc", "tsrc"}
 	case "artist_sort": return []string{"artist-sort", "artistsort"}
 	case "album_artist_sort": return []string{"albumartistsort", "album_artist_sort", "album-artist-sort"}
 	case "original_date": return []string{"originaldate", "original_date"}
