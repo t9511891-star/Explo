@@ -101,7 +101,7 @@ func (c *Subsonic) ValidateLibrarySongIDs(ids []string) error {
 		if err != nil { return fmt.Errorf("song %q is not accessible to this account", id) }
 		var resp SubResponse
 		if err := util.ParseResp(body, &resp); err != nil { return fmt.Errorf("could not validate Navidrome song %q", id) }
-		if resp.SubsonicResponse.Song.ID != id { return fmt.Errorf("Navidrome returned an unexpected song for ID %q", id) }
+		if resp.SubsonicResponse.Song.ID != id { return fmt.Errorf("navidrome returned an unexpected song for ID %q", id) }
 		eligible := filterSearchResultsForClient([]SearchResult{{ID: resp.SubsonicResponse.Song.ID, Path: resp.SubsonicResponse.Song.Path}}, c.Cfg)
 		if len(eligible) != 1 { return fmt.Errorf("song %q is outside this account's music library", id) }
 	}
