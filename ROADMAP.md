@@ -1101,7 +1101,8 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Keep this workflow distinct from single/multi search selection, result cards, and their selection state. Do not make URL downloads an implicit part of either search mode.
 - Validate supported URL hosts and video identifiers, reject malformed or unsupported links with a clear UI error, and preserve the existing tenant storage isolation, metadata/integrity handling, and already-in-library safeguards.
 - Add backend and frontend regression tests for both URL families, malformed URLs, and ensuring URL mode does not interfere with single- or multi-track search state.
-- This is added scope for PR #37 and is not yet implemented; keep PR #37 open until both the library-integrity resource fix and this direct-link workflow are implemented and validated.
+- Implementation is now in progress on PR #37: a dedicated authenticated endpoint validates individual HTTPS YouTube/YouTube Music video links, extracts metadata from the pasted URL with yt-dlp (without playlist expansion), verifies the returned video ID, and queues that exact ID through the existing tenant-scoped reviewed-download pipeline. Frontend mode and URL state are separate from single/multi search. Regression tests cover accepted URL variants and malformed/unsupported links.
+- Remaining validation: CI, browser interaction, a live exact-video download, duplicate-warning confirmation, and tenant-isolation checks. Keep PR #37 open until these pass.
 
 
 ### Additional scope for PR #37 — Full manual title override during downloads
@@ -1112,3 +1113,11 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Make it clear in the UI that this is a full-title replacement; leave the automatically proposed title unchanged when the override is empty.
 - Add regression tests for titles with and without hyphens, including non-Latin titles, and verify that the exact manually entered full title is persisted through the download pipeline.
 - This is added scope for PR #37 and is not yet implemented; keep the PR open until this control and the other requested PR features are implemented and validated.
+
+
+### PR #37 implementation progress (2026-12-20)
+
+- Implemented the separate **Download from URL** UI mode and authenticated API route for HTTPS YouTube and YouTube Music individual video links. URL validation accepts watch, youtu.be, shorts, embed, and live video forms; rejects unsupported hosts, non-HTTPS URLs, malformed IDs, and playlist-only links.
+- Direct URL metadata is extracted from the pasted link itself with yt-dlp, playlist expansion is disabled, and the extracted ID must exactly match the validated URL ID. The resulting track is queued using the existing download queue, tenant duplicate checks, run lock, and managed storage safeguards.
+- Implemented full manual title override end-to-end for selected search downloads and direct URL downloads. The full title is used verbatim (after trimming outer whitespace), not combined with the detected title or alternative suffix. Original title/romanisation remain available in metadata.
+- Added backend URL parser tests, title override validation/preservation tests, and a queue-loading test. CI and browser/live-download validation are pending; do not merge or publish until they pass.
