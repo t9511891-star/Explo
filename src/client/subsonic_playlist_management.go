@@ -97,10 +97,11 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 	// Keep the tenant boundary fail-closed: a result with no resolvable path or
 	// a path outside the authenticated user's allocated music root is excluded.
 	eligible := filterSearchResultsForClient(results, c.Cfg)
+	rejectedByTenantRoot := len(results) - len(eligible)
 	if len(eligible) == 0 && len(resp.SubsonicResponse.SearchResult3.Song) > 0 {
 		return nil, fmt.Errorf(
-			"Navidrome found %d song(s) for %q, but Explo could not verify any inside this account's music folder (path lookups failed: %d; results without song IDs: %d). Check that Navidrome and Explo can see the same tenant music files and that the configured Navidrome account has library access",
-			len(resp.SubsonicResponse.SearchResult3.Song), query, pathLookupFailures, missingSongIDs,
+			"Navidrome found %d song(s) for %q, but Explo could not verify any inside this account's music folder (path lookups failed: %d; paths rejected by tenant-root verification: %d; results without song IDs: %d). Check the Navidrome-to-Explo mount mapping and confirm the configured Navidrome account has access to this tenant's files",
+			len(resp.SubsonicResponse.SearchResult3.Song), query, pathLookupFailures, rejectedByTenantRoot, missingSongIDs,
 		)
 	}
 	return eligible, nil
