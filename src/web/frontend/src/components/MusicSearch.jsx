@@ -1202,6 +1202,17 @@ export default function MusicSearch() {
               </div>
             )}
             <div className="mt-3 border-t border-[#2b2b2b] pt-3">
+              <div className="text-[11px] font-semibold text-[#ddd]">Download title</div>
+              <label className="mt-2 block text-[10px] text-[#aaa]">
+                Full track title override (optional)
+                <input value={options.fullTitleOverride || ''} maxLength={300}
+                  onChange={event => updateTrackOption(track.videoId, { fullTitleOverride: event.target.value })}
+                  placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
+                  className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-3 py-2 text-[12px] text-white outline-none focus:border-accent" />
+                <span className="mt-1 block text-[10px] text-[#777]">Replaces the complete track title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
+              </label>
+            </div>
+            <div className="mt-3 border-t border-[#2b2b2b] pt-3">
               <div className="text-[11px] font-semibold text-[#ddd]">Cover artwork</div>
               <div className="mt-2 flex flex-wrap items-end gap-3">
                 {track.coverUrl && <div className="flex flex-col gap-1">
@@ -1890,14 +1901,6 @@ export default function MusicSearch() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[12px] font-medium">{displayTitle}</div>
                         <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
-                        <label className="mt-2 block text-[10px] text-[#888]">
-                          Full title override (optional)
-                          <input value={options.fullTitleOverride || ''} maxLength={300}
-                            onChange={event => updateTrackOption(track.videoId, { fullTitleOverride: event.target.value })}
-                            placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
-                            className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-2 py-1.5 text-[11px] text-white outline-none focus:border-accent" />
-                          <span className="mt-1 block">Replaces the complete title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
-                        </label>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
                       {artistCreditReviewById[track.videoId] && <span title="MusicBrainz could not verify the full artist credit. Run a library integrity check or repair the credit manually." className="shrink-0 rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[9px] text-amber-100">Artist credit needs review</span>}
