@@ -110,7 +110,9 @@ function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
         <input aria-label={label + ' primary artist ' + (index + 1)} value={row.name} onChange={event => changePrimary(index, event.target.value)} placeholder="Primary artist name" className="min-w-0 flex-1 rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] normal-case text-white" />
         {primary.length > 1 && <button type="button" onClick={() => { const next = primary.filter((_, i) => i !== index); setPrimary(next); updateCredit(next, featured) }} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>}
       </div>)}
+      {value && primary.length === 1 && primary[0].name === value && <button type="button" onClick={() => setPrimary([{ name: '' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">Edit as separate artists</button>}
       <button type="button" onClick={() => setPrimary(current => [...current, { name: '' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">+ Add primary artist</button>
+      {value && primary.length === 1 && primary[0].name === value && <p className="text-[9px] text-white/40">The existing credit remains unchanged until you enter a replacement name and preview it.</p>}
     </div>
     {secondary && <div className="space-y-1.5 border-t border-white/10 pt-2">
       <div className="text-[9px] uppercase tracking-wider text-[#999]">Secondary / featured artists</div>
