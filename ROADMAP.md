@@ -1068,3 +1068,18 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Artist metadata repair cards now display the same 48×48 track-art thumbnail treatment used in Music Management. The endpoint prefers the embedded image from that exact audio file and falls back to the album cover sidecar when available; missing artwork hides the thumbnail without breaking the repair card.
 - The repair editor, MusicBrainz research, backup-backed preview/apply/accept/restore flow, and database-disabled behaviour are unchanged.
 - Automated validation is pending on this focused branch. Do not publish a replacement image until frontend build, Go tests, Go lint, Docker build and ZimaOS Compose/bootstrap checks pass.
+
+
+## Next implementation priority — daily-jams duplicate-check bypass (reported 2026-12-20)
+
+- The scheduled `daily-jams` playlist run saved 25 tracks and proceeded to download tracks that the user reports are already present in the curated library (including `DYNA MIND`, `AIZO`, `IRIS OUT`, and `PSYCHO`). Other examples include Ado tracks and `最低界隈 - Saitei Kaiwai`.
+- The supplied logs show the Navidrome/Subsonic matching stage reporting 0 matched / 25 unmatched before downloads. The later post-download refresh still reported 0 matched / 20 unmatched; MBID fallback returned raw candidates but 0 eligible candidates. The playlist was then refused because no tracks matched the Navidrome library.
+- Next step: trace the complete scheduled-playlist path from playlist ingestion through local catalogue/curated-file duplicate detection, Navidrome index matching, MBID fallback and download authorization. The current behaviour is not acceptable: an existing curated track must be recognized as already owned and must never be downloaded again merely because Navidrome candidate scoring or indexing fails.
+- Add regression tests using the reported examples and variants with romanised/Japanese titles, punctuation, alternate artist credits, and MusicBrainz IDs. Verify duplicate detection against the tenant's actual curated and non-curated files/catalogue independently of Navidrome's search result eligibility; treat Navidrome matching as playlist-link resolution, not the sole gate that prevents duplicate downloads. Preserve safe behaviour when the catalogue DB is unavailable, and do not weaken matching so unrelated tracks become false positives.
+- This is the next priority after the current UI confirmation fix. No duplicate-detection implementation has been made in this entry.
+
+## Follow-up — Music Management curate confirmation dismissal (2026-12-20)
+
+- Fixed the row-level **Curate** confirmation state so it dismisses when the user clicks/taps anywhere outside the active confirmation button, rather than remaining stuck until another Curate button is selected.
+- Pressing Escape also dismisses the pending confirmation. Clicking the active confirmation button itself is excluded from outside-click dismissal so the second click can still confirm the curation.
+- Automated frontend build and regression validation are pending on the current feature branch.
