@@ -373,7 +373,18 @@ func validateReadableSuffix(value, kind string) error {
 	return nil
 }
 
-func validateFilenameOverride(value string) error {\n\tvalue = strings.TrimSpace(value)\n\tif len([]rune(value)) > 180 || value == "." || value == ".." || strings.Contains(value, "..") || strings.ContainsAny(value, "/\\\\\\x00\\r\\n") {\n\t\treturn fmt.Errorf("filename override must be a safe basename of 180 characters or fewer, without an extension or path separators")\n\t}\n\tif filepath.Base(value) != value || filepath.Ext(value) != "" {\n\t\treturn fmt.Errorf("filename override must be a filename without an extension")\n\t}\n\treturn nil\n}\n\nfunc validateFullTitleOverride(value string) error {
+func validateFilenameOverride(value string) error {
+	value = strings.TrimSpace(value)
+	if len([]rune(value)) > 180 || value == "." || value == ".." || strings.Contains(value, "..") || strings.ContainsAny(value, "/\\\\\x00\r\n") {
+		return fmt.Errorf("filename override must be a safe basename of 180 characters or fewer, without an extension or path separators")
+	}
+	if filepath.Base(value) != value || filepath.Ext(value) != "" {
+		return fmt.Errorf("filename override must be a filename without an extension")
+	}
+	return nil
+}
+
+func validateFullTitleOverride(value string) error {
 	value = strings.TrimSpace(value)
 	if len([]rune(value)) > 300 || strings.ContainsAny(value, "\x00\r\n") {
 		return fmt.Errorf("full title override must be 300 characters or fewer and contain no control line breaks")
