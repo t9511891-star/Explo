@@ -280,14 +280,19 @@ func (s Scanner) validateRoot() (string, error) {
 }
 
 func (s Scanner) inspect(ctx context.Context, root, path, relative string, folderArtworkCache map[string]artworkInfo) (Track, error) {
+	inspectStarted := time.Now()
 	info, err := os.Lstat(path)
 	if err != nil { return Track{}, err }
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return Track{}, errors.New("not a regular audio file") }
+	hashStarted := time.Now()
 	hash, err := hashFile(path)
 	if err != nil { return Track{}, err }
+	hashElapsed := time.Since(hashStarted)
+	probeStarted := time.Now()
 	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_type,width,height:stream_disposition=attached_pic", "-of", "json", path)
 	output, err := cmd.Output()
 	if err != nil { return Track{}, fmt.Errorf("read audio metadata: %w", err) }
+	probeElapsed := time.Since(probeStarted)
 	var probe probeDocument
 	if err := json.Unmarshal(output, &probe); err != nil { return Track{}, fmt.Errorf("parse audio metadata: %w", err) }
 	hasAudioStream := false
@@ -325,6 +330,9 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 		item.ArtworkIssue = "unreadable"
 	} else if item.ArtworkWidth < 500 || item.ArtworkHeight < 500 {
 		item.ArtworkIssue = "low_resolution"
+	}
+	if elapsed := time.Since(inspectStarted); elapsed >= 5*time.Second {
+		slog.Warn("library integrity track inspection was slow", "path", relative, "file_size", info.Size(), "hash_elapsed", hashElapsed, "ffprobe_elapsed", probeElapsed, "total_elapsed", elapsed)
 	}
 	return item, nil
 }
