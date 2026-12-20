@@ -268,6 +268,10 @@ export function musicCatalogArtworkURL(kind, id) {
   return '/api/ui/music/catalog/artwork?kind=' + encodeURIComponent(kind) + '&id=' + encodeURIComponent(id)
 }
 
+export function metadataRepairArtworkURL(path) {
+  return '/api/ui/metadata/repair/artwork?path=' + encodeURIComponent(path || '')
+}
+
 export async function fetchMusicCatalogDetail(kind, id) {
   const params = new URLSearchParams({ kind, id: String(id) })
   const res = await apiFetch('/api/ui/music/catalog/detail?' + params.toString())

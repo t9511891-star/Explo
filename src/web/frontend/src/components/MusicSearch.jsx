@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -54,6 +54,80 @@ class LibraryIntegrityReportBoundary extends Component {
     }
     return this.props.children
   }
+}
+
+function ArtworkPreview({ kind = 'track', id, path, src }) {
+  const imageSource = src || (path ? metadataRepairArtworkURL(path) : (id ? musicCatalogArtworkURL(kind, id) : ''))
+  const [failed, setFailed] = useState(!imageSource)
+  if (failed) return <div aria-label="Embedded artwork unavailable" title="No embedded or catalogue artwork available" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[8px] text-white/40">No cover</div>
+  return <img
+    src={imageSource}
+    alt="Embedded cover artwork"
+    loading="lazy"
+    onError={() => setFailed(true)}
+    className="h-12 w-12 shrink-0 rounded-lg bg-white/[0.06] object-cover"
+  />
+}
+
+function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
+  const [primary, setPrimary] = useState(() => [{ name: value || '' }])
+  const [featured, setFeatured] = useState([])
+  const lastEmittedValue = useRef(value || '')
+  useEffect(() => {
+    const nextValue = value || ''
+    if (nextValue === lastEmittedValue.current) return
+    lastEmittedValue.current = nextValue
+    setPrimary([{ name: nextValue }])
+    setFeatured([])
+  }, [value])
+  const updateCredit = (nextPrimary, nextFeatured) => {
+    const names = nextPrimary.map(row => row.name.trim()).filter(Boolean)
+    let credit = names.join(' & ')
+    if (!credit) return
+    for (const row of nextFeatured) {
+      const name = row.name.trim()
+      if (!name) continue
+      const affix = row.affix === 'Custom' ? (row.customAffix || '').trim() : (row.affix || 'feat.')
+      credit += affix ? ' ' + affix + ' ' + name : ' & ' + name
+    }
+    lastEmittedValue.current = credit
+    onChange(credit)
+  }
+  const changePrimary = (index, name) => {
+    const next = primary.map((row, i) => i === index ? { ...row, name } : row)
+    setPrimary(next)
+    updateCredit(next, featured)
+  }
+  const changeFeatured = (index, key, value) => {
+    const next = featured.map((row, i) => i === index ? { ...row, [key]: value } : row)
+    setFeatured(next)
+    updateCredit(primary, next)
+  }
+  return <div className="space-y-2">
+    <div className="text-[9px] uppercase tracking-wider text-[#999]">{label}</div>
+    <div className="space-y-1.5">
+      {primary.map((row, index) => <div key={index} className="flex items-center gap-2">
+        <input aria-label={label + ' primary artist ' + (index + 1)} value={row.name} onChange={event => changePrimary(index, event.target.value)} placeholder="Primary artist name" className="min-w-0 flex-1 rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] normal-case text-white" />
+        {primary.length > 1 && <button type="button" onClick={() => { const next = primary.filter((_, i) => i !== index); setPrimary(next); updateCredit(next, featured) }} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>}
+      </div>)}
+      {value && primary.length === 1 && primary[0].name === value && <button type="button" onClick={() => setPrimary([{ name: '' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">Edit as separate artists</button>}
+      <button type="button" onClick={() => setPrimary(current => [...current, { name: '' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">+ Add primary artist</button>
+      {value && primary.length === 1 && primary[0].name === value && <p className="text-[9px] text-white/40">The existing credit remains unchanged until you enter a replacement name and preview it.</p>}
+    </div>
+    {secondary && <div className="space-y-1.5 border-t border-white/10 pt-2">
+      <div className="text-[9px] uppercase tracking-wider text-[#999]">Secondary / featured artists</div>
+      {featured.map((row, index) => <div key={index} className="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_130px_minmax(0,1fr)_auto]">
+        <input aria-label={'Featured artist ' + (index + 1)} value={row.name} onChange={event => changeFeatured(index, 'name', event.target.value)} placeholder="Artist name" className="min-w-0 rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] text-white" />
+        <select aria-label="Artist affix" value={row.affix || 'feat.'} onChange={event => changeFeatured(index, 'affix', event.target.value)} className="rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] text-white">
+          {['feat.','featuring','ft.','with','vs.','presents','Custom'].map(option => <option key={option} value={option}>{option}</option>)}
+        </select>
+        {row.affix === 'Custom' && <input aria-label="Custom artist affix" value={row.customAffix || ''} onChange={event => changeFeatured(index, 'customAffix', event.target.value)} placeholder="Custom affix" className="min-w-0 rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] text-white" />}
+        <button type="button" onClick={() => { const next = featured.filter((_, i) => i !== index); setFeatured(next); updateCredit(primary, next) }} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>
+      </div>)}
+      <button type="button" onClick={() => setFeatured(current => [...current, { name: '', affix: 'feat.' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">+ Add secondary artist</button>
+      <p className="text-[9px] text-white/40">Blank rows are ignored. Existing credits are kept as one exact entry until you edit them; punctuation inside artist names is never split automatically.</p>
+    </div>}
+  </div>
 }
 
 export default function MusicSearch() {
@@ -1620,7 +1694,9 @@ export default function MusicSearch() {
                   <p className="mt-2 text-[10px] leading-relaxed text-[#999]">These tracks contain non-Latin title text but no existing TITLEROMANIZED tag. This scan only identifies candidates; it does not guess readings or change metadata.</p>
                   <div className="mt-3 space-y-2">
                     {filteredRomanisationNeeded.slice(0, integrityVisible.romanisation).map(track => (
-                      <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <ArtworkPreview path={track.path} />
+                        <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">TITLEROMANIZED tag missing</div>
@@ -1641,6 +1717,7 @@ export default function MusicSearch() {
                             <button type="button" onClick={() => handleRepairDecision(track.path, 'restore')} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#9a6b6b] px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Restore original</button>
                           </div>}
                         </div>}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1656,7 +1733,9 @@ export default function MusicSearch() {
                       const suggestion = artworkSuggestionByPath[track.path]
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
-                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      return <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <ArtworkPreview path={track.path} src={suggestion?.coverUrl || ytMusicArtworkSuggestionByPath[track.path]?.coverUrl} />
+                        <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
@@ -1700,6 +1779,7 @@ export default function MusicSearch() {
                             {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
                           </div>
                         </div>}
+                        </div>
                       </div>
                     })}
                   </div>
@@ -1715,17 +1795,10 @@ export default function MusicSearch() {
                     {filteredArtistCreditIssues.slice(0, integrityVisible.artist).map(track => {
                       const editor = artistRepairByPath[track.path]
                       const busy = !!editor?.loading
-                      const primaryFields = ['artist','album_artist']
                       const secondaryFields = ['original_artist','artist_romanized','artist_translated','artist_alternative','artist_sort','album_artist_sort','performer','composer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
                       return <div key={track.path} className="rounded-lg border border-[#3b352b] bg-[#101010] p-3">
                         <div className="flex min-w-0 items-start gap-3">
-                          <img
-                            src={musicCatalogArtworkURL('track', track.id)}
-                            alt=""
-                            loading="lazy"
-                            onError={event => { event.currentTarget.style.visibility = 'hidden' }}
-                            className="h-12 w-12 shrink-0 rounded-lg bg-white/[0.06] object-cover"
-                          />
+                          <ArtworkPreview path={track.path} />
                           <div className="min-w-0 flex-1">
                             <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                             {track.album_artist && <div className="mt-1 text-[10px] text-[#aaa]">Album artist: {track.album_artist}</div>}
@@ -1736,10 +1809,9 @@ export default function MusicSearch() {
                         {!editor?.fields && <button type="button" onClick={() => loadArtistCreditIssue(track)} disabled={busy} className="mt-2 rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">{busy ? 'Loading credits…' : 'Inspect and edit credits'}</button>}
                         {editor?.fields && <>
                           <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Primary credits</div>
-                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                            {primaryFields.map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#999]">{field === 'artist' ? 'Primary artist credit · multiple names supported' : 'Album artist credit · multiple names supported'}
-                              <textarea rows={2} value={editor.fields[field] || ''} onChange={event => updateArtistRepairField(track.path, field, event.target.value)} className="mt-1 w-full resize-y rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] normal-case text-white" />
-                            </label>)}
+                          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                            <ArtistCreditComposer label="Track primary artist credit" value={editor.fields.artist || ''} onChange={value => { updateArtistRepairField(track.path, 'artist', value); updateArtistRepairField(track.path, 'artist_credit', value) }} />
+                            <ArtistCreditComposer label="Album artist credit" value={editor.fields.album_artist || ''} secondary={false} onChange={value => { updateArtistRepairField(track.path, 'album_artist', value); updateArtistRepairField(track.path, 'album_artist_credit', value) }} />
                           </div>
                           <div className="mt-3 flex flex-wrap items-center gap-2">
                             <button type="button" onClick={() => researchArtistCreditIssue(track)} disabled={busy} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">{busy ? 'Researching…' : 'Research MusicBrainz alternatives'}</button>
@@ -1793,7 +1865,9 @@ export default function MusicSearch() {
                     {filteredMissingMetadata.slice(0, integrityVisible.missing).map(track => {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
-                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      return <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <ArtworkPreview path={track.path} />
+                        <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">Missing: {track.missing_fields.join(', ')}</div>
@@ -1828,6 +1902,7 @@ export default function MusicSearch() {
                             {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
                           </div>
                         </div>}
+                        </div>
                       </div>
                     })}
                   </div>
@@ -1842,7 +1917,7 @@ export default function MusicSearch() {
                     {filteredDuplicateGroups.slice(0, integrityVisible.duplicates).map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
-                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
+                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 flex items-start gap-2 text-[10px] text-[#bbb]"><ArtworkPreview path={track.path} /><span className="min-w-0 break-all">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</span></div>)}
                       {group.tracks.length > 20 && <div className="mt-2 text-[10px] text-[#888]">And {group.tracks.length - 20} more file(s) in this group.</div>}
                     </div>)}
                   </div>
