@@ -54,7 +54,7 @@ type SubResponse struct {
 			Artist string `json:"artist"`
 			Album string `json:"album"`
 			Duration int `json:"duration"`
-			Path string `json:"path"`
+			Path string `json:"-"`
 		} `json:"song"`
 	} `json:"subsonic-response"`
 }
