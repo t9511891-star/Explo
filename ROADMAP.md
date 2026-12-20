@@ -37,6 +37,21 @@ The person implementing a change is responsible for updating this document in th
 
 ---
 
+## 2026-12-20 — Prevent duplicate artist identities during catalogue scans (in progress)
+
+The catalogue scanner previously used MusicBrainz ID lookup exclusively when an ID was present, but normalized-name lookup when it was absent. This allowed the same artist to be inserted twice when one file was indexed without an MBID and another file supplied one. Name-only lookup could also attach a track to an artist record that already carried a different MBID.
+
+The scanner now:
+- Resolves an existing MusicBrainz ID first.
+- Claims a legacy name-only artist row only when exactly one such row exists for the normalized name.
+- Keeps name-only metadata separate from records carrying a different MusicBrainz ID.
+- Leaves ambiguous legacy name-only duplicates untouched rather than merging identities without evidence.
+- Rechecks the canonical MBID after concurrent insert/update conflicts to avoid duplicate rows during overlapping scans.
+
+Added MariaDB integration coverage for both indexing orders (name-only first, then MBID; and MBID first, then name-only), asserting one artist identity and consistent track relationships for each artist. Automated CI and the integration test still need to run.
+
+**Existing catalogue cleanup remains separate:** this prevents new duplicates but does not automatically merge existing duplicate artist records. Existing records and their track/album relationships require a reviewed reconciliation, especially where conflicting MusicBrainz IDs exist.
+
 ## Current repository and release baseline
 
 - **2026-12-18 — Music Management purge control layout correction (in progress).** The non-curated purge action must not become a third flex-column item between the Tracks/Albums/Artists selector and the scope/search controls. Keep the existing flat, single-row toolbar arrangement; place the text-style purge action alongside the scope controls only while Tracks + Non-curated is selected. At desktop widths the view selector, scope controls, purge action and filter should remain aligned without forcing either segmented selector into an unintended second row. Preserve the existing review-first purge flow and its visibility conditions. Add responsive/layout regression coverage where the frontend test setup permits; verify the toolbar at desktop and narrow viewport widths.
