@@ -74,6 +74,7 @@ export default function MusicSearch() {
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
+  const [integrityVisible, setIntegrityVisible] = useState({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
   const [repairLoading, setRepairLoading] = useState({})
@@ -104,6 +105,10 @@ export default function MusicSearch() {
   const [artistMessage, setArtistMessage] = useState('')
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
+  const filteredRomanisationNeeded = useMemo(
+    () => (integrityReport?.romanisation_needed || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
+    [integrityReport, integrityFilter]
+  )
   const filteredMissingArtwork = useMemo(
     () => (integrityReport?.missing_artwork || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
     [integrityReport, integrityFilter]
@@ -674,8 +679,13 @@ export default function MusicSearch() {
     }
   }
 
+  function showMoreIntegrityResults(section, amount = 100) {
+    setIntegrityVisible(current => ({ ...current, [section]: (current[section] || 0) + amount }))
+  }
+
   async function handleIntegrityScan() {
     setIntegrityLoading(true)
+    setIntegrityVisible({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
     setIntegrityError('')
     setIntegrityReport(null)
     setRepairByPath({})
@@ -1580,7 +1590,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Non-Latin titles without a romanisation tag</summary>
                   <p className="mt-2 text-[10px] leading-relaxed text-[#999]">These tracks contain non-Latin title text but no existing TITLEROMANIZED tag. This scan only identifies candidates; it does not guess readings or change metadata.</p>
                   <div className="mt-3 space-y-2">
-                    {integrityReport.romanisation_needed.filter(track => matchesIntegrityTrack(track, integrityFilter)).map(track => (
+                    {filteredRomanisationNeeded.slice(0, integrityVisible.romanisation).map(track => (
                       <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                         <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
@@ -1605,6 +1615,7 @@ export default function MusicSearch() {
                       </div>
                     ))}
                   </div>
+                  {filteredRomanisationNeeded.length > integrityVisible.romanisation && <button type="button" onClick={() => showMoreIntegrityResults('romanisation')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredRomanisationNeeded.length - integrityVisible.romanisation} remaining)</button>}
                 </details>
               )}
               {!!filteredMissingArtwork.length && (
@@ -1612,7 +1623,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {filteredMissingArtwork.map(track => {
+                    {filteredMissingArtwork.slice(0, integrityVisible.artwork).map(track => {
                       const suggestion = artworkSuggestionByPath[track.path]
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
@@ -1663,6 +1674,7 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  {filteredMissingArtwork.length > integrityVisible.artwork && <button type="button" onClick={() => showMoreIntegrityResults('artwork')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredMissingArtwork.length - integrityVisible.artwork} remaining)</button>}
                   </div>
                 </details>
               )}
@@ -1671,7 +1683,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#e2c99a]">Artist metadata repair · {filteredArtistCreditIssues.length} track(s) flagged for credit review</summary>
                   <p className="mt-2 text-[10px] leading-relaxed text-[#aaa]">Review primary artist, album artist and secondary contributor credits independently. MusicBrainz suggestions are optional and never applied automatically. Every change must be previewed, applied with a backup, then explicitly accepted or restored.</p>
                   <div className="mt-3 space-y-2">
-                    {filteredArtistCreditIssues.map(track => {
+                    {filteredArtistCreditIssues.slice(0, integrityVisible.artist).map(track => {
                       const editor = artistRepairByPath[track.path]
                       const busy = !!editor?.loading
                       const primaryFields = ['artist','album_artist']
@@ -1741,6 +1753,7 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  {filteredArtistCreditIssues.length > integrityVisible.artist && <button type="button" onClick={() => showMoreIntegrityResults('artist')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredArtistCreditIssues.length - integrityVisible.artist} remaining)</button>}
                 </details>
               )}
               {!!filteredMissingMetadata.length && (
@@ -1748,7 +1761,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {filteredMissingMetadata.map(track => {
+                    {filteredMissingMetadata.slice(0, integrityVisible.missing).map(track => {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
                       return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
@@ -1789,6 +1802,7 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  {filteredMissingMetadata.length > integrityVisible.missing && <button type="button" onClick={() => showMoreIntegrityResults('missing')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredMissingMetadata.length - integrityVisible.missing} remaining)</button>}
                   </div>
                 </details>
               )}
@@ -1796,12 +1810,13 @@ export default function MusicSearch() {
                 <div className="mt-4">
                   <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
                   <div className="space-y-2">
-                    {filteredDuplicateGroups.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                    {filteredDuplicateGroups.slice(0, integrityVisible.duplicates).map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
                       {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
                     </div>)}
                   </div>
+                  {filteredDuplicateGroups.length > integrityVisible.duplicates && <button type="button" onClick={() => showMoreIntegrityResults('duplicates', 50)} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 50 ({filteredDuplicateGroups.length - integrityVisible.duplicates} remaining)</button>}
                 </div>
               )}
               {!!integrityReport.skipped_fingerprint_groups && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.skipped_fingerprint_groups} very large duplicate candidate group(s) were skipped to keep scanning resource usage bounded.</div>}
