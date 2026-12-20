@@ -1054,6 +1054,8 @@ export default function MusicSearch() {
           setDownloading(false)
           if (runKind === 'replaygain') {
             setReplayGainMessage('ReplayGain output stream ended. Check the output for the final result.')
+          } else if (runKind === 'url-download') {
+            setMessage('Direct video download progress stream ended. Review the output for the final result.')
           } else {
             setMessage('Download progress stream ended. Review the search output for the final result.')
           }
