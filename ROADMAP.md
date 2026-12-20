@@ -1082,3 +1082,44 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Fixed the row-level **Curate** confirmation state so it dismisses when the user clicks/taps anywhere outside the active confirmation button, rather than remaining stuck until another Curate button is selected.
 - Pressing Escape also dismisses the pending confirmation. Clicking the active confirmation button itself is excluded from outside-click dismissal so the second click can still confirm the curation.
 - Automated frontend build and regression validation are pending on the current feature branch.
+
+
+## Follow-up — Library Integrity scan resource spike and blank-screen failure (reported 2026-12-20)
+
+- User reports that starting **Scan library integrity** causes the entire Explo screen to go blank partway through the scan; reloading the page restores navigation.
+- Initial code trace found that near-duplicate candidate indexing generated both a full title-only bucket and a title+artist bucket. Common titles therefore joined unrelated artists into potentially very large candidate groups. The subsequent duration-clustering implementation compared every pair in each bucket, making this stage quadratic and capable of consuming excessive CPU during a large library scan.
+- Fix in progress: remove the unsafe title-only candidate bucket (retain MusicBrainz ID, ISRC, and normalized title+artist identities) and replace pairwise duration unions with an equivalent sorted linear sweep after sorting. This preserves transitive duration grouping while reducing clustering from O(n²) to O(n log n).
+- Regression coverage adds cross-artist same-title isolation and a 10,000-track duration-clustering case. The scan must complete without creating giant unrelated-artist candidate groups.
+- Root-cause confidence is provisional until the new tests and a large-library runtime scan pass. Frontend/browser and ZimaOS runtime validation remain necessary before publishing an image.
+
+
+### Additional scope for PR #37 — Direct video-link downloads
+
+- Add a dedicated **Download from URL** workflow as a separate option in the download interface, independent of the existing **Single-track search** and **Multi-track search** modes.
+- Accept both YouTube Music links (for example, `music.youtube.com/watch?v=...`) and regular YouTube video links (for example, `youtube.com/watch?v=...` and supported equivalent share URLs).
+- The user pastes a URL and explicitly starts the download; Explo should resolve and download the exact linked recording/video audio rather than silently substituting a search result.
+- Keep this workflow distinct from single/multi search selection, result cards, and their selection state. Do not make URL downloads an implicit part of either search mode.
+- Validate supported URL hosts and video identifiers, reject malformed or unsupported links with a clear UI error, and preserve the existing tenant storage isolation, metadata/integrity handling, and already-in-library safeguards.
+- Add backend and frontend regression tests for both URL families, malformed URLs, and ensuring URL mode does not interfere with single- or multi-track search state.
+- Implementation is now in progress on PR #37: a dedicated authenticated endpoint validates individual HTTPS YouTube/YouTube Music video links, extracts metadata from the pasted URL with yt-dlp (without playlist expansion), verifies the returned video ID, and queues that exact ID through the existing tenant-scoped reviewed-download pipeline. Frontend mode and URL state are separate from single/multi search. Regression tests cover accepted URL variants and malformed/unsupported links.
+- Remaining validation: CI, browser interaction, a live exact-video download, duplicate-warning confirmation, and tenant-isolation checks. Keep PR #37 open until these pass.
+
+
+### Additional scope for PR #37 — Full manual title override during downloads
+
+- Add an optional manual title override to the download workflows (including the existing single-track and multi-track download flows, and the new direct URL workflow where applicable).
+- The override must allow entering the **entire final track title**, not merely the text after a hyphen or the alternative/romanised-title suffix.
+- When supplied, treat the entered value as the complete title and do not prepend, append, split, or otherwise combine it with the automatically detected/original title. Preserve the existing title/translation/romanisation fields separately where appropriate so the override does not silently destroy other metadata.
+- Make it clear in the UI that this is a full-title replacement; leave the automatically proposed title unchanged when the override is empty.
+- Add regression tests for titles with and without hyphens, including non-Latin titles, and verify that the exact manually entered full title is persisted through the download pipeline.
+- This is added scope for PR #37 and is not yet implemented; keep the PR open until this control and the other requested PR features are implemented and validated.
+
+
+### PR #37 implementation progress (2026-12-20)
+
+- Implemented the separate **Download from URL** UI mode and authenticated API route for HTTPS YouTube and YouTube Music individual video links. URL validation accepts watch, youtu.be, shorts, embed, and live video forms; rejects unsupported hosts, non-HTTPS URLs, malformed IDs, and playlist-only links.
+- Direct URL metadata is extracted from the pasted link itself with yt-dlp, playlist expansion is disabled, and the extracted ID must exactly match the validated URL ID. The resulting track is queued using the existing download queue, tenant duplicate checks, run lock, and managed storage safeguards.
+- Implemented full manual title override end-to-end for selected search downloads and direct URL downloads. The full title is used verbatim (after trimming outer whitespace), not combined with the detected title or alternative suffix. Original title/romanisation remain available in metadata.
+- Added backend URL parser tests, title override validation/preservation tests, and a queue-loading test. CI and browser/live-download validation are pending; do not merge or publish until they pass.
+
+- Follow-up integrity fix: full-title overrides are now carried on the runtime track model and explicitly take precedence during MusicBrainz enrichment. This prevents a successful recording match from silently restoring the canonical/source title after the user entered a complete replacement. Added a regression test for a hyphenated mixed-script title while retaining the original title and romanisation metadata.

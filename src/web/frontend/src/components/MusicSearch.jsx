@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","album_artist","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -40,6 +40,10 @@ export default function MusicSearch() {
   const replayGainButtonRef = useRef(null)
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
+  const [directVideoURL, setDirectVideoURL] = useState('')
+  const [directURLTitleOverride, setDirectURLTitleOverride] = useState('')
+  const [directURLLoading, setDirectURLLoading] = useState(false)
+  const [potentialMatchSource, setPotentialMatchSource] = useState('search')
   const [results, setResults] = useState([])
   const [selectedTracksById, setSelectedTracksById] = useState({})
   const [trackOptions, setTrackOptions] = useState({})
@@ -200,6 +204,7 @@ export default function MusicSearch() {
       titleSuffix: titleSuffix || '',
       titleSuffixType: titleSuffix ? titleSuffixType : '',
       titleSuffixApproved: !!(titleSuffix && titleSuffixType !== 'none'),
+      fullTitleOverride: String(options.fullTitleOverride || '').trim(),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
@@ -921,12 +926,42 @@ export default function MusicSearch() {
     } catch (err) {
       setProgress({})
       if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatchSource('search')
         setPotentialMatches(err.potentialMatches)
         setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the download.')
       setOutputLines(current => [...current, 'Could not start download: ' + (err.message || 'unknown error')].slice(-500))
+    }
+  }
+
+  async function handleDownloadFromVideoURL(confirmPotentialMatches = false) {
+    if (downloading || directURLLoading) return
+    setDirectURLLoading(true)
+    setError('')
+    setMessage('')
+    if (!confirmPotentialMatches) setPotentialMatches([])
+    try {
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
+      setPotentialMatches([])
+      setRunKind('url-download')
+      setActiveTracks([])
+      setProgress({})
+      setOutputLines(current => [...current, 'Queued exact YouTube video URL for download.'].slice(-500))
+      setDownloading(true)
+      setMessage('Direct video download queued. Explo will download the exact linked video.')
+    } catch (err) {
+      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatchSource('url')
+        setPotentialMatches(err.potentialMatches)
+        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        return
+      }
+      setError(err.message || 'Could not start the URL download.')
+      setOutputLines(current => [...current, 'Could not start URL download: ' + (err.message || 'unknown error')].slice(-500))
+    } finally {
+      setDirectURLLoading(false)
     }
   }
 
@@ -973,6 +1008,10 @@ export default function MusicSearch() {
                 setReplayGainMessage(exitCode === 0
                   ? 'ReplayGain analysis completed. Track and album loudness tags have been written.'
                   : 'ReplayGain analysis encountered an error. Review the search output below.')
+              } else if (runKind === 'url-download') {
+                setMessage(exitCode === 0
+                  ? 'Direct video download finished. Review the output for the final result.'
+                  : 'Direct video download encountered an error. Review the output for details.')
               } else {
                 setMessage(exitCode === 0
                   ? 'Download run finished. Review each track status in the results below.'
@@ -1015,6 +1054,8 @@ export default function MusicSearch() {
           setDownloading(false)
           if (runKind === 'replaygain') {
             setReplayGainMessage('ReplayGain output stream ended. Check the output for the final result.')
+          } else if (runKind === 'url-download') {
+            setMessage('Direct video download progress stream ended. Review the output for the final result.')
           } else {
             setMessage('Download progress stream ended. Review the search output for the final result.')
           }
@@ -1710,8 +1751,32 @@ export default function MusicSearch() {
         <div className="flex gap-2 mb-4">
           <button type="button" onClick={() => changeMode('single')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'single' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Single track</button>
           <button type="button" onClick={() => changeMode('multiple')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'multiple' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Multiple tracks</button>
+          <button type="button" onClick={() => changeMode('url')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'url' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Download from URL</button>
         </div>
 
+        {mode === 'url' ? (
+          <form onSubmit={event => { event.preventDefault(); handleDownloadFromVideoURL(false) }} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
+            <label className="block text-[12px] text-[#aaa]">
+              YouTube or YouTube Music video URL
+              <input value={directVideoURL} onChange={event => setDirectVideoURL(event.target.value)} maxLength={2048} type="url" required
+                placeholder="https://music.youtube.com/watch?v=…"
+                className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
+            </label>
+            <label className="mt-4 block text-[12px] text-[#aaa]">
+              Full title override (optional)
+              <input value={directURLTitleOverride} onChange={event => setDirectURLTitleOverride(event.target.value)} maxLength={300}
+                placeholder="Replace the complete detected title"
+                className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
+              <span className="mt-1 block text-[10px] text-[#777]">This replaces the entire title, including text on both sides of any hyphen. Leave empty to use the video title.</span>
+            </label>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-[11px] text-[#777]">Downloads the exact video in the pasted link. Playlists and other sites are not supported.</p>
+              <button type="submit" disabled={downloading || directURLLoading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
+                {directURLLoading ? 'Checking video…' : downloading ? 'Downloading…' : 'Download exact video'}
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSearch} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
           {mode === 'single' ? (
             <label className="block text-[12px] text-[#aaa]">
@@ -1735,6 +1800,7 @@ export default function MusicSearch() {
             </button>
           </div>
         </form>
+        )}
 
         <section className="mt-4 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex items-center justify-between gap-3">
@@ -1794,7 +1860,7 @@ export default function MusicSearch() {
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
-              <button type="button" onClick={() => handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
+              <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
             </div>
           </section>
         )}
@@ -1817,13 +1883,21 @@ export default function MusicSearch() {
                 <div className="space-y-2">
                   {selectedTracks.map(track => {
                     const options = trackOptions[track.videoId] || {}
-                    const displayTitle = options.titleSuffix ? track.title + ' - ' + options.titleSuffix : track.title
+                    const displayTitle = String(options.fullTitleOverride || '').trim() || (options.titleSuffix ? track.title + ' - ' + options.titleSuffix : track.title)
                     const displayArtist = options.artistSuffix ? track.artist + ' - ' + options.artistSuffix : track.artist
                     return (
                     <div key={track.videoId} className="flex items-center gap-3 rounded-lg bg-[#101010] px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[12px] font-medium">{displayTitle}</div>
                         <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
+                        <label className="mt-2 block text-[10px] text-[#888]">
+                          Full title override (optional)
+                          <input value={options.fullTitleOverride || ''} maxLength={300}
+                            onChange={event => updateTrackOption(track.videoId, { fullTitleOverride: event.target.value })}
+                            placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
+                            className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-2 py-1.5 text-[11px] text-white outline-none focus:border-accent" />
+                          <span className="mt-1 block">Replaces the complete title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
+                        </label>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
                       {artistCreditReviewById[track.videoId] && <span title="MusicBrainz could not verify the full artist credit. Run a library integrity check or repair the credit manually." className="shrink-0 rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[9px] text-amber-100">Artist credit needs review</span>}

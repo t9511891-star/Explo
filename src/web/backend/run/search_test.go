@@ -2,6 +2,7 @@ package run
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -90,6 +91,42 @@ func TestDeduplicateSearchedTracksRequiresExplicitAlternativeApproval(t *testing
 	unapproved.TitleSuffixApproved = true
 	if tracks, _, err := deduplicateSearchedTracks([]SearchTrackResult{unapproved}); err != nil || len(tracks) != 1 {
 		t.Fatalf("explicitly approved title alternative should be accepted: tracks=%#v err=%v", tracks, err)
+	}
+}
+
+func TestValidateFullTitleOverride(t *testing.T) {
+	for _, title := range []string{
+		"Saitei Kaiwai - 最低界隈",
+		"最低界隈",
+		"Otonoke",
+	} {
+		if err := validateFullTitleOverride(title); err != nil {
+			t.Fatalf("valid full title %q rejected: %v", title, err)
+		}
+	}
+	for _, title := range []string{strings.Repeat("x", 301), "title\nsecond line", "title\x00"} {
+		if err := validateFullTitleOverride(title); err == nil {
+			t.Fatalf("invalid full title %q was accepted", title)
+		}
+	}
+}
+
+func TestDeduplicateSearchedTracksPreservesFullTitleOverride(t *testing.T) {
+	input := SearchTrackResult{
+		VideoID: "abcdefghijk",
+		Title: "原題",
+		Artist: "Artist",
+		FullTitleOverride: "Saitei Kaiwai - Original Full Title",
+		TitleSuffix: "Romanised suffix",
+		TitleSuffixType: "romanized",
+		TitleSuffixApproved: true,
+	}
+	got, _, err := deduplicateSearchedTracks([]SearchTrackResult{input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].FullTitleOverride != input.FullTitleOverride {
+		t.Fatalf("full title override was not preserved: %#v", got)
 	}
 }
 

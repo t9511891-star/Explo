@@ -384,7 +384,9 @@ func nearDuplicateKeys(track Track) []string {
 	if track.MusicBrainzTrackID != "" { keys = append(keys,"mbid:"+strings.ToLower(track.MusicBrainzTrackID)) }
 	if track.ISRC != "" { keys = append(keys,"isrc:"+strings.ToLower(strings.ReplaceAll(track.ISRC,"-",""))) }
 	title, artist := normalize(track.Title), normalize(track.Artist)
-	if title != "" && track.Duration > 0 { keys = append(keys,"title:"+title) }
+	// Group by the full recording identity. A title-only bucket makes common
+	// titles (for example "Intro" or "Outro") join unrelated artists into one
+	// enormous duration graph, causing quadratic work during an integrity scan.
 	if title != "" && artist != "" && track.Duration > 0 { keys = append(keys,"track:"+title+"|"+artist) }
 	return keys
 }
@@ -397,22 +399,34 @@ func duplicateGroupKey(group DuplicateGroup) string {
 }
 
 func durationClusters(tracks []Track, tolerance float64) [][]Track {
-	sort.Slice(tracks, func(i,j int) bool {
-		if tracks[i].Duration != tracks[j].Duration { return tracks[i].Duration < tracks[j].Duration }
+	if len(tracks) < 2 {
+		return nil
+	}
+	sort.Slice(tracks, func(i, j int) bool {
+		if tracks[i].Duration != tracks[j].Duration {
+			return tracks[i].Duration < tracks[j].Duration
+		}
 		return tracks[i].Path < tracks[j].Path
 	})
-	parent := make([]int,len(tracks))
-	for i := range parent { parent[i]=i }
-	var find func(int) int
-	find = func(x int) int { if parent[x]!=x { parent[x]=find(parent[x]) }; return parent[x] }
-	union := func(a,b int) { ra,rb:=find(a),find(b); if ra!=rb { parent[rb]=ra } }
-	for i:=range tracks {
-		for j:=i+1; j<len(tracks) && tracks[j].Duration-tracks[i].Duration<=tolerance; j++ { union(i,j) }
+
+	// The candidate graph connects every pair whose duration difference is at
+	// most tolerance. After sorting, its connected components are contiguous
+	// runs where each adjacent duration gap is within tolerance. This is
+	// equivalent to the former pairwise union, but O(n log n) rather than O(n²).
+	groups := make([][]Track, 0)
+	current := make([]Track, 0)
+	for _, track := range tracks {
+		if len(current) > 0 && track.Duration-current[len(current)-1].Duration > tolerance {
+			if len(current) > 1 {
+				groups = append(groups, current)
+			}
+			current = nil
+		}
+		current = append(current, track)
 	}
-	groupsByRoot:=map[int][]Track{}
-	for i,track:=range tracks { root:=find(i); groupsByRoot[root]=append(groupsByRoot[root],track) }
-	groups:=make([][]Track,0,len(groupsByRoot))
-	for _,group:=range groupsByRoot { if len(group)>1 { groups=append(groups,group) } }
+	if len(current) > 1 {
+		groups = append(groups, current)
+	}
 	return groups
 }
 

@@ -455,6 +455,7 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     titleSuffix: typeof track.titleSuffix === 'string' ? track.titleSuffix : '',
     titleSuffixType: typeof track.titleSuffixType === 'string' ? track.titleSuffixType : '',
     titleSuffixApproved: track.titleSuffixApproved === true,
+    fullTitleOverride: typeof track.fullTitleOverride === 'string' ? track.fullTitleOverride : '',
     artistSuffix: typeof track.artistSuffix === 'string' ? track.artistSuffix : '',
     artistSuffixType: typeof track.artistSuffixType === 'string' ? track.artistSuffixType : '',
     artistSuffixApproved: track.artistSuffixApproved === true,
@@ -467,6 +468,23 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches: confirmPotentialMatches === true }),
   })
   if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; throw error }
+  return res.json()
+}
+
+export async function downloadTrackFromURL(url, fullTitleOverride = '', confirmPotentialMatches = false) {
+  const res = await apiFetch('/api/ui/run/download-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, fullTitleOverride, confirmPotentialMatches: confirmPotentialMatches === true }),
+  })
+  if (!res.ok) {
+    const body = await res.text()
+    let payload = null
+    try { payload = JSON.parse(body) } catch {}
+    const error = new Error(payload?.error || body || 'Could not start the URL download.')
+    if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    throw error
+  }
   return res.json()
 }
 

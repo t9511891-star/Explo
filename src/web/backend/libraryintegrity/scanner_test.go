@@ -2,6 +2,7 @@ package libraryintegrity
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,12 +42,25 @@ func TestNormalizeAndNearDuplicateKey(t *testing.T) {
 	if normalize("Song (Live!)") != "song live" { t.Fatalf("unexpected normalized value %q",normalize("Song (Live!)")) }
 	a := Track{Title:"Song",Artist:"Artist",Duration:180.1}
 	b := Track{Title:"song",Artist:"artist",Duration:181.0}
-	if len(nearDuplicateKeys(a)) < 2 || nearDuplicateKeys(a)[1] != nearDuplicateKeys(b)[1] { t.Fatal("similar metadata should share a candidate group") }
+	if len(nearDuplicateKeys(a)) != 1 || nearDuplicateKeys(a)[0] != nearDuplicateKeys(b)[0] { t.Fatal("similar title and artist metadata should share exactly one candidate group") }
+	unrelatedArtist := Track{Title:"Song", Artist:"Different Artist", Duration:180.1}
+	if nearDuplicateKeys(a)[0] == nearDuplicateKeys(unrelatedArtist)[0] { t.Fatal("same-title tracks by different artists must not share a candidate group") }
 	c := Track{Title:"Song",Artist:"Artist",Duration:183.0}
 	clusters := durationClusters([]Track{a,b,c}, 3.0)
 	if len(clusters) != 1 || len(clusters[0]) != 3 { t.Fatal("duration matching should group transitive candidates within three seconds") }
 }
 
+
+func TestDurationClustersHandlesLargeCommonTitleBucketsEfficiently(t *testing.T) {
+	tracks := make([]Track, 10000)
+	for i := range tracks {
+		tracks[i] = Track{Path: fmt.Sprintf("track-%05d.flac", i), Duration: 180 + float64(i)/1000}
+	}
+	clusters := durationClusters(tracks, 15)
+	if len(clusters) != 1 || len(clusters[0]) != len(tracks) {
+		t.Fatalf("expected one transitive duration cluster containing all tracks, got %d clusters", len(clusters))
+	}
+}
 
 func TestFingerprintSimilarityHandlesOffsetAndSmallEncodingDifferences(t *testing.T) {
 	a := make([]uint32, 48)

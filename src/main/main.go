@@ -50,6 +50,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		DurationMS         int    `json:"durationMs,omitempty"`
 		StrictMatch        bool   `json:"strictMatch,omitempty"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
+		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
 		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
@@ -95,15 +96,20 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		}
 		displayTitle := t.Title
 		displayArtist := t.Artist
+		fullTitleOverride := strings.TrimSpace(t.FullTitleOverride)
 		metadata := &models.Track{
 			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, Artists: t.Artists, MainArtist: mainArtist,
-			OriginalTitle: t.Title, OriginalArtist: t.Artist,
+			OriginalTitle: t.Title, OriginalArtist: t.Artist, TitleManualOverride: fullTitleOverride,
 			TitleRomanized: t.TitleRomanized, ArtistRomanized: t.ArtistRomanized,
 			Album: t.Release, CoverURL: t.CoverURL, CoverPath: t.CoverPath,
 			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
 			Duration: t.DurationMS, StrictMatch: t.StrictMatch,
 		}
-		if suffix := strings.TrimSpace(t.TitleSuffix); suffix != "" && t.TitleSuffixApproved {
+		if fullTitleOverride != "" {
+			// A full-title override is authoritative and is never combined with
+			// the original title or an alternative-title suffix.
+			displayTitle = fullTitleOverride
+		} else if suffix := strings.TrimSpace(t.TitleSuffix); suffix != "" && t.TitleSuffixApproved {
 			displayTitle = t.Title + " - " + suffix
 			metadata.TitleDisplaySuffix = suffix
 			metadata.OriginalTitle = t.Title
