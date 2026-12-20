@@ -43,7 +43,7 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			http.Error(w, "could not load artist-credit review findings", http.StatusInternalServerError)
 			return
 		}
-		defer rows.Close()
+		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var item libraryintegrity.Track
 			var reason string
