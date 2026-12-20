@@ -592,10 +592,14 @@ export default function MusicSearch() {
         : action === 'accept'
           ? await acceptTrackMetadataRepair(proposal.id)
           : await restoreTrackMetadataRepair(proposal.id)
-      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], proposal: updated, loading: false, message: action === 'apply' ? 'Artist-credit tags applied with a backup. Accept to keep them or restore the original.' : action === 'accept' ? 'Artist-credit changes accepted. Refreshing the catalogue…' : 'Original artist-credit tags restored.' } }))
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], proposal: updated, loading: false, message: action === 'apply' ? 'Artist-credit tags applied with a backup. Accept to keep them or restore the original.' : action === 'accept' ? 'Artist-credit changes accepted.' : 'Original artist-credit tags restored.' } }))
       if (action === 'accept') {
-        await startMusicCatalogScan()
-        setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'Changes accepted and a catalogue scan was started. Run the integrity scan again after it completes to refresh this list.' } }))
+        try {
+          await startMusicCatalogScan()
+          setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'Changes accepted and a catalogue scan was started. Run the integrity scan again after it completes to refresh this list.' } }))
+        } catch (scanError) {
+          setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'Artist-credit changes were accepted, but the catalogue scan could not be started. Start a library scan manually. ' + (scanError.message || '') } }))
+        }
       }
     } catch (err) {
       setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Artist-credit repair action failed.' } }))
