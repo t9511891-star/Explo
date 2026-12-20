@@ -9,6 +9,15 @@ import (
 	"explo/src/models"
 )
 
+func TestUniqueSubsonicSongIDsPreservesOrderAndRejectsEmptyIDs(t *testing.T) {
+	got, err := uniqueSubsonicSongIDs([]string{" song-1 ", "song-2", "song-1", "song-2", "song-3"})
+	if err != nil { t.Fatal(err) }
+	want := []string{"song-1", "song-2", "song-3"}
+	if len(got) != len(want) { t.Fatalf("unique IDs = %#v, want %#v", got, want) }
+	for i := range want { if got[i] != want[i] { t.Fatalf("unique IDs = %#v, want %#v", got, want) } }
+	if _, err := uniqueSubsonicSongIDs([]string{"song-1", " "}); err == nil { t.Fatal("expected blank song ID to be rejected") }
+}
+
 func TestSubsonicPlaylistTrackIDParamsSkipsUnmatchedTracks(t *testing.T) {
 	tracks := []*models.Track{
 		{ID: "navidrome-1"},
