@@ -3,7 +3,6 @@ package backend
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -80,5 +79,4 @@ func (s *Server) handleMetadataRepairArtwork(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	http.NotFound(w, r)
-	_ = fmt.Sprintf("%s", relative)
 }
