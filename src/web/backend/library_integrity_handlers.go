@@ -31,7 +31,7 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 	}
 	if env.ReadOnlyDB != nil {
 		rows, err := env.ReadOnlyDB.QueryContext(ctx, `
-			SELECT t.relative_path, t.title, t.artist_credit,
+			SELECT t.track_id, t.relative_path, t.title, t.artist_credit,
 			       COALESCE(a.title,''), COALESCE(a.album_artist_credit,''),
 			       COALESCE(t.artist_credit_review_reason,'')
 			FROM music_tracks t
@@ -47,7 +47,7 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 		for rows.Next() {
 			var item libraryintegrity.Track
 			var reason string
-			if err := rows.Scan(&item.Path, &item.Title, &item.Artist, &item.Album, &item.AlbumArtist, &reason); err != nil {
+			if err := rows.Scan(&item.ID, &item.Path, &item.Title, &item.Artist, &item.Album, &item.AlbumArtist, &reason); err != nil {
 				http.Error(w, "could not read artist-credit review findings", http.StatusInternalServerError)
 				return
 			}
