@@ -39,8 +39,14 @@ func publicMetadataRepair(p metadatarepair.Proposal) metadataRepairResponse {
 func (s *Server) metadataRepairService(r *http.Request) (metadatarepair.Service, error) {
 	env, err := tenant.FromContext(r.Context())
 	if err != nil { return metadatarepair.Service{}, err }
-	authFile := strings.TrimSpace(s.cfg.YTMusicAuthFile)
-	if authFile == "" { authFile = filepath.Join(s.cfg.WebDataDir, "browser.json") }
+	// Browser authentication is saved by the account's web settings under its
+	// tenant-private data root. Never fall back to a server-global auth file in
+	// tenant mode: that would both miss the saved credentials and risk sharing
+	// one account's browser session with another account.
+	authFile, err := tenant.ResolveWithinRoot(env.DataRoot, filepath.Join("config", "browser.json"))
+	if err != nil {
+		return metadatarepair.Service{}, errors.New("tenant YouTube Music authentication storage is unavailable")
+	}
 	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot, YTMusicAuthFile: authFile}, nil
 }
 
