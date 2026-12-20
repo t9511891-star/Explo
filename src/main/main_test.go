@@ -30,7 +30,7 @@ func TestLoadCustomTracksUsesFullTitleOverrideWithoutSuffixConcatenation(t *test
 	if err := os.MkdirAll(cacheDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	cache := `{"tracks":[{"title":"オトノケ","artist":"Creepy Nuts","mainArtist":"Creepy Nuts","release":"LEGION","titleRomanized":"Otonoke","youtubeId":"abcdefghijk","titleSuffix":"Otonoke","titleSuffixType":"romanized","titleSuffixApproved":true,"fullTitleOverride":"Saitei Kaiwai - 最低界隈"}]}`
+	cache := `{"tracks":[{"title":"オトノケ","artist":"Creepy Nuts","mainArtist":"Creepy Nuts","release":"LEGION","titleRomanized":"Otonoke","youtubeId":"abcdefghijk","titleSuffix":"Otonoke","titleSuffixType":"romanized","titleSuffixApproved":true,"fullTitleOverride":"Saitei Kaiwai - 最低界隈","filenameOverride":"saitei-custom-name"}]}`
 	if err := os.WriteFile(filepath.Join(cacheDir, "custom-title.json"), []byte(cache), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +44,9 @@ func TestLoadCustomTracksUsesFullTitleOverrideWithoutSuffixConcatenation(t *test
 	track := tracks[0]
 	if track.Title != "Saitei Kaiwai - 最低界隈" {
 		t.Fatalf("full title override was combined with another title: %q", track.Title)
+	}
+	if track.FilenameManualOverride != "saitei-custom-name" {
+		t.Fatalf("filename override was not restored from the queue: %q", track.FilenameManualOverride)
 	}
 	if track.CleanTitle != "オトノケ" || track.OriginalTitle != "オトノケ" || track.TitleRomanized != "Otonoke" {
 		t.Fatalf("original metadata was not preserved: %#v", track)
