@@ -51,6 +51,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		StrictMatch        bool   `json:"strictMatch,omitempty"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
+		FilenameOverride string `json:"filenameOverride,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
 		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
@@ -99,7 +100,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		fullTitleOverride := strings.TrimSpace(t.FullTitleOverride)
 		metadata := &models.Track{
 			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, Artists: t.Artists, MainArtist: mainArtist,
-			OriginalTitle: t.Title, OriginalArtist: t.Artist, TitleManualOverride: fullTitleOverride,
+			OriginalTitle: t.Title, OriginalArtist: t.Artist, TitleManualOverride: fullTitleOverride, FilenameManualOverride: strings.TrimSpace(t.FilenameOverride),
 			TitleRomanized: t.TitleRomanized, ArtistRomanized: t.ArtistRomanized,
 			Album: t.Release, CoverURL: t.CoverURL, CoverPath: t.CoverPath,
 			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
