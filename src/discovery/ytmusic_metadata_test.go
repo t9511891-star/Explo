@@ -497,3 +497,28 @@ func TestVerifyYTMusicArtistCreditPrefersFullVerifiedPunctuationName(t *testing.
 		t.Fatalf("verified full artist name should take priority: resolved=%#v review=%v reason=%q", resolved, review, reason)
 	}
 }
+
+
+func TestMergeMusicBrainzMetadataPreservesManualFullTitleOverride(t *testing.T) {
+	const override = "Saitei Kaiwai - 最低界隈"
+	track := &models.Track{
+		Title: override,
+		TitleManualOverride: override,
+		OriginalTitle: "オトノケ",
+		CleanTitle: "オトノケ",
+		TitleRomanized: "Otonoke",
+		Artist: "Creepy Nuts",
+		MainArtist: "Creepy Nuts",
+	}
+	details := &mbRecordingDetails{
+		ID: "recording-id",
+		Title: "MusicBrainz canonical title",
+	}
+	mergeMissingMusicBrainzMetadata(track, details)
+	if track.Title != override {
+		t.Fatalf("MusicBrainz enrichment replaced the manual full title: got %q, want %q", track.Title, override)
+	}
+	if track.OriginalTitle != "オトノケ" || track.CleanTitle != "MusicBrainz canonical title" || track.TitleRomanized != "Otonoke" {
+		t.Fatalf("original title and romanisation metadata should remain available: %+v", track)
+	}
+}
