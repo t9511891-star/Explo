@@ -200,6 +200,7 @@ export default function MusicSearch() {
       titleSuffix: titleSuffix || '',
       titleSuffixType: titleSuffix ? titleSuffixType : '',
       titleSuffixApproved: !!(titleSuffix && titleSuffixType !== 'none'),
+      fullTitleOverride: String(options.fullTitleOverride || '').trim(),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
@@ -1817,13 +1818,21 @@ export default function MusicSearch() {
                 <div className="space-y-2">
                   {selectedTracks.map(track => {
                     const options = trackOptions[track.videoId] || {}
-                    const displayTitle = options.titleSuffix ? track.title + ' - ' + options.titleSuffix : track.title
+                    const displayTitle = String(options.fullTitleOverride || '').trim() || (options.titleSuffix ? track.title + ' - ' + options.titleSuffix : track.title)
                     const displayArtist = options.artistSuffix ? track.artist + ' - ' + options.artistSuffix : track.artist
                     return (
                     <div key={track.videoId} className="flex items-center gap-3 rounded-lg bg-[#101010] px-3 py-2">
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[12px] font-medium">{displayTitle}</div>
                         <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
+                        <label className="mt-2 block text-[10px] text-[#888]">
+                          Full title override (optional)
+                          <input value={options.fullTitleOverride || ''} maxLength={300}
+                            onChange={event => updateTrackOption(track.videoId, { fullTitleOverride: event.target.value })}
+                            placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
+                            className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-2 py-1.5 text-[11px] text-white outline-none focus:border-accent" />
+                          <span className="mt-1 block">Replaces the complete title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
+                        </label>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
                       {artistCreditReviewById[track.videoId] && <span title="MusicBrainz could not verify the full artist credit. Run a library integrity check or repair the credit manually." className="shrink-0 rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[9px] text-amber-100">Artist credit needs review</span>}
