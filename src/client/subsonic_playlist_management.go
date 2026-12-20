@@ -49,6 +49,8 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 	}
 
 	results := make([]SearchResult, 0, len(resp.SubsonicResponse.SearchResult3.Song))
+	pathLookupFailures := 0
+	missingSongIDs := 0
 	for _, song := range resp.SubsonicResponse.SearchResult3.Song {
 		result := SearchResult{
 			ID: song.ID, Title: song.Title, Album: song.Album,
@@ -56,18 +58,23 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 			MBID: song.MusicBrainzID,
 		}
 		if strings.TrimSpace(result.ID) == "" {
+			missingSongIDs++
 			continue
 		}
 		if strings.TrimSpace(result.Path) == "" {
 			detailBody, detailErr := c.subsonicRequest("getSong?id=" + url.QueryEscape(result.ID) + "&f=json")
 			if detailErr != nil {
-				// An unresolved path cannot be safely assigned to a tenant.
+				// Do not silently turn a Navidrome hit into an empty search result.
+				// The path is required for tenant isolation, so report the failed
+				// verification rather than returning an unsafe, selectable song.
+				pathLookupFailures++
 				continue
 			}
 			var detail SubResponse
 			if parseErr := util.ParseResp(detailBody, &detail); parseErr != nil ||
 				detail.SubsonicResponse.Song.ID != result.ID ||
 				strings.TrimSpace(detail.SubsonicResponse.Song.Path) == "" {
+				pathLookupFailures++
 				continue
 			}
 			result.Path = detail.SubsonicResponse.Song.Path
@@ -89,7 +96,14 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 
 	// Keep the tenant boundary fail-closed: a result with no resolvable path or
 	// a path outside the authenticated user's allocated music root is excluded.
-	return filterSearchResultsForClient(results, c.Cfg), nil
+	eligible := filterSearchResultsForClient(results, c.Cfg)
+	if len(eligible) == 0 && len(resp.SubsonicResponse.SearchResult3.Song) > 0 {
+		return nil, fmt.Errorf(
+			"Navidrome found %d song(s) for %q, but Explo could not verify any inside this account's music folder (path lookups failed: %d; results without song IDs: %d). Check that Navidrome and Explo can see the same tenant music files and that the configured Navidrome account has library access",
+			len(resp.SubsonicResponse.SearchResult3.Song), query, pathLookupFailures, missingSongIDs,
+		)
+	}
+	return eligible, nil
 }
 
 // CreateManagedPlaylist creates a playlist using actual Navidrome song IDs.
