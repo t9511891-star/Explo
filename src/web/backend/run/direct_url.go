@@ -100,15 +100,23 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	title := strings.TrimSpace(metadata.Title)
+	artists := normalizeArtistNames(metadata.Artists)
 	artist := strings.TrimSpace(metadata.Artist)
-	if artist == "" && len(metadata.Artists) > 0 {
-		artist = strings.TrimSpace(metadata.Artists[0])
+	if artist == "" && len(artists) > 0 {
+		artist = strings.Join(artists, " & ")
 	}
 	if artist == "" {
 		artist = strings.TrimSpace(metadata.Uploader)
 	}
 	if artist == "" {
 		artist = strings.TrimSpace(metadata.Channel)
+	}
+	mainArtist := artist
+	if len(artists) > 0 {
+		mainArtist = artists[0]
+	}
+	if len(artists) == 0 && artist != "" {
+		artists = []string{artist}
 	}
 	if title == "" || artist == "" {
 		http.Error(w, "the linked video does not provide a usable title and artist/channel; use a track with complete video metadata", http.StatusBadRequest)
@@ -123,7 +131,8 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		VideoID: videoID,
 		Title: title,
 		Artist: artist,
-		MainArtist: artist,
+		MainArtist: mainArtist,
+		Artists: artists,
 		Album: strings.TrimSpace(metadata.Album),
 		DurationMS: durationMS,
 		CoverURL: strings.TrimSpace(metadata.Thumbnail),
