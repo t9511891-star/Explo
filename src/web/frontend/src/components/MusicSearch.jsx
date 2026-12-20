@@ -1813,7 +1813,8 @@ export default function MusicSearch() {
                     {filteredDuplicateGroups.slice(0, integrityVisible.duplicates).map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
-                      {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
+                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
+                      {group.tracks.length > 20 && <div className="mt-2 text-[10px] text-[#888]">And {group.tracks.length - 20} more file(s) in this group.</div>}
                     </div>)}
                   </div>
                   {filteredDuplicateGroups.length > integrityVisible.duplicates && <button type="button" onClick={() => showMoreIntegrityResults('duplicates', 50)} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 50 ({filteredDuplicateGroups.length - integrityVisible.duplicates} remaining)</button>}
