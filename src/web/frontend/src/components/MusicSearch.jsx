@@ -42,6 +42,7 @@ export default function MusicSearch() {
   const [multipleQueries, setMultipleQueries] = useState('')
   const [directVideoURL, setDirectVideoURL] = useState('')
   const [directURLTitleOverride, setDirectURLTitleOverride] = useState('')
+  const [directURLLoading, setDirectURLLoading] = useState(false)
   const [potentialMatchSource, setPotentialMatchSource] = useState('search')
   const [results, setResults] = useState([])
   const [selectedTracksById, setSelectedTracksById] = useState({})
@@ -936,7 +937,8 @@ export default function MusicSearch() {
   }
 
   async function handleDownloadFromVideoURL(confirmPotentialMatches = false) {
-    if (downloading) return
+    if (downloading || directURLLoading) return
+    setDirectURLLoading(true)
     setError('')
     setMessage('')
     if (!confirmPotentialMatches) setPotentialMatches([])
@@ -958,6 +960,8 @@ export default function MusicSearch() {
       }
       setError(err.message || 'Could not start the URL download.')
       setOutputLines(current => [...current, 'Could not start URL download: ' + (err.message || 'unknown error')].slice(-500))
+    } finally {
+      setDirectURLLoading(false)
     }
   }
 
@@ -1761,8 +1765,8 @@ export default function MusicSearch() {
             </label>
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="text-[11px] text-[#777]">Downloads the exact video in the pasted link. Playlists and other sites are not supported.</p>
-              <button type="submit" disabled={downloading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
-                {downloading ? 'Downloading…' : 'Download exact video'}
+              <button type="submit" disabled={downloading || directURLLoading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
+                {directURLLoading ? 'Checking video…' : downloading ? 'Downloading…' : 'Download exact video'}
               </button>
             </div>
           </form>
