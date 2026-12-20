@@ -1059,4 +1059,4 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - MusicBrainz alternatives remain optional, read-only suggestions; incomplete provider responses show the outage reason without applying partial candidates. Manual edits are supported independently of MusicBrainz availability.
 - Each repair uses the existing backup-backed preview → apply → accept/restore workflow. Accepting changes starts a catalogue scan so artist relationships and the review flag can be recalculated.
 - Removed the artist-credit warning badge/reason from Music Management track rows and detail cards; the warning is now presented in Metadata Repair where it can be acted upon.
-- Frontend build, Go tests, lint, Docker build and ZimaOS Compose validation are pending CI on feat/metadata-repair-artist-credit-review.
+- CI run 50557136352 passed the frontend production build, full Go test suite, Docker build and ZimaOS Compose/bootstrap validation. Go lint identified one unchecked SQL rows-close return; this was corrected in commit 12d7b6154c789f9d0565bd2be604df53ce74ccb9. A fresh lint run on that correction is still required.
