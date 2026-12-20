@@ -151,6 +151,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_album_artist_id"]); value != "" { metadata.MusicBrainzAlbumArtistID = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_release_group_id"]); value != "" { metadata.MusicBrainzReleaseGroupID = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_release_track_id"]); value != "" { metadata.MusicBrainzReleaseTrackID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_release_track_id"]); value != "" { metadata.MusicBrainzReleaseTrackID = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["media"]); value != "" { metadata.Media = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["release_type"]); value != "" { metadata.ReleaseType = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["release_status"]); value != "" { metadata.ReleaseStatus = value }
