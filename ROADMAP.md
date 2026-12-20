@@ -1050,3 +1050,13 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Empty nested directories in a qualifying orphan artist subtree are planned as individual non-recursive removals and applied deepest-first. Each directory is revalidated as empty immediately before removal; no recursive deletion is used.
 - Added regression coverage for orphan artist cleanup, preservation when files/artwork/hidden files exist, and preservation when a curated counterpart exists.
 - Validation and release publication are pending CI on `fix/purge-layout-and-orphan-artist-folders`.
+
+
+## Follow-up — dedicated artist metadata repair
+
+- The library-integrity response now includes catalogue-indexed tracks whose artist-credit review flag is set, with track path/title, complete primary artist credit, album title/artist credit and the stored MusicBrainz review reason. The query is tenant-scoped and skipped when the optional catalogue database is unavailable, so file-based Metadata Repair remains usable in database-disabled mode.
+- Added a collapsible **Artist metadata repair** block after artwork/romanisation findings and immediately before **Tracks needing metadata attention**. It lists only flagged tracks and supports per-track inspection, editing and preview of primary artist and album-artist credits, plus secondary/contributor credits (original/romanised/translated/alternative artist, sort credits, performer, composer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist and MusicBrainz artist IDs).
+- MusicBrainz alternatives remain optional, read-only suggestions; incomplete provider responses show the outage reason without applying partial candidates. Manual edits are supported independently of MusicBrainz availability.
+- Each repair uses the existing backup-backed preview → apply → accept/restore workflow. Accepting changes starts a catalogue scan so artist relationships and the review flag can be recalculated.
+- Removed the artist-credit warning badge/reason from Music Management track rows and detail cards; the warning is now presented in Metadata Repair where it can be acted upon.
+- Frontend build, Go tests, lint, Docker build and ZimaOS Compose validation are pending CI on feat/metadata-repair-artist-credit-review.
