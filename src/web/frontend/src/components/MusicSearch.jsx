@@ -868,7 +868,7 @@ export default function MusicSearch() {
       '',
       'Continue with this reassignment? Conflicting MusicBrainz IDs or ordered-credit collisions are rejected without changes.'
     ]
-    const warning = previewLines.join('\\n')
+    const warning = previewLines.join('\n')
     if (!window.confirm(warning)) return
     setDuplicateArtistBusy(current => ({ ...current, [group.normalizedName]: true }))
     setDuplicateArtistError('')
