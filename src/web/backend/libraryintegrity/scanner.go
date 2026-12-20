@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,6 +99,7 @@ type probeDocument struct {
 	} `json:"streams"`}
 
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
+	scanStarted := time.Now()
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
 	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, ArtistCreditIssues: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
@@ -108,6 +110,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	if walkErr != nil { return Report{}, walkErr }
 	report.FilesSkipped = skipped
 	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
+	slog.Info("library integrity scan traversal completed", "candidate_files", len(files), "skipped_files", skipped, "traversal_errors", len(traversalErrors), "elapsed", time.Since(scanStarted))
 	for _, path := range files {
 		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
@@ -118,6 +121,9 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			continue
 		}
 		report.FilesScanned++
+		if report.FilesScanned%500 == 0 {
+			slog.Info("library integrity scan progress", "inspected_files", report.FilesScanned, "candidate_files", len(files), "scan_errors", len(report.ScanErrors), "elapsed", time.Since(scanStarted))
+		}
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
 		if item.TitleRomanized == "" {
@@ -133,6 +139,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
 	}
 	if err := ctx.Err(); err != nil { return Report{}, err }
+	slog.Info("library integrity scan inspection completed", "inspected_files", report.FilesScanned, "hash_groups", len(hashGroups), "near_duplicate_buckets", len(nearGroups), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "romanisation_needed", len(report.RomanisationNeeded), "scan_errors", len(report.ScanErrors), "elapsed", time.Since(scanStarted))
 	for _, tracks := range hashGroups {
 		if len(tracks) > 1 {
 			report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"exact", Confidence:1, Basis:"sha256", Tracks:tracks})
@@ -243,6 +250,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		if report.Duplicates[i].Kind != report.Duplicates[j].Kind { return report.Duplicates[i].Kind < report.Duplicates[j].Kind }
 		return duplicateGroupKey(report.Duplicates[i]) < duplicateGroupKey(report.Duplicates[j])
 	})
+	slog.Info("library integrity scan completed", "inspected_files", report.FilesScanned, "duplicate_groups", len(report.Duplicates), "elapsed", time.Since(scanStarted))
 	return report, nil
 }
 
