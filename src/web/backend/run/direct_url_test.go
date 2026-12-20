@@ -1,6 +1,9 @@
 package run
 
-import (\n\t"strings"\n\t"testing"\n)
+import (
+	"strings"
+	"testing"
+)
 
 func TestYoutubeVideoIDFromURL(t *testing.T) {
 	cases := map[string]string{
