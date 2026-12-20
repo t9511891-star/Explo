@@ -50,6 +50,10 @@ func (s *Server) metadataRepairService(r *http.Request) (metadatarepair.Service,
 	return metadatarepair.Service{MusicRoot: env.MusicRoot, DataRoot: env.DataRoot, YTMusicAuthFile: authFile}, nil
 }
 
+func tenantYTMusicAuthPath(dataRoot string) (string, error) {
+	return tenant.ResolveWithinRoot(dataRoot, filepath.Join("config", "browser.json"))
+}
+
 func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
 	decoder := json.NewDecoder(r.Body)
