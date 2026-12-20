@@ -24,6 +24,23 @@ func TestLoadCustomTracksPreservesRomanisationAndApprovedSuffix(t *testing.T) {
 }
 
 
+func TestLoadCustomTracksAppliesDirectMetadataOverridesToTagsAndFolders(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := filepath.Join(root, "cache")
+	if err := os.MkdirAll(cacheDir, 0700); err != nil { t.Fatal(err) }
+	cache := `{"tracks":[{"title":"Provider title","artist":"Provider artist","mainArtist":"Provider artist","release":"Provider album","youtubeId":"abcdefghijk","metadataOverrides":{"title":"Manual title","artist":"Manual artist","album":"Manual album","album_artist":"Album artist","composer":"Composer Name","musicbrainz_track_id":"12345678-1234-1234-1234-123456789abc","track":"4"}}]}`
+	if err := os.WriteFile(filepath.Join(cacheDir, "custom-metadata.json"), []byte(cache), 0600); err != nil { t.Fatal(err) }
+	tracks, _, err := loadCustomTracks(root, "custom-metadata")
+	if err != nil { t.Fatal(err) }
+	if len(tracks) != 1 { t.Fatalf("got %d tracks; want 1", len(tracks)) }
+	track := tracks[0]
+	if track.Title != "Manual title" || track.Artist != "Manual artist" || track.MainArtist != "Manual artist" || track.Album != "Manual album" || track.AlbumArtist != "Album artist" {
+		t.Fatalf("manual metadata was not applied to track identity and path fields: %#v", track)
+	}
+	if track.MetadataOverrides["composer"] != "Composer Name" || track.MusicBrainzTrackID != "12345678-1234-1234-1234-123456789abc" || track.TrackNumber != 4 {
+		t.Fatalf("manual metadata tags were not restored: %#v", track)
+	}
+}
 func TestLoadCustomTracksUsesFullTitleOverrideWithoutSuffixConcatenation(t *testing.T) {
 	root := t.TempDir()
 	cacheDir := filepath.Join(root, "cache")
