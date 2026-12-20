@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -85,10 +86,30 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	// playlist expansion; the returned ID must match the validated URL ID.
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "--dump-single-json", "--skip-download", "--no-playlist", "--no-warnings", input.URL)
 	// Match the tenant-isolated environment used by the existing search
 	// endpoint; never inherit the web server's full environment in tenant mode.
-	cmd.Env = buildRunEnv(mr.cfg)
+	env := buildRunEnv(mr.cfg)
+	args := []string{"--ignore-config", "--dump-single-json", "--skip-download", "--no-playlist", "--no-warnings"}
+	// Reuse the user's configured cookies only when the file is a regular,
+	// non-symlink file and (in tenant mode) remains inside that user's data root.
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || key != "COOKIES_PATH" || value == "" {
+			continue
+		}
+		info, statErr := os.Lstat(value)
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if mr.cfg.MusicRoot != "" && !tenantPathWithin(mr.cfg.WebDataDir, value) {
+			continue
+		}
+		args = append(args, "--cookies", value)
+		break
+	}
+	args = append(args, input.URL)
+	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	cmd.Env = env
 	output, err := cmd.Output()
 	if err != nil {
 		http.Error(w, "could not read metadata from that YouTube video; check that the link is accessible and try again", http.StatusBadGateway)
