@@ -472,7 +472,17 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await restoreTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      setArtistCreditMessage('Original artist-credit tags restored. The proposed changes were not kept.')
+      await startMusicCatalogScan()
+      const key = `track:${activeDetail.item.id}`
+      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+      const refreshed = await fetchMusicCatalogDetail('track', activeDetail.item.id)
+      setDetailCache(current => ({ ...current, [key]: refreshed }))
+      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === activeDetail.item.id
+        ? { ...current, data: refreshed }
+        : current)
+      setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
+      setArtistCreditProposal(null)
+      setArtistCreditMessage('Original artist-credit tags restored and the catalogue refreshed.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not restore the original artist credit') }
     finally { setArtistCreditBusy(false) }
   }
