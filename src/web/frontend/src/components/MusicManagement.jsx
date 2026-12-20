@@ -1029,7 +1029,7 @@ export default function MusicManagement({ enabled = true }) {
                     </div>)}
                   </div>
                 })}
-                {artistCreditResearch && <>
+                <>
                   <label className="block text-xs text-white/65">Editable track artist credit<input value={artistCreditDraft.artist} onChange={event => { setArtistCreditDraft(current => ({ ...current, artist: event.target.value })); setArtistCreditProposal(null) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
                   <label className="block text-xs text-white/65">Editable album artist credit<input value={artistCreditDraft.album_artist} onChange={event => { setArtistCreditDraft(current => ({ ...current, album_artist: event.target.value })); setArtistCreditProposal(null) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
                   {artistCreditProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3"><div className="mb-2 text-xs font-semibold text-white/60">Proposed tag changes</div>{artistCreditProposal.changes.map(change => <div key={change.field} className="grid gap-1 py-1 text-xs sm:grid-cols-2"><span className="text-white/45">{change.field}</span><span className="break-words text-white/80">{change.current || '—'} → {change.proposed || '—'}</span></div>)}</div>}
@@ -1037,7 +1037,7 @@ export default function MusicManagement({ enabled = true }) {
                   <div className="flex flex-wrap gap-2">
                     {!artistCreditProposal && <button type="button" onClick={previewArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">Preview credit changes</button>}
                     {artistCreditProposal?.status === 'pending' && <button type="button" onClick={applyArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply changes</button>}
-                    {artistCreditProposal?.status === 'applied' && <><button type="button" onClick={acceptArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>}
+                    {artistCreditProposal?.status === 'applied' && <><button type="button" onClick={acceptArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>
                   </div>
                 </>}
               </div>
