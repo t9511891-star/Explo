@@ -1571,9 +1571,20 @@ export default function MusicSearch() {
                       const primaryFields = ['artist','album_artist']
                       const secondaryFields = ['original_artist','artist_romanized','artist_translated','artist_alternative','artist_sort','album_artist_sort','performer','composer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
                       return <div key={track.path} className="rounded-lg border border-[#3b352b] bg-[#101010] p-3">
-                        <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
-                        {track.album_artist && <div className="mt-1 text-[10px] text-[#aaa]">Album artist: {track.album_artist}</div>}
-                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        <div className="flex min-w-0 items-start gap-3">
+                          <img
+                            src={musicCatalogArtworkURL('track', track.id)}
+                            alt=""
+                            loading="lazy"
+                            onError={event => { event.currentTarget.style.visibility = 'hidden' }}
+                            className="h-12 w-12 shrink-0 rounded-lg bg-white/[0.06] object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
+                            {track.album_artist && <div className="mt-1 text-[10px] text-[#aaa]">Album artist: {track.album_artist}</div>}
+                            <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                          </div>
+                        </div>
                         {track.artist_credit_review_reason && <div className="mt-2 rounded-md border border-amber-300/20 bg-amber-300/[0.06] px-2 py-1.5 text-[10px] text-amber-100/80">{track.artist_credit_review_reason}</div>}
                         {!editor?.fields && <button type="button" onClick={() => loadArtistCreditIssue(track)} disabled={busy} className="mt-2 rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">{busy ? 'Loading credits…' : 'Inspect and edit credits'}</button>}
                         {editor?.fields && <>
