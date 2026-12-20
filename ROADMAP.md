@@ -44,7 +44,7 @@ The catalogue scanner previously used MusicBrainz ID lookup exclusively when an 
 The scanner now:
 - Resolves an existing MusicBrainz ID first.
 - Claims a legacy name-only artist row only when exactly one such row exists for the normalized name.
-- Keeps name-only metadata separate from records carrying a different MusicBrainz ID.
+- Reuses an existing MBID-backed row for name-only metadata only when it is the sole catalogue identity with that name; rejects ambiguous name-only matches rather than guessing.
 - Leaves ambiguous legacy name-only duplicates untouched rather than merging identities without evidence.
 - Rechecks the canonical MBID after concurrent insert/update conflicts to avoid duplicate rows during overlapping scans.
 
