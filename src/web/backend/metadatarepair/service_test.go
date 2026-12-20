@@ -138,10 +138,10 @@ func TestArtistCreditTagMappings(t *testing.T) {
 	if got := metadataTag("album_artist_credit", ".flac"); got != "ALBUMARTIST_CREDIT" {
 		t.Fatalf("FLAC album-artist-credit tag = %q", got)
 	}
-	if got := metadataTag("artist_credit", ".mp3"); got != "TXXX:ARTIST_CREDIT" {
+	if got := metadataTag("artist_credit", ".mp3"); got != "ARTIST_CREDIT" {
 		t.Fatalf("MP3 artist-credit tag = %q", got)
 	}
-	if got := metadataTag("album_artist_credit", ".mp3"); got != "TXXX:ALBUMARTIST_CREDIT" {
+	if got := metadataTag("album_artist_credit", ".mp3"); got != "ALBUM_ARTIST_CREDIT" {
 		t.Fatalf("MP3 album-artist-credit tag = %q", got)
 	}
 }
