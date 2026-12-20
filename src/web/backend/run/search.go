@@ -210,8 +210,12 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		}
 		selected := make([]catalog.SimilarTrackQuery, 0, len(tracks))
 		for _, track := range tracks {
+			selectedTitle := track.Title
+			if override := strings.TrimSpace(track.FullTitleOverride); override != "" {
+				selectedTitle = override
+			}
 			selected = append(selected, catalog.SimilarTrackQuery{
-				Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+				Title: selectedTitle, Artist: track.Artist, MainArtist: track.MainArtist,
 				Artists: track.Artists, Album: track.Album, DurationMS: int64(track.DurationMS),
 			})
 		}
@@ -388,6 +392,7 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		track.MainArtist = strings.TrimSpace(track.MainArtist)
 		track.Album = strings.TrimSpace(track.Album)
 		track.CoverURL = strings.TrimSpace(track.CoverURL)
+		track.FullTitleOverride = strings.TrimSpace(track.FullTitleOverride)
 		if !youtubeMusicVideoID.MatchString(track.VideoID) {
 			return nil, 0, fmt.Errorf("a selected result has an invalid YouTube Music video ID")
 		}
