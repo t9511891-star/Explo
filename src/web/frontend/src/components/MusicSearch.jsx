@@ -42,6 +42,11 @@ export default function MusicSearch() {
   const [multipleQueries, setMultipleQueries] = useState('')
   const [directVideoURL, setDirectVideoURL] = useState('')
   const [directURLTitleOverride, setDirectURLTitleOverride] = useState('')
+  const [directURLMetadata, setDirectURLMetadata] = useState({ artist: '', album: '', album_artist: '', date: '', genre: '' })
+  const [directURLCoverURL, setDirectURLCoverURL] = useState('')
+  const [directURLLookupBusy, setDirectURLLookupBusy] = useState(false)
+  const [directURLLookupMessage, setDirectURLLookupMessage] = useState('')
+  const [directURLAdvancedOpen, setDirectURLAdvancedOpen] = useState(false)
   const [directURLLoading, setDirectURLLoading] = useState(false)
   const [potentialMatchSource, setPotentialMatchSource] = useState('search')
   const [results, setResults] = useState([])
@@ -937,6 +942,44 @@ export default function MusicSearch() {
     }
   }
 
+  async function handleLookupDirectURLMetadata() {
+    const title = directURLTitleOverride.trim()
+    const artist = String(directURLMetadata.artist || '').trim()
+    if (!title || !artist) {
+      setDirectURLLookupMessage('Enter the song title and artist first.')
+      return
+    }
+    setDirectURLLookupBusy(true)
+    setDirectURLLookupMessage('Searching MusicBrainz using the manually entered title and artist…')
+    try {
+      const preview = await fetchSearchMetadataPreview({
+        title,
+        artist,
+        album: directURLMetadata.album || '',
+        durationMs: 0,
+      })
+      if (!preview.found) {
+        setDirectURLLookupMessage('No matching MusicBrainz recording was found. Your manually entered values are unchanged.')
+        return
+      }
+      const metadata = preview.metadata || {}
+      const mapped = {
+        ...metadata,
+        track: metadata.track_number || metadata.track || '',
+        disc: metadata.disc_number || metadata.disc || '',
+      }
+      delete mapped.track_number
+      delete mapped.disc_number
+      setDirectURLMetadata(current => ({ ...current, ...mapped }))
+      if (preview.coverUrl) setDirectURLCoverURL(preview.coverUrl)
+      setDirectURLLookupMessage('MusicBrainz suggestions loaded into the editable fields. Review them before downloading.')
+    } catch (err) {
+      setDirectURLLookupMessage(err.message || 'MusicBrainz lookup failed.')
+    } finally {
+      setDirectURLLookupBusy(false)
+    }
+  }
+
   async function handleDownloadFromVideoURL(confirmPotentialMatches = false) {
     if (downloading || directURLLoading) return
     setDirectURLLoading(true)
@@ -944,7 +987,7 @@ export default function MusicSearch() {
     setMessage('')
     if (!confirmPotentialMatches) setPotentialMatches([])
     try {
-      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches)
       setPotentialMatches([])
       setRunKind('url-download')
       setActiveTracks([])
@@ -1782,13 +1825,32 @@ export default function MusicSearch() {
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
-            <label className="mt-4 block text-[12px] text-[#aaa]">
-              Full title override (optional)
-              <input value={directURLTitleOverride} onChange={event => setDirectURLTitleOverride(event.target.value)} maxLength={300}
-                placeholder="Replace the complete detected title"
-                className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
-              <span className="mt-1 block text-[10px] text-[#777]">This replaces the entire title, including text on both sides of any hyphen. Leave empty to use the video title.</span>
-            </label>
+            <div className="mt-4 border-t border-[#2b2b2b] pt-4">
+              <div className="text-[11px] font-semibold text-[#ddd]">Editable download metadata</div>
+              <label className="mt-3 block text-[12px] text-[#aaa]">Track title
+                <input value={directURLTitleOverride} onChange={event => setDirectURLTitleOverride(event.target.value)} maxLength={300}
+                  placeholder="Detected title or your preferred complete title"
+                  className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-2.5 text-[13px] text-white" />
+              </label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                PLACEHOLDER
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handleLookupDirectURLMetadata} disabled={directURLLookupBusy || !directURLTitleOverride.trim() || !String(directURLMetadata.artist || '').trim()}
+                  className="rounded-full border border-accent/50 px-3 py-2 text-[11px] text-accent disabled:opacity-40">
+                  {directURLLookupBusy ? 'Looking up…' : 'Look up metadata by title and artist'}
+                </button>
+                {directURLCoverURL && <span className="text-[10px] text-[#888]">MusicBrainz artwork selected</span>}
+              </div>
+              {directURLLookupMessage && <p role="status" className="mt-2 text-[10px] text-[#aaa]">{directURLLookupMessage}</p>}
+              <details className="mt-3 rounded-lg border border-[#333] bg-[#101010] p-3" open={directURLAdvancedOpen} onToggle={event => setDirectURLAdvancedOpen(event.currentTarget.open)}>
+                <summary className="cursor-pointer text-[11px] text-[#bbb]">Additional metadata and identifiers</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  ADVANCED
+                </div>
+              </details>
+              <p className="mt-2 text-[10px] text-[#777]">Every edited value is applied to the downloaded file. The artist and album values also determine its managed artist and album folders. Blank fields retain the detected or discovered values.</p>
+            </div>
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="text-[11px] text-[#777]">Downloads the exact video in the pasted link. Playlists and other sites are not supported.</p>
               <button type="submit" disabled={downloading || directURLLoading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
@@ -1796,7 +1858,7 @@ export default function MusicSearch() {
               </button>
             </div>
           </form>
-        ) : (
+                ) : (
         <form onSubmit={handleSearch} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
           {mode === 'single' ? (
             <label className="block text-[12px] text-[#aaa]">
