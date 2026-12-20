@@ -1172,3 +1172,11 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 - Go tests, Go lint, frontend production build, Docker build and ZimaOS Compose/MariaDB bootstrap validation pass on the latest PR head.
 - Browser/runtime verification confirms the search metadata dropdown behaviour, direct-URL metadata/path consistency, artist-tag persistence and Library Integrity scan recovery.
 - Update this roadmap with exact test results and any remaining limitations. Do not claim the integrity scan or artist-tag defect fixed until the corresponding runtime checks pass.
+
+### PR #38 initial UI correction — full-title editor placement (2026-12-20)
+
+- Moved the existing per-track **Full track title override** control out of the separate **Selected for download** list and into that track's **Metadata & Cover** dropdown, under a dedicated **Download title** subsection.
+- The selected-track list now remains a compact review/selection summary; users edit the title alongside the metadata and artwork for the corresponding search result.
+- The existing per-track state and `fullTitleOverride` request field are retained, so the exact full-title override continues through the current download queue without changing the existing title semantics.
+- **Filename override is not yet implemented.** It remains part of PR #38 scope and must be added beside the full-title control in this same dropdown, with backend validation and final filename application before this UI requirement is complete.
+- Frontend build and browser interaction checks are pending on the updated PR head.
