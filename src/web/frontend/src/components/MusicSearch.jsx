@@ -941,7 +941,7 @@ export default function MusicSearch() {
     setMessage('')
     if (!confirmPotentialMatches) setPotentialMatches([])
     try {
-      const response = await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
       setPotentialMatches([])
       setRunKind('download')
       setActiveTracks([])
