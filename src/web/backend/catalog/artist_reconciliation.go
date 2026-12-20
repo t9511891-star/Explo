@@ -14,6 +14,19 @@ type DuplicateArtist struct {
 	Artists []DuplicateArtistIdentity `json:"artists"`
 }
 
+type DuplicateArtistTrack struct {
+	ID int64 `json:"id"`
+	Title string `json:"title"`
+	Album string `json:"album,omitempty"`
+	Path string `json:"path"`
+}
+
+type DuplicateArtistAlbum struct {
+	ID int64 `json:"id"`
+	Title string `json:"title"`
+	Path string `json:"path"`
+}
+
 type DuplicateArtistIdentity struct {
 	ID int64 `json:"id"`
 	Name string `json:"name"`
@@ -21,6 +34,8 @@ type DuplicateArtistIdentity struct {
 	MusicBrainzID string `json:"musicBrainzId,omitempty"`
 	TrackCount int `json:"trackCount"`
 	AlbumCount int `json:"albumCount"`
+	Tracks []DuplicateArtistTrack `json:"tracks"`
+	Albums []DuplicateArtistAlbum `json:"albums"`
 }
 
 func (m *Manager) HandleArtistDuplicateList(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
@@ -49,6 +64,40 @@ func (m *Manager) HandleArtistDuplicateList(w http.ResponseWriter, r *http.Reque
 		}
 		i, ok := index[normalized]
 		if !ok { i = len(groups); index[normalized] = i; groups = append(groups, DuplicateArtist{NormalizedName: normalized, Artists: []DuplicateArtistIdentity{}}) }
+		artist.Tracks = make([]DuplicateArtistTrack, 0)
+		trackRows, trackErr := env.ReadOnlyDB.QueryContext(r.Context(), `
+			SELECT DISTINCT t.track_id, t.title, COALESCE(al.title, ''), t.relative_path
+			  FROM music_tracks t
+			  LEFT JOIN music_albums al ON al.album_id = t.album_id
+			  LEFT JOIN music_track_artists ta ON ta.track_id = t.track_id
+			 WHERE t.main_artist_id = ? OR ta.artist_id = ?
+			 ORDER BY t.title, t.track_id
+			 LIMIT 100`, artist.ID, artist.ID)
+		if trackErr != nil { http.Error(w, "could not load duplicate artist track preview", http.StatusInternalServerError); return }
+		for trackRows.Next() {
+			var track DuplicateArtistTrack
+			if err := trackRows.Scan(&track.ID, &track.Title, &track.Album, &track.Path); err != nil { _ = trackRows.Close(); http.Error(w, "could not read duplicate artist track preview", http.StatusInternalServerError); return }
+			artist.Tracks = append(artist.Tracks, track)
+		}
+		if err := trackRows.Err(); err != nil { _ = trackRows.Close(); http.Error(w, "could not read duplicate artist track preview", http.StatusInternalServerError); return }
+		if err := trackRows.Close(); err != nil { http.Error(w, "could not close duplicate artist track preview", http.StatusInternalServerError); return }
+
+		artist.Albums = make([]DuplicateArtistAlbum, 0)
+		albumRows, albumErr := env.ReadOnlyDB.QueryContext(r.Context(), `
+			SELECT DISTINCT al.album_id, al.title, al.relative_path
+			  FROM music_albums al
+			  LEFT JOIN music_album_artists aa ON aa.album_id = al.album_id
+			 WHERE al.album_artist_id = ? OR aa.artist_id = ?
+			 ORDER BY al.title, al.album_id
+			 LIMIT 100`, artist.ID, artist.ID)
+		if albumErr != nil { http.Error(w, "could not load duplicate artist album preview", http.StatusInternalServerError); return }
+		for albumRows.Next() {
+			var album DuplicateArtistAlbum
+			if err := albumRows.Scan(&album.ID, &album.Title, &album.Path); err != nil { _ = albumRows.Close(); http.Error(w, "could not read duplicate artist album preview", http.StatusInternalServerError); return }
+			artist.Albums = append(artist.Albums, album)
+		}
+		if err := albumRows.Err(); err != nil { _ = albumRows.Close(); http.Error(w, "could not read duplicate artist album preview", http.StatusInternalServerError); return }
+		if err := albumRows.Close(); err != nil { http.Error(w, "could not close duplicate artist album preview", http.StatusInternalServerError); return }
 		groups[i].Artists = append(groups[i].Artists, artist)
 	}
 	if err := rows.Err(); err != nil { http.Error(w, "could not read duplicate artist identities", http.StatusInternalServerError); return }
