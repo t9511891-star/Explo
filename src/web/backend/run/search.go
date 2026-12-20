@@ -46,6 +46,7 @@ type SearchTrackResult struct {
 	ArtistSuffixApproved bool `json:"artistSuffixApproved,omitempty"`
 	MusicBrainzTrackID string `json:"musicBrainzTrackId,omitempty"`
 	ResultType string `json:"resultType,omitempty"`
+	FullTitleOverride string `json:"fullTitleOverride,omitempty"`
 }
 
 type searchQueryResult struct {
@@ -275,6 +276,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		DurationMS int    `json:"durationMs"`
 		StrictMatch bool `json:"strictMatch"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
+		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
 		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
@@ -295,7 +297,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
 			TitleRomanized: track.TitleRomanized, ArtistRomanized: track.ArtistRomanized,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
-			TitleSuffix: track.TitleSuffix, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
+			TitleSuffix: track.TitleSuffix, FullTitleOverride: track.FullTitleOverride, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
 			ArtistSuffix: track.ArtistSuffix, ArtistSuffixType: track.ArtistSuffixType, ArtistSuffixApproved: track.ArtistSuffixApproved,
 			MusicBrainzTrackID: track.MusicBrainzTrackID,
 		})
@@ -367,6 +369,14 @@ func validateReadableSuffix(value, kind string) error {
 	return nil
 }
 
+func validateFullTitleOverride(value string) error {
+	value = strings.TrimSpace(value)
+	if len([]rune(value)) > 300 || strings.ContainsAny(value, "\x00\r\n") {
+		return fmt.Errorf("full title override must be 300 characters or fewer and contain no control line breaks")
+	}
+	return nil
+}
+
 func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, int, error) {
 	seenIDs := make(map[string]bool, len(input))
 	result := make([]SearchTrackResult, 0, len(input))
@@ -388,6 +398,7 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 			return nil, 0, fmt.Errorf("a selected result has an invalid duration")
 		}
 		if err := validateReadableSuffix(track.TitleSuffix, track.TitleSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid title alternative: %w", err) }
+		if err := validateFullTitleOverride(track.FullTitleOverride); err != nil { return nil, 0, err }
 		if err := validateReadableSuffix(track.ArtistSuffix, track.ArtistSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid artist alternative: %w", err) }
 		if strings.TrimSpace(track.TitleSuffix) != "" && !track.TitleSuffixApproved { return nil, 0, fmt.Errorf("title alternative must be explicitly approved before download") }
 		if strings.TrimSpace(track.ArtistSuffix) != "" && !track.ArtistSuffixApproved { return nil, 0, fmt.Errorf("artist alternative must be explicitly approved before download") }
