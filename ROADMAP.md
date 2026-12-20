@@ -1049,7 +1049,7 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Folder Structure Repair now removes a non-curated artist directory only when there is no corresponding curated artist directory and there are no files anywhere in the non-curated artist subtree. Artwork, hidden files, ordinary files and symlinks all preserve the artist folder.
 - Empty nested directories in a qualifying orphan artist subtree are planned as individual non-recursive removals and applied deepest-first. Each directory is revalidated as empty immediately before removal; no recursive deletion is used.
 - Added regression coverage for orphan artist cleanup, preservation when files/artwork/hidden files exist, and preservation when a curated counterpart exists.
-- Validation and release publication are pending CI on `fix/purge-layout-and-orphan-artist-folders`.
+- PR #32 was merged into `release/integrated-phase3-music-management` as commit `0b6a698c2dce3c4fb4cdf5c47a544629625429ee`. Its latest-head Go tests, Go lint, Docker build and ZimaOS Compose/bootstrap validation all passed; the integrated release workflow then passed its additional integrated Go test and Docker build gates before publishing the consolidated image.
 
 
 ## Follow-up — dedicated artist metadata repair
