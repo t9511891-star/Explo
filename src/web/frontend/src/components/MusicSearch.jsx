@@ -1,4 +1,5 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
+import FolderStructureRepair from './FolderStructureRepair'
 import { musicCatalogArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
@@ -1377,6 +1378,9 @@ export default function MusicSearch() {
               className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
               {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
             </button>
+          </div>
+          <div className="mt-3 mb-3">
+            <FolderStructureRepair />
           </div>
           <div className="mt-3 border-t border-[#333] pt-3">
             <div className="text-[11px] font-semibold text-[#ddd]">Repair existing music</div>
