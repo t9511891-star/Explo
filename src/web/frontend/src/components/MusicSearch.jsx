@@ -1584,7 +1584,7 @@ export default function MusicSearch() {
             </div>}
           </div>
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
-          <LibraryIntegrityReportBoundary>
+          <LibraryIntegrityReportBoundary key={integrityLoading ? 'scanning' : integrityReport ? `report-${integrityReport.files_scanned}` : 'empty'}>
           {integrityReport && (
             <div className="mt-4 border-t border-[#333] pt-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
