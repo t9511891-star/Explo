@@ -62,6 +62,8 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	var input struct {
 		URL string `json:"url"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
+		MetadataOverrides map[string]string `json:"metadataOverrides,omitempty"`
+		CoverURL string `json:"coverUrl,omitempty"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
@@ -76,6 +78,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := validateDirectURLMetadata(input.MetadataOverrides); err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
 	videoID, err := youtubeVideoIDFromURL(input.URL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -158,6 +161,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		DurationMS: durationMS,
 		CoverURL: strings.TrimSpace(metadata.Thumbnail),
 		FullTitleOverride: input.FullTitleOverride,
+		MetadataOverrides: input.MetadataOverrides,
 	}
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
