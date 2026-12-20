@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -71,5 +72,22 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 	}
 	slog.Info("library integrity scan report ready", "elapsed", time.Since(scanStarted), "files_scanned", report.FilesScanned, "scan_errors", len(report.ScanErrors), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "artist_credit_issues", len(report.ArtistCreditIssues), "romanisation_needed", len(report.RomanisationNeeded), "duplicate_groups", len(report.Duplicates))
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(report)
+	counter := &integrityCountingWriter{writer: w}
+	encodeStarted := time.Now()
+	if err := json.NewEncoder(counter).Encode(report); err != nil {
+		slog.Error("library integrity scan report write failed", "bytes_written", counter.bytes, "elapsed", time.Since(encodeStarted), "err", err)
+		return
+	}
+	slog.Info("library integrity scan response completed", "response_bytes", counter.bytes, "encode_elapsed", time.Since(encodeStarted), "total_elapsed", time.Since(scanStarted))
+}
+
+type integrityCountingWriter struct {
+	writer io.Writer
+	bytes int64
+}
+
+func (w *integrityCountingWriter) Write(data []byte) (int, error) {
+	n, err := w.writer.Write(data)
+	w.bytes += int64(n)
+	return n, err
 }
