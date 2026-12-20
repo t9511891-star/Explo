@@ -1082,3 +1082,12 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Fixed the row-level **Curate** confirmation state so it dismisses when the user clicks/taps anywhere outside the active confirmation button, rather than remaining stuck until another Curate button is selected.
 - Pressing Escape also dismisses the pending confirmation. Clicking the active confirmation button itself is excluded from outside-click dismissal so the second click can still confirm the curation.
 - Automated frontend build and regression validation are pending on the current feature branch.
+
+
+## Follow-up — Library Integrity scan resource spike and blank-screen failure (reported 2026-12-20)
+
+- User reports that starting **Scan library integrity** causes the entire Explo screen to go blank partway through the scan; reloading the page restores navigation.
+- Initial code trace found that near-duplicate candidate indexing generated both a full title-only bucket and a title+artist bucket. Common titles therefore joined unrelated artists into potentially very large candidate groups. The subsequent duration-clustering implementation compared every pair in each bucket, making this stage quadratic and capable of consuming excessive CPU during a large library scan.
+- Fix in progress: remove the unsafe title-only candidate bucket (retain MusicBrainz ID, ISRC, and normalized title+artist identities) and replace pairwise duration unions with an equivalent sorted linear sweep after sorting. This preserves transitive duration grouping while reducing clustering from O(n²) to O(n log n).
+- Regression coverage adds cross-artist same-title isolation and a 10,000-track duration-clustering case. The scan must complete without creating giant unrelated-artist candidate groups.
+- Root-cause confidence is provisional until the new tests and a large-library runtime scan pass. Frontend/browser and ZimaOS runtime validation remain necessary before publishing an image.
