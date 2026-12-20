@@ -33,7 +33,7 @@ function extractRomanisedTitleSuffix(title) {
   const value = String(title || '').trim()
   // Require whitespace around the separator: hyphens inside words such as
   // CHINCHIRO-RHYTHM are part of the romanised title, not split points.
-  const match = value.match(/\\s+[-‐‑‒–—]\\s+(.+)$/u)
+  const match = value.match(/\s+[-‐‑‒–—]\s+(.+)$/u)
   return match ? match[1].trim() : ''
 }
 
