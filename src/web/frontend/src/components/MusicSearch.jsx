@@ -32,6 +32,29 @@ function imageArea(dimensions) {
   return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
 }
 
+
+class LibraryIntegrityReportBoundary extends Component {
+  state = { error: null }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Library integrity report rendering failed', error, info?.componentStack)
+  }
+
+  render() {
+    if (this.state.error) {
+      return <div role="alert" className="mt-4 rounded-lg border border-[#8b5555] bg-[#2a1717] p-3 text-[11px] text-[#ffd0d0]">
+        The scan returned, but Explo could not render its results. The rest of the application is still available.
+        <div className="mt-1 break-words text-[10px] text-[#e7aaaa]">{this.state.error.message || String(this.state.error)}</div>
+      </div>
+    }
+    return this.props.children
+  }
+}
+
 export default function MusicSearch() {
   const [page, setPage] = useState('find')
   const [mode, setMode] = useState('single')
@@ -1561,6 +1584,7 @@ export default function MusicSearch() {
             </div>}
           </div>
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
+          <LibraryIntegrityReportBoundary>
           {integrityReport && (
             <div className="mt-4 border-t border-[#333] pt-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
@@ -1824,6 +1848,7 @@ export default function MusicSearch() {
               {!!integrityReport.scan_errors?.length && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.scan_errors.length} file(s) could not be inspected. First: {integrityReport.scan_errors[0]}</div>}
             </div>
           )}
+          </LibraryIntegrityReportBoundary>
         </section>
 
         </div>}
