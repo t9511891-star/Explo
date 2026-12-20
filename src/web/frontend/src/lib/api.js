@@ -712,6 +712,22 @@ export function musicFolderRepairArtworkURL(path) {
   return '/api/ui/metadata/repair/folders/artwork?path=' + encodeURIComponent(path)
 }
 
+export async function fetchDuplicateArtistIdentities() {
+  const res = await apiFetch('/api/ui/music/catalog/artist-duplicates')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load duplicate artist identities')
+  return res.json()
+}
+
+export async function reconcileDuplicateArtistIdentity(sourceArtistId, canonicalArtistId) {
+  const res = await apiFetch('/api/ui/music/catalog/artist-duplicates/reconcile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sourceArtistId, canonicalArtistId, confirm: true }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile artist identity')
+  return res.json()
+}
+
 export async function fetchAlbumMetadataTargets(albumId) {
   const res = await apiFetch('/api/ui/music/catalog/album-metadata-targets?album_id=' + encodeURIComponent(albumId))
   if (!res.ok) throw new Error(await res.text())
