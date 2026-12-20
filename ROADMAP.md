@@ -1258,12 +1258,14 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 
 ### Metadata Repair — artwork preview and structured artist credits (2026-12-20)
 
-- Added a persistent artwork preview tile to Artist Metadata Repair. If an artwork request fails or the catalogue has no image, the UI now shows an explicit “No cover” placeholder instead of silently hiding the image element. This makes missing artwork distinguishable from a blank layout; it does not fabricate cover art.
+- Root cause of the missing previews: Library Integrity's scanner reports tenant-relative paths but deliberately does not populate the catalogue database's `Track.ID`. The previous UI incorrectly called the catalogue-ID artwork endpoint with that absent ID, so the browser could only show a broken/hidden image.
+- Added an authenticated `GET /api/ui/metadata/repair/artwork?path=...` endpoint that resolves the track strictly inside the authenticated tenant's music root, rejects traversal and symlink targets, extracts its embedded cover with FFmpeg, and falls back to known folder-cover sidecars. It does not depend on the MariaDB catalogue being available.
+- Added path-based artwork URL generation and a visible fallback tile. Romanisation, missing-artwork, missing-metadata, artist-credit and duplicate entries now show the corresponding track cover where one exists; the artwork-repair section can show a suggested provider cover instead. Failed image requests remain visible as “No cover” rather than silently hiding the element.
 - Replaced the single artist-credit textareas in Library Integrity's artist repair editor with structured primary-artist rows and optional secondary/featured-artist rows. Users can add/remove primary artists and add featured artists with `feat.`, `featuring`, `ft.`, `with`, `vs.`, `presents`, or a custom affix.
-- Existing artist-credit text is initially preserved as one exact entry; punctuation is never parsed as an artist separator. Users must explicitly edit that entry before splitting it into distinct artists. Empty rows do not enter the proposed credit, and adding a blank row alone does not submit a metadata change.
-- The editor composes only non-empty names into the existing player-facing `artist` / `artist_credit` and `album_artist` / `album_artist_credit` tags. It retains the existing preview → backup-backed apply → accept/restore workflow.
-- **Integrity limitation:** this UI composes display credits into existing string tags. Per-artist MusicBrainz IDs and format-native multi-value artist arrays are not yet represented independently; do not claim those are implemented. Verify MP3, FLAC/Vorbis and Opus round-trips before release.
-- Validation and ZimaOS runtime verification are pending.
+- Existing artist-credit text is initially preserved as one exact entry; punctuation is never parsed as an artist separator. For example, `Aiobahn +81 & DEMONDICE` is not auto-split. Users explicitly edit the existing entry before splitting it into distinct artists. Empty rows do not enter the proposed credit, and adding a blank row alone does not submit a metadata change.
+- The editor composes only non-empty names into the existing player-facing `artist` / `artist_credit` and `album_artist` / `album_artist_credit` tags. It retains the existing preview → backup-backed apply → accept/restore workflow. The backend already rejects proposals that produce no actual tag changes, preventing no-op remuxes.
+- **Integrity limitation:** the existing metadata model stores artist credits as strings. Per-artist MusicBrainz IDs and format-native multi-value artist arrays are not yet represented independently. The editor must not imply that individual MBIDs are saved. Verify MP3, FLAC/Vorbis and Opus round-trips before release.
+- Frontend build, Go tests, CI and ZimaOS runtime verification are pending.
 
 ### Playlist Management — Subsonic/Navidrome API integration direction (2026-12-20)
 
