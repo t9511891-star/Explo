@@ -970,6 +970,8 @@ export default function MusicSearch() {
       }
       delete mapped.track_number
       delete mapped.disc_number
+      delete mapped.duration_ms
+      if (metadata.title) setDirectURLTitleOverride(metadata.title)
       setDirectURLMetadata(current => ({ ...current, ...mapped }))
       if (preview.coverUrl) setDirectURLCoverURL(preview.coverUrl)
       setDirectURLLookupMessage('MusicBrainz suggestions loaded into the editable fields. Review them before downloading.')
@@ -1833,7 +1835,15 @@ export default function MusicSearch() {
                   className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-2.5 text-[13px] text-white" />
               </label>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                PLACEHOLDER
+{[
+                  ['artist', 'Track artist'], ['album', 'Album'], ['album_artist', 'Album artist'],
+                  ['date', 'Release date'], ['genre', 'Genre'],
+                ].map(([field, label]) => (
+                  <label key={field} className="block text-[11px] text-[#aaa]">{label}
+                    <input value={directURLMetadata[field] || ''} onChange={event => setDirectURLMetadata(current => ({ ...current, [field]: event.target.value }))}
+                      maxLength={300} className="mt-1 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-2 text-[12px] text-white" />
+                  </label>
+                ))}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button type="button" onClick={handleLookupDirectURLMetadata} disabled={directURLLookupBusy || !directURLTitleOverride.trim() || !String(directURLMetadata.artist || '').trim()}
@@ -1846,7 +1856,29 @@ export default function MusicSearch() {
               <details className="mt-3 rounded-lg border border-[#333] bg-[#101010] p-3" open={directURLAdvancedOpen} onToggle={event => setDirectURLAdvancedOpen(event.currentTarget.open)}>
                 <summary className="cursor-pointer text-[11px] text-[#bbb]">Additional metadata and identifiers</summary>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  ADVANCED
+{[
+                    ['language', 'Language'], ['track', 'Track number'], ['track_total', 'Track total'],
+                    ['disc', 'Disc number'], ['disc_total', 'Disc total'], ['media', 'Media'],
+                    ['release_type', 'Release type'], ['release_status', 'Release status'],
+                    ['musicbrainz_track_id', 'MusicBrainz recording ID'], ['musicbrainz_album_id', 'MusicBrainz release ID'],
+                    ['musicbrainz_artist_id', 'MusicBrainz artist ID'], ['musicbrainz_album_artist_id', 'MusicBrainz album artist ID'],
+                    ['musicbrainz_release_group_id', 'MusicBrainz release group ID'], ['musicbrainz_release_track_id', 'MusicBrainz release-track ID'],
+                    ['artist_sort', 'Artist sort'], ['album_artist_sort', 'Album artist sort'],
+                    ['original_title', 'Original title'], ['title_romanized', 'Romanised title'],
+                    ['title_translated', 'Translated title'], ['title_alternative', 'Alternative title'],
+                    ['original_artist', 'Original artist'], ['artist_romanized', 'Romanised artist'],
+                    ['artist_translated', 'Translated artist'], ['artist_alternative', 'Alternative artist'],
+                    ['composer', 'Composer'], ['performer', 'Performer'], ['conductor', 'Conductor'],
+                    ['lyricist', 'Lyricist'], ['arranger', 'Arranger'], ['remixer', 'Remixer'],
+                    ['producer', 'Producer'], ['engineer', 'Engineer'], ['writer', 'Writer'],
+                    ['orchestra', 'Orchestra'], ['ensemble', 'Ensemble'], ['soloist', 'Soloist'], ['comment', 'Comment'],
+                    ['release_country', 'Release country'], ['isrc', 'ISRC'],
+                  ].map(([field, label]) => (
+                    <label key={field} className="block text-[10px] text-[#aaa]">{label}
+                      <input value={directURLMetadata[field] || ''} onChange={event => setDirectURLMetadata(current => ({ ...current, [field]: event.target.value }))}
+                        maxLength={300} className="mt-1 w-full bg-[#090909] border border-[#333] rounded-md px-2.5 py-2 text-[11px] text-white" />
+                    </label>
+                  ))}
                 </div>
               </details>
               <p className="mt-2 text-[10px] text-[#777]">Every edited value is applied to the downloaded file. The artist and album values also determine its managed artist and album folders. Blank fields retain the detected or discovered values.</p>
