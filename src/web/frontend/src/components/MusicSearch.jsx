@@ -29,6 +29,14 @@ function matchesIntegrityTrack(track, filter) {
   return [track.title, track.artist, track.album, track.album_artist].some(value => String(value || '').toLocaleLowerCase().includes(query))
 }
 
+function extractRomanisedTitleSuffix(title) {
+  const value = String(title || '').trim()
+  // Require whitespace around the separator: hyphens inside words such as
+  // CHINCHIRO-RHYTHM are part of the romanised title, not split points.
+  const match = value.match(/\\s+[-‐‑‒–—]\\s+(.+)$/u)
+  return match ? match[1].trim() : ''
+}
+
 function imageArea(dimensions) {
   return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
 }
@@ -817,6 +825,17 @@ export default function MusicSearch() {
     } finally {
       setRepairLoading(current => ({ ...current, [track.path]: false }))
     }
+  }
+
+  function handleExtractRomanisationFromTitle(track) {
+    const sourceTitle = track.original_title || track.title || ''
+    const suffix = extractRomanisedTitleSuffix(sourceTitle)
+    if (!suffix) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'No spaced title separator was found. Use a hyphen with spaces around it; hyphens inside words are preserved.' }))
+      return
+    }
+    setRomanisationInputByPath(current => ({ ...current, [track.path]: suffix }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: 'Extracted the title suffix. Review or edit it before previewing the tag change.' }))
   }
 
   async function handlePreviewRomanisation(track) {
@@ -1702,10 +1721,15 @@ export default function MusicSearch() {
                         <div className="mt-1 text-[10px] text-[#c5a77a]">TITLEROMANIZED tag missing</div>
                         {repairMessageByPath[track.path] && <p role="status" className="mt-2 text-[10px] text-[#aaa]">{repairMessageByPath[track.path]}</p>}
                         {!repairByPath[track.path] && <button type="button" onClick={() => handleFindRomanisation(track)} disabled={!!repairLoading[track.path]} className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{repairLoading[track.path] ? 'Searching…' : 'Find romanisation'}</button>}
-                        {!repairByPath[track.path] && <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
-                          <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag change</button>
-                        </div>}
+                        {!repairByPath[track.path] && <>
+                          <div className="mt-2">
+                            <button type="button" onClick={() => handleExtractRomanisationFromTitle(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">Extract romanisation from title</button>
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
+                            <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag change</button>
+                          </div>
+                        </>}
                         {repairByPath[track.path] && <div className="mt-3 rounded-md border border-[#444] bg-[#181818] p-2">
                           <div className="text-[10px] font-semibold text-[#ddd]">TITLEROMANIZED proposal</div>
                           <div className="mt-1 text-[10px] text-[#aaa]">Current: {repairByPath[track.path].current?.title_romanized || '(empty)'}</div>
