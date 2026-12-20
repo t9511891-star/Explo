@@ -74,7 +74,8 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	}
 	input.URL = strings.TrimSpace(input.URL)
 	input.FullTitleOverride = strings.TrimSpace(input.FullTitleOverride)
-\tif input.CoverURL != "" && !isAllowedSearchArtworkURL(input.CoverURL) { http.Error(w, "unsupported artwork URL", http.StatusBadRequest); return }\n	if err := validateFullTitleOverride(input.FullTitleOverride); err != nil {
+	if input.CoverURL != "" && !isAllowedSearchArtworkURL(input.CoverURL) { http.Error(w, "unsupported artwork URL", http.StatusBadRequest); return }
+	if err := validateFullTitleOverride(input.FullTitleOverride); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
