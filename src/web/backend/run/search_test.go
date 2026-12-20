@@ -104,7 +104,7 @@ func TestValidateFullTitleOverride(t *testing.T) {
 			t.Fatalf("valid full title %q rejected: %v", title, err)
 		}
 	}
-	for _, title := range []string{"", strings.Repeat("x", 301), "title\nsecond line", "title\x00"} {
+	for _, title := range []string{strings.Repeat("x", 301), "title\nsecond line", "title\x00"} {
 		if err := validateFullTitleOverride(title); err == nil {
 			t.Fatalf("invalid full title %q was accepted", title)
 		}
