@@ -60,6 +60,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	var input struct {
 		URL string `json:"url"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
+		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -126,7 +127,8 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	}
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
-	}{Tracks: []SearchTrackResult{track}})
+		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
+	}{Tracks: []SearchTrackResult{track}, ConfirmPotentialMatches: input.ConfirmPotentialMatches})
 	if err != nil {
 		http.Error(w, "could not prepare the direct video download", http.StatusInternalServerError)
 		return
