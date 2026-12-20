@@ -42,7 +42,7 @@ func (s *Server) navidromeClient(r *http.Request) (*client.Subsonic, string, err
 	if matchScore <= 0 { matchScore = 60 }
 	clientCfg := config.ClientConfig{
 		URL: strings.TrimRight(strings.TrimSpace(values["SYSTEM_URL"]), "/"),
-		ClientID: firstPlaylistSetting(values["CLIENT"], "explo-playlist-manager"),
+		ClientID: firstPlaylistSetting(values["CLIENT_ID"], "explo-playlist-manager"),
 		Creds: config.Credentials{User: username, Password: password, APIKey: apiKey},
 		Subsonic: config.SubsonicConfig{Version: firstPlaylistSetting(values["SUBSONIC_VERSION"], "1.16.1")},
 		TenantMode: s.persistentAuth != nil,
