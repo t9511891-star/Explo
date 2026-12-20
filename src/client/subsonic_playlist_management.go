@@ -82,3 +82,28 @@ func (c *Subsonic) DeleteManagedPlaylist(id string) error {
 	_, err := c.subsonicRequest("deletePlaylist?id=" + url.QueryEscape(id) + "&f=json")
 	return err
 }
+
+// ValidateLibrarySongIDs rejects song IDs that do not resolve to real files inside this tenant's library.
+// This is checked server-side as well as in the UI so callers cannot submit another user's IDs directly.
+func (c *Subsonic) ValidateLibrarySongIDs(ids []string) error {
+	if len(ids) > 100 {
+		return fmt.Errorf("at most 100 new tracks can be added per request")
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return fmt.Errorf("empty Navidrome song ID is not allowed")
+		}
+		if seen[id] { continue }
+		seen[id] = true
+		body, err := c.subsonicRequest("getSong?id=" + url.QueryEscape(id) + "&f=json")
+		if err != nil { return fmt.Errorf("song %q is not accessible to this account", id) }
+		var resp SubResponse
+		if err := util.ParseResp(body, &resp); err != nil { return fmt.Errorf("could not validate Navidrome song %q", id) }
+		if resp.SubsonicResponse.Song.ID != id { return fmt.Errorf("Navidrome returned an unexpected song for ID %q", id) }
+		eligible := filterSearchResultsForClient([]SearchResult{{ID: resp.SubsonicResponse.Song.ID, Path: resp.SubsonicResponse.Song.Path}}, c.Cfg)
+		if len(eligible) != 1 { return fmt.Errorf("song %q is outside this account's music library", id) }
+	}
+	return nil
+}

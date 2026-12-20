@@ -117,6 +117,10 @@ func (s *Server) handleCreateNavidromePlaylist(w http.ResponseWriter, r *http.Re
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil { http.Error(w, "invalid JSON", http.StatusBadRequest); return }
 	sub, _, err := s.navidromeClient(r)
 	if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
+	if err := sub.ValidateLibrarySongIDs(body.SongIDs); err != nil {
+		http.Error(w, "invalid Navidrome track selection: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	p, err := sub.CreateManagedPlaylist(body.Name, body.SongIDs)
 	if err != nil { http.Error(w, "Navidrome could not create playlist: "+err.Error(), http.StatusBadGateway); return }
 	w.Header().Set("Content-Type", "application/json")
@@ -141,6 +145,14 @@ func (s *Server) handleUpdateNavidromePlaylist(w http.ResponseWriter, r *http.Re
 	if !canEditNavidromePlaylist(current, username) { http.Error(w, "only the playlist owner can modify this playlist", http.StatusForbidden); return }
 	for _, index := range body.RemoveIndexes {
 		if index < 0 || index >= len(current.Entry) { http.Error(w, "a removal index is outside the current playlist", http.StatusBadRequest); return }
+	}
+	existingIDs := make(map[string]bool, len(current.Entry))
+	for _, song := range current.Entry { existingIDs[song.ID] = true }
+	newSongIDs := make([]string, 0, len(body.AddSongIDs))
+	for _, songID := range body.AddSongIDs { if !existingIDs[strings.TrimSpace(songID)] { newSongIDs = append(newSongIDs, songID) } }
+	if err := sub.ValidateLibrarySongIDs(newSongIDs); err != nil {
+		http.Error(w, "invalid Navidrome track selection: "+err.Error(), http.StatusBadRequest)
+		return
 	}
 	if err := sub.UpdateManagedPlaylist(id, body.Name, body.Comment, body.Public, body.AddSongIDs, body.RemoveIndexes); err != nil {
 		http.Error(w, "Navidrome could not update playlist: "+err.Error(), http.StatusBadGateway)

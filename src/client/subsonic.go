@@ -48,6 +48,14 @@ type SubResponse struct {
 			Playlist []Playlist `json:"playlist"`
 		} `json:"playlists"`
 		Playlist      Playlist `json:"playlist"`
+		Song struct {
+			ID string `json:"id"`
+			Title string `json:"title"`
+			Artist string `json:"artist"`
+			Album string `json:"album"`
+			Duration int `json:"duration"`
+			Path string `json:"path"`
+		} `json:"song"`
 	} `json:"subsonic-response"`
 }
 

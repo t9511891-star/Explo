@@ -36,3 +36,20 @@ func TestSubsonicPlaylistTrackIDParamsEmptyWhenNoTracksMatch(t *testing.T) {
 		t.Fatalf("matched = %d, want 0", matched)
 	}
 }
+
+
+func TestValidateLibrarySongIDsRejectsEmptyIDWithoutRequest(t *testing.T) {
+	c := &Subsonic{}
+	if err := c.ValidateLibrarySongIDs([]string{""}); err == nil {
+		t.Fatal("expected empty song ID to be rejected")
+	}
+}
+
+func TestValidateLibrarySongIDsCapsBatchSize(t *testing.T) {
+	ids := make([]string, 101)
+	for i := range ids { ids[i] = "song-id" }
+	c := &Subsonic{}
+	if err := c.ValidateLibrarySongIDs(ids); err == nil {
+		t.Fatal("expected oversized song ID batch to be rejected")
+	}
+}

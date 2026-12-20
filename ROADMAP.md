@@ -1300,3 +1300,6 @@ Current implementation scope:
 - Permission helper tests cover owner, non-owner, read-only and missing-identity cases.
 
 Validation still required before merge/release: Go formatting/lint/tests, frontend lint/build, GitHub Actions, and runtime verification against Navidrome. Verify create/edit/add/remove/reorder/delete and confirm changes are visible in Navis. Verify public playlists from other users remain read-only and account A cannot see or mutate account B's private playlists. Smart playlists remain read-only in this first CRUD implementation; support for Navidrome-specific smart-playlist management is a separate follow-up.
+
+
+**Implementation hardening:** playlist create/add endpoints now validate submitted song IDs server-side through Subsonic `getSong` and the existing tenant-root file filter. This prevents a caller from bypassing the UI and injecting another tenant's Navidrome song ID. New additions are limited to 100 per request; existing entries may be reused when reordering the playlist. Normal add/remove/reorder operations preserve the existing playlist description and visibility unless those fields are explicitly submitted.
