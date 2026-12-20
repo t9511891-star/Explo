@@ -74,31 +74,31 @@ function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
   const updateCredit = (nextPrimary, nextFeatured) => {
     const names = nextPrimary.map(row => row.name.trim()).filter(Boolean)
     let credit = names.join(' & ')
-    if (credit) {
-      for (const row of nextFeatured) {
-        const name = row.name.trim()
-        if (!name) continue
-        credit += (row.affix === 'Custom' ? (row.customAffix || '') : (row.affix || 'feat.')) + ' ' + name
-      }
+    if (!credit) return
+    for (const row of nextFeatured) {
+      const name = row.name.trim()
+      if (!name) continue
+      const affix = row.affix === 'Custom' ? (row.customAffix || '') : (row.affix || 'feat.')
+      credit += (affix ? ' ' + affix : '') + ' ' + name
     }
     onChange(credit)
   }
-  const changePrimary = (index, name) => setPrimary(current => {
-    const next = current.map((row, i) => i === index ? { ...row, name } : row)
+  const changePrimary = (index, name) => {
+    const next = primary.map((row, i) => i === index ? { ...row, name } : row)
+    setPrimary(next)
     updateCredit(next, featured)
-    return next
-  })
-  const changeFeatured = (index, key, value) => setFeatured(current => {
-    const next = current.map((row, i) => i === index ? { ...row, [key]: value } : row)
+  }
+  const changeFeatured = (index, key, value) => {
+    const next = featured.map((row, i) => i === index ? { ...row, [key]: value } : row)
+    setFeatured(next)
     updateCredit(primary, next)
-    return next
-  })
+  }
   return <div className="space-y-2">
     <div className="text-[9px] uppercase tracking-wider text-[#999]">{label}</div>
     <div className="space-y-1.5">
       {primary.map((row, index) => <div key={index} className="flex items-center gap-2">
         <input aria-label={label + ' primary artist ' + (index + 1)} value={row.name} onChange={event => changePrimary(index, event.target.value)} placeholder="Primary artist name" className="min-w-0 flex-1 rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] normal-case text-white" />
-        {primary.length > 1 && <button type="button" onClick={() => setPrimary(current => { const next = current.filter((_, i) => i !== index); updateCredit(next, featured); return next })} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>}
+        {primary.length > 1 && <button type="button" onClick={() => { const next = primary.filter((_, i) => i !== index); setPrimary(next); updateCredit(next, featured) }} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>}
       </div>)}
       <button type="button" onClick={() => setPrimary(current => [...current, { name: '' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">+ Add primary artist</button>
     </div>
@@ -110,7 +110,7 @@ function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
           {['feat.','featuring','ft.','with','vs.','presents','Custom'].map(option => <option key={option} value={option}>{option}</option>)}
         </select>
         {row.affix === 'Custom' && <input aria-label="Custom artist affix" value={row.customAffix || ''} onChange={event => changeFeatured(index, 'customAffix', event.target.value)} placeholder="Custom affix" className="min-w-0 rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] text-white" />}
-        <button type="button" onClick={() => setFeatured(current => { const next = current.filter((_, i) => i !== index); updateCredit(primary, next); return next })} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>
+        <button type="button" onClick={() => { const next = featured.filter((_, i) => i !== index); setFeatured(next); updateCredit(primary, next) }} className="rounded border border-white/10 px-2 py-2 text-[10px] text-white/60">Remove</button>
       </div>)}
       <button type="button" onClick={() => setFeatured(current => [...current, { name: '', affix: 'feat.' }])} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/70">+ Add secondary artist</button>
       <p className="text-[9px] text-white/40">Blank rows are ignored. Existing credits are kept as one exact entry until you edit them; punctuation inside artist names is never split automatically.</p>
