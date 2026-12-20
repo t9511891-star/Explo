@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","album_artist","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -40,6 +40,9 @@ export default function MusicSearch() {
   const replayGainButtonRef = useRef(null)
   const [singleQuery, setSingleQuery] = useState('')
   const [multipleQueries, setMultipleQueries] = useState('')
+  const [directVideoURL, setDirectVideoURL] = useState('')
+  const [directURLTitleOverride, setDirectURLTitleOverride] = useState('')
+  const [potentialMatchSource, setPotentialMatchSource] = useState('search')
   const [results, setResults] = useState([])
   const [selectedTracksById, setSelectedTracksById] = useState({})
   const [trackOptions, setTrackOptions] = useState({})
@@ -922,12 +925,39 @@ export default function MusicSearch() {
     } catch (err) {
       setProgress({})
       if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatchSource('search')
         setPotentialMatches(err.potentialMatches)
         setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the download.')
       setOutputLines(current => [...current, 'Could not start download: ' + (err.message || 'unknown error')].slice(-500))
+    }
+  }
+
+  async function handleDownloadFromVideoURL(confirmPotentialMatches = false) {
+    if (downloading) return
+    setError('')
+    setMessage('')
+    if (!confirmPotentialMatches) setPotentialMatches([])
+    try {
+      const response = await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
+      setPotentialMatches([])
+      setRunKind('download')
+      setActiveTracks([])
+      setProgress({})
+      setOutputLines(current => [...current, 'Queued exact YouTube video URL for download.'].slice(-500))
+      setDownloading(true)
+      setMessage('Direct video download queued. Explo will download the exact linked video.')
+    } catch (err) {
+      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatchSource('url')
+        setPotentialMatches(err.potentialMatches)
+        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        return
+      }
+      setError(err.message || 'Could not start the URL download.')
+      setOutputLines(current => [...current, 'Could not start URL download: ' + (err.message || 'unknown error')].slice(-500))
     }
   }
 
@@ -1711,8 +1741,32 @@ export default function MusicSearch() {
         <div className="flex gap-2 mb-4">
           <button type="button" onClick={() => changeMode('single')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'single' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Single track</button>
           <button type="button" onClick={() => changeMode('multiple')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'multiple' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Multiple tracks</button>
+          <button type="button" onClick={() => changeMode('url')} className={'rounded-full px-4 py-2 text-[12px] ' + (mode === 'url' ? 'bg-accent text-black font-semibold' : 'border border-[#333] text-[#aaa]')}>Download from URL</button>
         </div>
 
+        {mode === 'url' ? (
+          <form onSubmit={event => { event.preventDefault(); handleDownloadFromVideoURL(false) }} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
+            <label className="block text-[12px] text-[#aaa]">
+              YouTube or YouTube Music video URL
+              <input value={directVideoURL} onChange={event => setDirectVideoURL(event.target.value)} maxLength={2048} type="url" required
+                placeholder="https://music.youtube.com/watch?v=…"
+                className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
+            </label>
+            <label className="mt-4 block text-[12px] text-[#aaa]">
+              Full title override (optional)
+              <input value={directURLTitleOverride} onChange={event => setDirectURLTitleOverride(event.target.value)} maxLength={300}
+                placeholder="Replace the complete detected title"
+                className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
+              <span className="mt-1 block text-[10px] text-[#777]">This replaces the entire title, including text on both sides of any hyphen. Leave empty to use the video title.</span>
+            </label>
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <p className="text-[11px] text-[#777]">Downloads the exact video in the pasted link. Playlists and other sites are not supported.</p>
+              <button type="submit" disabled={downloading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
+                {downloading ? 'Downloading…' : 'Download exact video'}
+              </button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSearch} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
           {mode === 'single' ? (
             <label className="block text-[12px] text-[#aaa]">
@@ -1736,6 +1790,7 @@ export default function MusicSearch() {
             </button>
           </div>
         </form>
+        )}
 
         <section className="mt-4 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex items-center justify-between gap-3">
@@ -1795,7 +1850,7 @@ export default function MusicSearch() {
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
-              <button type="button" onClick={() => handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
+              <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
             </div>
           </section>
         )}
