@@ -74,7 +74,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	}
 	input.URL = strings.TrimSpace(input.URL)
 	input.FullTitleOverride = strings.TrimSpace(input.FullTitleOverride)
-	if err := validateFullTitleOverride(input.FullTitleOverride); err != nil {
+\tif input.CoverURL != "" && !isAllowedSearchArtworkURL(input.CoverURL) { http.Error(w, "unsupported artwork URL", http.StatusBadRequest); return }\n	if err := validateFullTitleOverride(input.FullTitleOverride); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -163,6 +163,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		FullTitleOverride: input.FullTitleOverride,
 		MetadataOverrides: input.MetadataOverrides,
 	}
+	if strings.TrimSpace(input.CoverURL) != "" { track.CoverURL = strings.TrimSpace(input.CoverURL) }
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
