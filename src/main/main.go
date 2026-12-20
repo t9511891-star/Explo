@@ -155,6 +155,8 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		if value := strings.TrimSpace(t.MetadataOverrides["release_type"]); value != "" { metadata.ReleaseType = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["release_status"]); value != "" { metadata.ReleaseStatus = value }
 		if value := strings.TrimSpace(t.MetadataOverrides["artist_sort"]); value != "" { metadata.ArtistSort = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["release_country"]); value != "" { metadata.ReleaseCountry = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["isrc"]); value != "" { metadata.ISRCs = strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' }) }
 		if value := strings.TrimSpace(t.MetadataOverrides["track"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.TrackNumber = n } }
 		if value := strings.TrimSpace(t.MetadataOverrides["track_total"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.TrackTotal = n } }
 		if value := strings.TrimSpace(t.MetadataOverrides["disc"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.DiscNumber = n } }
