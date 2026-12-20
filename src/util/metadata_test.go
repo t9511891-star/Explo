@@ -56,3 +56,29 @@ func TestBuildFFmpegMetadataPreservesIndividualArtists(t *testing.T) {
 		t.Fatal("original artist credit was not preserved")
 	}
 }
+
+func TestBuildFFmpegMetadataIncludesManualOverrides(t *testing.T) {
+	track := models.Track{
+		File: "track.flac",
+		MetadataOverrides: map[string]string{
+			"composer": "Composer Name",
+			"performer": "Guest Performer",
+			"artist_credit": "Primary Artist feat. Guest",
+			"album_artist_credit": "Primary Artist",
+			"language": "jpn",
+		},
+	}
+	got := BuildffmpegMetadata(track)
+	wanted := []string{
+		"composer=Composer Name",
+		"performer=Guest Performer",
+		"ARTIST_CREDIT=Primary Artist feat. Guest",
+		"ALBUMARTIST_CREDIT=Primary Artist",
+		"language=jpn",
+	}
+	for _, want := range wanted {
+		found := false
+		for _, tag := range got { if tag == want { found = true; break } }
+		if !found { t.Errorf("manual metadata %#v does not contain %q", got, want) }
+	}
+}
