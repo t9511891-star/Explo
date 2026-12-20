@@ -119,7 +119,7 @@ func (c *Subsonic) AddHeader() error {
 
 func (c *Subsonic) GetAuth() error { // Generate salt and token
 	if strings.TrimSpace(c.Cfg.Creds.APIKey) != "" { return nil }
-	if strings.TrimSpace(c.Cfg.Creds.User) == "" || strings.TrimSpace(c.Cfg.Creds.Password) == "" { return fmt.Errorf("Subsonic username and password or API key are required") }
+	if strings.TrimSpace(c.Cfg.Creds.User) == "" || strings.TrimSpace(c.Cfg.Creds.Password) == "" { return fmt.Errorf("subsonic username and password or API key are required") }
 	var salt = make([]byte, 6)
 
 
@@ -386,7 +386,7 @@ func (c *Subsonic) DeletePlaylist() error {
 func (c *Subsonic) subsonicRequest(reqParams string) ([]byte, error) {
 
 	baseURL := strings.TrimRight(strings.TrimSpace(c.Cfg.URL), "/")
-	if baseURL == "" { return nil, fmt.Errorf("Subsonic server URL is not configured") }
+	if baseURL == "" { return nil, fmt.Errorf("subsonic server URL is not configured") }
 	separator := "&"; if !strings.Contains(reqParams, "?") { separator = "?" }
 	authParams := url.Values{}
 	if apiKey := strings.TrimSpace(c.Cfg.Creds.APIKey); apiKey != "" { authParams.Set("apiKey", apiKey) } else { authParams.Set("u", c.Cfg.Creds.User); authParams.Set("t", c.Token); authParams.Set("s", c.Salt) }

@@ -28,7 +28,7 @@ func (s *Server) navidromeClient(r *http.Request) (*client.Subsonic, string, err
 	envPath, err := st.EnvPath(r)
 	if err != nil { return nil, "", fmt.Errorf("account configuration unavailable") }
 	raw, err := os.ReadFile(envPath)
-	if err != nil { return nil, "", fmt.Errorf("Navidrome settings are not configured") }
+	if err != nil { return nil, "", fmt.Errorf("navidrome settings are not configured") }
 	values := st.ParseEnvText(string(raw))
 	system := strings.ToLower(strings.TrimSpace(values["EXPLO_SYSTEM"]))
 	if system != "subsonic" { return nil, "", fmt.Errorf("configure the Subsonic/Navidrome music server in Settings first") }
@@ -36,7 +36,7 @@ func (s *Server) navidromeClient(r *http.Request) (*client.Subsonic, string, err
 	apiKey := strings.TrimSpace(values["API_KEY"])
 	password := strings.TrimSpace(values["SYSTEM_PASSWORD"])
 	if strings.TrimSpace(values["SYSTEM_URL"]) == "" || username == "" || (apiKey == "" && password == "") {
-		return nil, "", fmt.Errorf("Navidrome URL and account credentials are required")
+		return nil, "", fmt.Errorf("navidrome URL and account credentials are required")
 	}
 	matchScore, _ := strconv.Atoi(values["TRACK_MATCH_SCORE"])
 	if matchScore <= 0 { matchScore = 60 }
