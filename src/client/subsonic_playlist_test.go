@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -95,5 +96,35 @@ func TestFindOwnedPlaylistIDSkipsReadOnlyOwnedPlaylist(t *testing.T) {
 	}
 	if got != "" {
 		t.Fatalf("playlist ID = %q, want no editable match", got)
+	}
+}
+
+
+func TestBuildSubsonicRequestURL(t *testing.T) {
+	auth := url.Values{"apiKey": {"secret"}, "v": {"1.16.1"}, "c": {"explo"}}
+	tests := []struct {
+		name, base, request, wantPath string
+	}{
+		{name: "server root", base: "http://navidrome:4533", request: "getPlaylists?f=json", wantPath: "/rest/getPlaylists"},
+		{name: "configured rest path", base: "https://music.example.test/rest/", request: "getPlaylists?f=json", wantPath: "/rest/getPlaylists"},
+		{name: "reverse proxy base path", base: "https://music.example.test/navidrome", request: "getPlaylists?f=json", wantPath: "/navidrome/rest/getPlaylists"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := buildSubsonicRequestURL(tt.base, tt.request, auth)
+			if err != nil { t.Fatal(err) }
+			parsed, err := url.Parse(got)
+			if err != nil { t.Fatal(err) }
+			if parsed.Path != tt.wantPath { t.Fatalf("path = %q, want %q", parsed.Path, tt.wantPath) }
+			if parsed.Query().Get("f") != "json" || parsed.Query().Get("apiKey") != "secret" {
+				t.Fatalf("missing request or auth query parameters: %s", parsed.RawQuery)
+			}
+		})
+	}
+}
+
+func TestBuildSubsonicRequestURLRejectsMalformedBase(t *testing.T) {
+	if _, err := buildSubsonicRequestURL("http://navidrome:bad%zz", "getPlaylists?f=json", nil); err == nil {
+		t.Fatal("expected malformed server URL to be rejected")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"path"
 
 	"explo/src/config"
 	"explo/src/models"
@@ -375,24 +376,76 @@ func (c *Subsonic) DeletePlaylist() error {
 	return nil
 }
 
-func (c *Subsonic) subsonicRequest(reqParams string) ([]byte, error) {
+func buildSubsonicRequestURL(baseURL, reqParams string, authParams url.Values) (string, error) {
+	parsedBase, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return "", fmt.Errorf("invalid Navidrome server URL: %w", err)
+	}
+	if (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") || parsedBase.Host == "" {
+		return "", fmt.Errorf("navidrome server URL must be an absolute HTTP or HTTPS URL")
+	}
+	request, err := url.Parse(reqParams)
+	if err != nil || request.IsAbs() || request.Host != "" || request.Path == "" {
+		return "", fmt.Errorf("invalid Subsonic API request path")
+	}
 
-	baseURL := strings.TrimRight(strings.TrimSpace(c.Cfg.URL), "/")
-	if baseURL == "" { return nil, fmt.Errorf("subsonic server URL is not configured") }
-	separator := "&"; if !strings.Contains(reqParams, "?") { separator = "?" }
+	// Accept either the server root or an explicitly configured /rest base URL.
+	basePath := strings.TrimRight(parsedBase.Path, "/")
+	if strings.HasSuffix(strings.ToLower(basePath), "/rest") {
+		basePath = strings.TrimSuffix(basePath, "/rest")
+	}
+	parsedBase.Path = path.Join(basePath, "rest", request.Path)
+	parsedBase.RawPath = ""
+
+	query := parsedBase.Query()
+	for key, values := range request.Query() {
+		for _, value := range values {
+			query.Add(key, value)
+		}
+	}
+	for key, values := range authParams {
+		query.Del(key)
+		for _, value := range values {
+			query.Add(key, value)
+		}
+	}
+	parsedBase.RawQuery = query.Encode()
+	parsedBase.Fragment = ""
+	return parsedBase.String(), nil
+}
+
+func (c *Subsonic) subsonicRequest(reqParams string) ([]byte, error) {
 	authParams := url.Values{}
-	if apiKey := strings.TrimSpace(c.Cfg.Creds.APIKey); apiKey != "" { authParams.Set("apiKey", apiKey) } else { authParams.Set("u", c.Cfg.Creds.User); authParams.Set("t", c.Token); authParams.Set("s", c.Salt) }
-	version := c.Cfg.Subsonic.Version; if version == "" { version = "1.16.1" }; clientID := c.Cfg.ClientID; if clientID == "" { clientID = "explo" }
-	authParams.Set("v", version); authParams.Set("c", clientID)
-	reqURL := fmt.Sprintf("%s/rest/%s%s%s", baseURL, reqParams, separator, authParams.Encode())
+	if apiKey := strings.TrimSpace(c.Cfg.Creds.APIKey); apiKey != "" {
+		authParams.Set("apiKey", apiKey)
+	} else {
+		authParams.Set("u", c.Cfg.Creds.User)
+		authParams.Set("t", c.Token)
+		authParams.Set("s", c.Salt)
+	}
+	version := c.Cfg.Subsonic.Version
+	if version == "" {
+		version = "1.16.1"
+	}
+	clientID := c.Cfg.ClientID
+	if clientID == "" {
+		clientID = "explo"
+	}
+	authParams.Set("v", version)
+	authParams.Set("c", clientID)
+
+	reqURL, err := buildSubsonicRequestURL(c.Cfg.URL, reqParams, authParams)
+	if err != nil {
+		return nil, err
+	}
 	body, err := c.HttpClient.MakeRequest("GET", reqURL, nil, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request %s", err.Error())
+		return nil, fmt.Errorf("failed to make Subsonic request: %w", err)
 	}
 
 	var checkResp FailedResp
 	if err = util.ParseResp(body, &checkResp); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal request %s", err.Error())
+		return nil, fmt.Errorf("failed to unmarshal Subsonic response: %w", err)
 	} else if checkResp.SubsonicResponse.Status == "failed" {
 		return nil, fmt.Errorf("%s", checkResp.SubsonicResponse.Error.Message)
 	}

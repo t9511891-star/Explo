@@ -1306,3 +1306,14 @@ Validation still required before merge/release: Go formatting/lint/tests, fronte
 
 
 **Existing scheduled-playlist publishing hardening:** `SearchPlaylist` now resolves an existing playlist by exact configured ID when present and verifies it belongs to the authenticated Navidrome username and is writable. Without a configured ID, name-based reuse only selects a writable playlist owned by that same username. A same-name public/private playlist owned by someone else is never reused or overwritten; a configured ID that is missing or belongs to another account fails closed. Regression tests cover same-name cross-owner playlists, wrong-owner IDs and read-only smart playlists.
+
+
+### Playlist Management runtime failure and UI/romanisation follow-up (2026-12-20)
+
+The first published Playlist Management build exposed a runtime failure when listing playlists: the Subsonic request could not be initialized. The previous request builder concatenated the configured server URL and API path as raw strings. Replaced that with parsed URL construction: validate an absolute HTTP(S) server URL, preserve reverse-proxy base paths and existing query parameters, accept either a server-root URL or one already ending in `/rest`, and encode the endpoint/authentication query parameters independently. Added focused tests for root URLs, reverse-proxy paths, preconfigured `/rest` URLs, query parameters and malformed base URLs. The handler continues to use only the authenticated tenant's own Navidrome configuration and credentials.
+
+The Music Management / Playlist Management navigation now uses the same underline-tab pattern, typography, spacing and active/inactive colours as Find Tracks / Metadata Repair. The previous pill/button-style switch was inconsistent with the explicit reference UI and is removed from this parent navigation.
+
+Added an **Extract romanisation from title** action above the romanisation input and preview action in Library Integrity. It detects a spaced title separator (for example, `チンチロリズム - CHINCHIRO-RHYTHM`) and places the suffix into the editable romanisation field. The separator must have whitespace around it, so hyphens within a word such as `CHINCHIRO-RHYTHM` remain intact. Extraction only fills the field; it does not write tags. The existing preview, backup-backed apply, and explicit accept/restore workflow remains required.
+
+**Validation status:** source changes and targeted Go regression tests have been added. CI must pass before publishing a replacement integrated image. After publication, re-test playlist listing against the configured Navidrome URL and verify the updated tab styling and romanisation extraction in ZimaOS. If playlist listing still fails, the new URL validation should now return a specific configuration error rather than the generic remote-endpoint initialization message; use that error to identify the remaining configuration issue.

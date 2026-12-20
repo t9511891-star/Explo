@@ -1167,12 +1167,13 @@ function MusicLibraryManagement({ enabled = true }) {
 
 export default function MusicManagement({ enabled = true }) {
   const [section, setSection] = useState('library')
-  const tabClass = active => `rounded-lg border px-3 py-2 text-sm transition-colors ${active ? 'border-white/20 bg-white/15 text-white' : 'border-transparent text-white/55 hover:bg-white/5 hover:text-white'}`
-  return <div className='space-y-4'>
-    <div className='flex flex-wrap items-center gap-2 border-b border-white/10 pb-3'>
-      <button type='button' className={tabClass(section === 'library')} onClick={() => setSection('library')}>Music Management</button>
-      <button type='button' className={tabClass(section === 'playlists')} onClick={() => setSection('playlists')}>Playlist Management</button>
-    </div>
+  return <div className='space-y-4 text-white'>
+    <nav aria-label='Music Management sections' className='flex items-center gap-5 border-b border-[#292929]'>
+      <button type='button' onClick={() => setSection('library')} aria-current={section === 'library' ? 'page' : undefined}
+        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'library' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Music Management</button>
+      <button type='button' onClick={() => setSection('playlists')} aria-current={section === 'playlists' ? 'page' : undefined}
+        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'playlists' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Playlist Management</button>
+    </nav>
     {section === 'library' ? <MusicLibraryManagement enabled={enabled} /> : enabled ? <PlaylistManagement /> : <p className='rounded-lg border border-white/10 p-4 text-sm text-white/50'>Playlist Management requires an authenticated personal workspace.</p>}
   </div>
 }
