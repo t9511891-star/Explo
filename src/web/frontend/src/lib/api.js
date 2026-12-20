@@ -455,6 +455,7 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     titleSuffix: typeof track.titleSuffix === 'string' ? track.titleSuffix : '',
     titleSuffixType: typeof track.titleSuffixType === 'string' ? track.titleSuffixType : '',
     titleSuffixApproved: track.titleSuffixApproved === true,
+    fullTitleOverride: typeof track.fullTitleOverride === 'string' ? track.fullTitleOverride : '',
     artistSuffix: typeof track.artistSuffix === 'string' ? track.artistSuffix : '',
     artistSuffixType: typeof track.artistSuffixType === 'string' ? track.artistSuffixType : '',
     artistSuffixApproved: track.artistSuffixApproved === true,
