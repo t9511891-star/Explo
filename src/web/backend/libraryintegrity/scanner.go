@@ -147,9 +147,15 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	}
 	fingerprints := map[string][]uint32{}
 	fingerprintLoaded := map[string]bool{}
+	fingerprintStarted := time.Now()
+	fingerprintGroups := 0
+	fingerprintTracks := 0
+	fingerprintFailures := 0
+	slog.Info("library integrity fingerprint analysis started", "candidate_buckets", len(nearGroups), "elapsed", time.Since(scanStarted))
 	seenDuplicateGroups := map[string]bool{}
 	skippedClusters := map[string]bool{}
 	for _, tracks := range nearGroups {
+		fingerprintGroups++
 		for _, cluster := range durationClusters(tracks, 15.0) {
 			filtered := make([]Track, 0, len(cluster))
 			seenHashes := map[string]bool{}
@@ -177,8 +183,14 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 				}
 				fingerprintLoaded[track.Path] = true
 				fingerprint, fingerprintErr := s.audioFingerprint(ctx, filepath.Join(root, filepath.FromSlash(track.Path)))
+				fingerprintTracks++
 				if fingerprintErr == nil {
 					fingerprints[track.Path] = fingerprint
+				} else {
+					fingerprintFailures++
+				}
+				if fingerprintTracks%100 == 0 {
+					slog.Info("library integrity fingerprint progress", "candidate_buckets", len(nearGroups), "processed_buckets", fingerprintGroups, "fingerprinted_tracks", fingerprintTracks, "fingerprint_failures", fingerprintFailures, "elapsed", time.Since(fingerprintStarted))
 				}
 			}
 
@@ -242,6 +254,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			}
 		}
 	}
+	slog.Info("library integrity fingerprint analysis completed", "candidate_buckets", len(nearGroups), "processed_buckets", fingerprintGroups, "fingerprinted_tracks", fingerprintTracks, "fingerprint_failures", fingerprintFailures, "elapsed", time.Since(fingerprintStarted))
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	sort.Slice(report.MissingMetadata, func(i,j int) bool { return report.MissingMetadata[i].Path < report.MissingMetadata[j].Path })
 	sort.Slice(report.MissingArtwork, func(i,j int) bool { return report.MissingArtwork[i].Path < report.MissingArtwork[j].Path })
