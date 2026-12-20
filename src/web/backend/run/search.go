@@ -48,6 +48,7 @@ type SearchTrackResult struct {
 	ResultType string `json:"resultType,omitempty"`
 	FullTitleOverride string `json:"fullTitleOverride,omitempty"`
 	FilenameOverride string `json:"filenameOverride,omitempty"`
+	MetadataOverrides map[string]string `json:"metadataOverrides,omitempty"`
 }
 
 type searchQueryResult struct {
@@ -281,6 +282,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		TitleSuffix string `json:"titleSuffix,omitempty"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
 		FilenameOverride string `json:"filenameOverride,omitempty"`
+		MetadataOverrides map[string]string `json:"metadataOverrides,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
 		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
@@ -301,7 +303,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
 			TitleRomanized: track.TitleRomanized, ArtistRomanized: track.ArtistRomanized,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
-			TitleSuffix: track.TitleSuffix, FullTitleOverride: track.FullTitleOverride, FilenameOverride: track.FilenameOverride, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
+			TitleSuffix: track.TitleSuffix, FullTitleOverride: track.FullTitleOverride, FilenameOverride: track.FilenameOverride, MetadataOverrides: track.MetadataOverrides, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
 			ArtistSuffix: track.ArtistSuffix, ArtistSuffixType: track.ArtistSuffixType, ArtistSuffixApproved: track.ArtistSuffixApproved,
 			MusicBrainzTrackID: track.MusicBrainzTrackID,
 		})
@@ -357,6 +359,33 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status": "started", "selected": len(tracks), "duplicates_removed": duplicates,
 	})
+}
+
+var directURLMetadataFields = map[string]bool{
+	"title": true, "artist": true, "album": true, "album_artist": true,
+	"date": true, "original_date": true, "genre": true, "language": true,
+	"musicbrainz_track_id": true, "musicbrainz_album_id": true, "musicbrainz_artist_id": true,
+	"musicbrainz_album_artist_id": true, "musicbrainz_release_group_id": true, "musicbrainz_release_track_id": true,
+	"artist_sort": true, "album_artist_sort": true, "track": true, "track_total": true,
+	"disc": true, "disc_total": true, "media": true, "release_type": true, "release_status": true,
+	"composer": true, "performer": true, "conductor": true, "lyricist": true, "arranger": true,
+	"remixer": true, "producer": true, "engineer": true, "writer": true, "orchestra": true,
+	"ensemble": true, "soloist": true, "comment": true, "original_title": true,
+	"title_romanized": true, "title_translated": true, "title_alternative": true,
+	"original_artist": true, "artist_romanized": true, "artist_translated": true, "artist_alternative": true,
+}
+
+func validateDirectURLMetadata(metadata map[string]string) error {
+	if len(metadata) > len(directURLMetadataFields) { return fmt.Errorf("too many metadata fields") }
+	for field, value := range metadata {
+		field = strings.ToLower(strings.TrimSpace(field))
+		if !directURLMetadataFields[field] { return fmt.Errorf("unsupported metadata field: %s", field) }
+		if len([]rune(value)) > 300 || strings.ContainsAny(value, "\\x00\\r\\n") { return fmt.Errorf("invalid value for metadata field %s", field) }
+		if value != "" && strings.HasPrefix(field, "musicbrainz_") && !musicBrainzID.MatchString(value) {
+			return fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
+		}
+	}
+	return nil
 }
 
 var musicBrainzID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
