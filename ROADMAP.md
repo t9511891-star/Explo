@@ -1372,3 +1372,14 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Playlist create/update requests now de-duplicate repeated Navidrome song IDs while preserving selection order; update validation already excludes songs present in the playlist, and the write path now uses that filtered set.
 - Added a unit test for stable ID de-duplication and blank-ID rejection.
 - **Status:** implementation and regression coverage are on `feature/metadata-repair-artist-reconciliation`; CI and a fresh ZimaOS/Navis runtime test are pending. Do not mark Playlist Management complete until the user can search, select, add, refresh and see tracks in Navis.
+
+
+### Artist reconciliation preview and playlist add/reload validation follow-up (2026-12-20)
+
+- Expanded Find Tracks → Metadata Repair → Duplicate artist identities so each duplicate identity includes a record-level preview of its linked tracks and albums (title, album where applicable, and tenant-relative path), in addition to aggregate counts and MusicBrainz ID.
+- The reconciliation confirmation now includes the source and canonical artist IDs, affected record counts, and a sample of the actual track/album records before the user confirms reassignment. The preview is read-only; no references change until explicit confirmation.
+- Preview queries are tenant-scoped through the authenticated tenant database. Each query is bounded to the first 100 records per artist, while the UI reports the full affected counts and indicates when the preview is truncated. The initial identity result set is closed before preview queries are run to avoid holding a pooled DB connection during the per-artist reads.
+- Fixed the post-reconciliation status message being cleared when the duplicate list refreshed; the success message is now set after the refreshed list returns.
+- Added MariaDB integration coverage asserting that duplicate identity discovery returns the expected linked track and album details.
+- Added a mocked Subsonic workflow test that exercises playlist Add Tracks end to end at the client/API boundary: search3 hit without a path → authenticated getSong path resolution → tenant-root validation → updatePlaylist with the Navidrome song ID → getPlaylist reload confirming the added entry. This specifically guards against accidentally passing Explo catalogue/provider IDs or skipping tenant path validation.
+- **Validation boundary:** GitHub Actions must pass on the final branch commit before the image is published. The mocked Subsonic workflow validates the complete request sequence, but it does not replace a live ZimaOS/Navidrome/Navis acceptance test; the published test image is where the real account, mount mapping, playlist visibility and Navis synchronization must be confirmed.
