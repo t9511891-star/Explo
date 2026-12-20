@@ -357,6 +357,36 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			plan.Operations = append(plan.Operations,op)
 		}
 	}
+	// Remove non-curated artist directories that have neither a curated
+	// counterpart nor any files anywhere in their subtree. Empty nested
+	// directories are removed deepest-first; any file (including artwork,
+	// hidden files or symlinks) preserves the complete artist folder.
+	scheduledEmptyFolders := map[string]bool{}
+	for _, existing := range plan.Operations {
+		if existing.Kind == "remove_empty_folder" { scheduledEmptyFolders[existing.Destination] = true }
+	}
+	for artist, nonCuratedPath := range nonCuratedArtists {
+		if _, hasCuratedCounterpart := curatedArtists[artist]; hasCuratedCounterpart { continue }
+		artistRelative := filepath.ToSlash(filepath.Join("non-curated", artist))
+		directories, hasFiles, walkErr := artistDirectoryInventory(ctx, s.MusicRoot, nonCuratedPath)
+		if walkErr != nil { return Plan{}, fmt.Errorf("inventory non-curated artist folder %q: %w", artist, walkErr) }
+		if hasFiles { continue }
+		// An exclusion anywhere below this artist protects the entire tree;
+		// otherwise removing the parent could indirectly remove an excluded path.
+		excludedSubtree := false
+		for _, relative := range directories {
+			if s.isExcluded(relative) { excludedSubtree = true; break }
+		}
+		if excludedSubtree || s.isExcluded(artistRelative) { continue }
+		for _, relative := range directories {
+			if scheduledEmptyFolders[relative] { continue }
+			op := Operation{Kind:"remove_empty_folder", Destination:relative, Reason:"This non-curated artist folder has no curated artist counterpart and contains no files. Empty directories are removed deepest-first; no files are deleted."}
+			op.ID = operationID(op)
+			plan.Operations = append(plan.Operations, op)
+			scheduledEmptyFolders[relative] = true
+		}
+	}
+
 	for artist, curatedPath := range curatedArtists {
 		if s.isExcluded(filepath.ToSlash(filepath.Join("curated",artist))) || s.isExcluded(filepath.ToSlash(filepath.Join("non-curated",artist))) { continue }
 		// Do not create a mirror for an artist while this scan has unresolved
@@ -439,7 +469,18 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		filteredOperations=append(filteredOperations,op)
 	}
 	plan.Operations=filteredOperations
-	sort.Slice(plan.Operations, func(i,j int) bool { return plan.Operations[i].ID < plan.Operations[j].ID })
+	sort.Slice(plan.Operations, func(i,j int) bool {
+		left, right := plan.Operations[i], plan.Operations[j]
+		leftRemoval, rightRemoval := left.Kind == "remove_empty_folder", right.Kind == "remove_empty_folder"
+		if leftRemoval != rightRemoval { return leftRemoval }
+		if leftRemoval {
+			leftDepth := strings.Count(filepath.ToSlash(filepath.Clean(left.Destination)), "/")
+			rightDepth := strings.Count(filepath.ToSlash(filepath.Clean(right.Destination)), "/")
+			if leftDepth != rightDepth { return leftDepth > rightDepth }
+			return left.Destination < right.Destination
+		}
+		return left.ID < right.ID
+	})
 	sort.Slice(plan.ArtworkConflicts, func(i,j int) bool { return plan.ArtworkConflicts[i].Artist < plan.ArtworkConflicts[j].Artist })
 	sort.Slice(plan.PathConflicts,func(i,j int)bool{if plan.PathConflicts[i].Source==plan.PathConflicts[j].Source{return plan.PathConflicts[i].Destination<plan.PathConflicts[j].Destination};return plan.PathConflicts[i].Source<plan.PathConflicts[j].Source})
 	hashInput, _ := json.Marshal(struct { Operations []Operation; ArtworkConflicts []ArtworkConflict; PathConflicts []PathConflict }{plan.Operations,plan.ArtworkConflicts,plan.PathConflicts})
@@ -662,6 +703,33 @@ func emptyAlbumDirectories(ctx context.Context,root string)([]string,error){
 	})
 	sort.Strings(empty)
 	return empty,err
+}
+
+func artistDirectoryInventory(ctx context.Context, musicRoot, artistPath string) ([]string, bool, error) {
+	var directories []string
+	hasFiles := false
+	err := filepath.WalkDir(artistPath, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil { return walkErr }
+		if err := ctx.Err(); err != nil { return err }
+		info, err := os.Lstat(path)
+		if err != nil { return err }
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			hasFiles = true
+			return nil
+		}
+		relative, err := filepath.Rel(musicRoot, path)
+		if err != nil { return err }
+		directories = append(directories, filepath.ToSlash(relative))
+		return nil
+	})
+	if err != nil { return nil, false, err }
+	sort.Slice(directories, func(i, j int) bool {
+		leftDepth := strings.Count(directories[i], "/")
+		rightDepth := strings.Count(directories[j], "/")
+		if leftDepth != rightDepth { return leftDepth > rightDepth }
+		return directories[i] < directories[j]
+	})
+	return directories, hasFiles, nil
 }
 
 func artistDirectories(root string) (map[string]string,error) {

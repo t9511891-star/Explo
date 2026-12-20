@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,10 +48,64 @@ func TestScanAndApplyCreatesOnlyMissingArtistMirrorAndCopiesArtwork(t *testing.T
 	if _,err:=s.Scan(context.Background());err!=nil{t.Fatalf("stale re-apply left a recovery journal that blocks scanning: %v",err)}
 }
 
+func TestScanAndApplyRemovesOrphanedEmptyNonCuratedArtistFolder(t *testing.T) {
+	s := testService(t)
+	artistRoot := filepath.Join(s.MusicRoot, "non-curated", "Orphan Artist")
+	deepEmpty := filepath.Join(artistRoot, "Empty Album", "Disc 1")
+	if err := os.MkdirAll(deepEmpty, 0755); err != nil { t.Fatal(err) }
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	var removals []Operation
+	for _, op := range plan.Operations {
+		if op.Kind == "remove_empty_folder" && strings.HasPrefix(op.Destination, "non-curated/Orphan Artist") {
+			removals = append(removals, op)
+		}
+	}
+	if len(removals) != 3 { t.Fatalf("expected deepest directory, album and artist folder removals, got %#v", removals) }
+	ids := make([]string, 0, len(removals))
+	for _, op := range removals { ids = append(ids, op.ID) }
+	if _, err := s.Apply(context.Background(), plan.ID, ids); err != nil { t.Fatal(err) }
+	if _, err := os.Lstat(artistRoot); !os.IsNotExist(err) { t.Fatalf("orphan artist folder remains: %v", err) }
+}
+
+func TestScanPreservesNonCuratedArtistFolderWhenItContainsAnyFile(t *testing.T) {
+	for _, relative := range []string{"artist.jpg", ".hidden", "Nested/notes.txt"} {
+		t.Run(relative, func(t *testing.T) {
+			s := testService(t)
+			artistRoot := filepath.Join(s.MusicRoot, "non-curated", "Keep Artist")
+			file := filepath.Join(artistRoot, filepath.FromSlash(relative))
+			if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil { t.Fatal(err) }
+			if err := os.WriteFile(file, []byte("keep"), 0600); err != nil { t.Fatal(err) }
+			plan, err := s.Scan(context.Background())
+			if err != nil { t.Fatal(err) }
+			for _, op := range plan.Operations {
+				if op.Kind == "remove_empty_folder" && strings.HasPrefix(op.Destination, "non-curated/Keep Artist") {
+					t.Fatalf("artist subtree containing %q was scheduled for removal: %#v", relative, op)
+				}
+			}
+		})
+	}
+}
+
+func TestScanPreservesEmptyNonCuratedArtistFolderWithCuratedCounterpart(t *testing.T) {
+	s := testService(t)
+	artistRoot := filepath.Join(s.MusicRoot, "non-curated", "Example Artist")
+	if err := os.MkdirAll(filepath.Join(artistRoot, "Empty Album"), 0755); err != nil { t.Fatal(err) }
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	for _, op := range plan.Operations {
+		if op.Kind == "remove_empty_folder" && op.Destination == "non-curated/Example Artist" {
+			t.Fatalf("matching curated artist folder should preserve the artist directory: %#v", op)
+		}
+	}
+}
+
 func TestScanDoesNotCreateMirrorForNonCuratedOnlyArtist(t *testing.T){
 	s:=testService(t)
 	if err:=os.RemoveAll(filepath.Join(s.MusicRoot,"curated"));err!=nil{t.Fatal(err)}
-	if err:=os.MkdirAll(filepath.Join(s.MusicRoot,"non-curated","Only Here"),0755);err!=nil{t.Fatal(err)}
+	artistFolder := filepath.Join(s.MusicRoot,"non-curated","Only Here")
+	if err:=os.MkdirAll(artistFolder,0755);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(artistFolder,"track.flac"),[]byte("audio"),0644);err!=nil{t.Fatal(err)}
 	plan,err:=s.Scan(context.Background())
 	if err!=nil{t.Fatal(err)}
 	if len(plan.Operations)!=0{t.Fatalf("non-curated-only artist should be valid: %#v",plan.Operations)}
