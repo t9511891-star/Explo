@@ -1180,3 +1180,23 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 - The existing per-track state and `fullTitleOverride` request field are retained, so the exact full-title override continues through the current download queue without changing the existing title semantics.
 - **Filename override is not yet implemented.** It remains part of PR #38 scope and must be added beside the full-title control in this same dropdown, with backend validation and final filename application before this UI requirement is complete.
 - Frontend build and browser interaction checks are pending on the updated PR head.
+
+
+### PR #38 progress — search filename override and integrity scan investigation (2026-12-20)
+
+#### Item 1 — filename override implementation added
+
+- Added a per-track **Output filename (without extension)** control directly below the full-title override in the existing **Metadata & Cover** dropdown. It uses the same per-track options state, so it remains scoped to the selected source video and works in both Single-track and Multi-track search.
+- The frontend now includes `filenameOverride` in the primitive download request payload. The authenticated backend validates it and stores it in the private queued-track JSON alongside the existing title override.
+- The custom queue loader restores the value into `models.Track.FilenameManualOverride`; the YouTube downloader uses it when constructing the final managed audio filename.
+- Explo owns the extension: the user enters only a basename/stem, and the configured audio extension is appended. The filename override does not modify embedded title metadata, artist/album directory naming, or duplicate matching. Empty input retains the existing generated filename.
+- The final path still passes through the existing managed-path resolver and atomic no-overwrite reservation. Existing-file collisions therefore fail safely rather than replacing another track.
+- Added backend validation/preservation tests and downloader filename/extension/path-traversal tests. **CI has not yet validated the latest commit; do not mark item 1 complete until Go tests, lint, frontend build and Docker/ZimaOS checks pass.**
+
+#### Item 3 — integrity blank-screen investigation findings (not yet fixed)
+
+- Confirmed the UI invokes one synchronous `POST /api/ui/library/integrity/scan` request. The handler runs `Scanner.Scan` inline with a ten-minute request timeout and returns the complete report only after the scan finishes; there is no progress stream, chunked result delivery or resumable scan job.
+- The scanner first materializes the complete audio-file path list, then inspects files sequentially. Each inspected file is SHA-256 hashed and probed by a separate `ffprobe` process. It also retains in-memory hash groups, near-duplicate groups and report arrays during the same scan.
+- The frontend does not receive partial scan progress. It sets a loading state, clears prior repair UI state, waits for the full JSON response, and only then renders the report. Therefore the currently visible loading state cannot distinguish slow per-file inspection, backend memory/CPU pressure, request interruption, or a later report-rendering failure.
+- PR #37's candidate-key and duration-clustering optimisation addresses one quadratic duplicate-candidate path, but it does not bound total file-list/index/report memory, add progress/cancellation handling, or establish that the blank-screen symptom is fixed.
+- **Root cause remains unconfirmed.** The next diagnostic step is to correlate a reproduction with browser console/network errors and ZimaOS container logs/resource usage. In particular, determine whether the container restarts/OOMs, the request returns a timeout/5xx, or a successful response triggers a frontend render exception. Do not label this resolved based on source inspection alone.
