@@ -945,7 +945,7 @@ export default function MusicSearch() {
     try {
       await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
       setPotentialMatches([])
-      setRunKind('download')
+      setRunKind('url-download')
       setActiveTracks([])
       setProgress({})
       setOutputLines(current => [...current, 'Queued exact YouTube video URL for download.'].slice(-500))
@@ -1008,6 +1008,10 @@ export default function MusicSearch() {
                 setReplayGainMessage(exitCode === 0
                   ? 'ReplayGain analysis completed. Track and album loudness tags have been written.'
                   : 'ReplayGain analysis encountered an error. Review the search output below.')
+              } else if (runKind === 'url-download') {
+                setMessage(exitCode === 0
+                  ? 'Direct video download finished. Review the output for the final result.'
+                  : 'Direct video download encountered an error. Review the output for details.')
               } else {
                 setMessage(exitCode === 0
                   ? 'Download run finished. Review each track status in the results below.'
