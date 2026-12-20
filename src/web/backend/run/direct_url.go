@@ -58,7 +58,7 @@ func youtubeVideoIDFromURL(raw string) (string, error) {
 }
 
 func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
 	var input struct {
 		URL string `json:"url"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
