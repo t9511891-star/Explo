@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
-const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","album_artist","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
+const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -32,6 +32,29 @@ function imageArea(dimensions) {
   return dimensions && dimensions.width && dimensions.height ? dimensions.width * dimensions.height : 0
 }
 
+
+class LibraryIntegrityReportBoundary extends Component {
+  state = { error: null }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Library integrity report rendering failed', error, info?.componentStack)
+  }
+
+  render() {
+    if (this.state.error) {
+      return <div role="alert" className="mt-4 rounded-lg border border-[#8b5555] bg-[#2a1717] p-3 text-[11px] text-[#ffd0d0]">
+        The scan returned, but Explo could not render its results. The rest of the application is still available.
+        <div className="mt-1 break-words text-[10px] text-[#e7aaaa]">{this.state.error.message || String(this.state.error)}</div>
+      </div>
+    }
+    return this.props.children
+  }
+}
+
 export default function MusicSearch() {
   const [page, setPage] = useState('find')
   const [mode, setMode] = useState('single')
@@ -42,6 +65,11 @@ export default function MusicSearch() {
   const [multipleQueries, setMultipleQueries] = useState('')
   const [directVideoURL, setDirectVideoURL] = useState('')
   const [directURLTitleOverride, setDirectURLTitleOverride] = useState('')
+  const [directURLMetadata, setDirectURLMetadata] = useState({ artist: '', album: '', album_artist: '', date: '', genre: '' })
+  const [directURLCoverURL, setDirectURLCoverURL] = useState('')
+  const [directURLLookupBusy, setDirectURLLookupBusy] = useState(false)
+  const [directURLLookupMessage, setDirectURLLookupMessage] = useState('')
+  const [directURLAdvancedOpen, setDirectURLAdvancedOpen] = useState(false)
   const [directURLLoading, setDirectURLLoading] = useState(false)
   const [potentialMatchSource, setPotentialMatchSource] = useState('search')
   const [results, setResults] = useState([])
@@ -69,6 +97,7 @@ export default function MusicSearch() {
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
+  const [integrityVisible, setIntegrityVisible] = useState({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
   const [integrityError, setIntegrityError] = useState('')
   const [repairByPath, setRepairByPath] = useState({})
   const [repairLoading, setRepairLoading] = useState({})
@@ -99,6 +128,10 @@ export default function MusicSearch() {
   const [artistMessage, setArtistMessage] = useState('')
 
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
+  const filteredRomanisationNeeded = useMemo(
+    () => (integrityReport?.romanisation_needed || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
+    [integrityReport, integrityFilter]
+  )
   const filteredMissingArtwork = useMemo(
     () => (integrityReport?.missing_artwork || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
     [integrityReport, integrityFilter]
@@ -205,6 +238,7 @@ export default function MusicSearch() {
       titleSuffixType: titleSuffix ? titleSuffixType : '',
       titleSuffixApproved: !!(titleSuffix && titleSuffixType !== 'none'),
       fullTitleOverride: String(options.fullTitleOverride || '').trim(),
+      filenameOverride: String(options.filenameOverride || '').trim(),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
@@ -668,8 +702,13 @@ export default function MusicSearch() {
     }
   }
 
+  function showMoreIntegrityResults(section, amount = 100) {
+    setIntegrityVisible(current => ({ ...current, [section]: (current[section] || 0) + amount }))
+  }
+
   async function handleIntegrityScan() {
     setIntegrityLoading(true)
+    setIntegrityVisible({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
     setIntegrityError('')
     setIntegrityReport(null)
     setRepairByPath({})
@@ -936,6 +975,47 @@ export default function MusicSearch() {
     }
   }
 
+  async function handleLookupDirectURLMetadata() {
+    const title = directURLTitleOverride.trim()
+    const artist = String(directURLMetadata.artist || '').trim()
+    if (!title || !artist) {
+      setDirectURLLookupMessage('Enter the song title and artist first.')
+      return
+    }
+    setDirectURLLookupBusy(true)
+    setDirectURLCoverURL('')
+    setDirectURLLookupMessage('Searching MusicBrainz using the manually entered title and artist…')
+    try {
+      const preview = await fetchSearchMetadataPreview({
+        title,
+        artist,
+        album: directURLMetadata.album || '',
+        durationMs: 0,
+      })
+      if (!preview.found) {
+        setDirectURLLookupMessage('No matching MusicBrainz recording was found. Your manually entered values are unchanged.')
+        return
+      }
+      const metadata = preview.metadata || {}
+      const mapped = {
+        ...metadata,
+        track: metadata.track_number || metadata.track || '',
+        disc: metadata.disc_number || metadata.disc || '',
+      }
+      delete mapped.track_number
+      delete mapped.disc_number
+      delete mapped.duration_ms
+      if (metadata.title) setDirectURLTitleOverride(metadata.title)
+      setDirectURLMetadata(current => ({ ...current, ...mapped }))
+      if (preview.coverUrl) setDirectURLCoverURL(preview.coverUrl)
+      setDirectURLLookupMessage('MusicBrainz suggestions loaded into the editable fields. Review them before downloading.')
+    } catch (err) {
+      setDirectURLLookupMessage(err.message || 'MusicBrainz lookup failed.')
+    } finally {
+      setDirectURLLookupBusy(false)
+    }
+  }
+
   async function handleDownloadFromVideoURL(confirmPotentialMatches = false) {
     if (downloading || directURLLoading) return
     setDirectURLLoading(true)
@@ -943,7 +1023,7 @@ export default function MusicSearch() {
     setMessage('')
     if (!confirmPotentialMatches) setPotentialMatches([])
     try {
-      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, confirmPotentialMatches)
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches)
       setPotentialMatches([])
       setRunKind('url-download')
       setActiveTracks([])
@@ -1201,6 +1281,25 @@ export default function MusicSearch() {
                 <p className="mt-2 text-[10px] text-[#777]">The original script stays in the tags. The selected alternative is appended after a hyphen, for example: 最低界隈 - Saitei Kaiwai.</p>
               </div>
             )}
+            <div className="mt-3 border-t border-[#2b2b2b] pt-3">
+              <div className="text-[11px] font-semibold text-[#ddd]">Download title</div>
+              <label className="mt-2 block text-[10px] text-[#aaa]">
+                Full track title override (optional)
+                <input value={options.fullTitleOverride || ''} maxLength={300}
+                  onChange={event => updateTrackOption(track.videoId, { fullTitleOverride: event.target.value })}
+                  placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
+                  className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-3 py-2 text-[12px] text-white outline-none focus:border-accent" />
+                <span className="mt-1 block text-[10px] text-[#777]">Replaces the complete track title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
+              </label>
+              <label className="mt-3 block text-[10px] text-[#aaa]">
+                Output filename (without extension)
+                <input value={options.filenameOverride || ''}
+                  onChange={event => updateTrackOption(track.videoId, { filenameOverride: event.target.value })}
+                  maxLength={180} placeholder="Leave empty to use the generated filename"
+                  className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-3 py-2 text-[12px] text-white outline-none focus:border-accent" />
+                <span className="mt-1 block text-[10px] text-[#777]">Changes only the saved audio filename. Explo keeps the selected audio extension and embedded track title unchanged.</span>
+              </label>
+            </div>
             <div className="mt-3 border-t border-[#2b2b2b] pt-3">
               <div className="text-[11px] font-semibold text-[#ddd]">Cover artwork</div>
               <div className="mt-2 flex flex-wrap items-end gap-3">
@@ -1486,6 +1585,7 @@ export default function MusicSearch() {
             </div>}
           </div>
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
+          <LibraryIntegrityReportBoundary key={integrityLoading ? 'scanning' : integrityReport ? `report-${integrityReport.files_scanned}` : 'empty'}>
           {integrityReport && (
             <div className="mt-4 border-t border-[#333] pt-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
@@ -1515,7 +1615,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Non-Latin titles without a romanisation tag</summary>
                   <p className="mt-2 text-[10px] leading-relaxed text-[#999]">These tracks contain non-Latin title text but no existing TITLEROMANIZED tag. This scan only identifies candidates; it does not guess readings or change metadata.</p>
                   <div className="mt-3 space-y-2">
-                    {integrityReport.romanisation_needed.filter(track => matchesIntegrityTrack(track, integrityFilter)).map(track => (
+                    {filteredRomanisationNeeded.slice(0, integrityVisible.romanisation).map(track => (
                       <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                         <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
@@ -1540,6 +1640,7 @@ export default function MusicSearch() {
                       </div>
                     ))}
                   </div>
+                  {filteredRomanisationNeeded.length > integrityVisible.romanisation && <button type="button" onClick={() => showMoreIntegrityResults('romanisation')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredRomanisationNeeded.length - integrityVisible.romanisation} remaining)</button>}
                 </details>
               )}
               {!!filteredMissingArtwork.length && (
@@ -1547,7 +1648,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing artwork attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {filteredMissingArtwork.map(track => {
+                    {filteredMissingArtwork.slice(0, integrityVisible.artwork).map(track => {
                       const suggestion = artworkSuggestionByPath[track.path]
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
@@ -1598,6 +1699,7 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  {filteredMissingArtwork.length > integrityVisible.artwork && <button type="button" onClick={() => showMoreIntegrityResults('artwork')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredMissingArtwork.length - integrityVisible.artwork} remaining)</button>}
                   </div>
                 </details>
               )}
@@ -1606,7 +1708,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#e2c99a]">Artist metadata repair · {filteredArtistCreditIssues.length} track(s) flagged for credit review</summary>
                   <p className="mt-2 text-[10px] leading-relaxed text-[#aaa]">Review primary artist, album artist and secondary contributor credits independently. MusicBrainz suggestions are optional and never applied automatically. Every change must be previewed, applied with a backup, then explicitly accepted or restored.</p>
                   <div className="mt-3 space-y-2">
-                    {filteredArtistCreditIssues.map(track => {
+                    {filteredArtistCreditIssues.slice(0, integrityVisible.artist).map(track => {
                       const editor = artistRepairByPath[track.path]
                       const busy = !!editor?.loading
                       const primaryFields = ['artist','album_artist']
@@ -1676,6 +1778,7 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  {filteredArtistCreditIssues.length > integrityVisible.artist && <button type="button" onClick={() => showMoreIntegrityResults('artist')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredArtistCreditIssues.length - integrityVisible.artist} remaining)</button>}
                 </details>
               )}
               {!!filteredMissingMetadata.length && (
@@ -1683,7 +1786,7 @@ export default function MusicSearch() {
                   <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#ddd]">Tracks needing metadata attention</summary>
                   <div className="mt-3">
                   <div className="space-y-2">
-                    {filteredMissingMetadata.map(track => {
+                    {filteredMissingMetadata.slice(0, integrityVisible.missing).map(track => {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
                       return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
@@ -1724,6 +1827,7 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  {filteredMissingMetadata.length > integrityVisible.missing && <button type="button" onClick={() => showMoreIntegrityResults('missing')} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 100 ({filteredMissingMetadata.length - integrityVisible.missing} remaining)</button>}
                   </div>
                 </details>
               )}
@@ -1731,18 +1835,21 @@ export default function MusicSearch() {
                 <div className="mt-4">
                   <div className="mb-2 text-[11px] font-semibold text-[#ddd]">Duplicate candidates · review only</div>
                   <div className="space-y-2">
-                    {filteredDuplicateGroups.map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                    {filteredDuplicateGroups.slice(0, integrityVisible.duplicates).map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
-                      {group.tracks.map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
+                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
+                      {group.tracks.length > 20 && <div className="mt-2 text-[10px] text-[#888]">And {group.tracks.length - 20} more file(s) in this group.</div>}
                     </div>)}
                   </div>
+                  {filteredDuplicateGroups.length > integrityVisible.duplicates && <button type="button" onClick={() => showMoreIntegrityResults('duplicates', 50)} className="mt-3 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc]">Show next 50 ({filteredDuplicateGroups.length - integrityVisible.duplicates} remaining)</button>}
                 </div>
               )}
               {!!integrityReport.skipped_fingerprint_groups && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.skipped_fingerprint_groups} very large duplicate candidate group(s) were skipped to keep scanning resource usage bounded.</div>}
               {!!integrityReport.scan_errors?.length && <div className="mt-3 text-[10px] text-[#c5a77a]">{integrityReport.scan_errors.length} file(s) could not be inspected. First: {integrityReport.scan_errors[0]}</div>}
             </div>
           )}
+          </LibraryIntegrityReportBoundary>
         </section>
 
         </div>}
@@ -1762,13 +1869,63 @@ export default function MusicSearch() {
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
-            <label className="mt-4 block text-[12px] text-[#aaa]">
-              Full title override (optional)
-              <input value={directURLTitleOverride} onChange={event => setDirectURLTitleOverride(event.target.value)} maxLength={300}
-                placeholder="Replace the complete detected title"
-                className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
-              <span className="mt-1 block text-[10px] text-[#777]">This replaces the entire title, including text on both sides of any hyphen. Leave empty to use the video title.</span>
-            </label>
+            <div className="mt-4 border-t border-[#2b2b2b] pt-4">
+              <div className="text-[11px] font-semibold text-[#ddd]">Editable download metadata</div>
+              <label className="mt-3 block text-[12px] text-[#aaa]">Track title
+                <input value={directURLTitleOverride} onChange={event => setDirectURLTitleOverride(event.target.value)} maxLength={300}
+                  placeholder="Detected title or your preferred complete title"
+                  className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-2.5 text-[13px] text-white" />
+              </label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+{[
+                  ['artist', 'Track artist'], ['album', 'Album'], ['album_artist', 'Album artist'],
+                  ['date', 'Release date'], ['genre', 'Genre'],
+                ].map(([field, label]) => (
+                  <label key={field} className="block text-[11px] text-[#aaa]">{label}
+                    <input value={directURLMetadata[field] || ''} onChange={event => setDirectURLMetadata(current => ({ ...current, [field]: event.target.value }))}
+                      maxLength={300} className="mt-1 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-2 text-[12px] text-white" />
+                  </label>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handleLookupDirectURLMetadata} disabled={directURLLookupBusy || !directURLTitleOverride.trim() || !String(directURLMetadata.artist || '').trim()}
+                  className="rounded-full border border-accent/50 px-3 py-2 text-[11px] text-accent disabled:opacity-40">
+                  {directURLLookupBusy ? 'Looking up…' : 'Look up metadata by title and artist'}
+                </button>
+                {directURLCoverURL && <span className="text-[10px] text-[#888]">MusicBrainz artwork selected</span>}
+              </div>
+              {directURLLookupMessage && <p role="status" className="mt-2 text-[10px] text-[#aaa]">{directURLLookupMessage}</p>}
+              <details className="mt-3 rounded-lg border border-[#333] bg-[#101010] p-3" open={directURLAdvancedOpen} onToggle={event => setDirectURLAdvancedOpen(event.currentTarget.open)}>
+                <summary className="cursor-pointer text-[11px] text-[#bbb]">Additional metadata and identifiers</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+{[
+                    ['language', 'Language'], ['track', 'Track number'], ['track_total', 'Track total'],
+                    ['disc', 'Disc number'], ['disc_total', 'Disc total'], ['media', 'Media'],
+                    ['release_type', 'Release type'], ['release_status', 'Release status'],
+                    ['musicbrainz_track_id', 'MusicBrainz recording ID'], ['musicbrainz_album_id', 'MusicBrainz release ID'],
+                    ['musicbrainz_artist_id', 'MusicBrainz artist ID'], ['musicbrainz_album_artist_id', 'MusicBrainz album artist ID'],
+                    ['musicbrainz_release_group_id', 'MusicBrainz release group ID'], ['musicbrainz_release_track_id', 'MusicBrainz release-track ID'],
+                    ['artist_sort', 'Artist sort'], ['album_artist_sort', 'Album artist sort'],
+                    ['artist_credit', 'Artist credit'], ['album_artist_credit', 'Album artist credit'],
+                    ['original_title', 'Original title'], ['title_romanized', 'Romanised title'],
+                    ['title_translated', 'Translated title'], ['title_alternative', 'Alternative title'],
+                    ['original_artist', 'Original artist'], ['artist_romanized', 'Romanised artist'],
+                    ['artist_translated', 'Translated artist'], ['artist_alternative', 'Alternative artist'],
+                    ['composer', 'Composer'], ['performer', 'Performer'], ['conductor', 'Conductor'],
+                    ['lyricist', 'Lyricist'], ['arranger', 'Arranger'], ['remixer', 'Remixer'],
+                    ['producer', 'Producer'], ['engineer', 'Engineer'], ['writer', 'Writer'],
+                    ['orchestra', 'Orchestra'], ['ensemble', 'Ensemble'], ['soloist', 'Soloist'], ['comment', 'Comment'],
+                    ['release_country', 'Release country'], ['isrc', 'ISRC'],
+                  ].map(([field, label]) => (
+                    <label key={field} className="block text-[10px] text-[#aaa]">{label}
+                      <input value={directURLMetadata[field] || ''} onChange={event => setDirectURLMetadata(current => ({ ...current, [field]: event.target.value }))}
+                        maxLength={300} className="mt-1 w-full bg-[#090909] border border-[#333] rounded-md px-2.5 py-2 text-[11px] text-white" />
+                    </label>
+                  ))}
+                </div>
+              </details>
+              <p className="mt-2 text-[10px] text-[#777]">Every edited value is applied to the downloaded file. The artist and album values also determine its managed artist and album folders. Blank fields retain the detected or discovered values.</p>
+            </div>
             <div className="mt-4 flex items-center justify-between gap-3">
               <p className="text-[11px] text-[#777]">Downloads the exact video in the pasted link. Playlists and other sites are not supported.</p>
               <button type="submit" disabled={downloading || directURLLoading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
@@ -1776,7 +1933,7 @@ export default function MusicSearch() {
               </button>
             </div>
           </form>
-        ) : (
+                ) : (
         <form onSubmit={handleSearch} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
           {mode === 'single' ? (
             <label className="block text-[12px] text-[#aaa]">
@@ -1890,14 +2047,6 @@ export default function MusicSearch() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[12px] font-medium">{displayTitle}</div>
                         <div className="truncate text-[10px] text-[#999]">{displayArtist}{track.album ? ' · ' + track.album : ''}</div>
-                        <label className="mt-2 block text-[10px] text-[#888]">
-                          Full title override (optional)
-                          <input value={options.fullTitleOverride || ''} maxLength={300}
-                            onChange={event => updateTrackOption(track.videoId, { fullTitleOverride: event.target.value })}
-                            placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
-                            className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-2 py-1.5 text-[11px] text-white outline-none focus:border-accent" />
-                          <span className="mt-1 block">Replaces the complete title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
-                        </label>
                       </div>
                       {progress[track.videoId] && <span className="shrink-0 text-[10px] text-[#b8c99e]">{progress[track.videoId]}</span>}
                       {artistCreditReviewById[track.videoId] && <span title="MusicBrainz could not verify the full artist credit. Run a library integrity check or repair the credit manually." className="shrink-0 rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[9px] text-amber-100">Artist credit needs review</span>}

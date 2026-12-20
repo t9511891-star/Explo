@@ -157,3 +157,16 @@ func TestResolveManagedPathAllowsNewManagedDestination(t *testing.T) {
 	want := filepath.Join(root, "non-curated", "artist", "album", "song.mp3")
 	if got != want { t.Fatalf("got %q, want %q", got, want) }
 }
+
+func TestBuildDownloadFilenameUsesManualBasenameAndKeepsExtension(t *testing.T) {
+	track := &models.Track{Title: "Original title", Artist: "Artist", FilenameManualOverride: "Saitei Kaiwai"}
+	got, err := buildDownloadFilename(track, "flac")
+	if err != nil { t.Fatal(err) }
+	if got != "Saitei_Kaiwai.flac" { t.Fatalf("got %q; want Saitei Kaiwai.flac", got) }
+	track.FilenameManualOverride = "../outside"
+	if _, err := buildDownloadFilename(track, "flac"); err == nil { t.Fatal("path traversal filename was accepted") }
+	track.FilenameManualOverride = ""
+	got, err = buildDownloadFilename(track, "opus")
+	if err != nil { t.Fatal(err) }
+	if got != "Original_title-Artist.opus" { t.Fatalf("default filename = %q", got) }
+}

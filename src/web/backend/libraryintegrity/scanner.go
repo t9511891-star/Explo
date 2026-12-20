@@ -9,9 +9,11 @@ import (
 	"math/bits"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -98,6 +100,7 @@ type probeDocument struct {
 	} `json:"streams"`}
 
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
+	scanStarted := time.Now()
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
 	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, ArtistCreditIssues: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
@@ -108,6 +111,8 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	if walkErr != nil { return Report{}, walkErr }
 	report.FilesSkipped = skipped
 	report.ScanErrors = append(report.ScanErrors, traversalErrors...)
+	slog.Info("library integrity scan traversal completed", "candidate_files", len(files), "skipped_files", skipped, "traversal_errors", len(traversalErrors), "elapsed", time.Since(scanStarted))
+	logIntegrityMemory("after traversal")
 	for _, path := range files {
 		if err := ctx.Err(); err != nil { return Report{}, err }
 		relative, relErr := filepath.Rel(root, path)
@@ -118,6 +123,9 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			continue
 		}
 		report.FilesScanned++
+		if report.FilesScanned%500 == 0 {
+			slog.Info("library integrity scan progress", "inspected_files", report.FilesScanned, "candidate_files", len(files), "scan_errors", len(report.ScanErrors), "elapsed", time.Since(scanStarted))
+		}
 		if len(item.MissingFields) > 0 { report.MissingMetadata = append(report.MissingMetadata, item) }
 		if item.ArtworkIssue != "" { report.MissingArtwork = append(report.MissingArtwork, item) }
 		if item.TitleRomanized == "" {
@@ -133,6 +141,8 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		for _, key := range nearDuplicateKeys(item) { nearGroups[key] = append(nearGroups[key], item) }
 	}
 	if err := ctx.Err(); err != nil { return Report{}, err }
+	slog.Info("library integrity scan inspection completed", "inspected_files", report.FilesScanned, "hash_groups", len(hashGroups), "near_duplicate_buckets", len(nearGroups), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "romanisation_needed", len(report.RomanisationNeeded), "scan_errors", len(report.ScanErrors), "elapsed", time.Since(scanStarted))
+	logIntegrityMemory("after inspection")
 	for _, tracks := range hashGroups {
 		if len(tracks) > 1 {
 			report.Duplicates = append(report.Duplicates, DuplicateGroup{Kind:"exact", Confidence:1, Basis:"sha256", Tracks:tracks})
@@ -140,9 +150,15 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	}
 	fingerprints := map[string][]uint32{}
 	fingerprintLoaded := map[string]bool{}
+	fingerprintStarted := time.Now()
+	fingerprintGroups := 0
+	fingerprintTracks := 0
+	fingerprintFailures := 0
+	slog.Info("library integrity fingerprint analysis started", "candidate_buckets", len(nearGroups), "elapsed", time.Since(scanStarted))
 	seenDuplicateGroups := map[string]bool{}
 	skippedClusters := map[string]bool{}
 	for _, tracks := range nearGroups {
+		fingerprintGroups++
 		for _, cluster := range durationClusters(tracks, 15.0) {
 			filtered := make([]Track, 0, len(cluster))
 			seenHashes := map[string]bool{}
@@ -170,8 +186,14 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 				}
 				fingerprintLoaded[track.Path] = true
 				fingerprint, fingerprintErr := s.audioFingerprint(ctx, filepath.Join(root, filepath.FromSlash(track.Path)))
+				fingerprintTracks++
 				if fingerprintErr == nil {
 					fingerprints[track.Path] = fingerprint
+				} else {
+					fingerprintFailures++
+				}
+				if fingerprintTracks%100 == 0 {
+					slog.Info("library integrity fingerprint progress", "candidate_buckets", len(nearGroups), "processed_buckets", fingerprintGroups, "fingerprinted_tracks", fingerprintTracks, "fingerprint_failures", fingerprintFailures, "elapsed", time.Since(fingerprintStarted))
 				}
 			}
 
@@ -235,6 +257,8 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 			}
 		}
 	}
+	slog.Info("library integrity fingerprint analysis completed", "candidate_buckets", len(nearGroups), "processed_buckets", fingerprintGroups, "fingerprinted_tracks", fingerprintTracks, "fingerprint_failures", fingerprintFailures, "elapsed", time.Since(fingerprintStarted))
+	logIntegrityMemory("after fingerprint analysis")
 	if err := ctx.Err(); err != nil { return Report{}, err }
 	sort.Slice(report.MissingMetadata, func(i,j int) bool { return report.MissingMetadata[i].Path < report.MissingMetadata[j].Path })
 	sort.Slice(report.MissingArtwork, func(i,j int) bool { return report.MissingArtwork[i].Path < report.MissingArtwork[j].Path })
@@ -243,6 +267,7 @@ func (s Scanner) Scan(ctx context.Context) (Report, error) {
 		if report.Duplicates[i].Kind != report.Duplicates[j].Kind { return report.Duplicates[i].Kind < report.Duplicates[j].Kind }
 		return duplicateGroupKey(report.Duplicates[i]) < duplicateGroupKey(report.Duplicates[j])
 	})
+	slog.Info("library integrity scan completed", "inspected_files", report.FilesScanned, "duplicate_groups", len(report.Duplicates), "elapsed", time.Since(scanStarted))
 	return report, nil
 }
 
@@ -259,14 +284,19 @@ func (s Scanner) validateRoot() (string, error) {
 }
 
 func (s Scanner) inspect(ctx context.Context, root, path, relative string, folderArtworkCache map[string]artworkInfo) (Track, error) {
+	inspectStarted := time.Now()
 	info, err := os.Lstat(path)
 	if err != nil { return Track{}, err }
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return Track{}, errors.New("not a regular audio file") }
+	hashStarted := time.Now()
 	hash, err := hashFile(path)
 	if err != nil { return Track{}, err }
+	hashElapsed := time.Since(hashStarted)
+	probeStarted := time.Now()
 	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_type,width,height:stream_disposition=attached_pic", "-of", "json", path)
 	output, err := cmd.Output()
 	if err != nil { return Track{}, fmt.Errorf("read audio metadata: %w", err) }
+	probeElapsed := time.Since(probeStarted)
 	var probe probeDocument
 	if err := json.Unmarshal(output, &probe); err != nil { return Track{}, fmt.Errorf("parse audio metadata: %w", err) }
 	hasAudioStream := false
@@ -305,7 +335,16 @@ func (s Scanner) inspect(ctx context.Context, root, path, relative string, folde
 	} else if item.ArtworkWidth < 500 || item.ArtworkHeight < 500 {
 		item.ArtworkIssue = "low_resolution"
 	}
+	if elapsed := time.Since(inspectStarted); elapsed >= 5*time.Second {
+		slog.Warn("library integrity track inspection was slow", "path", relative, "file_size", info.Size(), "hash_elapsed", hashElapsed, "ffprobe_elapsed", probeElapsed, "total_elapsed", elapsed)
+	}
 	return item, nil
+}
+
+func logIntegrityMemory(stage string) {
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	slog.Info("library integrity memory snapshot", "stage", stage, "heap_alloc_bytes", stats.HeapAlloc, "heap_in_use_bytes", stats.HeapInuse, "heap_sys_bytes", stats.HeapSys, "total_alloc_bytes", stats.TotalAlloc, "gc_cycles", stats.NumGC)
 }
 
 func (s Scanner) ffprobePath() string { if strings.TrimSpace(s.FFprobe) != "" { return s.FFprobe }; return "ffprobe" }

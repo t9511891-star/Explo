@@ -94,6 +94,19 @@ func TestDeduplicateSearchedTracksRequiresExplicitAlternativeApproval(t *testing
 	}
 }
 
+func TestValidateFilenameOverride(t *testing.T) {
+	for _, name := range []string{"Saitei Kaiwai", "最低界隈", "01 - Otonoke (Live)", "MYTH & ROID"} {
+		if err := validateFilenameOverride(name); err != nil {
+			t.Fatalf("valid filename %q rejected: %v", name, err)
+		}
+	}
+	for _, name := range []string{"../escape", "..", "folder\\\\song", "folder/song", "song.mp3", strings.Repeat("x", 181), "song\nnext", "song\x00"} {
+		if err := validateFilenameOverride(name); err == nil {
+			t.Fatalf("unsafe filename %q was accepted", name)
+		}
+	}
+}
+
 func TestValidateFullTitleOverride(t *testing.T) {
 	for _, title := range []string{
 		"Saitei Kaiwai - 最低界隈",
@@ -117,6 +130,7 @@ func TestDeduplicateSearchedTracksPreservesFullTitleOverride(t *testing.T) {
 		Title: "原題",
 		Artist: "Artist",
 		FullTitleOverride: "Saitei Kaiwai - Original Full Title",
+		FilenameOverride: "Saitei Kaiwai (custom)",
 		TitleSuffix: "Romanised suffix",
 		TitleSuffixType: "romanized",
 		TitleSuffixApproved: true,
@@ -125,7 +139,7 @@ func TestDeduplicateSearchedTracksPreservesFullTitleOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].FullTitleOverride != input.FullTitleOverride {
+	if len(got) != 1 || got[0].FullTitleOverride != input.FullTitleOverride || got[0].FilenameOverride != input.FilenameOverride {
 		t.Fatalf("full title override was not preserved: %#v", got)
 	}
 }

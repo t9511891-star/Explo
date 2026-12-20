@@ -406,14 +406,60 @@ export default function MusicManagement({ enabled = true }) {
     setArtistCreditMessage('Selected alternative copied into the editable ' + (field === 'artist' ? 'artist' : 'album artist') + ' credit. Preview it before applying.')
   }
 
+  const refreshArtistCreditDetail = async () => {
+    const trackId = activeDetail?.item?.id
+    if (!trackId) throw new Error('The edited track is no longer selected.')
+    const waitForScan = async scanId => {
+      const deadline = Date.now() + 10 * 60 * 1000
+      while (Date.now() < deadline) {
+        await new Promise(resolve => window.setTimeout(resolve, 2000))
+        const statusResult = await fetchMusicCatalogScan()
+        const scan = statusResult.scan
+        if (!scan || Number(scan.id) !== scanId) continue
+        setData(current => ({ ...current, scan }))
+        if (scan.status === 'failed') throw new Error(scan.error || 'The catalogue scan failed.')
+        if (scan.status === 'completed') return
+      }
+      throw new Error('Timed out waiting for the catalogue scan to finish.')
+    }
+    let started
+    try {
+      started = await startMusicCatalogScan()
+    } catch (startError) {
+      const current = await fetchMusicCatalogScan()
+      if (!current.scan || (current.scan.status !== 'queued' && current.scan.status !== 'running')) throw startError
+      await waitForScan(Number(current.scan.id))
+      started = await startMusicCatalogScan()
+    }
+    const scanId = Number(started.scanId)
+    if (!Number.isFinite(scanId) || scanId <= 0) throw new Error('The catalogue scan could not be started.')
+    setData(current => ({ ...current, scan: { ...(current.scan || {}), id: scanId, status: 'queued' } }))
+    await waitForScan(scanId)
+    await load()
+    const key = `track:${trackId}`
+    setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+    const refreshed = await fetchMusicCatalogDetail('track', trackId)
+    setDetailCache(current => ({ ...current, [key]: refreshed }))
+    setActiveDetail(current => current?.kind === 'track' && current?.item?.id === trackId
+      ? { ...current, data: refreshed }
+      : current)
+    setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
+  }
+
   const previewArtistCreditChanges = async () => {
     const path = activeDetail?.data?.item?.relativePath
     if (!path || artistCreditBusy) return
     const metadata = {}
     const originalArtist = artistCreditResearch?.credits?.artist?.original || activeDetail?.data?.item?.artistCredit || ''
     const originalAlbumArtist = artistCreditResearch?.credits?.album_artist?.original || activeDetail?.data?.item?.albumArtistCredit || ''
-    if (artistCreditDraft.artist.trim() !== originalArtist) metadata.artist = artistCreditDraft.artist.trim()
-    if (artistCreditDraft.album_artist.trim() !== originalAlbumArtist) metadata.album_artist = artistCreditDraft.album_artist.trim()
+    if (artistCreditDraft.artist.trim() !== originalArtist) {
+      metadata.artist = artistCreditDraft.artist.trim()
+      metadata.artist_credit = artistCreditDraft.artist.trim()
+    }
+    if (artistCreditDraft.album_artist.trim() !== originalAlbumArtist) {
+      metadata.album_artist = artistCreditDraft.album_artist.trim()
+      metadata.album_artist_credit = artistCreditDraft.album_artist.trim()
+    }
     if (!Object.keys(metadata).length) { setArtistCreditMessage('Select or edit an artist-credit value before requesting a preview.'); return }
     setArtistCreditBusy(true)
     setArtistCreditMessage('')
@@ -443,8 +489,11 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await acceptTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      setArtistCreditMessage('Artist-credit changes accepted. A catalogue scan has been started to refresh artist relationships.')
-      appendOutput('Artist-credit metadata accepted; a library scan is needed to refresh artist relationships.')
+      setArtistCreditMessage('Artist-credit changes accepted. Waiting for the catalogue scan to finish…')
+      await refreshArtistCreditDetail()
+      setArtistCreditProposal(null)
+      setArtistCreditMessage('Artist-credit tags accepted and the catalogue refreshed.')
+      appendOutput('Artist-credit tags accepted and catalogue refreshed.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not accept artist-credit changes') }
     finally { setArtistCreditBusy(false) }
   }
@@ -455,7 +504,10 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await restoreTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      setArtistCreditMessage('Original artist-credit tags restored. The proposed changes were not kept.')
+      setArtistCreditMessage('Original artist-credit tags restored. Waiting for the catalogue scan to finish…')
+      await refreshArtistCreditDetail()
+      setArtistCreditProposal(null)
+      setArtistCreditMessage('Original artist-credit tags restored and the catalogue refreshed.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not restore the original artist credit') }
     finally { setArtistCreditBusy(false) }
   }
@@ -1012,7 +1064,7 @@ export default function MusicManagement({ enabled = true }) {
                     </div>)}
                   </div>
                 })}
-                {artistCreditResearch && <>
+                <>
                   <label className="block text-xs text-white/65">Editable track artist credit<input value={artistCreditDraft.artist} onChange={event => { setArtistCreditDraft(current => ({ ...current, artist: event.target.value })); setArtistCreditProposal(null) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
                   <label className="block text-xs text-white/65">Editable album artist credit<input value={artistCreditDraft.album_artist} onChange={event => { setArtistCreditDraft(current => ({ ...current, album_artist: event.target.value })); setArtistCreditProposal(null) }} className="mt-1 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white" /></label>
                   {artistCreditProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3"><div className="mb-2 text-xs font-semibold text-white/60">Proposed tag changes</div>{artistCreditProposal.changes.map(change => <div key={change.field} className="grid gap-1 py-1 text-xs sm:grid-cols-2"><span className="text-white/45">{change.field}</span><span className="break-words text-white/80">{change.current || '—'} → {change.proposed || '—'}</span></div>)}</div>}
@@ -1022,7 +1074,7 @@ export default function MusicManagement({ enabled = true }) {
                     {artistCreditProposal?.status === 'pending' && <button type="button" onClick={applyArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply changes</button>}
                     {artistCreditProposal?.status === 'applied' && <><button type="button" onClick={acceptArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>}
                   </div>
-                </>}
+                </>
               </div>
               <button type="button" onClick={() => setMetadataExpanded(value => !value)} aria-expanded={metadataExpanded} className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-white">
                 <span>{metadataExpanded ? 'Hide additional metadata' : 'Show all metadata'}</span>

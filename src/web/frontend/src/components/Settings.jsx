@@ -13,7 +13,7 @@
  *   LogsSection     — full server log viewer
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { Component, useState, useEffect, useCallback, useRef } from 'react'
 import {
   fetchConfig, saveConfigValues, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
@@ -32,6 +32,30 @@ import AdminUsers from './AdminUsers'
 import MusicSearch from './MusicSearch'
 import MusicManagement from './MusicManagement'
 import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
+
+class FindTracksErrorBoundary extends Component {
+  state = { error: null }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Find Tracks page rendering failed', error, info?.componentStack)
+  }
+
+  render() {
+    if (this.state.error) {
+      return <div role="alert" className="m-4 rounded-lg border border-[#8b5555] bg-[#2a1717] p-4 text-[12px] text-[#ffd0d0]">
+        <div className="font-semibold">Find Tracks encountered a display error.</div>
+        <p className="mt-1 text-[11px] text-[#e7aaaa]">The rest of Explo is still available. The error has been written to the browser console.</p>
+        <p className="mt-2 break-words text-[10px] text-[#e7aaaa]">{this.state.error.message || String(this.state.error)}</p>
+        <button type="button" onClick={() => this.setState({ error: null })} className="mt-3 rounded-full border border-[#a66] px-3 py-1.5 text-[11px] text-white">Retry Find Tracks</button>
+      </div>
+    }
+    return this.props.children
+  }
+}
 
 const tabBtnCls = active =>
   `bg-transparent border-none border-b-2 pb-2 px-3.5 text-[13px] leading-none cursor-pointer transition-colors
@@ -1069,7 +1093,7 @@ export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, 
 
           {activeTab === 'music-management' && <MusicManagement enabled={!!tenantMode} />}
           {activeTab === 'run' && <HomeSection />}
-          {activeTab === 'search' && <MusicSearch />}
+          {activeTab === 'search' && <FindTracksErrorBoundary key={activeTab}><MusicSearch /></FindTracksErrorBoundary>}
           {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
           {activeTab === 'logs' && <LogsSection />}
           {activeTab === 'admin' && isAdmin && <AdminUsers />}

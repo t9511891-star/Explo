@@ -123,6 +123,29 @@ func TestRomanisationProposalChangesOnlyRomanisedTitle(t *testing.T) {
 	}
 }
 
+func TestArtistCreditTagMappings(t *testing.T) {
+	for _, extension := range []string{".mp3", ".flac", ".opus", ".ogg"} {
+		if got := metadataTag("artist_credit", extension); got == "" {
+			t.Errorf("artist credit tag missing for %s", extension)
+		}
+		if got := metadataTag("album_artist_credit", extension); got == "" {
+			t.Errorf("album artist credit tag missing for %s", extension)
+		}
+	}
+	if got := metadataTag("artist_credit", ".flac"); got != "ARTIST_CREDIT" {
+		t.Fatalf("FLAC artist-credit tag = %q", got)
+	}
+	if got := metadataTag("album_artist_credit", ".flac"); got != "ALBUMARTIST_CREDIT" {
+		t.Fatalf("FLAC album-artist-credit tag = %q", got)
+	}
+	if got := metadataTag("artist_credit", ".mp3"); got != "ARTIST_CREDIT" {
+		t.Fatalf("MP3 artist-credit tag = %q", got)
+	}
+	if got := metadataTag("album_artist_credit", ".mp3"); got != "ALBUM_ARTIST_CREDIT" {
+		t.Fatalf("MP3 album-artist-credit tag = %q", got)
+	}
+}
+
 func TestMultilingualTitleDetectionAndTagMapping(t *testing.T) {
 	if !hasCJK("夜に駆ける") { t.Fatal("Japanese title was not recognized") }
 	if !hasCJK("夜") { t.Fatal("Chinese character was not recognized") }

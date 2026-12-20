@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"strconv"
 
 	musicclient "explo/src/client"
 	"explo/src/config"
@@ -51,6 +52,8 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		StrictMatch        bool   `json:"strictMatch,omitempty"`
 		TitleSuffix string `json:"titleSuffix,omitempty"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
+		FilenameOverride string `json:"filenameOverride,omitempty"`
+		MetadataOverrides map[string]string `json:"metadataOverrides,omitempty"`
 		TitleSuffixType string `json:"titleSuffixType,omitempty"`
 		TitleSuffixApproved bool `json:"titleSuffixApproved,omitempty"`
 		ArtistSuffix string `json:"artistSuffix,omitempty"`
@@ -97,9 +100,10 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		displayTitle := t.Title
 		displayArtist := t.Artist
 		fullTitleOverride := strings.TrimSpace(t.FullTitleOverride)
+		if fullTitleOverride == "" { fullTitleOverride = strings.TrimSpace(t.MetadataOverrides["title"]) }
 		metadata := &models.Track{
 			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, Artists: t.Artists, MainArtist: mainArtist,
-			OriginalTitle: t.Title, OriginalArtist: t.Artist, TitleManualOverride: fullTitleOverride,
+			OriginalTitle: t.Title, OriginalArtist: t.Artist, TitleManualOverride: fullTitleOverride, FilenameManualOverride: strings.TrimSpace(t.FilenameOverride), MetadataOverrides: t.MetadataOverrides,
 			TitleRomanized: t.TitleRomanized, ArtistRomanized: t.ArtistRomanized,
 			Album: t.Release, CoverURL: t.CoverURL, CoverPath: t.CoverPath,
 			MusicBrainzTrackID: t.MusicBrainzTrackID, YoutubeID: t.YoutubeID,
@@ -129,8 +133,40 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 			default: metadata.ArtistAlternative = suffix
 			}
 		}
+		artistOverride := strings.TrimSpace(t.MetadataOverrides["artist"])
+		if artistOverride == "" {
+			artistOverride = strings.TrimSpace(t.MetadataOverrides["artist_credit"])
+		}
+		if artistOverride != "" {
+			metadata.Artist = artistOverride
+			metadata.MainArtist = artistOverride
+			metadata.Artists = []string{artistOverride}
+		} else {
+			metadata.Artist = displayArtist
+		}
+		if value := strings.TrimSpace(t.MetadataOverrides["album"]); value != "" { metadata.Album = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["album_artist"]); value != "" { metadata.AlbumArtist = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["date"]); value != "" { metadata.OriginalDate = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["original_date"]); value != "" { metadata.OriginalDate = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["genre"]); value != "" { metadata.Genres = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_track_id"]); value != "" { metadata.MusicBrainzTrackID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_album_id"]); value != "" { metadata.MusicBrainzAlbumID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_artist_id"]); value != "" { metadata.MusicBrainzArtistID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_album_artist_id"]); value != "" { metadata.MusicBrainzAlbumArtistID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_release_group_id"]); value != "" { metadata.MusicBrainzReleaseGroupID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_release_track_id"]); value != "" { metadata.MusicBrainzReleaseTrackID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["musicbrainz_release_track_id"]); value != "" { metadata.MusicBrainzReleaseTrackID = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["media"]); value != "" { metadata.Media = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["release_type"]); value != "" { metadata.ReleaseType = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["release_status"]); value != "" { metadata.ReleaseStatus = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["artist_sort"]); value != "" { metadata.ArtistSort = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["release_country"]); value != "" { metadata.ReleaseCountry = value }
+		if value := strings.TrimSpace(t.MetadataOverrides["isrc"]); value != "" { metadata.ISRCs = strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' }) }
+		if value := strings.TrimSpace(t.MetadataOverrides["track"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.TrackNumber = n } }
+		if value := strings.TrimSpace(t.MetadataOverrides["track_total"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.TrackTotal = n } }
+		if value := strings.TrimSpace(t.MetadataOverrides["disc"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.DiscNumber = n } }
+		if value := strings.TrimSpace(t.MetadataOverrides["disc_total"]); value != "" { if n, err := strconv.Atoi(value); err == nil && n > 0 { metadata.DiscTotal = n } }
 		metadata.Title = displayTitle
-		metadata.Artist = displayArtist
 		tracks[i] = metadata
 	}
 	return tracks, name, nil

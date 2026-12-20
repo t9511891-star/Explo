@@ -56,3 +56,57 @@ func TestBuildFFmpegMetadataPreservesIndividualArtists(t *testing.T) {
 		t.Fatal("original artist credit was not preserved")
 	}
 }
+
+func TestManualMetadataWritesMusicBrainzReleaseTrackID(t *testing.T) {
+	track := models.Track{File: "track.flac", MetadataOverrides: map[string]string{
+		"musicbrainz_release_track_id": "12345678-1234-1234-1234-123456789abc",
+	}}
+	for _, tag := range BuildffmpegMetadata(track) {
+		if tag == "MusicBrainz_ReleaseTrackId=12345678-1234-1234-1234-123456789abc" { return }
+	}
+	t.Fatal("MusicBrainz release-track ID override was not written")
+}
+
+func TestBuildFFmpegMetadataIncludesManualOverrides(t *testing.T) {
+	track := models.Track{
+		File: "track.flac",
+		MetadataOverrides: map[string]string{
+			"composer": "Composer Name",
+			"performer": "Guest Performer",
+			"artist_credit": "Primary Artist feat. Guest",
+			"album_artist_credit": "Primary Artist",
+			"language": "jpn",
+		},
+	}
+	got := BuildffmpegMetadata(track)
+	wanted := []string{
+		"composer=Composer Name",
+		"performer=Guest Performer",
+		"ARTIST_CREDIT=Primary Artist feat. Guest",
+		"ALBUMARTIST_CREDIT=Primary Artist",
+		"language=jpn",
+	}
+	for _, want := range wanted {
+		found := false
+		for _, tag := range got { if tag == want { found = true; break } }
+		if !found { t.Errorf("manual metadata %#v does not contain %q", got, want) }
+	}
+}
+
+func TestBuildFFmpegMetadataUsesID3ArtistCreditFrameNames(t *testing.T) {
+	metadata := BuildffmpegMetadata(models.Track{
+		File: "track.mp3",
+		Artist: "Track Artist",
+		AlbumArtist: "Album Artist",
+		MetadataOverrides: map[string]string{
+			"artist_credit": "Track Artist feat. Guest",
+			"album_artist_credit": "Album Artist",
+		},
+	})
+	wanted := []string{"ARTIST_CREDIT=Track Artist feat. Guest", "ALBUM_ARTIST_CREDIT=Album Artist"}
+	for _, want := range wanted {
+		found := false
+		for _, tag := range metadata { if tag == want { found = true; break } }
+		if !found { t.Errorf("MP3 metadata %#v does not contain %q", metadata, want) }
+	}
+}

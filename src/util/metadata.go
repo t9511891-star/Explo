@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	ffmpeg "github.com/u2takey/ffmpeg-go"
@@ -182,21 +183,60 @@ func apeTags() metadataTags {
 		OriginalYear: "originalyear", TrackNumber: "track", DiscNumber: "disc", BPM: "BPM",
 	}
 }
+func manualMetadataTag(field, extension string) string {
+	switch field {
+	case "artist_credit": return "ARTIST_CREDIT"
+	case "album_artist_credit":
+		if strings.EqualFold(extension, ".mp3") { return "ALBUM_ARTIST_CREDIT" }
+		return "ALBUMARTIST_CREDIT"
+	case "release_country": return "MusicBrainz Album Release Country"
+	case "musicbrainz_release_track_id":
+		if strings.EqualFold(extension, ".mp3") { return "MusicBrainz Release Track Id" }
+		return "MusicBrainz_ReleaseTrackId"
+	case "isrc": return ""
+	case "original_title": return "ORIGINALTITLE"
+	case "title_romanized": return "TITLE_ROMANIZED"
+	case "title_translated": return "TITLE_TRANSLATED"
+	case "title_alternative": return "TITLE_ALTERNATIVE"
+	case "original_artist": return "ORIGINALARTIST"
+	case "artist_romanized": return "ARTIST_ROMANIZED"
+	case "artist_translated": return "ARTIST_TRANSLATED"
+	case "artist_alternative": return "ARTIST_ALTERNATIVE"
+	case "album_artist_sort": return "albumartistsort"
+	case "language", "composer", "performer", "conductor", "lyricist", "arranger", "remixer", "producer", "engineer", "writer", "orchestra", "ensemble", "soloist", "comment":
+		return field
+	default:
+		return ""
+	}
+}
+
+func appendManualMetadataOverrides(metadata []string, track models.Track) []string {
+	fields := make([]string, 0, len(track.MetadataOverrides))
+	for field := range track.MetadataOverrides { fields = append(fields, field) }
+	sort.Strings(fields)
+	for _, field := range fields {
+		tag := manualMetadataTag(field, filepath.Ext(track.File))
+		value := strings.TrimSpace(track.MetadataOverrides[field])
+		if tag != "" && value != "" { metadata = addStringTag(metadata, tag, value) }
+	}
+	return metadata
+}
+
 func BuildffmpegMetadata(track models.Track) []string {
 	extension := strings.TrimPrefix(strings.ToLower(filepath.Ext(track.File)), ".")
 	switch strings.ToLower(extension) {
 	case "mp3":
-		return buildMetadata(track, id3Tags())
+		return appendManualMetadataOverrides(buildMetadata(track, id3Tags()), track)
 
 	case "flac", "opus":
-		return buildMetadata(track, vorbisTags())
+		return appendManualMetadataOverrides(buildMetadata(track, vorbisTags()), track)
 
 	case "ape", "wv", "mpc":
-		return buildMetadata(track, apeTags())
+		return appendManualMetadataOverrides(buildMetadata(track, apeTags()), track)
 
 	default:
 		slog.Debug("using basic metadata mapping", "ext", extension)
-		return buildMetadata(track, basicTags())
+		return appendManualMetadataOverrides(buildMetadata(track, basicTags()), track)
 
 	}
 }

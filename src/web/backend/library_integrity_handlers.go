@@ -3,7 +3,10 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -20,8 +23,11 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
+	scanStarted := time.Now()
+	slog.Info("library integrity scan request started")
 	report, err := (libraryintegrity.Scanner{MusicRoot: env.MusicRoot}).Scan(ctx)
 	if err != nil {
+		slog.Error("library integrity scan request failed", "elapsed", time.Since(scanStarted), "err", err, "context_error", ctx.Err())
 		if ctx.Err() != nil {
 			http.Error(w, "library scan was cancelled or exceeded its time limit", http.StatusRequestTimeout)
 		} else {
@@ -44,6 +50,8 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		defer func() { _ = rows.Close() }()
+		artistRows := 0
+		artistQueryStarted := time.Now()
 		for rows.Next() {
 			var item libraryintegrity.Track
 			var reason string
@@ -53,14 +61,36 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			}
 			item.ArtistCreditReviewReason = strings.TrimSpace(reason)
 			report.ArtistCreditIssues = append(report.ArtistCreditIssues, item)
+			artistRows++
 		}
 		if err := rows.Err(); err != nil {
 			http.Error(w, "could not finish loading artist-credit review findings", http.StatusInternalServerError)
 			return
 		}
 		sort.Slice(report.ArtistCreditIssues, func(i, j int) bool { return report.ArtistCreditIssues[i].Path < report.ArtistCreditIssues[j].Path })
+		slog.Info("library integrity artist-credit query completed", "rows", artistRows, "elapsed", time.Since(artistQueryStarted))
 	
 	}
+	slog.Info("library integrity scan report ready", "elapsed", time.Since(scanStarted), "files_scanned", report.FilesScanned, "scan_errors", len(report.ScanErrors), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "artist_credit_issues", len(report.ArtistCreditIssues), "romanisation_needed", len(report.RomanisationNeeded), "duplicate_groups", len(report.Duplicates))
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(report)
+	counter := &integrityCountingWriter{writer: w}
+	encodeStarted := time.Now()
+	if err := json.NewEncoder(counter).Encode(report); err != nil {
+		slog.Error("library integrity scan report write failed", "bytes_written", counter.bytes, "elapsed", time.Since(encodeStarted), "err", err)
+		return
+	}
+	var memory runtime.MemStats
+	runtime.ReadMemStats(&memory)
+	slog.Info("library integrity scan response completed", "response_bytes", counter.bytes, "encode_elapsed", time.Since(encodeStarted), "total_elapsed", time.Since(scanStarted), "heap_alloc_bytes", memory.HeapAlloc, "heap_sys_bytes", memory.HeapSys)
+}
+
+type integrityCountingWriter struct {
+	writer io.Writer
+	bytes int64
+}
+
+func (w *integrityCountingWriter) Write(data []byte) (int, error) {
+	n, err := w.writer.Write(data)
+	w.bytes += int64(n)
+	return n, err
 }

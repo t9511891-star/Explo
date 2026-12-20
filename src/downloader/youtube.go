@@ -166,7 +166,11 @@ var ErrTrackAlreadyExists = errors.New("managed track file already exists")
 func (c *Youtube) GetTrack(track *models.Track) error {
 	ctx := context.Background() // ctx for yt-dlp
 
-	track.File = fmt.Sprintf("%s.%s", getFilename(track.Title, track.Artist), c.Cfg.FileExtension)
+	filename, filenameErr := buildDownloadFilename(track, c.Cfg.FileExtension)
+	if filenameErr != nil {
+		return filenameErr
+	}
+	track.File = filename
 	if err := os.MkdirAll(c.DownloadDir, 0755); err != nil {
 		return fmt.Errorf("could not create managed music root: %w", err)
 	}

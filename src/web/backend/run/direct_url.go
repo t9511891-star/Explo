@@ -58,10 +58,12 @@ func youtubeVideoIDFromURL(raw string) (string, error) {
 }
 
 func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
 	var input struct {
 		URL string `json:"url"`
 		FullTitleOverride string `json:"fullTitleOverride,omitempty"`
+		MetadataOverrides map[string]string `json:"metadataOverrides,omitempty"`
+		CoverURL string `json:"coverUrl,omitempty"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
@@ -72,10 +74,12 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	}
 	input.URL = strings.TrimSpace(input.URL)
 	input.FullTitleOverride = strings.TrimSpace(input.FullTitleOverride)
+	if input.CoverURL != "" && !isAllowedSearchArtworkURL(input.CoverURL) { http.Error(w, "unsupported artwork URL", http.StatusBadRequest); return }
 	if err := validateFullTitleOverride(input.FullTitleOverride); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := validateDirectURLMetadata(input.MetadataOverrides); err != nil { http.Error(w, err.Error(), http.StatusBadRequest); return }
 	videoID, err := youtubeVideoIDFromURL(input.URL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -158,7 +162,9 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		DurationMS: durationMS,
 		CoverURL: strings.TrimSpace(metadata.Thumbnail),
 		FullTitleOverride: input.FullTitleOverride,
+		MetadataOverrides: input.MetadataOverrides,
 	}
+	if strings.TrimSpace(input.CoverURL) != "" { track.CoverURL = strings.TrimSpace(input.CoverURL) }
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`

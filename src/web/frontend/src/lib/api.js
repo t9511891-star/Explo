@@ -456,6 +456,7 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     titleSuffixType: typeof track.titleSuffixType === 'string' ? track.titleSuffixType : '',
     titleSuffixApproved: track.titleSuffixApproved === true,
     fullTitleOverride: typeof track.fullTitleOverride === 'string' ? track.fullTitleOverride : '',
+    filenameOverride: typeof track.filenameOverride === 'string' ? track.filenameOverride : '',
     artistSuffix: typeof track.artistSuffix === 'string' ? track.artistSuffix : '',
     artistSuffixType: typeof track.artistSuffixType === 'string' ? track.artistSuffixType : '',
     artistSuffixApproved: track.artistSuffixApproved === true,
@@ -471,11 +472,11 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
   return res.json()
 }
 
-export async function downloadTrackFromURL(url, fullTitleOverride = '', confirmPotentialMatches = false) {
+export async function downloadTrackFromURL(url, fullTitleOverride = '', metadataOverrides = {}, coverURL = '', confirmPotentialMatches = false) {
   const res = await apiFetch('/api/ui/run/download-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, fullTitleOverride, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ url, fullTitleOverride, metadataOverrides, coverUrl: coverURL, confirmPotentialMatches: confirmPotentialMatches === true }),
   })
   if (!res.ok) {
     const body = await res.text()

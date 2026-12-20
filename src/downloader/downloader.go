@@ -318,6 +318,25 @@ func filterLocalTracks(tracks *[]*models.Track, preDownload bool) { // filter lo
 	*tracks = filteredTracks
 }
 
+func buildDownloadFilename(track *models.Track, extension string) (string, error) {
+	if track == nil {
+		return "", fmt.Errorf("cannot build filename for a nil track")
+	}
+	stem := getFilename(track.Title, track.Artist)
+	if override := strings.TrimSpace(track.FilenameManualOverride); override != "" {
+		if len([]rune(override)) > 180 || override == "." || override == ".." || strings.Contains(override, "..") ||
+			strings.ContainsAny(override, "/\\\\\x00\r\n") || filepath.Base(override) != override || filepath.Ext(override) != "" {
+			return "", fmt.Errorf("manual filename must be a safe basename without an extension")
+		}
+		stem = util.FilenameSafe(override)
+	}
+	ext := strings.TrimPrefix(strings.TrimSpace(extension), ".")
+	if stem == "" || stem == "." || stem == ".." || ext == "" || strings.ContainsAny(ext, "/\\\\\x00\r\n") {
+		return "", fmt.Errorf("invalid managed audio filename")
+	}
+	return stem + "." + ext, nil
+}
+
 func getFilename(title, artist string) string {
 	const maxBytes = 240
 

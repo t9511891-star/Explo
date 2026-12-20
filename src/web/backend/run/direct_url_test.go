@@ -1,6 +1,9 @@
 package run
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestYoutubeVideoIDFromURL(t *testing.T) {
 	cases := map[string]string{
@@ -34,6 +37,31 @@ func TestYoutubeVideoIDFromURLRejectsUnsupportedAndMalformedLinks(t *testing.T) 
 	for _, raw := range cases {
 		if got, err := youtubeVideoIDFromURL(raw); err == nil {
 			t.Errorf("youtubeVideoIDFromURL(%q) unexpectedly accepted ID %q", raw, got)
+		}
+	}
+}
+
+func TestValidateDirectURLMetadata(t *testing.T) {
+	valid := map[string]string{
+		"artist": "New Artist",
+		"album": "New Album",
+		"album_artist": "Album Artist",
+		"musicbrainz_track_id": "12345678-1234-1234-1234-123456789abc",
+		"composer": "Composer",
+	}
+	if err := validateDirectURLMetadata(valid); err != nil {
+		t.Fatalf("valid direct URL metadata rejected: %v", err)
+	}
+	for _, invalid := range []map[string]string{
+		{"filename": "../outside"},
+		{"musicbrainz_track_id": "not-a-uuid"},
+		{"artist": "line one\nline two"},
+		{"artist": strings.Repeat("x", 301)},
+		{"track": "0"},
+		{"disc": "side one"},
+	} {
+		if err := validateDirectURLMetadata(invalid); err == nil {
+			t.Errorf("invalid metadata was accepted: %#v", invalid)
 		}
 	}
 }
