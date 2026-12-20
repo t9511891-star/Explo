@@ -86,6 +86,9 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "yt-dlp", "--dump-single-json", "--skip-download", "--no-playlist", "--no-warnings", input.URL)
+	// Match the tenant-isolated environment used by the existing search
+	// endpoint; never inherit the web server's full environment in tenant mode.
+	cmd.Env = buildRunEnv(mr.cfg)
 	output, err := cmd.Output()
 	if err != nil {
 		http.Error(w, "could not read metadata from that YouTube video; check that the link is accessible and try again", http.StatusBadGateway)
