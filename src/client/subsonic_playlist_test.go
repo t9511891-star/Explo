@@ -2,8 +2,8 @@ package client
 
 import (
 	"encoding/json"
-	"strings"
 	"net/url"
+	"strings"
 	"testing"
 
 	"explo/src/models"
