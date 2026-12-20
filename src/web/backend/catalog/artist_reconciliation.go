@@ -132,6 +132,12 @@ func (m *Manager) HandleArtistDuplicateReconcile(w http.ResponseWriter, r *http.
 		http.Error(w, "could not transfer album artist references", http.StatusInternalServerError); return
 	}
 	if target.mbid == "" && source.mbid != "" {
+		// The MusicBrainz ID has a unique constraint. Release it from the
+		// source row before assigning it to the canonical row, within this
+		// transaction so a failure restores the original identity unchanged.
+		if _, err := tx.ExecContext(r.Context(), "UPDATE music_artists SET musicbrainz_artist_id=NULL WHERE artist_id=?", source.id); err != nil {
+			http.Error(w, "could not release source MusicBrainz identity", http.StatusInternalServerError); return
+		}
 		if _, err := tx.ExecContext(r.Context(), "UPDATE music_artists SET musicbrainz_artist_id=? WHERE artist_id=?", source.mbid, target.id); err != nil {
 			http.Error(w, "could not transfer MusicBrainz identity", http.StatusInternalServerError); return
 		}
