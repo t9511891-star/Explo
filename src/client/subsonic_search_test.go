@@ -3,6 +3,8 @@ package client
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"explo/src/config"
@@ -167,5 +169,51 @@ func TestFilterExactMusicBrainzRecording(t *testing.T) {
 	}, "recording-id")
 	if len(got) != 2 {
 		t.Fatalf("got %d exact recording candidates, want 2: %#v", len(got), got)
+	}
+}
+
+
+func TestSearchLibraryResolvesMissingSearchResultPathBeforeTenantFiltering(t *testing.T) {
+	musicRoot := t.TempDir()
+	relativePath := filepath.Join("curated", "Example Artist", "Example Album", "Example Track.flac")
+	fullPath := filepath.Join(musicRoot, relativePath)
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/search3":
+			// Some compatible servers omit path from searchResult3 song objects.
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"navidrome-song-42","title":"Example Track","artist":"Example Artist","album":"Example Album","duration":180}]}}}`))
+		case "/rest/getSong":
+			if got := r.URL.Query().Get("id"); got != "navidrome-song-42" {
+				t.Errorf("getSong id = %q, want navidrome-song-42", got)
+			}
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"navidrome-song-42","title":"Example Track","artist":"Example Artist","album":"Example Album","duration":180,"path":"curated/Example Artist/Example Album/Example Track.flac"}}}`))
+		default:
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	c.Cfg.TenantMode = true
+	c.Cfg.MusicRoot = musicRoot
+
+	results, err := c.SearchLibrary("Example Track")
+	if err != nil {
+		t.Fatalf("SearchLibrary returned error: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("SearchLibrary returned %d results, want 1", len(results))
+	}
+	if results[0].ID != "navidrome-song-42" {
+		t.Fatalf("result ID = %q, want navidrome-song-42", results[0].ID)
+	}
+	if results[0].Path != relativePath {
+		t.Fatalf("result path = %q, want %q", results[0].Path, relativePath)
 	}
 }
