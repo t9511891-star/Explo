@@ -1091,3 +1091,14 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Fix in progress: remove the unsafe title-only candidate bucket (retain MusicBrainz ID, ISRC, and normalized title+artist identities) and replace pairwise duration unions with an equivalent sorted linear sweep after sorting. This preserves transitive duration grouping while reducing clustering from O(n²) to O(n log n).
 - Regression coverage adds cross-artist same-title isolation and a 10,000-track duration-clustering case. The scan must complete without creating giant unrelated-artist candidate groups.
 - Root-cause confidence is provisional until the new tests and a large-library runtime scan pass. Frontend/browser and ZimaOS runtime validation remain necessary before publishing an image.
+
+
+### Additional scope for PR #37 — Direct video-link downloads
+
+- Add a dedicated **Download from URL** workflow as a separate option in the download interface, independent of the existing **Single-track search** and **Multi-track search** modes.
+- Accept both YouTube Music links (for example, `music.youtube.com/watch?v=...`) and regular YouTube video links (for example, `youtube.com/watch?v=...` and supported equivalent share URLs).
+- The user pastes a URL and explicitly starts the download; Explo should resolve and download the exact linked recording/video audio rather than silently substituting a search result.
+- Keep this workflow distinct from single/multi search selection, result cards, and their selection state. Do not make URL downloads an implicit part of either search mode.
+- Validate supported URL hosts and video identifiers, reject malformed or unsupported links with a clear UI error, and preserve the existing tenant storage isolation, metadata/integrity handling, and already-in-library safeguards.
+- Add backend and frontend regression tests for both URL families, malformed URLs, and ensuring URL mode does not interfere with single- or multi-track search state.
+- This is added scope for PR #37 and is not yet implemented; keep PR #37 open until both the library-integrity resource fix and this direct-link workflow are implemented and validated.
