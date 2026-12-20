@@ -1006,9 +1006,9 @@ export default function MusicSearch() {
           ? await acceptTrackMetadataRepair(proposal.id)
           : await restoreTrackMetadataRepair(proposal.id)
       setRepairByPath(current => ({ ...current, [trackPath]: updated }))
-      if (action === 'accept' || action === 'restore') {
-        setIntegrityReport(null)
-      }
+      // Keep the integrity report and its search/filter results mounted while
+      // the user works through multiple tracks. The proposal status updates in
+      // place, so accepting one repair does not close the repair workspace.
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [trackPath]: err.message || 'Metadata repair action failed.' }))
     } finally {

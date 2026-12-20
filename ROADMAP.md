@@ -1317,3 +1317,21 @@ The Music Management / Playlist Management navigation now uses the same underlin
 Added an **Extract romanisation from title** action above the romanisation input and preview action in Library Integrity. It detects a spaced title separator (for example, `チンチロリズム - CHINCHIRO-RHYTHM`) and places the suffix into the editable romanisation field. The separator must have whitespace around it, so hyphens within a word such as `CHINCHIRO-RHYTHM` remain intact. Extraction only fills the field; it does not write tags. The existing preview, backup-backed apply, and explicit accept/restore workflow remains required.
 
 **Validation status:** source changes and targeted Go regression tests have been added. CI must pass before publishing a replacement integrated image. After publication, re-test playlist listing against the configured Navidrome URL and verify the updated tab styling and romanisation extraction in ZimaOS. If playlist listing still fails, the new URL validation should now return a specific configuration error rather than the generic remote-endpoint initialization message; use that error to identify the remaining configuration issue.
+
+
+### Navidrome bare LAN URL and persistent integrity repair workspace (2026-12-20)
+
+- Fixed Subsonic URL construction for Navidrome settings entered as a bare host and port (for example, `192.168.2.14:4533`). When no URL scheme is supplied, the client now defaults to `http://`; explicit HTTP/HTTPS URLs and reverse-proxy base paths remain supported.
+- Added regression coverage for a bare LAN host/port and verification that it resolves to the expected HTTP host.
+- Metadata Repair now retains the library-integrity report and its active search/filter results after a track proposal is accepted or restored. The affected proposal status updates in place, allowing the user to continue repairing other tracks without rerunning the full integrity scan after each song.
+- Full runtime verification against the user's Navidrome instance and frontend test suite remain pending.
+
+
+### MusicBrainz 503 resilience follow-up (2026-12-20)
+
+- Tightened the in-process MusicBrainz request interval from exactly one second to 1.1 seconds to leave scheduling/network jitter margin below the documented one-request-per-second-per-IP limit.
+- Added bounded retries for HTTP 429, 502, 503 and 504 responses, using exponential backoff and honoring a valid `Retry-After` header. Each retry returns through the shared request pacing gate; context cancellation interrupts both pacing and backoff.
+- Kept failed artist research explicitly incomplete after retries are exhausted; failed lookups are never converted into negative artist-match evidence or partial candidate lists.
+- Updated Explo's HTTP User-Agent contact URL to identify the maintained fork rather than the original upstream repository.
+- Added tests for recovery after temporary 503 responses, retry pacing delays, Retry-After handling and the identifying User-Agent.
+- Important limitation: the limiter is process-local. Multiple Explo instances or unrelated applications sharing the same public IP can still collectively exceed MusicBrainz's per-IP limit; this implementation reduces Explo's own contribution but cannot coordinate unrelated clients.

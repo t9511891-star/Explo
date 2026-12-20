@@ -31,7 +31,7 @@ func NewHttp(cfg HttpClientConfig) *HttpClient {
 		Client: &http.Client{
 			Timeout: time.Duration(cfg.Timeout) * time.Second,
 		},
-		UserAgent: fmt.Sprintf("Explo/%s ( https://github.com/LumePart/explo )", config.Version),
+		UserAgent: fmt.Sprintf("Explo/%s ( https://github.com/t9511891-star/Explo )", config.Version),
 	}
 }
 

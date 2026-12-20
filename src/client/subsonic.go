@@ -377,7 +377,14 @@ func (c *Subsonic) DeletePlaylist() error {
 }
 
 func buildSubsonicRequestURL(baseURL, reqParams string, authParams url.Values) (string, error) {
-	parsedBase, err := url.Parse(strings.TrimSpace(baseURL))
+	baseURL = strings.TrimSpace(baseURL)
+	// Navidrome settings commonly contain a bare LAN host and port (for example,
+	// 192.168.2.14:4533). url.Parse treats the host as a URI scheme unless we
+	// supply the default HTTP scheme first.
+	if baseURL != "" && !strings.Contains(baseURL, "://") {
+		baseURL = "http://" + baseURL
+	}
+	parsedBase, err := url.Parse(baseURL)
 	if err != nil {
 		return "", fmt.Errorf("invalid Navidrome server URL: %w", err)
 	}
