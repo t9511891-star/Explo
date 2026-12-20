@@ -29,7 +29,7 @@ export default function FolderStructureRepair() {
     setFolderRepairBusy(true)
     setFolderRepairError('')
     try {
-      const result = await applyMusicFolderRepair(folderRepairPlan.id, folderRepairSelected)
+      await applyMusicFolderRepair(folderRepairPlan.id, folderRepairSelected)
       const plan = await scanMusicFolderRepair()
       setFolderRepairPlan(plan)
       setFolderRepairSelected((plan.operations || []).map(operation => operation.id))
