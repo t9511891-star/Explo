@@ -72,6 +72,14 @@ function ArtworkPreview({ kind = 'track', id, src }) {
 function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
   const [primary, setPrimary] = useState(() => [{ name: value || '' }])
   const [featured, setFeatured] = useState([])
+  const lastEmittedValue = useRef(value || '')
+  useEffect(() => {
+    const nextValue = value || ''
+    if (nextValue === lastEmittedValue.current) return
+    lastEmittedValue.current = nextValue
+    setPrimary([{ name: nextValue }])
+    setFeatured([])
+  }, [value])
   const updateCredit = (nextPrimary, nextFeatured) => {
     const names = nextPrimary.map(row => row.name.trim()).filter(Boolean)
     let credit = names.join(' & ')
@@ -82,6 +90,7 @@ function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
       const affix = row.affix === 'Custom' ? (row.customAffix || '') : (row.affix || 'feat.')
       credit += (affix ? ' ' + affix : '') + ' ' + name
     }
+    lastEmittedValue.current = credit
     onChange(credit)
   }
   const changePrimary = (index, name) => {
