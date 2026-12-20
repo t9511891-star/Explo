@@ -240,7 +240,7 @@ func TestSearchLibraryReportsNavidromeHitsThatCannotBeTenantVerified(t *testing.
 	if err == nil {
 		t.Fatalf("SearchLibrary returned %d results without a verifiable tenant path; want diagnostic error", len(results))
 	}
-	if !strings.Contains(err.Error(), "Navidrome found 1 song(s)") || !strings.Contains(err.Error(), "path lookups failed: 1") {
+	if !strings.Contains(err.Error(), "navidrome found 1 song(s)") || !strings.Contains(err.Error(), "path lookups failed: 1") {
 		t.Fatalf("unexpected diagnostic: %v", err)
 	}
 }
