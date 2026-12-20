@@ -210,12 +210,10 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		}
 		selected := make([]catalog.SimilarTrackQuery, 0, len(tracks))
 		for _, track := range tracks {
-			selectedTitle := track.Title
-			if override := strings.TrimSpace(track.FullTitleOverride); override != "" {
-				selectedTitle = override
-			}
+			// Duplicate checks use the source metadata, not the output filename/tag
+			// override, so changing a title cannot hide an existing library match.
 			selected = append(selected, catalog.SimilarTrackQuery{
-				Title: selectedTitle, Artist: track.Artist, MainArtist: track.MainArtist,
+				Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
 				Artists: track.Artists, Album: track.Album, DurationMS: int64(track.DurationMS),
 			})
 		}
