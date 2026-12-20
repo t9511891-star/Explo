@@ -100,7 +100,7 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 	rejectedByTenantRoot := len(results) - len(eligible)
 	if len(eligible) == 0 && len(resp.SubsonicResponse.SearchResult3.Song) > 0 {
 		return nil, fmt.Errorf(
-			"navidrome found %d song(s) for %q, but Explo could not verify any inside this account's music folder (path lookups failed: %d; paths rejected by tenant-root verification: %d; results without song IDs: %d). Check the Navidrome-to-Explo mount mapping and confirm the configured Navidrome account has access to this tenant's files",
+			"Navidrome found %d song(s) for %q, but Explo could not verify any inside this account's music folder (path lookups failed: %d; paths rejected by tenant-root verification: %d; results without song IDs: %d). Check the Navidrome-to-Explo mount mapping and confirm the configured Navidrome account has access to this tenant's files",
 			len(resp.SubsonicResponse.SearchResult3.Song), query, pathLookupFailures, rejectedByTenantRoot, missingSongIDs,
 		)
 	}
