@@ -3,7 +3,7 @@
 > **Last reviewed:** 2026-12-20
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `569a4ca571893ed3aa6397d30f6011e3480793d8`  
+> **Integrated commit:** `32e1bfb703db98965f14323dcede906a96547662`  
 > **Source branch:** `feature/safe-title-romanisation`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
@@ -1060,3 +1060,11 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Each repair uses the existing backup-backed preview → apply → accept/restore workflow. Accepting changes starts a catalogue scan so artist relationships and the review flag can be recalculated.
 - Removed the artist-credit warning badge/reason from Music Management track rows and detail cards; the warning is now presented in Metadata Repair where it can be acted upon.
 - CI run 50557136352 passed the frontend production build, full Go test suite, Docker build and ZimaOS Compose/bootstrap validation. Go lint identified one unchecked SQL rows-close return; this was corrected in commit 12d7b6154c789f9d0565bd2be604df53ce74ccb9. A fresh lint run on that correction is still required.
+
+
+## Follow-up — embedded artwork previews in Artist metadata repair (2026-12-20)
+
+- Added the catalogue track ID to each database-backed artist-credit integrity finding. The ID is returned only with the existing tenant-scoped catalogue query and is used to request the existing authenticated track-artwork endpoint.
+- Artist metadata repair cards now display the same 48×48 track-art thumbnail treatment used in Music Management. The endpoint prefers the embedded image from that exact audio file and falls back to the album cover sidecar when available; missing artwork hides the thumbnail without breaking the repair card.
+- The repair editor, MusicBrainz research, backup-backed preview/apply/accept/restore flow, and database-disabled behaviour are unchanged.
+- Automated validation is pending on this focused branch. Do not publish a replacement image until frontend build, Go tests, Go lint, Docker build and ZimaOS Compose/bootstrap checks pass.
