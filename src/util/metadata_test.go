@@ -57,6 +57,16 @@ func TestBuildFFmpegMetadataPreservesIndividualArtists(t *testing.T) {
 	}
 }
 
+func TestManualMetadataWritesMusicBrainzReleaseTrackID(t *testing.T) {
+	track := models.Track{File: "track.flac", MetadataOverrides: map[string]string{
+		"musicbrainz_release_track_id": "12345678-1234-1234-1234-123456789abc",
+	}}
+	for _, tag := range BuildffmpegMetadata(track) {
+		if tag == "MusicBrainz_ReleaseTrackId=12345678-1234-1234-1234-123456789abc" { return }
+	}
+	t.Fatal("MusicBrainz release-track ID override was not written")
+}
+
 func TestBuildFFmpegMetadataIncludesManualOverrides(t *testing.T) {
 	track := models.Track{
 		File: "track.flac",
