@@ -382,7 +382,7 @@ func buildSubsonicRequestURL(baseURL, reqParams string, authParams url.Values) (
 		return "", fmt.Errorf("invalid Navidrome server URL: %w", err)
 	}
 	if (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") || parsedBase.Host == "" {
-		return "", fmt.Errorf("Navidrome server URL must be an absolute HTTP or HTTPS URL")
+		return "", fmt.Errorf("navidrome server URL must be an absolute HTTP or HTTPS URL")
 	}
 	request, err := url.Parse(reqParams)
 	if err != nil || request.IsAbs() || request.Host != "" || request.Path == "" {
