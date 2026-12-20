@@ -31,7 +31,6 @@ function TrackRow({ track, onOpen, nested = false }) {
     <span className="flex min-w-0 items-center gap-3"><ArtworkThumb kind="track" id={track.id} size="h-10 w-10" /><span className="min-w-0">
       <span className="block truncate text-sm font-medium text-white">{track.title}</span>
       <span className="mt-1 block truncate text-xs text-white/55">{track.artistCredit || track.mainArtist || 'Unknown artist'}{track.album ? ` · ${track.album}` : ''}</span>
-      {track.artistCreditNeedsReview && <span className="mt-1 inline-flex rounded-full border border-amber-300/25 bg-amber-300/10 px-2 py-0.5 text-[10px] text-amber-100">Artist credit needs review</span>}
       {track.relativePath && <span className="mt-1 block truncate text-[11px] text-white/35">{track.relativePath}</span>}
       </span></span>
     <span className="shrink-0 text-xs text-white/50">{formatDuration(track.durationMs)}</span>
@@ -968,7 +967,6 @@ export default function MusicManagement({ enabled = true }) {
             const extraFields = Object.entries(item).filter(([key, value]) => !knownFields.has(key) && value !== null && value !== undefined && value !== '')
             return <div className="space-y-3">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {item.artistCreditNeedsReview && <div className="sm:col-span-2 rounded-lg border border-amber-300/25 bg-amber-300/10 px-3 py-2 text-xs text-amber-100"><div className="font-semibold">Artist credit may contain mistakes</div><div className="mt-1 text-amber-100/75">{item.artistCreditReviewReason || 'MusicBrainz could not verify the artist credit. Run another integrity check or repair it manually.'}</div></div>}
                 <DetailField label="Title" value={item.title} />
                 <DetailField label="Translated title" value={item.titleTranslated || item.translatedTitle} />
                 <DetailField label="Main artist" value={mainArtist} />

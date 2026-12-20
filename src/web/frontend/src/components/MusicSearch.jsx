@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+
+const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","album_artist","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
@@ -23,7 +25,7 @@ function hasNonLatin(value) {
 function matchesIntegrityTrack(track, filter) {
   const query = filter.trim().toLocaleLowerCase()
   if (!query) return true
-  return [track.title, track.artist, track.album].some(value => String(value || '').toLocaleLowerCase().includes(query))
+  return [track.title, track.artist, track.album, track.album_artist].some(value => String(value || '').toLocaleLowerCase().includes(query))
 }
 
 function imageArea(dimensions) {
@@ -60,6 +62,7 @@ export default function MusicSearch() {
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
   const [integrityFilter, setIntegrityFilter] = useState('')
+  const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityError, setIntegrityError] = useState('')
@@ -77,9 +80,6 @@ export default function MusicSearch() {
   const [directTrackLoading, setDirectTrackLoading] = useState(false)
   const [directManualOpen, setDirectManualOpen] = useState(false)
   const [directManualValues, setDirectManualValues] = useState({})
-  const [artistCreditFields, setArtistCreditFields] = useState({})
-  const [artistCreditLoaded, setArtistCreditLoaded] = useState(false)
-  const [artistCreditResearch, setArtistCreditResearch] = useState(null)
   const [repairMode, setRepairMode] = useState('single')
   const [browserOpen, setBrowserOpen] = useState(false)
   const [browserPath, setBrowserPath] = useState('')
@@ -97,6 +97,10 @@ export default function MusicSearch() {
   const selectedTracks = useMemo(() => Object.values(selectedTracksById), [selectedTracksById])
   const filteredMissingArtwork = useMemo(
     () => (integrityReport?.missing_artwork || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
+    [integrityReport, integrityFilter]
+  )
+  const filteredArtistCreditIssues = useMemo(
+    () => (integrityReport?.artist_credit_issues || []).filter(track => matchesIntegrityTrack(track, integrityFilter)),
     [integrityReport, integrityFilter]
   )
   const filteredMissingMetadata = useMemo(
@@ -524,67 +528,82 @@ export default function MusicSearch() {
     }
   }
 
-  async function handleInspectArtistCredits() {
-    const path = directTrackPath.trim()
-    if (!path) { setIntegrityError('Choose a track before inspecting artist credits.'); return }
-    setDirectTrackLoading(true)
-    setIntegrityError('')
+  async function loadArtistCreditIssue(track) {
+    const path = track.path
+    setArtistRepairByPath(current => ({ ...current, [path]: { ...(current[path] || {}), loading: true, message: '' } }))
     try {
       const result = await inspectTrackArtistCredits(path)
-      setArtistCreditFields(result.fields || {})
-      setArtistCreditLoaded(true)
-      setArtistCreditResearch(null)
+      const fields = Object.fromEntries(ARTIST_CREDIT_EDITABLE_FIELDS.map(field => [field, result.fields?.[field] || '']))
+      setArtistRepairByPath(current => ({ ...current, [path]: { fields, original: { ...fields }, research: null, proposal: null, loading: false, message: 'Credits loaded. Edit the primary and secondary credits, then preview the changes.' } }))
     } catch (err) {
-      setIntegrityError(path + ': ' + (err.message || 'Could not inspect artist credits.'))
-    } finally { setDirectTrackLoading(false) }
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...(current[path] || {}), loading: false, message: err.message || 'Could not inspect artist credits.' } }))
+    }
   }
 
-  async function handleResearchArtistCombinations() {
-    const path = directTrackPath.trim()
-    if (!path) { setIntegrityError('Choose a track before researching artist credits.'); return }
-    setDirectTrackLoading(true)
-    setIntegrityError('')
+  function updateArtistRepairField(path, field, value) {
+    setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], fields: { ...(current[path]?.fields || {}), [field]: value }, proposal: null, message: '' } }))
+  }
+
+  async function researchArtistCreditIssue(track) {
+    const path = track.path
+    setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: true, message: '' } }))
     try {
-      const result = await researchTrackArtistCredits(path)
-      const candidates = {}
-      const messages = []
-      for (const field of ['artist','album_artist']) {
-        const item = result.credits?.[field]
-        if (!item) continue
-        if (item.needs_review) messages.push(field.replace('_',' ') + ': ' + (item.reason || 'MusicBrainz verification is temporarily unavailable.'))
-        else if (item.artists?.length) {
-          const value = item.artists.join(' & ')
-          if (value !== item.original) candidates[field] = value
-        }
-      }
-      if (Object.keys(candidates).length) setArtistCreditFields(current => ({ ...current, ...candidates }))
-      setArtistCreditResearch({
-        candidates,
-        status: messages.length ? 'review' : Object.keys(candidates).length ? 'candidates' : 'none',
-        message: messages.length
-          ? messages.join(' · ')
-          : Object.keys(candidates).length
-            ? 'MusicBrainz returned alternative credits. They have been placed in the editor for review; nothing has been changed.'
-            : 'No alternative artist-credit segmentation was found. The current credits were preserved.'
-      })
+      const research = await researchTrackArtistCredits(path)
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], research, loading: false, message: Object.values(research.credits || {}).some(credit => !credit.complete) ? 'Some MusicBrainz lookups were incomplete. No partial suggestions were applied.' : 'Research completed. Choose an alternative only if it matches the recording.' } }))
     } catch (err) {
-      setArtistCreditResearch({ candidates: {}, status: 'unavailable', message: err.message || 'Artist-credit research failed.' })
-    } finally { setDirectTrackLoading(false) }
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Artist-credit research failed.' } }))
+    }
   }
 
-  async function handlePreviewArtistCredits() {
-    const path = directTrackPath.trim()
-    const fields = ['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
-    const metadata = Object.fromEntries(fields.filter(field => Object.prototype.hasOwnProperty.call(artistCreditFields, field)).map(field => [field, String(artistCreditFields[field] || '').trim()]))
-    if (!path || !Object.keys(metadata).length) { setIntegrityError('Inspect a track and edit at least one artist-credit field first.'); return }
-    setDirectTrackLoading(true)
-    setIntegrityError('')
+  function useArtistRepairCandidate(path, field, candidate) {
+    const credit = (candidate.artists || []).map(artist => artist.name + (artist.join_phrase || '')).join('')
+    updateArtistRepairField(path, field, credit)
+    setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'Alternative copied into the editor. Preview it before applying.' } }))
+  }
+
+  async function previewArtistCreditIssue(track) {
+    const path = track.path
+    const state = artistRepairByPath[path]
+    if (!state?.fields || state.loading) return
+    const metadata = Object.fromEntries(ARTIST_CREDIT_EDITABLE_FIELDS
+      .filter(field => Object.prototype.hasOwnProperty.call(state.fields, field) && String(state.fields[field] || '') !== String(state.original?.[field] || ''))
+      .map(field => [field, String(state.fields[field] || '').trim()]))
+    if (!Object.keys(metadata).length) {
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'No artist-credit fields have changed.' } }))
+      return
+    }
+    setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: true, message: '' } }))
     try {
       const proposal = await previewManualTrackMetadataRepair(path, metadata)
-      setDirectTrackProposal(proposal)
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], proposal, loading: false, message: 'Review every proposed tag change. Nothing has been written yet.' } }))
     } catch (err) {
-      setIntegrityError(path + ': ' + (err.message || 'Could not prepare artist-credit changes.'))
-    } finally { setDirectTrackLoading(false) }
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Could not prepare artist-credit changes.' } }))
+    }
+  }
+
+  async function decideArtistCreditIssue(track, action) {
+    const path = track.path
+    const proposal = artistRepairByPath[path]?.proposal
+    if (!proposal?.id || artistRepairByPath[path]?.loading) return
+    setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: true, message: '' } }))
+    try {
+      const updated = action === 'apply'
+        ? await applyTrackMetadataRepair(proposal.id)
+        : action === 'accept'
+          ? await acceptTrackMetadataRepair(proposal.id)
+          : await restoreTrackMetadataRepair(proposal.id)
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], proposal: updated, loading: false, message: action === 'apply' ? 'Artist-credit tags applied with a backup. Accept to keep them or restore the original.' : action === 'accept' ? 'Artist-credit changes accepted.' : 'Original artist-credit tags restored.' } }))
+      if (action === 'accept') {
+        try {
+          await startMusicCatalogScan()
+          setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'Changes accepted and a catalogue scan was started. Run the integrity scan again after it completes to refresh this list.' } }))
+        } catch (scanError) {
+          setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], message: 'Artist-credit changes were accepted, but the catalogue scan could not be started. Start a library scan manually. ' + (scanError.message || '') } }))
+        }
+      }
+    } catch (err) {
+      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Artist-credit repair action failed.' } }))
+    }
   }
 
   async function handleDirectTrackSuggest() {
@@ -1220,26 +1239,6 @@ export default function MusicSearch() {
             </button>
           </div>
           <div className="mt-3 border-t border-[#333] pt-3">
-            <div className="text-[11px] font-semibold text-[#ddd]">Artist credit issues</div>
-            <p className="mt-1 text-[10px] text-[#888]">Inspect every supported artist accreditation on a track, manually add or remove credited names, or research possible artist combinations through MusicBrainz. Research results are suggestions only.</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#333] bg-[#101010] p-2">
-              <div className="min-w-0 flex-1 break-all text-[10px] text-[#ccc]" dir="auto">{directTrackPath || 'No track selected yet'}</div>
-              <button type="button" onClick={() => loadMetadataBrowser('')} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Choose track</button>
-              <button type="button" onClick={handleInspectArtistCredits} disabled={directTrackLoading || !directTrackPath.trim()} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Inspect credits</button>
-              <button type="button" onClick={handleResearchArtistCombinations} disabled={directTrackLoading || !artistCreditLoaded} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Research combinations</button>
-            </div>
-            {artistCreditLoaded && <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id'].map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#888]">{field.replaceAll('_',' ')}
-                <textarea rows={2} value={artistCreditFields[field] || ''} onChange={event => setArtistCreditFields(current => ({ ...current, [field]:event.target.value }))} placeholder="Empty — add a credit or leave blank to remove it" className="mt-1 w-full resize-y rounded border border-[#444] bg-[#101010] px-2 py-2 text-[11px] normal-case text-white" />
-              </label>)}
-              <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                <button type="button" onClick={handlePreviewArtistCredits} disabled={directTrackLoading} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Preview artist-credit changes</button>
-                <span className="text-[9px] text-[#777]">Multiple names can be entered using the tag's existing join format. Blank fields remove that accreditation.</span>
-              </div>
-            </div>}
-            {artistCreditResearch?.message && <div className={'mt-2 rounded-lg border p-2 text-[10px] ' + (artistCreditResearch.status === 'unavailable' ? 'border-amber-500/30 text-amber-200' : 'border-[#333] text-[#bbb]')}>{artistCreditResearch.message}</div>}
-          </div>
-          <div className="mt-3 border-t border-[#333] pt-3">
             <div className="text-[11px] font-semibold text-[#ddd]">Repair existing music</div>
             <p className="mt-1 text-[10px] text-[#888]">Choose an individual track, an album folder or an artist folder. The browser displays the original filenames from your private music folder.</p>
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Repair scope">
@@ -1448,10 +1447,11 @@ export default function MusicSearch() {
           {integrityError && <p role="alert" className="mt-3 text-[11px] text-[#ef8585]">{integrityError}</p>}
           {integrityReport && (
             <div className="mt-4 border-t border-[#333] pt-3">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.files_scanned}</div><div className="text-[9px] text-[#888]">Audio files scanned</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.files_skipped || 0}</div><div className="text-[9px] text-[#888]">Other files skipped</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_metadata?.length || 0}</div><div className="text-[9px] text-[#888]">Missing metadata</div></div>
+                <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.artist_credit_issues?.length || 0}</div><div className="text-[9px] text-[#888]">Artist credit issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.missing_artwork?.length || 0}</div><div className="text-[9px] text-[#888]">Artwork issues</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.duplicates?.length || 0}</div><div className="text-[9px] text-[#888]">Duplicate groups</div></div>
                 <div className="rounded-lg bg-[#101010] p-2"><div className="text-[17px] font-semibold">{integrityReport.romanisation_needed?.length || 0}</div><div className="text-[9px] text-[#888]">Romanisation needed</div></div>
@@ -1466,8 +1466,8 @@ export default function MusicSearch() {
                   className="col-start-6 h-5 w-full min-w-0 rounded-md border border-[#444] bg-[#101010] px-2 text-[10px] text-white placeholder:text-[#777] focus:border-accent focus:outline-none"
                 />
               </div>
-              {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.romanisation_needed?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
-                <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artwork issues, romanisation gaps, or duplicate candidates were detected in the scanned audio files.</p>
+              {!integrityReport.missing_metadata?.length && !integrityReport.missing_artwork?.length && !integrityReport.artist_credit_issues?.length && !integrityReport.romanisation_needed?.length && !integrityReport.duplicates?.length && !integrityReport.scan_errors?.length && !integrityReport.skipped_fingerprint_groups &&
+                <p className="mt-3 text-[10px] text-[#9bbf9b]">No metadata gaps, artist-credit issues, artwork issues, romanisation gaps, or duplicate candidates were detected in the scanned audio files.</p>
               }
               {!!integrityReport.romanisation_needed?.length && (
                 <details open className="mt-4 rounded-lg border border-[#333] bg-[#101010]/60 p-3">
@@ -1557,6 +1557,72 @@ export default function MusicSearch() {
                       </div>
                     })}
                   </div>
+                  </div>
+                </details>
+              )}
+              {!!filteredArtistCreditIssues.length && (
+                <details className="mt-4 rounded-lg border border-[#8b7651]/35 bg-[#17140f]/70 p-3">
+                  <summary className="cursor-pointer select-none text-[11px] font-semibold text-[#e2c99a]">Artist metadata repair · {filteredArtistCreditIssues.length} track(s) flagged for credit review</summary>
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#aaa]">Review primary artist, album artist and secondary contributor credits independently. MusicBrainz suggestions are optional and never applied automatically. Every change must be previewed, applied with a backup, then explicitly accepted or restored.</p>
+                  <div className="mt-3 space-y-2">
+                    {filteredArtistCreditIssues.map(track => {
+                      const editor = artistRepairByPath[track.path]
+                      const busy = !!editor?.loading
+                      const primaryFields = ['artist','album_artist']
+                      const secondaryFields = ['original_artist','artist_romanized','artist_translated','artist_alternative','artist_sort','album_artist_sort','performer','composer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
+                      return <div key={track.path} className="rounded-lg border border-[#3b352b] bg-[#101010] p-3">
+                        <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
+                        {track.album_artist && <div className="mt-1 text-[10px] text-[#aaa]">Album artist: {track.album_artist}</div>}
+                        <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
+                        {track.artist_credit_review_reason && <div className="mt-2 rounded-md border border-amber-300/20 bg-amber-300/[0.06] px-2 py-1.5 text-[10px] text-amber-100/80">{track.artist_credit_review_reason}</div>}
+                        {!editor?.fields && <button type="button" onClick={() => loadArtistCreditIssue(track)} disabled={busy} className="mt-2 rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">{busy ? 'Loading credits…' : 'Inspect and edit credits'}</button>}
+                        {editor?.fields && <>
+                          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Primary credits</div>
+                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {primaryFields.map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#999]">{field === 'artist' ? 'Primary artist credit · multiple names supported' : 'Album artist credit · multiple names supported'}
+                              <textarea rows={2} value={editor.fields[field] || ''} onChange={event => updateArtistRepairField(track.path, field, event.target.value)} className="mt-1 w-full resize-y rounded border border-[#444] bg-[#181818] px-2 py-2 text-[11px] normal-case text-white" />
+                            </label>)}
+                          </div>
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <button type="button" onClick={() => researchArtistCreditIssue(track)} disabled={busy} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">{busy ? 'Researching…' : 'Research MusicBrainz alternatives'}</button>
+                          </div>
+                          {editor.research && <div className="mt-3 space-y-2">
+                            {['artist','album_artist'].map(field => {
+                              const credit = editor.research.credits?.[field]
+                              if (!credit) return null
+                              return <div key={field} className="rounded-md border border-[#444] bg-[#181818] p-2">
+                                <div className="text-[10px] font-semibold text-[#ddd]">{field === 'artist' ? 'Primary artist alternatives' : 'Album artist alternatives'}</div>
+                                {!credit.complete && <p className="mt-1 text-[10px] text-amber-200">{credit.reason || 'MusicBrainz research is incomplete; no partial candidates are shown.'}</p>}
+                                {(credit.candidates || []).map((candidate, index) => <div key={candidate.artists?.map(artist => artist.mbid).join('|') || index} className="mt-2 rounded border border-[#444] p-2">
+                                  <div className="break-words text-[10px] text-white">{candidate.artists?.map(artist => artist.name + (artist.join_phrase || '')).join('')}</div>
+                                  <div className="mt-1 text-[9px] text-[#888]">{candidate.evidence}</div>
+                                  <button type="button" onClick={() => useArtistRepairCandidate(track.path, field, candidate)} className="mt-2 rounded-full border border-violet-300/30 px-2.5 py-1 text-[9px] text-violet-100">Use this credit</button>
+                                </div>)}
+                              </div>
+                            })}
+                          </div>}
+                          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Secondary artist and contributor credits</div>
+                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {secondaryFields.map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#999]">{field.replaceAll('_',' ')} · multiple names supported
+                              <textarea rows={1} value={editor.fields[field] || ''} onChange={event => updateArtistRepairField(track.path, field, event.target.value)} className="mt-1 w-full resize-y rounded border border-[#444] bg-[#181818] px-2 py-2 text-[10px] normal-case text-white" />
+                            </label>)}
+                          </div>
+                          {editor.proposal && <div className="mt-3 rounded-md border border-[#444] bg-[#181818] p-2">
+                            <div className="text-[10px] font-semibold text-[#ddd]">Artist metadata proposal · {editor.proposal.status}</div>
+                            <div className="mt-2 space-y-1">{(editor.proposal.changes || []).map(change => <div key={change.field} className="grid gap-1 text-[10px] sm:grid-cols-2"><span className="text-[#888]">{change.field}</span><span className="break-words text-white">{change.current || '—'} → {change.proposed || '—'}</span></div>)}</div>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {editor.proposal.status === 'pending' && <button type="button" onClick={() => decideArtistCreditIssue(track, 'apply')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Apply with backup</button>}
+                              {editor.proposal.status === 'applied' && <>
+                                <button type="button" onClick={() => decideArtistCreditIssue(track, 'accept')} disabled={busy} className="rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Accept changes</button>
+                                <button type="button" onClick={() => decideArtistCreditIssue(track, 'restore')} disabled={busy} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] disabled:opacity-40">Restore original</button>
+                              </>}
+                            </div>
+                          </div>}
+                          {!editor.proposal && <button type="button" onClick={() => previewArtistCreditIssue(track)} disabled={busy} className="mt-3 rounded-full bg-accent px-3 py-1.5 text-[10px] font-semibold text-black disabled:opacity-40">Preview artist-credit changes</button>}
+                        </>}
+                        {editor?.message && <p role="status" className="mt-2 text-[10px] text-[#b8c99e]">{editor.message}</p>}
+                      </div>
+                    })}
                   </div>
                 </details>
               )}

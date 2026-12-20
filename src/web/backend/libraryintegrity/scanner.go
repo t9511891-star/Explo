@@ -32,7 +32,9 @@ type Track struct {
 	OriginalTitle string   `json:"original_title,omitempty"`
 	TitleRomanized string  `json:"title_romanized,omitempty"`
 	Artist        string   `json:"artist,omitempty"`
+	AlbumArtist   string   `json:"album_artist,omitempty"`
 	Album         string   `json:"album,omitempty"`
+	ArtistCreditReviewReason string `json:"artist_credit_review_reason,omitempty"`
 	Date          string   `json:"date,omitempty"`
 	Genre         string   `json:"genre,omitempty"`
 	TrackNumber   string   `json:"track_number,omitempty"`
@@ -64,6 +66,7 @@ type Report struct {
 	ScanErrors      []string         `json:"scan_errors,omitempty"`
 	MissingMetadata []Track          `json:"missing_metadata"`
 	MissingArtwork  []Track          `json:"missing_artwork"`
+	ArtistCreditIssues []Track       `json:"artist_credit_issues"`
 	RomanisationNeeded []Track       `json:"romanisation_needed"`
 	Duplicates      []DuplicateGroup `json:"duplicates"`
 }
@@ -96,7 +99,7 @@ type probeDocument struct {
 func (s Scanner) Scan(ctx context.Context) (Report, error) {
 	root, err := s.validateRoot()
 	if err != nil { return Report{}, err }
-	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
+	report := Report{ScannedAt: time.Now().UTC().Format(time.RFC3339), MissingMetadata: []Track{}, MissingArtwork: []Track{}, ArtistCreditIssues: []Track{}, RomanisationNeeded: []Track{}, Duplicates: []DuplicateGroup{}}
 	hashGroups := map[string][]Track{}
 	nearGroups := map[string][]Track{}
 	folderArtworkCache := map[string]artworkInfo{}
