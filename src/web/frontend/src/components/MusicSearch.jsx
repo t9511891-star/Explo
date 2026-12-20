@@ -1864,6 +1864,7 @@ export default function MusicSearch() {
                     ['musicbrainz_artist_id', 'MusicBrainz artist ID'], ['musicbrainz_album_artist_id', 'MusicBrainz album artist ID'],
                     ['musicbrainz_release_group_id', 'MusicBrainz release group ID'], ['musicbrainz_release_track_id', 'MusicBrainz release-track ID'],
                     ['artist_sort', 'Artist sort'], ['album_artist_sort', 'Album artist sort'],
+                    ['artist_credit', 'Artist credit'], ['album_artist_credit', 'Album artist credit'],
                     ['original_title', 'Original title'], ['title_romanized', 'Romanised title'],
                     ['title_translated', 'Translated title'], ['title_alternative', 'Alternative title'],
                     ['original_artist', 'Original artist'], ['artist_romanized', 'Romanised artist'],
