@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -78,7 +79,9 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 		slog.Error("library integrity scan report write failed", "bytes_written", counter.bytes, "elapsed", time.Since(encodeStarted), "err", err)
 		return
 	}
-	slog.Info("library integrity scan response completed", "response_bytes", counter.bytes, "encode_elapsed", time.Since(encodeStarted), "total_elapsed", time.Since(scanStarted))
+	var memory runtime.MemStats
+	runtime.ReadMemStats(&memory)
+	slog.Info("library integrity scan response completed", "response_bytes", counter.bytes, "encode_elapsed", time.Since(encodeStarted), "total_elapsed", time.Since(scanStarted), "heap_alloc_bytes", memory.HeapAlloc, "heap_sys_bytes", memory.HeapSys)
 }
 
 type integrityCountingWriter struct {
