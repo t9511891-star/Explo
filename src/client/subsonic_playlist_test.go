@@ -65,3 +65,35 @@ func TestSubsonicSongPathIsDecodedButPlaylistPathIsNotExposed(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if strings.Contains(string(encoded), "/music/private/track.flac") { t.Fatalf("playlist response exposed a filesystem path: %s", encoded) }
 }
+
+func TestFindOwnedPlaylistIDDoesNotReuseAnotherAccountsPlaylist(t *testing.T) {
+	playlists := []Playlist{
+		{ID: "public-other", Name: "Daily Jams", Owner: "bob", Public: true},
+		{ID: "own", Name: "Daily Jams", Owner: "alice"},
+	}
+	got, err := findOwnedPlaylistID(playlists, "alice", "", "Daily Jams")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "own" {
+		t.Fatalf("playlist ID = %q, want own", got)
+	}
+}
+
+func TestFindOwnedPlaylistIDRejectsNonOwnedConfiguredID(t *testing.T) {
+	playlists := []Playlist{{ID: "private-bob", Name: "Daily Jams", Owner: "bob"}}
+	if _, err := findOwnedPlaylistID(playlists, "alice", "private-bob", "Daily Jams"); err == nil {
+		t.Fatal("expected a configured playlist owned by another account to be rejected")
+	}
+}
+
+func TestFindOwnedPlaylistIDSkipsReadOnlyOwnedPlaylist(t *testing.T) {
+	playlists := []Playlist{{ID: "smart", Name: "Daily Jams", Owner: "alice", ReadOnly: true}}
+	got, err := findOwnedPlaylistID(playlists, "alice", "", "Daily Jams")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("playlist ID = %q, want no editable match", got)
+	}
+}

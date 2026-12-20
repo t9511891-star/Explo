@@ -107,3 +107,32 @@ func (c *Subsonic) ValidateLibrarySongIDs(ids []string) error {
 	}
 	return nil
 }
+
+
+// findOwnedPlaylistID never reuses a playlist owned by another Navidrome account.
+// When an exact ID is configured, a missing or non-editable playlist is an error;
+// name-based discovery only considers writable playlists owned by this account.
+func findOwnedPlaylistID(playlists []Playlist, owner, desiredID, name string) (string, error) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return "", fmt.Errorf("subsonic username is required to safely match playlists")
+	}
+	if desiredID != "" {
+		for _, playlist := range playlists {
+			if playlist.ID != desiredID {
+				continue
+			}
+			if playlist.Owner != owner || playlist.ReadOnly {
+				return "", fmt.Errorf("configured playlist is not editable by the authenticated account")
+			}
+			return playlist.ID, nil
+		}
+		return "", fmt.Errorf("configured playlist ID was not found for the authenticated account")
+	}
+	for _, playlist := range playlists {
+		if playlist.Name == name && playlist.Owner == owner && !playlist.ReadOnly {
+			return playlist.ID, nil
+		}
+	}
+	return "", nil
+}

@@ -343,24 +343,16 @@ func subsonicPlaylistTrackIDParams(tracks []*models.Track) (string, int) {
 }
 
 func (c *Subsonic) SearchPlaylist() error {
-	reqParam := "getPlaylists?f=json"
-
-	body, err := c.subsonicRequest(reqParam)
+	playlists, err := c.ListPlaylists()
 	if err != nil {
 		return err
 	}
-
-	var resp SubResponse
-	if err := util.ParseResp(body, &resp); err != nil {
-        return err
-    }
-
-	for _, playlist := range resp.SubsonicResponse.Playlists.Playlist {
-		if playlist.Name == c.Cfg.PlaylistName {
-			c.Cfg.PlaylistID = playlist.ID
-			return nil
-
-		}
+	id, err := findOwnedPlaylistID(playlists, c.Cfg.Creds.User, c.Cfg.PlaylistID, c.Cfg.PlaylistName)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		c.Cfg.PlaylistID = id
 	}
 	return nil
 }
