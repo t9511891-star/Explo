@@ -48,6 +48,8 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		defer func() { _ = rows.Close() }()
+		artistRows := 0
+		artistQueryStarted := time.Now()
 		for rows.Next() {
 			var item libraryintegrity.Track
 			var reason string
@@ -57,12 +59,14 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			}
 			item.ArtistCreditReviewReason = strings.TrimSpace(reason)
 			report.ArtistCreditIssues = append(report.ArtistCreditIssues, item)
+			artistRows++
 		}
 		if err := rows.Err(); err != nil {
 			http.Error(w, "could not finish loading artist-credit review findings", http.StatusInternalServerError)
 			return
 		}
 		sort.Slice(report.ArtistCreditIssues, func(i, j int) bool { return report.ArtistCreditIssues[i].Path < report.ArtistCreditIssues[j].Path })
+		slog.Info("library integrity artist-credit query completed", "rows", artistRows, "elapsed", time.Since(artistQueryStarted))
 	
 	}
 	slog.Info("library integrity scan report ready", "elapsed", time.Since(scanStarted), "files_scanned", report.FilesScanned, "scan_errors", len(report.ScanErrors), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "artist_credit_issues", len(report.ArtistCreditIssues), "romanisation_needed", len(report.RomanisationNeeded), "duplicate_groups", len(report.Duplicates))
