@@ -100,6 +100,7 @@ func loadCustomTracks(dataDir, playlistID string) ([]*models.Track, string, erro
 		displayTitle := t.Title
 		displayArtist := t.Artist
 		fullTitleOverride := strings.TrimSpace(t.FullTitleOverride)
+		if fullTitleOverride == "" { fullTitleOverride = strings.TrimSpace(t.MetadataOverrides["title"]) }
 		metadata := &models.Track{
 			CleanTitle: t.Title, Title: t.Title, Artist: t.Artist, Artists: t.Artists, MainArtist: mainArtist,
 			OriginalTitle: t.Title, OriginalArtist: t.Artist, TitleManualOverride: fullTitleOverride, FilenameManualOverride: strings.TrimSpace(t.FilenameOverride), MetadataOverrides: t.MetadataOverrides,
