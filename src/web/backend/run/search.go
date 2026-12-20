@@ -380,7 +380,7 @@ func validateDirectURLMetadata(metadata map[string]string) error {
 	for field, value := range metadata {
 		field = strings.ToLower(strings.TrimSpace(field))
 		if !directURLMetadataFields[field] { return fmt.Errorf("unsupported metadata field: %s", field) }
-		if len([]rune(value)) > 300 || strings.ContainsAny(value, "\\x00\\r\\n") { return fmt.Errorf("invalid value for metadata field %s", field) }
+		if len([]rune(value)) > 300 || strings.ContainsAny(value, "\x00\r\n") { return fmt.Errorf("invalid value for metadata field %s", field) }
 		if value != "" && strings.HasPrefix(field, "musicbrainz_") && !musicBrainzID.MatchString(value) {
 			return fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
 		}
