@@ -108,17 +108,28 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 }
 
 // CreateManagedPlaylist creates a playlist using actual Navidrome song IDs.
+func uniqueSubsonicSongIDs(ids []string) ([]string, error) {
+	seen := make(map[string]bool, len(ids))
+	unique := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" { return nil, fmt.Errorf("empty Navidrome song ID is not allowed") }
+		if seen[id] { continue }
+		seen[id] = true
+		unique = append(unique, id)
+	}
+	return unique, nil
+}
+
 func (c *Subsonic) CreateManagedPlaylist(name string, songIDs []string) (Playlist, error) {
 	name = strings.TrimSpace(name)
 	if name == "" { return Playlist{}, fmt.Errorf("playlist name is required") }
+	uniqueIDs, err := uniqueSubsonicSongIDs(songIDs)
+	if err != nil { return Playlist{}, err }
 	values := url.Values{}
 	values.Set("name", name)
 	values.Set("f", "json")
-	for _, id := range songIDs {
-		id = strings.TrimSpace(id)
-		if id == "" { return Playlist{}, fmt.Errorf("empty Navidrome song ID is not allowed") }
-		values.Add("songId", id)
-	}
+	for _, id := range uniqueIDs { values.Add("songId", id) }
 	body, err := c.subsonicRequest("createPlaylist?" + values.Encode())
 	if err != nil { return Playlist{}, err }
 	var resp SubResponse
@@ -130,17 +141,15 @@ func (c *Subsonic) CreateManagedPlaylist(name string, songIDs []string) (Playlis
 // Removal indexes refer to the unmodified playlist snapshot and are zero-based.
 func (c *Subsonic) UpdateManagedPlaylist(id, name string, comment *string, public *bool, addSongIDs []string, removeIndexes []int) error {
 	if strings.TrimSpace(id) == "" { return fmt.Errorf("playlist ID is required") }
+	uniqueIDs, err := uniqueSubsonicSongIDs(addSongIDs)
+	if err != nil { return err }
 	values := url.Values{}
 	values.Set("playlistId", id)
 	values.Set("f", "json")
 	if name != "" { values.Set("name", name) }
 	if comment != nil { values.Set("comment", *comment) }
 	if public != nil { values.Set("public", fmt.Sprintf("%t", *public)) }
-	for _, songID := range addSongIDs {
-		songID = strings.TrimSpace(songID)
-		if songID == "" { return fmt.Errorf("empty Navidrome song ID is not allowed") }
-		values.Add("songIdToAdd", songID)
-	}
+	for _, songID := range uniqueIDs { values.Add("songIdToAdd", songID) }
 	for _, index := range removeIndexes {
 		if index < 0 { return fmt.Errorf("playlist removal index cannot be negative") }
 		values.Add("songIndexToRemove", fmt.Sprintf("%d", index))
