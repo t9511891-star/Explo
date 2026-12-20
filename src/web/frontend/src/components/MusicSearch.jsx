@@ -828,8 +828,11 @@ export default function MusicSearch() {
   }
 
   function handleExtractRomanisationFromTitle(track) {
-    const sourceTitle = track.original_title || track.title || ''
-    const suffix = extractRomanisedTitleSuffix(sourceTitle)
+    // Prefer whichever displayed title actually contains a suffix; ORIGINALTITLE
+    // may contain only the source-script title while TITLE includes both forms.
+    const suffix = [track.title, track.original_title]
+      .map(extractRomanisedTitleSuffix)
+      .find(Boolean) || ''
     if (!suffix) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: 'No spaced title separator was found. Use a hyphen with spaces around it; hyphens inside words are preserved.' }))
       return
