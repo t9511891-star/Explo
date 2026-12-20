@@ -362,7 +362,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 }
 
 var directURLMetadataFields = map[string]bool{
-	"title": true, "artist": true, "album": true, "album_artist": true,
+	"title": true, "artist": true, "artist_credit": true, "album_artist_credit": true, "album": true, "album_artist": true,
 	"date": true, "original_date": true, "genre": true, "language": true, "isrc": true, "release_country": true,
 	"musicbrainz_track_id": true, "musicbrainz_album_id": true, "musicbrainz_artist_id": true,
 	"musicbrainz_album_artist_id": true, "musicbrainz_release_group_id": true, "musicbrainz_release_track_id": true,
