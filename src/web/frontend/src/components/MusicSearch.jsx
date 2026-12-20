@@ -860,8 +860,8 @@ export default function MusicSearch() {
     setDuplicateArtistMessage('')
     try {
       const result = await reconcileDuplicateArtistIdentity(Number(sourceArtist.id), canonicalId)
-      setDuplicateArtistMessage(result.message || 'Artist identity reconciled.')
       await handleLoadDuplicateArtists()
+      setDuplicateArtistMessage(result.message || 'Artist identity reconciled.')
     } catch (err) { setDuplicateArtistError(err.message || 'Artist reconciliation failed.') }
     finally { setDuplicateArtistBusy(current => ({ ...current, [group.normalizedName]: false })) }
   }
@@ -1540,9 +1540,26 @@ export default function MusicSearch() {
                     </select>
                   </label>
                 </div>
-                <div className="space-y-2">{group.artists.map(artist => <div key={artist.id} className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#aaa]">
-                  <div>{artist.name} <span className="text-[#666]">#{artist.id} · {artist.trackCount} tracks · {artist.albumCount} albums · {artist.musicBrainzId || "No MusicBrainz ID"}</span></div>
-                  {String(artist.id) === canonicalId ? <span className="text-[#b8c99e]">Canonical</span> : <button type="button" onClick={() => handleReconcileDuplicateArtist(group, artist)} disabled={!!duplicateArtistBusy[group.normalizedName] || !canonical} className="rounded-full border border-[#666] px-3 py-1 text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateArtistBusy[group.normalizedName] ? "Merging…" : "Merge into canonical"}</button>}
+                <div className="space-y-3">{group.artists.map(artist => <div key={artist.id} className="rounded-lg bg-black/20 p-2 text-[10px] text-[#aaa]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">{artist.name} <span className="text-[#666]">#{artist.id} · {artist.trackCount} tracks · {artist.albumCount} albums · {artist.musicBrainzId || "No MusicBrainz ID"}</span></div>
+                    {String(artist.id) === canonicalId ? <span className="text-[#b8c99e]">Canonical</span> : <button type="button" onClick={() => handleReconcileDuplicateArtist(group, artist)} disabled={!!duplicateArtistBusy[group.normalizedName] || !canonical} className="rounded-full border border-[#666] px-3 py-1 text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateArtistBusy[group.normalizedName] ? "Merging…" : "Merge into canonical"}</button>}
+                  </div>
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-[#bbb] hover:text-white">Preview affected records ({artist.trackCount} tracks, {artist.albumCount} albums)</summary>
+                    <div className="mt-2 grid gap-2 md:grid-cols-2">
+                      <div className="rounded border border-white/10 p-2">
+                        <div className="mb-1 font-semibold text-white/80">Tracks ({artist.trackCount})</div>
+                        {artist.tracks?.length ? <ul className="space-y-1">{artist.tracks.map(track => <li key={track.id} className="min-w-0"><span className="text-white/85">{track.title}</span>{track.album ? <span className="text-white/45"> · {track.album}</span> : null}<div className="break-all text-[9px] text-white/35">{track.path}</div></li>)}</ul> : <p className="text-white/40">No linked tracks.</p>}
+                        {artist.trackCount > (artist.tracks?.length || 0) && <p className="mt-1 text-[9px] text-amber-200/80">Showing first {artist.tracks.length} of {artist.trackCount} tracks.</p>}
+                      </div>
+                      <div className="rounded border border-white/10 p-2">
+                        <div className="mb-1 font-semibold text-white/80">Albums ({artist.albumCount})</div>
+                        {artist.albums?.length ? <ul className="space-y-1">{artist.albums.map(album => <li key={album.id}><span className="text-white/85">{album.title}</span><div className="break-all text-[9px] text-white/35">{album.path}</div></li>)}</ul> : <p className="text-white/40">No linked albums.</p>}
+                        {artist.albumCount > (artist.albums?.length || 0) && <p className="mt-1 text-[9px] text-amber-200/80">Showing first {artist.albums.length} of {artist.albumCount} albums.</p>}
+                      </div>
+                    </div>
+                  </details>
                 </div>)}</div>
               </div>
             })}
