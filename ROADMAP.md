@@ -1237,3 +1237,11 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 - Additional item 4 correctness fix: the catalogue scan endpoint returns immediately with HTTP 202 and a queued scan ID; it does not wait for the scan to finish. The Music Management accept/restore handlers now poll that exact scan ID until completion (or failure/timeout) before reloading the track detail. This avoids displaying stale artist-credit data immediately after a successful tag write or restore.
 
 - Additional item 3 containment: Find Tracks is now wrapped in a page-level React error boundary in Settings, while the integrity report has its own more specific boundary. A render exception in the report or in the Find Tracks component should display the error and keep the application shell/navigation available instead of taking down the entire screen. Both boundaries log the component stack to the browser console.
+
+
+### Post-PR #38 runtime follow-up — Find Tracks artwork import (2026-12-20)
+
+- ZimaOS testing of the published PR #38 image exposed a frontend render error in the Library Integrity report: `musicCatalogArtworkURL is not defined`. The report referenced the catalogue artwork URL helper but `MusicSearch.jsx` had not imported it. This is a separate frontend defect from the still-unconfirmed scan execution/runtime issue.
+- Added the missing named import from `../lib/api` in `MusicSearch.jsx`. The helper is already exported by the shared API module and imported/used by Music Management.
+- This fix removes the known `ReferenceError` that prevented Find Tracks from rendering the report. It does **not** establish that the integrity scan itself completes successfully; that still requires another ZimaOS scan and correlated backend logs.
+- Validation and image publication for this follow-up are pending. Do not update ZimaOS until the integrated image containing this follow-up commit is published.
