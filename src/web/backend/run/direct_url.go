@@ -85,7 +85,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	// playlist expansion; the returned ID must match the validated URL ID.
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "yt-dlp", "--dump-single-json", "--skip-download", "--no-playlist", "--no-warnings", input.URL)
+	cmd := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "--dump-single-json", "--skip-download", "--no-playlist", "--no-warnings", input.URL)
 	// Match the tenant-isolated environment used by the existing search
 	// endpoint; never inherit the web server's full environment in tenant mode.
 	cmd.Env = buildRunEnv(mr.cfg)
