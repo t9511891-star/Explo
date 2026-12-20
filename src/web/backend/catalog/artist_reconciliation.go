@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -141,11 +140,9 @@ func (m *Manager) HandleArtistDuplicateReconcile(w http.ResponseWriter, r *http.
 		http.Error(w, "could not remove reconciled artist identity", http.StatusInternalServerError); return
 	}
 	if err := tx.Commit(); err != nil {
-		if errors.Is(err, contextCanceledError()) { http.Error(w, "artist reconciliation was cancelled", http.StatusRequestTimeout) } else { http.Error(w, "could not commit artist reconciliation", http.StatusInternalServerError) }
+		http.Error(w, "could not commit artist reconciliation", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"reconciled": true, "sourceArtistId": source.id, "canonicalArtistId": target.id, "message": "Artist references were transferred. Run a catalogue scan to retry previously failed files."})
 }
 
-// contextCanceledError is kept local so this package does not expose database errors.
-func contextCanceledError() error { return nil }
