@@ -1037,9 +1037,9 @@ export default function MusicManagement({ enabled = true }) {
                   <div className="flex flex-wrap gap-2">
                     {!artistCreditProposal && <button type="button" onClick={previewArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-xs text-violet-100 disabled:opacity-50">Preview credit changes</button>}
                     {artistCreditProposal?.status === 'pending' && <button type="button" onClick={applyArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply changes</button>}
-                    {artistCreditProposal?.status === 'applied' && <><button type="button" onClick={acceptArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>
+                    {artistCreditProposal?.status === 'applied' && <><button type="button" onClick={acceptArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreArtistCreditChanges} disabled={artistCreditBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>}
                   </div>
-                </>}
+                </>
               </div>
               <button type="button" onClick={() => setMetadataExpanded(value => !value)} aria-expanded={metadataExpanded} className="flex w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-white/75 transition hover:bg-white/[0.08] hover:text-white">
                 <span>{metadataExpanded ? 'Hide additional metadata' : 'Show all metadata'}</span>
