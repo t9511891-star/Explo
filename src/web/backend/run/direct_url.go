@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -136,17 +137,8 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 
 	// Reuse the reviewed-search queue so direct URLs receive the same private
 	// queue handling, tenant duplicate checks, run lock and managed download path.
-	r.Body = ioNopCloser(bytes.NewReader(body))
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
 	mr.HandleDownloadSearchedTracks(w, r)
 }
 
-type readCloser struct {
-	*bytes.Reader
-}
-
-func (readCloser) Close() error { return nil }
-
-func ioNopCloser(reader *bytes.Reader) readCloser {
-	return readCloser{Reader: reader}
-}
