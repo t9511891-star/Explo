@@ -48,6 +48,14 @@ type SubResponse struct {
 			Playlist []Playlist `json:"playlist"`
 		} `json:"playlists"`
 		Playlist      Playlist `json:"playlist"`
+		Song struct {
+			ID string `json:"id"`
+			Title string `json:"title"`
+			Artist string `json:"artist"`
+			Album string `json:"album"`
+			Duration int `json:"duration"`
+			Path string `json:"path"`
+		} `json:"song"`
 	} `json:"subsonic-response"`
 }
 
@@ -62,6 +70,17 @@ type Playlist struct {
 	Created   time.Time `json:"created"`
 	Changed   time.Time `json:"changed"`
 	CoverArt  string    `json:"coverArt"`
+	ReadOnly  bool      `json:"readonly,omitempty"`
+	Entry     []PlaylistSong `json:"entry,omitempty"`
+}
+
+type PlaylistSong struct {
+	ID string `json:"id"`
+	Title string `json:"title"`
+	Artist string `json:"artist"`
+	Album string `json:"album"`
+	Duration int `json:"duration"`
+	Path string `json:"-"`
 }
 
 type ScanState struct {
@@ -99,6 +118,8 @@ func (c *Subsonic) AddHeader() error {
 }
 
 func (c *Subsonic) GetAuth() error { // Generate salt and token
+	if strings.TrimSpace(c.Cfg.Creds.APIKey) != "" { return nil }
+	if strings.TrimSpace(c.Cfg.Creds.User) == "" || strings.TrimSpace(c.Cfg.Creds.Password) == "" { return fmt.Errorf("subsonic username and password or API key are required") }
 	var salt = make([]byte, 6)
 
 
@@ -322,24 +343,16 @@ func subsonicPlaylistTrackIDParams(tracks []*models.Track) (string, int) {
 }
 
 func (c *Subsonic) SearchPlaylist() error {
-	reqParam := "getPlaylists?f=json"
-
-	body, err := c.subsonicRequest(reqParam)
+	playlists, err := c.ListPlaylists()
 	if err != nil {
 		return err
 	}
-
-	var resp SubResponse
-	if err := util.ParseResp(body, &resp); err != nil {
-        return err
-    }
-
-	for _, playlist := range resp.SubsonicResponse.Playlists.Playlist {
-		if playlist.Name == c.Cfg.PlaylistName {
-			c.Cfg.PlaylistID = playlist.ID
-			return nil
-
-		}
+	id, err := findOwnedPlaylistID(playlists, c.Cfg.Creds.User, c.Cfg.PlaylistID, c.Cfg.PlaylistName)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		c.Cfg.PlaylistID = id
 	}
 	return nil
 }
@@ -364,7 +377,14 @@ func (c *Subsonic) DeletePlaylist() error {
 
 func (c *Subsonic) subsonicRequest(reqParams string) ([]byte, error) {
 
-	reqURL := fmt.Sprintf("%s/rest/%s&u=%s&t=%s&s=%s&v=%s&c=%s",c.Cfg.URL, reqParams, c.Cfg.Creds.User, c.Token, c.Salt, c.Cfg.Subsonic.Version, c.Cfg.ClientID)
+	baseURL := strings.TrimRight(strings.TrimSpace(c.Cfg.URL), "/")
+	if baseURL == "" { return nil, fmt.Errorf("subsonic server URL is not configured") }
+	separator := "&"; if !strings.Contains(reqParams, "?") { separator = "?" }
+	authParams := url.Values{}
+	if apiKey := strings.TrimSpace(c.Cfg.Creds.APIKey); apiKey != "" { authParams.Set("apiKey", apiKey) } else { authParams.Set("u", c.Cfg.Creds.User); authParams.Set("t", c.Token); authParams.Set("s", c.Salt) }
+	version := c.Cfg.Subsonic.Version; if version == "" { version = "1.16.1" }; clientID := c.Cfg.ClientID; if clientID == "" { clientID = "explo" }
+	authParams.Set("v", version); authParams.Set("c", clientID)
+	reqURL := fmt.Sprintf("%s/rest/%s%s%s", baseURL, reqParams, separator, authParams.Encode())
 	body, err := c.HttpClient.MakeRequest("GET", reqURL, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to make request %s", err.Error())

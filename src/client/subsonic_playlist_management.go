@@ -1,0 +1,138 @@
+package client
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+
+	"explo/src/util"
+)
+
+// ListPlaylists returns playlists visible to the authenticated Subsonic account.
+func (c *Subsonic) ListPlaylists() ([]Playlist, error) {
+	body, err := c.subsonicRequest("getPlaylists?f=json")
+	if err != nil { return nil, err }
+	var resp SubResponse
+	if err := util.ParseResp(body, &resp); err != nil { return nil, err }
+	return resp.SubsonicResponse.Playlists.Playlist, nil
+}
+
+// GetPlaylist returns a playlist and its ordered Navidrome song IDs.
+func (c *Subsonic) GetPlaylist(id string) (Playlist, error) {
+	if strings.TrimSpace(id) == "" { return Playlist{}, fmt.Errorf("playlist ID is required") }
+	body, err := c.subsonicRequest("getPlaylist?id=" + url.QueryEscape(id) + "&f=json")
+	if err != nil { return Playlist{}, err }
+	var resp SubResponse
+	if err := util.ParseResp(body, &resp); err != nil { return Playlist{}, err }
+	return resp.SubsonicResponse.Playlist, nil
+}
+
+// SearchLibrary returns only songs accepted by the existing tenant-root filter.
+func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
+	if strings.TrimSpace(query) == "" { return nil, fmt.Errorf("search query is required") }
+	results, _, err := c.searchSongsByQuery(query)
+	return results, err
+}
+
+// CreateManagedPlaylist creates a playlist using actual Navidrome song IDs.
+func (c *Subsonic) CreateManagedPlaylist(name string, songIDs []string) (Playlist, error) {
+	name = strings.TrimSpace(name)
+	if name == "" { return Playlist{}, fmt.Errorf("playlist name is required") }
+	values := url.Values{}
+	values.Set("name", name)
+	values.Set("f", "json")
+	for _, id := range songIDs {
+		id = strings.TrimSpace(id)
+		if id == "" { return Playlist{}, fmt.Errorf("empty Navidrome song ID is not allowed") }
+		values.Add("songId", id)
+	}
+	body, err := c.subsonicRequest("createPlaylist?" + values.Encode())
+	if err != nil { return Playlist{}, err }
+	var resp SubResponse
+	if err := util.ParseResp(body, &resp); err != nil { return Playlist{}, err }
+	return resp.SubsonicResponse.Playlist, nil
+}
+
+// UpdateManagedPlaylist applies metadata, additions and removals in one Subsonic request.
+// Removal indexes refer to the unmodified playlist snapshot and are zero-based.
+func (c *Subsonic) UpdateManagedPlaylist(id, name string, comment *string, public *bool, addSongIDs []string, removeIndexes []int) error {
+	if strings.TrimSpace(id) == "" { return fmt.Errorf("playlist ID is required") }
+	values := url.Values{}
+	values.Set("playlistId", id)
+	values.Set("f", "json")
+	if name != "" { values.Set("name", name) }
+	if comment != nil { values.Set("comment", *comment) }
+	if public != nil { values.Set("public", fmt.Sprintf("%t", *public)) }
+	for _, songID := range addSongIDs {
+		songID = strings.TrimSpace(songID)
+		if songID == "" { return fmt.Errorf("empty Navidrome song ID is not allowed") }
+		values.Add("songIdToAdd", songID)
+	}
+	for _, index := range removeIndexes {
+		if index < 0 { return fmt.Errorf("playlist removal index cannot be negative") }
+		values.Add("songIndexToRemove", fmt.Sprintf("%d", index))
+	}
+	_, err := c.subsonicRequest("updatePlaylist?" + values.Encode())
+	return err
+}
+
+// DeleteManagedPlaylist deletes a playlist by its exact Navidrome ID.
+func (c *Subsonic) DeleteManagedPlaylist(id string) error {
+	if strings.TrimSpace(id) == "" { return fmt.Errorf("playlist ID is required") }
+	_, err := c.subsonicRequest("deletePlaylist?id=" + url.QueryEscape(id) + "&f=json")
+	return err
+}
+
+// ValidateLibrarySongIDs rejects song IDs that do not resolve to real files inside this tenant's library.
+// This is checked server-side as well as in the UI so callers cannot submit another user's IDs directly.
+func (c *Subsonic) ValidateLibrarySongIDs(ids []string) error {
+	if len(ids) > 100 {
+		return fmt.Errorf("at most 100 new tracks can be added per request")
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return fmt.Errorf("empty Navidrome song ID is not allowed")
+		}
+		if seen[id] { continue }
+		seen[id] = true
+		body, err := c.subsonicRequest("getSong?id=" + url.QueryEscape(id) + "&f=json")
+		if err != nil { return fmt.Errorf("song %q is not accessible to this account", id) }
+		var resp SubResponse
+		if err := util.ParseResp(body, &resp); err != nil { return fmt.Errorf("could not validate Navidrome song %q", id) }
+		if resp.SubsonicResponse.Song.ID != id { return fmt.Errorf("navidrome returned an unexpected song for ID %q", id) }
+		eligible := filterSearchResultsForClient([]SearchResult{{ID: resp.SubsonicResponse.Song.ID, Path: resp.SubsonicResponse.Song.Path}}, c.Cfg)
+		if len(eligible) != 1 { return fmt.Errorf("song %q is outside this account's music library", id) }
+	}
+	return nil
+}
+
+
+// findOwnedPlaylistID never reuses a playlist owned by another Navidrome account.
+// When an exact ID is configured, a missing or non-editable playlist is an error;
+// name-based discovery only considers writable playlists owned by this account.
+func findOwnedPlaylistID(playlists []Playlist, owner, desiredID, name string) (string, error) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return "", fmt.Errorf("subsonic username is required to safely match playlists")
+	}
+	if desiredID != "" {
+		for _, playlist := range playlists {
+			if playlist.ID != desiredID {
+				continue
+			}
+			if playlist.Owner != owner || playlist.ReadOnly {
+				return "", fmt.Errorf("configured playlist is not editable by the authenticated account")
+			}
+			return playlist.ID, nil
+		}
+		return "", fmt.Errorf("configured playlist ID was not found for the authenticated account")
+	}
+	for _, playlist := range playlists {
+		if playlist.Name == name && playlist.Owner == owner && !playlist.ReadOnly {
+			return playlist.ID, nil
+		}
+	}
+	return "", nil
+}

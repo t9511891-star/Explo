@@ -717,3 +717,40 @@ export async function fetchAlbumMetadataTargets(albumId) {
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
+
+
+// Navidrome-backed playlist management. Song IDs are always Subsonic IDs returned by Navidrome.
+export async function fetchNavidromePlaylists() {
+  const res = await apiFetch('/api/ui/navidrome/playlists')
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function fetchNavidromePlaylist(id) {
+  const res = await apiFetch('/api/ui/navidrome/playlists/' + encodeURIComponent(id))
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function searchNavidromeLibrary(query) {
+  const res = await apiFetch('/api/ui/navidrome/search?q=' + encodeURIComponent(query))
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function createNavidromePlaylist(name, songIds = []) {
+  const res = await apiFetch('/api/ui/navidrome/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, song_ids: songIds }) })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function updateNavidromePlaylist(id, changes) {
+  const res = await apiFetch('/api/ui/navidrome/playlists/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function deleteNavidromePlaylist(id) {
+  const res = await apiFetch('/api/ui/navidrome/playlists/' + encodeURIComponent(id), { method: 'DELETE' })
+  if (!res.ok) throw new Error(await res.text())
+}

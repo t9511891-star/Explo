@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import PlaylistManagement from './PlaylistManagement'
 import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets } from '../lib/api'
 
 const PAGE_SIZE = 50
@@ -37,7 +38,7 @@ function TrackRow({ track, onOpen, nested = false }) {
   </button>
 }
 
-export default function MusicManagement({ enabled = true }) {
+function MusicLibraryManagement({ enabled = true }) {
   const [view, setView] = useState('tracks')
   const [scope, setScope] = useState('all')
   const [searchInput, setSearchInput] = useState('')
@@ -1160,5 +1161,18 @@ export default function MusicManagement({ enabled = true }) {
       </section>
     </div>}
 
+  </div>
+}
+
+
+export default function MusicManagement({ enabled = true }) {
+  const [section, setSection] = useState('library')
+  const tabClass = active => `rounded-lg border px-3 py-2 text-sm transition-colors ${active ? 'border-white/20 bg-white/15 text-white' : 'border-transparent text-white/55 hover:bg-white/5 hover:text-white'}`
+  return <div className='space-y-4'>
+    <div className='flex flex-wrap items-center gap-2 border-b border-white/10 pb-3'>
+      <button type='button' className={tabClass(section === 'library')} onClick={() => setSection('library')}>Music Management</button>
+      <button type='button' className={tabClass(section === 'playlists')} onClick={() => setSection('playlists')}>Playlist Management</button>
+    </div>
+    {section === 'library' ? <MusicLibraryManagement enabled={enabled} /> : enabled ? <PlaylistManagement /> : <p className='rounded-lg border border-white/10 p-4 text-sm text-white/50'>Playlist Management requires an authenticated personal workspace.</p>}
   </div>
 }
