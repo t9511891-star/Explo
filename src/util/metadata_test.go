@@ -82,3 +82,21 @@ func TestBuildFFmpegMetadataIncludesManualOverrides(t *testing.T) {
 		if !found { t.Errorf("manual metadata %#v does not contain %q", got, want) }
 	}
 }
+
+func TestBuildFFmpegMetadataUsesID3ArtistCreditFrameNames(t *testing.T) {
+	metadata := BuildffmpegMetadata(models.Track{
+		File: "track.mp3",
+		Artist: "Track Artist",
+		AlbumArtist: "Album Artist",
+		MetadataOverrides: map[string]string{
+			"artist_credit": "Track Artist feat. Guest",
+			"album_artist_credit": "Album Artist",
+		},
+	})
+	wanted := []string{"ARTIST_CREDIT=Track Artist feat. Guest", "ALBUM_ARTIST_CREDIT=Album Artist"}
+	for _, want := range wanted {
+		found := false
+		for _, tag := range metadata { if tag == want { found = true; break } }
+		if !found { t.Errorf("MP3 metadata %#v does not contain %q", metadata, want) }
+	}
+}
