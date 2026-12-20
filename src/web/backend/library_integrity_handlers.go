@@ -2,7 +2,11 @@ package backend
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
 	"net/http"
 	"time"
 
@@ -27,6 +31,28 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 		}
 		return
 	}
+	rows, err := env.ReadOnlyDB.QueryContext(ctx, `
+		SELECT t.relative_path, t.title, t.artist_credit,
+		       COALESCE(a.title,''), COALESCE(a.album_artist_credit,''),
+		       COALESCE(t.artist_credit_review_reason,'')
+		FROM music_tracks t
+		LEFT JOIN music_albums a ON a.album_id=t.album_id
+		WHERE t.is_missing=0 AND t.artist_credit_needs_review=1
+		ORDER BY t.relative_path
+	`)
+	if err != nil { http.Error(w, "could not load artist-credit review findings", http.StatusInternalServerError); return }
+	defer rows.Close()
+	for rows.Next() {
+		var item libraryintegrity.Track
+		var reason string
+		if err := rows.Scan(&item.Path, &item.Title, &item.Artist, &item.Album, &item.AlbumArtist, &reason); err != nil {
+			http.Error(w, "could not read artist-credit review findings", http.StatusInternalServerError); return
+		}
+		item.ArtistCreditReviewReason = strings.TrimSpace(reason)
+		report.ArtistCreditIssues = append(report.ArtistCreditIssues, item)
+	}
+	if err := rows.Err(); err != nil { http.Error(w, "could not finish loading artist-credit review findings", http.StatusInternalServerError); return }
+	sort.Slice(report.ArtistCreditIssues, func(i,j int) bool { return report.ArtistCreditIssues[i].Path < report.ArtistCreditIssues[j].Path })
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(report)
 }
