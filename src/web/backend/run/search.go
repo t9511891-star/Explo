@@ -414,7 +414,8 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 			return nil, 0, fmt.Errorf("a selected result has an invalid duration")
 		}
 		if err := validateReadableSuffix(track.TitleSuffix, track.TitleSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid title alternative: %w", err) }
-		if err := validateFullTitleOverride(track.FullTitleOverride); err != nil { return nil, 0, err }\n\t\tif err := validateFilenameOverride(track.FilenameOverride); err != nil { return nil, 0, err }
+		if err := validateFullTitleOverride(track.FullTitleOverride); err != nil { return nil, 0, err }
+		if err := validateFilenameOverride(track.FilenameOverride); err != nil { return nil, 0, err }
 		if err := validateReadableSuffix(track.ArtistSuffix, track.ArtistSuffixType); err != nil { return nil, 0, fmt.Errorf("invalid artist alternative: %w", err) }
 		if strings.TrimSpace(track.TitleSuffix) != "" && !track.TitleSuffixApproved { return nil, 0, fmt.Errorf("title alternative must be explicitly approved before download") }
 		if strings.TrimSpace(track.ArtistSuffix) != "" && !track.ArtistSuffixApproved { return nil, 0, fmt.Errorf("artist alternative must be explicitly approved before download") }
