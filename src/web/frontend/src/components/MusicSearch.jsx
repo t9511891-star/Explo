@@ -1706,6 +1706,7 @@ export default function MusicSearch() {
                             <button type="button" onClick={() => handleRepairDecision(track.path, 'restore')} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#9a6b6b] px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Restore original</button>
                           </div>}
                         </div>}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1767,6 +1768,7 @@ export default function MusicSearch() {
                             {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
                           </div>
                         </div>}
+                        </div>
                       </div>
                     })}
                   </div>
@@ -1890,6 +1892,7 @@ export default function MusicSearch() {
                             {['accepted','restored'].includes(proposal.status) && <span className="text-[10px] text-[#999]">Decision recorded: {proposal.status}.</span>}
                           </div>
                         </div>}
+                        </div>
                       </div>
                     })}
                   </div>
@@ -1904,7 +1907,7 @@ export default function MusicSearch() {
                     {filteredDuplicateGroups.slice(0, integrityVisible.duplicates).map((group,index) => <div key={index} className="rounded-lg border border-[#333] bg-[#101010] p-3">
                       <div className="text-[10px] font-semibold text-[#ddd]">{group.kind === 'exact' ? 'Exact file duplicates' : group.kind === 'fingerprint' ? 'Audio fingerprint match' : 'Possible similar recordings'} · {Math.round(group.confidence * 100)}% confidence</div>
                       <div className="mt-1 text-[9px] text-[#888]">{group.basis}</div>
-                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 break-all text-[10px] text-[#bbb]">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</div>)}
+                      {group.tracks.slice(0, 20).map(track => <div key={track.path} className="mt-2 flex items-start gap-2 text-[10px] text-[#bbb]"><ArtworkPreview id={track.id} /><span className="min-w-0 break-all">{track.title || 'Unknown title'} — {track.artist || 'Unknown artist'} · {Math.round(track.duration || 0)} sec · {((track.size || 0) / 1048576).toFixed(1)} MB · {track.path}</span></div>)}
                       {group.tracks.length > 20 && <div className="mt-2 text-[10px] text-[#888]">And {group.tracks.length - 20} more file(s) in this group.</div>}
                     </div>)}
                   </div>
