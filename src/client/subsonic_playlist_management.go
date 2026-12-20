@@ -28,10 +28,68 @@ func (c *Subsonic) GetPlaylist(id string) (Playlist, error) {
 }
 
 // SearchLibrary returns only songs accepted by the existing tenant-root filter.
+// Some Subsonic servers omit the filesystem path from searchResult3 song objects.
+// The tenant filter needs that path to enforce account isolation, so resolve a
+// missing path through getSong before deciding whether a result is eligible.
 func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
-	if strings.TrimSpace(query) == "" { return nil, fmt.Errorf("search query is required") }
-	results, _, err := c.searchSongsByQuery(query)
-	return results, err
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, fmt.Errorf("search query is required")
+	}
+
+	// Keep the same expanded candidate window used by the normal library matcher.
+	reqParam := fmt.Sprintf("search3?query=%s&songCount=500&albumCount=0&artistCount=0&f=json", url.QueryEscape(query))
+	body, err := c.subsonicRequest(reqParam)
+	if err != nil {
+		return nil, err
+	}
+	var resp SubResponse
+	if err := util.ParseResp(body, &resp); err != nil {
+		return nil, err
+	}
+
+	results := make([]SearchResult, 0, len(resp.SubsonicResponse.SearchResult3.Song))
+	for _, song := range resp.SubsonicResponse.SearchResult3.Song {
+		result := SearchResult{
+			ID: song.ID, Title: song.Title, Album: song.Album,
+			Artist: song.Artist, Path: song.Path, Duration: song.Duration,
+			MBID: song.MusicBrainzID,
+		}
+		if strings.TrimSpace(result.ID) == "" {
+			continue
+		}
+		if strings.TrimSpace(result.Path) == "" {
+			detailBody, detailErr := c.subsonicRequest("getSong?id=" + url.QueryEscape(result.ID) + "&f=json")
+			if detailErr != nil {
+				// An unresolved path cannot be safely assigned to a tenant.
+				continue
+			}
+			var detail SubResponse
+			if parseErr := util.ParseResp(detailBody, &detail); parseErr != nil ||
+				detail.SubsonicResponse.Song.ID != result.ID ||
+				strings.TrimSpace(detail.SubsonicResponse.Song.Path) == "" {
+				continue
+			}
+			result.Path = detail.SubsonicResponse.Song.Path
+			if result.Title == "" {
+				result.Title = detail.SubsonicResponse.Song.Title
+			}
+			if result.Artist == "" {
+				result.Artist = detail.SubsonicResponse.Song.Artist
+			}
+			if result.Album == "" {
+				result.Album = detail.SubsonicResponse.Song.Album
+			}
+			if result.Duration == 0 {
+				result.Duration = detail.SubsonicResponse.Song.Duration
+			}
+		}
+		results = append(results, result)
+	}
+
+	// Keep the tenant boundary fail-closed: a result with no resolvable path or
+	// a path outside the authenticated user's allocated music root is excluded.
+	return filterSearchResultsForClient(results, c.Cfg), nil
 }
 
 // CreateManagedPlaylist creates a playlist using actual Navidrome song IDs.
