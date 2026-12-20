@@ -94,6 +94,7 @@ export default function MusicManagement({ enabled = true }) {
   const [curateBusy, setCurateBusy] = useState(false)
   const [curationConfirmTrackId, setCurationConfirmTrackId] = useState(null)
   const [rowCurationBusyTrackId, setRowCurationBusyTrackId] = useState(null)
+  const curationConfirmButtonRef = useRef(null)
   const [outputLines, setOutputLines] = useState([])
   const [outputExpanded, setOutputExpanded] = useState(false)
   const outputRef = useRef(null)
@@ -134,6 +135,21 @@ export default function MusicManagement({ enabled = true }) {
   useEffect(() => {
     if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight
   }, [outputLines, outputExpanded])
+  useEffect(() => {
+    if (curationConfirmTrackId === null) return undefined
+    const dismissOnOutsidePointer = event => {
+      if (!curationConfirmButtonRef.current?.contains(event.target)) setCurationConfirmTrackId(null)
+    }
+    const dismissOnEscape = event => {
+      if (event.key === 'Escape') setCurationConfirmTrackId(null)
+    }
+    document.addEventListener('pointerdown', dismissOnOutsidePointer)
+    document.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOnOutsidePointer)
+      document.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [curationConfirmTrackId])
   useEffect(() => {
     const status = data.scan?.status
     const previous = scanStatusRef.current
@@ -838,7 +854,7 @@ export default function MusicManagement({ enabled = true }) {
       </div> : view === 'tracks' ? <div className="divide-y divide-white/[0.06]">
         {data.tracks.map(track => <div key={track.id} className="flex items-center gap-2 border-b border-white/[0.04] last:border-0">
           <div className="min-w-0 flex-1"><TrackRow track={track} onOpen={() => openDetail('track', track)} /></div>
-          {!track.curated && <button type="button" onClick={() => handleRowCurate(track)} disabled={rowCurationBusyTrackId !== null} className={`shrink-0 rounded-full border px-4 py-2 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-50 ${curationConfirmTrackId === track.id ? 'border-emerald-400/50 bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400/30' : 'border-white/20 bg-transparent text-white/65 hover:border-white/35 hover:bg-white/[0.06] hover:text-white'}`}>
+          {!track.curated && <button ref={curationConfirmTrackId === track.id ? curationConfirmButtonRef : null} type="button" onClick={() => handleRowCurate(track)} disabled={rowCurationBusyTrackId !== null} className={`shrink-0 rounded-full border px-4 py-2 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-50 ${curationConfirmTrackId === track.id ? 'border-emerald-400/50 bg-emerald-400/20 text-emerald-200 hover:bg-emerald-400/30' : 'border-white/20 bg-transparent text-white/65 hover:border-white/35 hover:bg-white/[0.06] hover:text-white'}`}>
             {rowCurationBusyTrackId === track.id ? 'Curating…' : curationConfirmTrackId === track.id ? 'Confirm' : 'Curate'}
           </button>}
         </div>)}
