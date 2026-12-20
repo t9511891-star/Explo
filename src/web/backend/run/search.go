@@ -300,7 +300,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		}
 		cache.Tracks = append(cache.Tracks, cachedTrack{
 			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist, Artists: track.Artists,
-			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath, MetadataOverrides: track.MetadataOverrides,
+			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
 			TitleRomanized: track.TitleRomanized, ArtistRomanized: track.ArtistRomanized,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
 			TitleSuffix: track.TitleSuffix, FullTitleOverride: track.FullTitleOverride, FilenameOverride: track.FilenameOverride, MetadataOverrides: track.MetadataOverrides, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
@@ -363,7 +363,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 
 var directURLMetadataFields = map[string]bool{
 	"title": true, "artist": true, "album": true, "album_artist": true,
-	"date": true, "original_date": true, "genre": true, "language": true,
+	"date": true, "original_date": true, "genre": true, "language": true, "isrc": true, "release_country": true,
 	"musicbrainz_track_id": true, "musicbrainz_album_id": true, "musicbrainz_artist_id": true,
 	"musicbrainz_album_artist_id": true, "musicbrainz_release_group_id": true, "musicbrainz_release_track_id": true,
 	"artist_sort": true, "album_artist_sort": true, "track": true, "track_total": true,
