@@ -375,6 +375,7 @@ func validateReadableSuffix(value, kind string) error {
 
 func validateFilenameOverride(value string) error {
 	value = strings.TrimSpace(value)
+	if value == "" { return nil }
 	if len([]rune(value)) > 180 || value == "." || value == ".." || strings.Contains(value, "..") || strings.ContainsAny(value, "/\\\\\x00\r\n") {
 		return fmt.Errorf("filename override must be a safe basename of 180 characters or fewer, without an extension or path separators")
 	}
@@ -404,6 +405,7 @@ func deduplicateSearchedTracks(input []SearchTrackResult) ([]SearchTrackResult, 
 		track.Album = strings.TrimSpace(track.Album)
 		track.CoverURL = strings.TrimSpace(track.CoverURL)
 		track.FullTitleOverride = strings.TrimSpace(track.FullTitleOverride)
+		track.FilenameOverride = strings.TrimSpace(track.FilenameOverride)
 		if !youtubeMusicVideoID.MatchString(track.VideoID) {
 			return nil, 0, fmt.Errorf("a selected result has an invalid YouTube Music video ID")
 		}
