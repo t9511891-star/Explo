@@ -663,17 +663,15 @@ export default function MusicManagement({ enabled = true }) {
   }
 
 
-  const scanFolderRepair = async () => {
-    setFolderRepairBusy(true)
-    setFolderRepairError('')
-    setFolderRepairPlan(null)
-    setFolderRepairSelected([])
-    setFolderRepairIgnoredConflicts([])
-    appendOutput('Scanning curated and non-curated folder structures.')
+  const handleCurateTrack = async () => {
+    const trackId = activeDetail?.data?.item?.id || activeDetail?.item?.id
+    const title = activeDetail?.data?.item?.title || activeDetail?.item?.title || 'selected track'
+    if (!trackId || curateBusy) return
+    setCurateBusy(true)
+    appendOutput('Curating song: ' + title + '.')
     try {
-      const plan = await scanMusicFolderRepair()
-      setFolderRepairPlan(plan)
-      setFolderRepairSelected((plan.operations || []).mly: ' + title + '.')
+      await curateMusicTrack(trackId)
+      appendOutput('Song curated successfully: ' + title + '.')
       setActiveDetail(null)
       setDetailCache(current => { const next = { ...current }; delete next['track:' + trackId]; return next })
       await load()
