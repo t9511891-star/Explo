@@ -642,6 +642,9 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 		return 0, fmt.Errorf("artist name is empty")
 	}
 	normalized := normalizeName(name)
+
+	// A MusicBrainz ID is the strongest identity. Resolve it first, but do not
+	// fall back to a name match that already belongs to a different MBID.
 	if musicBrainzID != "" {
 		var id int64
 		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id = ? LIMIT 1", musicBrainzID).Scan(&id)
@@ -652,18 +655,93 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 		if err != sql.ErrNoRows {
 			return 0, err
 		}
-	} else {
-		var id int64
-		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? ORDER BY artist_id LIMIT 1", normalized).Scan(&id)
-		if err == nil {
-			return id, nil
+
+		// Claim a legacy name-only row only when it is an unambiguous match.
+		// Multiple rows with this name may represent historical duplicates, so
+		// leave them untouched rather than arbitrarily joining their identities.
+		rows, queryErr := db.QueryContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? AND musicbrainz_artist_id IS NULL ORDER BY artist_id LIMIT 2", normalized)
+		if queryErr != nil {
+			return 0, queryErr
 		}
-		if err != sql.ErrNoRows {
-			return 0, err
+		var candidates []int64
+		for rows.Next() {
+			var candidate int64
+			if scanErr := rows.Scan(&candidate); scanErr != nil {
+				_ = rows.Close()
+				return 0, scanErr
+			}
+			candidates = append(candidates, candidate)
+		}
+		rowsErr := rows.Err()
+		closeErr := rows.Close()
+		if rowsErr != nil {
+			return 0, rowsErr
+		}
+		if closeErr != nil {
+			return 0, closeErr
+		}
+		if len(candidates) == 1 {
+			result, updateErr := db.ExecContext(ctx, "UPDATE music_artists SET name = ?, normalized_name = ?, musicbrainz_artist_id = ? WHERE artist_id = ? AND musicbrainz_artist_id IS NULL", name, normalized, musicBrainzID, candidates[0])
+			if updateErr != nil {
+				// Another scan may have inserted this MBID concurrently. Re-read
+				// the canonical row instead of creating a duplicate.
+				var canonicalID int64
+				if lookupErr := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id = ? LIMIT 1", musicBrainzID).Scan(&canonicalID); lookupErr == nil {
+					return canonicalID, nil
+				}
+				return 0, updateErr
+			}
+			if affected, affectedErr := result.RowsAffected(); affectedErr == nil && affected == 1 {
+				return candidates[0], nil
+			}
+			var canonicalID int64
+			if lookupErr := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id = ? LIMIT 1", musicBrainzID).Scan(&canonicalID); lookupErr == nil {
+				return canonicalID, nil
+			}
+		}
+	} else {
+		// Without an MBID, a name is safe to reuse only when it identifies
+		// exactly one existing artist row. This also lets legacy metadata
+		// reuse an MBID-backed row when it is the sole identity for that name.
+		rows, queryErr := db.QueryContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? ORDER BY artist_id LIMIT 2", normalized)
+		if queryErr != nil {
+			return 0, queryErr
+		}
+		var candidates []int64
+		for rows.Next() {
+			var candidate int64
+			if scanErr := rows.Scan(&candidate); scanErr != nil {
+				_ = rows.Close()
+				return 0, scanErr
+			}
+			candidates = append(candidates, candidate)
+		}
+		rowsErr := rows.Err()
+		closeErr := rows.Close()
+		if rowsErr != nil {
+			return 0, rowsErr
+		}
+		if closeErr != nil {
+			return 0, closeErr
+		}
+		if len(candidates) == 1 {
+			return candidates[0], nil
+		}
+		if len(candidates) > 1 {
+			return 0, fmt.Errorf("artist name %q matches multiple catalogue identities; an explicit MusicBrainz ID or manual reconciliation is required", name)
 		}
 	}
+
 	result, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name, musicbrainz_artist_id) VALUES (?, ?, ?)", name, normalized, nullableString(musicBrainzID))
 	if err != nil {
+		// The unique MBID constraint can be won by a concurrent scan after our
+		// initial lookup. Reuse that canonical identity if it now exists.
+		if musicBrainzID != "" {
+			var canonicalID int64
+			if lookupErr := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id = ? LIMIT 1", musicBrainzID).Scan(&canonicalID); lookupErr == nil {
+				return canonicalID, nil
+			}
+		}
 		return 0, err
 	}
 	return result.LastInsertId()
