@@ -604,7 +604,12 @@ func mergeMissingMusicBrainzMetadata(track *models.Track, details *mbRecordingDe
 	// matching, so use MusicBrainz's canonical recording title and artist
 	// credit for the embedded tags.
 	if title := strings.TrimSpace(details.Title); title != "" {
-		if track.OriginalTitle != "" {
+		if override := strings.TrimSpace(track.TitleManualOverride); override != "" {
+			// A user's explicit complete-title override outranks provider and
+			// MusicBrainz titles; enrichment may fill other tags but must not
+			// silently rewrite the manually approved title.
+			track.Title = override
+		} else if track.OriginalTitle != "" {
 			track.Title = track.OriginalTitle
 			if suffix := strings.TrimSpace(track.TitleDisplaySuffix); suffix != "" {
 				track.Title += " - " + suffix
