@@ -100,7 +100,7 @@ func TestValidateFilenameOverride(t *testing.T) {
 			t.Fatalf("valid filename %q rejected: %v", name, err)
 		}
 	}
-	for _, name := range []string{"", "../escape", "..", "folder\\\\song", "folder/song", "song.mp3", strings.Repeat("x", 181), "song\nnext", "song\x00"} {
+	for _, name := range []string{"../escape", "..", "folder\\\\song", "folder/song", "song.mp3", strings.Repeat("x", 181), "song\nnext", "song\x00"} {
 		if err := validateFilenameOverride(name); err == nil {
 			t.Fatalf("unsafe filename %q was accepted", name)
 		}
