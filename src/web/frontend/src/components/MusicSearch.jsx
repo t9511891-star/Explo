@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -176,6 +176,13 @@ export default function MusicSearch() {
   const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
+  const [duplicateArtistGroups, setDuplicateArtistGroups] = useState([])
+  const [duplicateArtistCanonical, setDuplicateArtistCanonical] = useState({})
+  const [duplicateArtistLoading, setDuplicateArtistLoading] = useState(false)
+  const [duplicateArtistBusy, setDuplicateArtistBusy] = useState({})
+  const [duplicateArtistError, setDuplicateArtistError] = useState('')
+  const [duplicateArtistMessage, setDuplicateArtistMessage] = useState('')
+  const [duplicateArtistScanBusy, setDuplicateArtistScanBusy] = useState(false)
   const [integrityFilter, setIntegrityFilter] = useState('')
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
@@ -813,6 +820,66 @@ export default function MusicSearch() {
     }
   }
 
+  async function handleLoadDuplicateArtists() {
+    setDuplicateArtistLoading(true)
+    setDuplicateArtistError('')
+    setDuplicateArtistMessage('')
+    try {
+      const result = await fetchDuplicateArtistIdentities()
+      const groups = result.groups || []
+      setDuplicateArtistGroups(groups)
+      setDuplicateArtistCanonical(current => {
+        const next = { ...current }
+        for (const group of groups) {
+          if (!group.artists.some(artist => String(artist.id) === String(next[group.normalizedName]))) next[group.normalizedName] = String(group.artists[0]?.id || '')
+        }
+        return next
+      })
+    } catch (err) { setDuplicateArtistError(err.message || 'Could not load duplicate artist identities.') }
+    finally { setDuplicateArtistLoading(false) }
+  }
+
+  async function handleRetryCatalogueAfterArtistMerge() {
+    setDuplicateArtistScanBusy(true)
+    setDuplicateArtistError('')
+    try {
+      await startMusicCatalogScan()
+      setDuplicateArtistMessage('Catalogue scan started. It will retry previously failed files; wait for completion before checking the scan results.')
+    } catch (err) { setDuplicateArtistError(err.message || 'Could not start the catalogue retry scan.') }
+    finally { setDuplicateArtistScanBusy(false) }
+  }
+  async function handleReconcileDuplicateArtist(group, sourceArtist) {
+    const canonicalId = Number(duplicateArtistCanonical[group.normalizedName])
+    if (!canonicalId || canonicalId === Number(sourceArtist.id)) return
+    const canonical = group.artists.find(artist => Number(artist.id) === canonicalId)
+    if (!canonical) return
+    const previewLines = [
+      'Source: ' + sourceArtist.name + ' (#' + sourceArtist.id + ')',
+      'Canonical: ' + canonical.name + ' (#' + canonical.id + ')',
+      'Affected records: ' + sourceArtist.trackCount + ' tracks and ' + sourceArtist.albumCount + ' albums.',
+      '',
+      'Tracks:',
+      ...(sourceArtist.tracks || []).slice(0, 12).map(track => '• ' + track.title + (track.album ? ' — ' + track.album : '') + ' [' + track.path + ']'),
+      ...((sourceArtist.tracks || []).length > 12 ? ['… and more tracks'] : []),
+      '',
+      'Albums:',
+      ...(sourceArtist.albums || []).slice(0, 12).map(album => '• ' + album.title + ' [' + album.path + ']'),
+      ...((sourceArtist.albums || []).length > 12 ? ['… and more albums'] : []),
+      '',
+      'Continue with this reassignment? Conflicting MusicBrainz IDs or ordered-credit collisions are rejected without changes.'
+    ]
+    const warning = previewLines.join('\n')
+    if (!window.confirm(warning)) return
+    setDuplicateArtistBusy(current => ({ ...current, [group.normalizedName]: true }))
+    setDuplicateArtistError('')
+    setDuplicateArtistMessage('')
+    try {
+      const result = await reconcileDuplicateArtistIdentity(Number(sourceArtist.id), canonicalId)
+      await handleLoadDuplicateArtists()
+      setDuplicateArtistMessage(result.message || 'Artist identity reconciled.')
+    } catch (err) { setDuplicateArtistError(err.message || 'Artist reconciliation failed.') }
+    finally { setDuplicateArtistBusy(current => ({ ...current, [group.normalizedName]: false })) }
+  }
   async function handleFindRomanisation(track) {
     setRepairLoading(current => ({ ...current, [track.path]: true }))
     setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
@@ -1463,6 +1530,57 @@ export default function MusicSearch() {
         </section>
         {runKind === 'replaygain' && replayGainError && <p role="alert" className="text-[11px] text-[#ef8585]">{replayGainError}</p>}
         {runKind === 'replaygain' && replayGainMessage && <p role="status" className="text-[11px] text-[#b8c99e]">{replayGainMessage}</p>}
+
+        <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-semibold text-[#ddd]">Duplicate artist identities</div>
+              <p className="mt-1 text-[10px] text-[#888]">Review catalogue artists with the same normalized name. Choose the canonical identity, then merge one duplicate at a time. Conflicting MusicBrainz IDs and ordered-credit collisions are blocked.</p>
+            </div>
+            <button type="button" onClick={handleLoadDuplicateArtists} disabled={duplicateArtistLoading} className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">{duplicateArtistLoading ? "Checking…" : "Find duplicate identities"}</button>
+          </div>
+          {duplicateArtistError && <p role="alert" className="mt-2 text-[10px] text-[#ef8585]">{duplicateArtistError}</p>}
+          {duplicateArtistMessage && <p role="status" className="mt-2 text-[10px] text-[#b8c99e]">{duplicateArtistMessage}</p>}
+          {duplicateArtistMessage && <button type="button" onClick={handleRetryCatalogueAfterArtistMerge} disabled={duplicateArtistScanBusy} className="mt-2 rounded-full border border-[#555] px-3 py-1 text-[10px] text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateArtistScanBusy ? "Starting scan…" : "Retry catalogue scan"}</button>}
+          {duplicateArtistGroups.length > 0 && <div className="mt-3 space-y-3">
+            {duplicateArtistGroups.map(group => {
+              const canonicalId = String(duplicateArtistCanonical[group.normalizedName] || "")
+              const canonical = group.artists.find(artist => String(artist.id) === canonicalId)
+              return <div key={group.normalizedName} className="rounded-lg border border-[#333] p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold text-white">{group.artists[0]?.name || group.normalizedName}</div>
+                  <label className="flex items-center gap-2 text-[10px] text-[#aaa]">Canonical identity
+                    <select value={canonicalId} onChange={event => setDuplicateArtistCanonical(current => ({ ...current, [group.normalizedName]: event.target.value }))} className="max-w-[220px] rounded border border-[#555] bg-[#202020] px-2 py-1 text-white">
+                      {group.artists.map(artist => <option key={artist.id} value={String(artist.id)}>{artist.name} · #{artist.id}{artist.musicBrainzId ? " · MBID" : " · no MBID"}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="space-y-3">{group.artists.map(artist => <div key={artist.id} className="rounded-lg bg-black/20 p-2 text-[10px] text-[#aaa]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">{artist.name} <span className="text-[#666]">#{artist.id} · {artist.trackCount} tracks · {artist.albumCount} albums · {artist.musicBrainzId || "No MusicBrainz ID"}</span></div>
+                    {String(artist.id) === canonicalId ? <span className="text-[#b8c99e]">Canonical</span> : <button type="button" onClick={() => handleReconcileDuplicateArtist(group, artist)} disabled={!!duplicateArtistBusy[group.normalizedName] || !canonical} className="rounded-full border border-[#666] px-3 py-1 text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateArtistBusy[group.normalizedName] ? "Merging…" : "Merge into canonical"}</button>}
+                  </div>
+                  <details className="mt-2">
+                    <summary className="cursor-pointer text-[#bbb] hover:text-white">Preview affected records ({artist.trackCount} tracks, {artist.albumCount} albums)</summary>
+                    <div className="mt-2 grid gap-2 md:grid-cols-2">
+                      <div className="rounded border border-white/10 p-2">
+                        <div className="mb-1 font-semibold text-white/80">Tracks ({artist.trackCount})</div>
+                        {artist.tracks?.length ? <ul className="space-y-1">{artist.tracks.map(track => <li key={track.id} className="min-w-0"><span className="text-white/85">{track.title}</span>{track.album ? <span className="text-white/45"> · {track.album}</span> : null}<div className="break-all text-[9px] text-white/35">{track.path}</div></li>)}</ul> : <p className="text-white/40">No linked tracks.</p>}
+                        {artist.trackCount > (artist.tracks?.length || 0) && <p className="mt-1 text-[9px] text-amber-200/80">Showing first {artist.tracks.length} of {artist.trackCount} tracks.</p>}
+                      </div>
+                      <div className="rounded border border-white/10 p-2">
+                        <div className="mb-1 font-semibold text-white/80">Albums ({artist.albumCount})</div>
+                        {artist.albums?.length ? <ul className="space-y-1">{artist.albums.map(album => <li key={album.id}><span className="text-white/85">{album.title}</span><div className="break-all text-[9px] text-white/35">{album.path}</div></li>)}</ul> : <p className="text-white/40">No linked albums.</p>}
+                        {artist.albumCount > (artist.albums?.length || 0) && <p className="mt-1 text-[9px] text-amber-200/80">Showing first {artist.albums.length} of {artist.albumCount} albums.</p>}
+                      </div>
+                    </div>
+                  </details>
+                </div>)}</div>
+              </div>
+            })}
+          </div>}
+          {duplicateArtistGroups.length === 0 && !duplicateArtistLoading && !duplicateArtistError && <p className="mt-2 text-[10px] text-[#666]">No duplicate identity results loaded.</p>}
+        </section>
 
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">

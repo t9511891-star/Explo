@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"explo/src/config"
@@ -215,5 +216,31 @@ func TestSearchLibraryResolvesMissingSearchResultPathBeforeTenantFiltering(t *te
 	}
 	if results[0].Path != relativePath {
 		t.Fatalf("result path = %q, want %q", results[0].Path, relativePath)
+	}
+}
+
+func TestSearchLibraryReportsNavidromeHitsThatCannotBeTenantVerified(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/search3":
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"song-1","title":"Found by Navidrome","artist":"Example Artist"}]}}}`))
+		case "/rest/getSong":
+			// Simulate a server that returns no usable detail for a search hit.
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"song-1","title":"Found by Navidrome"}}}`))
+		default:
+			t.Errorf("unexpected endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	c.Cfg.TenantMode = true
+	c.Cfg.MusicRoot = t.TempDir()
+
+	results, err := c.SearchLibrary("Found by Navidrome")
+	if err == nil {
+		t.Fatalf("SearchLibrary returned %d results without a verifiable tenant path; want diagnostic error", len(results))
+	}
+	if !strings.Contains(err.Error(), "navidrome found 1 song(s)") || !strings.Contains(err.Error(), "path lookups failed: 1") {
+		t.Fatalf("unexpected diagnostic: %v", err)
 	}
 }
