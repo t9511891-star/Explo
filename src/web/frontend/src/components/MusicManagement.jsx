@@ -137,6 +137,7 @@ export default function MusicManagement({ enabled = true }) {
   }, [outputLines, outputExpanded])
   useEffect(() => {
     if (curationConfirmTrackId === null) return undefined
+    // A confirmation is transient: any interaction outside its own button cancels it.
     const dismissOnOutsidePointer = event => {
       if (!curationConfirmButtonRef.current?.contains(event.target)) setCurationConfirmTrackId(null)
     }
