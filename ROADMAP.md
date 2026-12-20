@@ -1245,3 +1245,12 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 - Added the missing named import from `../lib/api` in `MusicSearch.jsx`. The helper is already exported by the shared API module and imported/used by Music Management.
 - This fix removes the known `ReferenceError` that prevented Find Tracks from rendering the report. It does **not** establish that the integrity scan itself completes successfully; that still requires another ZimaOS scan and correlated backend logs.
 - Validation and image publication for this follow-up are pending. Do not update ZimaOS until the integrated image containing this follow-up commit is published.
+
+
+### Metadata Repair placement and artwork import follow-up (2026-12-20)
+
+- Fixed the confirmed Find Tracks report-rendering exception by importing the existing `musicCatalogArtworkURL` helper in `MusicSearch.jsx`.
+- Moved Folder Structure Repair out of Music Management and into Find Tracks → Metadata Repair, directly between **Library integrity & metadata repair** (including **Scan library integrity**) and **Repair existing music**, as requested.
+- Extracted the existing folder-repair scan, proposed-operation review, path-collision display, artwork-conflict comparison/choice controls, and selective apply/rescan workflow into a dedicated `FolderStructureRepair.jsx` component. The existing API operations and review semantics are retained; only ownership/location in the UI changed.
+- Removed the former Folder Structure Repair panel and its state/handlers from Music Management to avoid duplicate entry points.
+- CI and browser/runtime validation for the extracted component and the renewed Library Integrity scan are pending. The missing-import fix is confirmed by source inspection, but successful scan execution still needs ZimaOS verification.
