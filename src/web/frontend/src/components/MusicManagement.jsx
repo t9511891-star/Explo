@@ -409,31 +409,41 @@ export default function MusicManagement({ enabled = true }) {
   const refreshArtistCreditDetail = async () => {
     const trackId = activeDetail?.item?.id
     if (!trackId) throw new Error('The edited track is no longer selected.')
-    const started = await startMusicCatalogScan()
+    const waitForScan = async scanId => {
+      const deadline = Date.now() + 10 * 60 * 1000
+      while (Date.now() < deadline) {
+        await new Promise(resolve => window.setTimeout(resolve, 2000))
+        const statusResult = await fetchMusicCatalogScan()
+        const scan = statusResult.scan
+        if (!scan || Number(scan.id) !== scanId) continue
+        setData(current => ({ ...current, scan }))
+        if (scan.status === 'failed') throw new Error(scan.error || 'The catalogue scan failed.')
+        if (scan.status === 'completed') return
+      }
+      throw new Error('Timed out waiting for the catalogue scan to finish.')
+    }
+    let started
+    try {
+      started = await startMusicCatalogScan()
+    } catch (startError) {
+      const current = await fetchMusicCatalogScan()
+      if (!current.scan || (current.scan.status !== 'queued' && current.scan.status !== 'running')) throw startError
+      await waitForScan(Number(current.scan.id))
+      started = await startMusicCatalogScan()
+    }
     const scanId = Number(started.scanId)
     if (!Number.isFinite(scanId) || scanId <= 0) throw new Error('The catalogue scan could not be started.')
     setData(current => ({ ...current, scan: { ...(current.scan || {}), id: scanId, status: 'queued' } }))
-    const deadline = Date.now() + 10 * 60 * 1000
-    while (Date.now() < deadline) {
-      await new Promise(resolve => window.setTimeout(resolve, 2000))
-      const statusResult = await fetchMusicCatalogScan()
-      const scan = statusResult.scan
-      if (!scan || Number(scan.id) !== scanId) continue
-      setData(current => ({ ...current, scan }))
-      if (scan.status === 'failed') throw new Error(scan.error || 'The catalogue scan failed.')
-      if (scan.status !== 'completed') continue
-      await load()
-      const key = `track:${trackId}`
-      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
-      const refreshed = await fetchMusicCatalogDetail('track', trackId)
-      setDetailCache(current => ({ ...current, [key]: refreshed }))
-      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === trackId
-        ? { ...current, data: refreshed }
-        : current)
-      setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
-      return
-    }
-    throw new Error('Timed out waiting for the catalogue to refresh after the artist-credit change.')
+    await waitForScan(scanId)
+    await load()
+    const key = `track:${trackId}`
+    setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+    const refreshed = await fetchMusicCatalogDetail('track', trackId)
+    setDetailCache(current => ({ ...current, [key]: refreshed }))
+    setActiveDetail(current => current?.kind === 'track' && current?.item?.id === trackId
+      ? { ...current, data: refreshed }
+      : current)
+    setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
   }
 
   const previewArtistCreditChanges = async () => {
