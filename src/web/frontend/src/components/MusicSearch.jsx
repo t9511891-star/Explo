@@ -78,9 +78,6 @@ export default function MusicSearch() {
   const [directTrackLoading, setDirectTrackLoading] = useState(false)
   const [directManualOpen, setDirectManualOpen] = useState(false)
   const [directManualValues, setDirectManualValues] = useState({})
-  const [artistCreditFields, setArtistCreditFields] = useState({})
-  const [artistCreditLoaded, setArtistCreditLoaded] = useState(false)
-  const [artistCreditResearch, setArtistCreditResearch] = useState(null)
   const [repairMode, setRepairMode] = useState('single')
   const [browserOpen, setBrowserOpen] = useState(false)
   const [browserPath, setBrowserPath] = useState('')
@@ -602,69 +599,6 @@ export default function MusicSearch() {
     } catch (err) {
       setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Artist-credit repair action failed.' } }))
     }
-  }
-
-  async function handleInspectArtistCredits() {
-    const path = directTrackPath.trim()
-    if (!path) { setIntegrityError('Choose a track before inspecting artist credits.'); return }
-    setDirectTrackLoading(true)
-    setIntegrityError('')
-    try {
-      const result = await inspectTrackArtistCredits(path)
-      setArtistCreditFields(result.fields || {})
-      setArtistCreditLoaded(true)
-      setArtistCreditResearch(null)
-    } catch (err) {
-      setIntegrityError(path + ': ' + (err.message || 'Could not inspect artist credits.'))
-    } finally { setDirectTrackLoading(false) }
-  }
-
-  async function handleResearchArtistCombinations() {
-    const path = directTrackPath.trim()
-    if (!path) { setIntegrityError('Choose a track before researching artist credits.'); return }
-    setDirectTrackLoading(true)
-    setIntegrityError('')
-    try {
-      const result = await researchTrackArtistCredits(path)
-      const candidates = {}
-      const messages = []
-      for (const field of ['artist','album_artist']) {
-        const item = result.credits?.[field]
-        if (!item) continue
-        if (item.needs_review) messages.push(field.replace('_',' ') + ': ' + (item.reason || 'MusicBrainz verification is temporarily unavailable.'))
-        else if (item.artists?.length) {
-          const value = item.artists.join(' & ')
-          if (value !== item.original) candidates[field] = value
-        }
-      }
-      if (Object.keys(candidates).length) setArtistCreditFields(current => ({ ...current, ...candidates }))
-      setArtistCreditResearch({
-        candidates,
-        status: messages.length ? 'review' : Object.keys(candidates).length ? 'candidates' : 'none',
-        message: messages.length
-          ? messages.join(' · ')
-          : Object.keys(candidates).length
-            ? 'MusicBrainz returned alternative credits. They have been placed in the editor for review; nothing has been changed.'
-            : 'No alternative artist-credit segmentation was found. The current credits were preserved.'
-      })
-    } catch (err) {
-      setArtistCreditResearch({ candidates: {}, status: 'unavailable', message: err.message || 'Artist-credit research failed.' })
-    } finally { setDirectTrackLoading(false) }
-  }
-
-  async function handlePreviewArtistCredits() {
-    const path = directTrackPath.trim()
-    const fields = ['artist','original_artist','artist_romanized','artist_translated','artist_alternative','album_artist','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
-    const metadata = Object.fromEntries(fields.filter(field => Object.prototype.hasOwnProperty.call(artistCreditFields, field)).map(field => [field, String(artistCreditFields[field] || '').trim()]))
-    if (!path || !Object.keys(metadata).length) { setIntegrityError('Inspect a track and edit at least one artist-credit field first.'); return }
-    setDirectTrackLoading(true)
-    setIntegrityError('')
-    try {
-      const proposal = await previewManualTrackMetadataRepair(path, metadata)
-      setDirectTrackProposal(proposal)
-    } catch (err) {
-      setIntegrityError(path + ': ' + (err.message || 'Could not prepare artist-credit changes.'))
-    } finally { setDirectTrackLoading(false) }
   }
 
   async function handleDirectTrackSuggest() {
