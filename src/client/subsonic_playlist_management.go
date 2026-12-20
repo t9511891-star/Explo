@@ -154,7 +154,7 @@ func (c *Subsonic) UpdateManagedPlaylist(id, name string, comment *string, publi
 		if index < 0 { return fmt.Errorf("playlist removal index cannot be negative") }
 		values.Add("songIndexToRemove", fmt.Sprintf("%d", index))
 	}
-	_, err := c.subsonicRequest("updatePlaylist?" + values.Encode())
+	_, err = c.subsonicRequest("updatePlaylist?" + values.Encode())
 	return err
 }
 
