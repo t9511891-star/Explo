@@ -412,8 +412,14 @@ export default function MusicManagement({ enabled = true }) {
     const metadata = {}
     const originalArtist = artistCreditResearch?.credits?.artist?.original || activeDetail?.data?.item?.artistCredit || ''
     const originalAlbumArtist = artistCreditResearch?.credits?.album_artist?.original || activeDetail?.data?.item?.albumArtistCredit || ''
-    if (artistCreditDraft.artist.trim() !== originalArtist) metadata.artist = artistCreditDraft.artist.trim()
-    if (artistCreditDraft.album_artist.trim() !== originalAlbumArtist) metadata.album_artist = artistCreditDraft.album_artist.trim()
+    if (artistCreditDraft.artist.trim() !== originalArtist) {
+      metadata.artist = artistCreditDraft.artist.trim()
+      metadata.artist_credit = artistCreditDraft.artist.trim()
+    }
+    if (artistCreditDraft.album_artist.trim() !== originalAlbumArtist) {
+      metadata.album_artist = artistCreditDraft.album_artist.trim()
+      metadata.album_artist_credit = artistCreditDraft.album_artist.trim()
+    }
     if (!Object.keys(metadata).length) { setArtistCreditMessage('Select or edit an artist-credit value before requesting a preview.'); return }
     setArtistCreditBusy(true)
     setArtistCreditMessage('')
@@ -443,8 +449,19 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await acceptTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      setArtistCreditMessage('Artist-credit changes accepted. A catalogue scan has been started to refresh artist relationships.')
-      appendOutput('Artist-credit metadata accepted; a library scan is needed to refresh artist relationships.')
+      setArtistCreditMessage('Artist-credit changes accepted. Refreshing the catalogue…')
+      await startMusicCatalogScan()
+      const key = `track:${activeDetail.item.id}`
+      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+      const refreshed = await fetchMusicCatalogDetail('track', activeDetail.item.id)
+      setDetailCache(current => ({ ...current, [key]: refreshed }))
+      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === activeDetail.item.id
+        ? { ...current, data: refreshed }
+        : current)
+      setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
+      setArtistCreditProposal(null)
+      setArtistCreditMessage('Artist-credit tags accepted and the catalogue refreshed.')
+      appendOutput('Artist-credit tags accepted and catalogue refreshed.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not accept artist-credit changes') }
     finally { setArtistCreditBusy(false) }
   }
