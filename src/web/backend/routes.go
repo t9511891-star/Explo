@@ -38,6 +38,14 @@ func (s *Server) registerRoutes() {
 	s.registerAuthRoutes()
 	s.registerSettingRoutes()
 	s.registerPlaylistRoutes()
+	if s.persistentAuth != nil {
+		s.mux.Handle("GET /api/ui/navidrome/playlists", s.auth(s.handleNavidromePlaylists))
+		s.mux.Handle("GET /api/ui/navidrome/playlists/{id}", s.auth(s.handleNavidromePlaylistDetail))
+		s.mux.Handle("GET /api/ui/navidrome/search", s.auth(s.handleNavidromePlaylistSearch))
+		s.mux.Handle("POST /api/ui/navidrome/playlists", s.auth(s.handleCreateNavidromePlaylist))
+		s.mux.Handle("PATCH /api/ui/navidrome/playlists/{id}", s.auth(s.handleUpdateNavidromePlaylist))
+		s.mux.Handle("DELETE /api/ui/navidrome/playlists/{id}", s.auth(s.handleDeleteNavidromePlaylist))
+	}
 	s.registerRunRoutes()
 	if s.persistentAuth != nil {
 		s.mux.Handle("GET /api/ui/music/catalog", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {

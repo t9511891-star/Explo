@@ -62,6 +62,17 @@ type Playlist struct {
 	Created   time.Time `json:"created"`
 	Changed   time.Time `json:"changed"`
 	CoverArt  string    `json:"coverArt"`
+	ReadOnly  bool      `json:"readonly,omitempty"`
+	Entry     []PlaylistSong `json:"entry,omitempty"`
+}
+
+type PlaylistSong struct {
+	ID string `json:"id"`
+	Title string `json:"title"`
+	Artist string `json:"artist"`
+	Album string `json:"album"`
+	Duration int `json:"duration"`
+	Path string `json:"path"`
 }
 
 type ScanState struct {
@@ -99,6 +110,8 @@ func (c *Subsonic) AddHeader() error {
 }
 
 func (c *Subsonic) GetAuth() error { // Generate salt and token
+	if strings.TrimSpace(c.Cfg.Creds.APIKey) != "" { return nil }
+	if strings.TrimSpace(c.Cfg.Creds.User) == "" || strings.TrimSpace(c.Cfg.Creds.Password) == "" { return fmt.Errorf("Subsonic username and password or API key are required") }
 	var salt = make([]byte, 6)
 
 
@@ -364,7 +377,14 @@ func (c *Subsonic) DeletePlaylist() error {
 
 func (c *Subsonic) subsonicRequest(reqParams string) ([]byte, error) {
 
-	reqURL := fmt.Sprintf("%s/rest/%s&u=%s&t=%s&s=%s&v=%s&c=%s",c.Cfg.URL, reqParams, c.Cfg.Creds.User, c.Token, c.Salt, c.Cfg.Subsonic.Version, c.Cfg.ClientID)
+	baseURL := strings.TrimRight(strings.TrimSpace(c.Cfg.URL), "/")
+	if baseURL == "" { return nil, fmt.Errorf("Subsonic server URL is not configured") }
+	separator := "&"; if !strings.Contains(reqParams, "?") { separator = "?" }
+	authParams := url.Values{}
+	if apiKey := strings.TrimSpace(c.Cfg.Creds.APIKey); apiKey != "" { authParams.Set("apiKey", apiKey) } else { authParams.Set("u", c.Cfg.Creds.User); authParams.Set("t", c.Token); authParams.Set("s", c.Salt) }
+	version := c.Cfg.Subsonic.Version; if version == "" { version = "1.16.1" }; clientID := c.Cfg.ClientID; if clientID == "" { clientID = "explo" }
+	authParams.Set("v", version); authParams.Set("c", clientID)
+	reqURL := fmt.Sprintf("%s/rest/%s%s%s", baseURL, reqParams, separator, authParams.Encode())
 	body, err := c.HttpClient.MakeRequest("GET", reqURL, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to make request %s", err.Error())
