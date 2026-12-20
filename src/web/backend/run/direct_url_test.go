@@ -57,6 +57,8 @@ func TestValidateDirectURLMetadata(t *testing.T) {
 		{"musicbrainz_track_id": "not-a-uuid"},
 		{"artist": "line one\nline two"},
 		{"artist": strings.Repeat("x", 301)},
+		{"track": "0"},
+		{"disc": "side one"},
 	} {
 		if err := validateDirectURLMetadata(invalid); err == nil {
 			t.Errorf("invalid metadata was accepted: %#v", invalid)
