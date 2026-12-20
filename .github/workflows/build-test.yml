@@ -9,6 +9,7 @@ on:
       - release/integrated-phase3-music-management
       - fix/ytmusic-romanization-integrity
       - fix/music-catalogue-and-filter-ux
+      - 'fix/**'
   pull_request:
     branches:
       - dev
