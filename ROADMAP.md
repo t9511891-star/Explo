@@ -1102,3 +1102,13 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Validate supported URL hosts and video identifiers, reject malformed or unsupported links with a clear UI error, and preserve the existing tenant storage isolation, metadata/integrity handling, and already-in-library safeguards.
 - Add backend and frontend regression tests for both URL families, malformed URLs, and ensuring URL mode does not interfere with single- or multi-track search state.
 - This is added scope for PR #37 and is not yet implemented; keep PR #37 open until both the library-integrity resource fix and this direct-link workflow are implemented and validated.
+
+
+### Additional scope for PR #37 — Full manual title override during downloads
+
+- Add an optional manual title override to the download workflows (including the existing single-track and multi-track download flows, and the new direct URL workflow where applicable).
+- The override must allow entering the **entire final track title**, not merely the text after a hyphen or the alternative/romanised-title suffix.
+- When supplied, treat the entered value as the complete title and do not prepend, append, split, or otherwise combine it with the automatically detected/original title. Preserve the existing title/translation/romanisation fields separately where appropriate so the override does not silently destroy other metadata.
+- Make it clear in the UI that this is a full-title replacement; leave the automatically proposed title unchanged when the override is empty.
+- Add regression tests for titles with and without hyphens, including non-Latin titles, and verify that the exact manually entered full title is persisted through the download pipeline.
+- This is added scope for PR #37 and is not yet implemented; keep the PR open until this control and the other requested PR features are implemented and validated.
