@@ -406,6 +406,36 @@ export default function MusicManagement({ enabled = true }) {
     setArtistCreditMessage('Selected alternative copied into the editable ' + (field === 'artist' ? 'artist' : 'album artist') + ' credit. Preview it before applying.')
   }
 
+  const refreshArtistCreditDetail = async () => {
+    const trackId = activeDetail?.item?.id
+    if (!trackId) throw new Error('The edited track is no longer selected.')
+    const started = await startMusicCatalogScan()
+    const scanId = Number(started.scanId)
+    if (!Number.isFinite(scanId) || scanId <= 0) throw new Error('The catalogue scan could not be started.')
+    setData(current => ({ ...current, scan: { ...(current.scan || {}), id: scanId, status: 'queued' } }))
+    const deadline = Date.now() + 10 * 60 * 1000
+    while (Date.now() < deadline) {
+      await new Promise(resolve => window.setTimeout(resolve, 2000))
+      const statusResult = await fetchMusicCatalogScan()
+      const scan = statusResult.scan
+      if (!scan || Number(scan.id) !== scanId) continue
+      setData(current => ({ ...current, scan }))
+      if (scan.status === 'failed') throw new Error(scan.error || 'The catalogue scan failed.')
+      if (scan.status !== 'completed') continue
+      await load()
+      const key = `track:${trackId}`
+      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
+      const refreshed = await fetchMusicCatalogDetail('track', trackId)
+      setDetailCache(current => ({ ...current, [key]: refreshed }))
+      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === trackId
+        ? { ...current, data: refreshed }
+        : current)
+      setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
+      return
+    }
+    throw new Error('Timed out waiting for the catalogue to refresh after the artist-credit change.')
+  }
+
   const previewArtistCreditChanges = async () => {
     const path = activeDetail?.data?.item?.relativePath
     if (!path || artistCreditBusy) return
@@ -449,16 +479,8 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await acceptTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      setArtistCreditMessage('Artist-credit changes accepted. Refreshing the catalogue…')
-      await startMusicCatalogScan()
-      const key = `track:${activeDetail.item.id}`
-      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
-      const refreshed = await fetchMusicCatalogDetail('track', activeDetail.item.id)
-      setDetailCache(current => ({ ...current, [key]: refreshed }))
-      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === activeDetail.item.id
-        ? { ...current, data: refreshed }
-        : current)
-      setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
+      setArtistCreditMessage('Artist-credit changes accepted. Waiting for the catalogue scan to finish…')
+      await refreshArtistCreditDetail()
       setArtistCreditProposal(null)
       setArtistCreditMessage('Artist-credit tags accepted and the catalogue refreshed.')
       appendOutput('Artist-credit tags accepted and catalogue refreshed.')
@@ -472,15 +494,8 @@ export default function MusicManagement({ enabled = true }) {
     try {
       const proposal = await restoreTrackMetadataRepair(artistCreditProposal.id)
       setArtistCreditProposal(proposal)
-      await startMusicCatalogScan()
-      const key = `track:${activeDetail.item.id}`
-      setDetailCache(current => { const next = { ...current }; delete next[key]; return next })
-      const refreshed = await fetchMusicCatalogDetail('track', activeDetail.item.id)
-      setDetailCache(current => ({ ...current, [key]: refreshed }))
-      setActiveDetail(current => current?.kind === 'track' && current?.item?.id === activeDetail.item.id
-        ? { ...current, data: refreshed }
-        : current)
-      setArtistCreditDraft({ artist: refreshed.item?.artistCredit || '', album_artist: refreshed.item?.albumArtistCredit || '' })
+      setArtistCreditMessage('Original artist-credit tags restored. Waiting for the catalogue scan to finish…')
+      await refreshArtistCreditDetail()
       setArtistCreditProposal(null)
       setArtistCreditMessage('Original artist-credit tags restored and the catalogue refreshed.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not restore the original artist credit') }
