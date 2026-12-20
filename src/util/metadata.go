@@ -190,7 +190,7 @@ func manualMetadataTag(field, extension string) string {
 		if strings.EqualFold(extension, ".mp3") { return "ALBUM_ARTIST_CREDIT" }
 		return "ALBUMARTIST_CREDIT"
 	case "release_country": return "MusicBrainz Album Release Country"
-	case "isrc": return "ISRC"
+	case "isrc": return ""
 	case "original_title": return "ORIGINALTITLE"
 	case "title_romanized": return "TITLE_ROMANIZED"
 	case "title_translated": return "TITLE_TRANSLATED"
