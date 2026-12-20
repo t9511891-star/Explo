@@ -1123,3 +1123,52 @@ Additional work completed on the branch after the earlier PR #31 progress note:
 - Added backend URL parser tests, title override validation/preservation tests, and a queue-loading test. CI and browser/live-download validation are pending; do not merge or publish until they pass.
 
 - Follow-up integrity fix: full-title overrides are now carried on the runtime track model and explicitly take precedence during MusicBrainz enrichment. This prevents a successful recording match from silently restoring the canonical/source title after the user entered a complete replacement. Added a regression test for a hyphenated mixed-script title while retaining the original title and romanisation metadata.
+
+## PR #38 scope — metadata editing, filename control and unresolved integrity/artist-tag defects (2026-12-20)
+
+This scope is based on the user's latest runtime feedback after PR #37 was merged. These are implementation requirements for PR #38, not claims that the defects are already resolved.
+
+### 1. Move full-title and filename overrides into the search metadata & cover dropdown
+
+- In both **Single-track search** and **Multi-track search**, place the full track-title override and filename override inside the existing per-track **Metadata & Cover** dropdown/editor.
+- Remove the separate full-title override box currently displayed above the rest of the search/download interface. Do not duplicate the controls in a second location.
+- The full-title override replaces the entire final track title, including any source title, romanisation, translation or hyphen-separated suffix; an empty value leaves the proposed title unchanged.
+- Add a distinct filename override that controls the output audio filename without unintentionally changing the embedded track title. Define and document whether the extension is managed by Explo; validate the supplied filename as a safe basename and preserve the selected audio format/extension.
+- Keep edits scoped to the individual selected track and preserve them when search results are added, collapsed/expanded, or selections are retained across subsequent searches.
+- Ensure both single- and multi-track request payloads, queued download records and final file-writing code persist and apply the correct overrides. Existing-library duplicate detection must continue to use source/library identity rather than allowing a changed display title or filename to conceal a duplicate.
+- Tests: single and multi selection editing; dropdown open/close and retained state; empty and populated overrides; Unicode, punctuation and hyphenated titles; filename sanitization, extension handling, collisions and tenant-root/path traversal protection.
+
+### 2. Complete metadata editing for direct YouTube / YouTube Music URL downloads
+
+- Keep **Download from URL** as its own workflow, separate from Single-track and Multi-track search.
+- After resolving the exact pasted video URL, expose editable metadata for the track before download. The user must be able to manually change all metadata fields supported by Explo's download/tagging pipeline, rather than only the title.
+- Provide a **Metadata lookup** action that accepts a manually entered song name and artist and searches for matching metadata. Show returned candidates for review; do not silently substitute another recording or change the exact video/audio source selected by the pasted URL.
+- Allow the user to apply a chosen lookup result as a starting point and then manually edit the fields before confirming the download. Clearly distinguish source-video information, lookup suggestions and the final user-approved metadata.
+- The final approved metadata must be authoritative throughout the pipeline: embedded audio tags, catalogue records, artist/album directory names, final folder hierarchy, and track filename where the corresponding field is used. Do not use stale URL-extracted artist/album values for path generation after the user has changed them.
+- Preserve tenant isolation, duplicate detection, safe path-component validation, collision handling, backups/recovery behaviour and exact-video download semantics.
+- Tests: direct URL metadata editing; lookup by manually entered song + artist; candidate selection; lookup failure/partial results; edited artist/album used consistently in tags, catalogue and paths; path traversal and collision rejection; exact source video remains unchanged.
+
+### 3. Reproduce and actually resolve Library Integrity scan blank-screen failure
+
+- The user confirms that the Library Integrity scan still blanks the entire Explo screen during scanning; the PR #37 candidate-group/duration-clustering optimization has therefore not yet demonstrated a user-visible fix. Treat this as an unresolved defect, not as fixed by the prior algorithm change.
+- Reproduce with a representative large library and capture browser console errors, failed API requests, server logs, scan progress and resource usage. Determine whether the failure is caused by frontend rendering/state/stream handling, backend scan cost or memory growth, request timeouts, oversized responses, or an interaction between these.
+- Audit the full scan lifecycle: start, progress updates, result delivery, cancellation/retry, errors and completion. A scan failure must leave the application shell/navigation usable and show an actionable error; it must never blank the entire page or require a manual browser refresh to recover.
+- Keep expensive scan work bounded and incremental where needed; avoid giant candidate groups, quadratic comparisons, unbounded result payloads and frontend rendering of unnecessarily large result sets. Preserve correct duplicate semantics and do not hide findings merely to make the scan appear faster.
+- Add regression coverage for large libraries, common titles across different artists, long-running scans, partial/API errors, stream disconnects and frontend state recovery. Verify a completed scan and a failed/cancelled scan both leave the UI navigable.
+- Do not mark this resolved based solely on unit tests or CI. Record the actual representative-library browser/runtime verification result in this roadmap before declaring completion.
+
+### 4. Correct Music Management artist-credit edits so final audio tags are overridden
+
+- The user reports that changing an artist's credit in **Music Management** does not correctly override the artist metadata tags in the audio files.
+- Trace the full edit path from the Music Management artist editor/API through catalogue persistence, metadata proposal generation, file-tag mapping, apply/accept/restore and subsequent library scans. Identify why the displayed/catalogue credit is not becoming the authoritative embedded artist credit.
+- Ensure an accepted artist-credit edit updates the appropriate audio tags consistently (including primary artist and album artist where those are the fields edited), without unintentionally overwriting secondary/contributor credits or unrelated metadata.
+- Ensure the edited credit remains authoritative after a rescan, metadata enrichment, curation move or later Music Management refresh; prevent stale catalogue/provider values from silently restoring the old credit.
+- Apply changes through the existing review/backup/recovery safeguards. Show the exact affected files and tag fields before applying; support restore if any file or catalogue update fails. Handle multi-track albums and artist-wide edits atomically or with explicit per-file outcomes.
+- Tests: tag read/write round trips for supported formats; primary artist vs album artist separation; artist-wide and album-scoped changes; multi-file partial failure and rollback; rescan persistence; MusicBrainz enrichment not overwriting an accepted manual credit; tenant isolation.
+
+### PR #38 acceptance gates
+
+- All four areas above have implementation and regression coverage; no requirement is considered complete merely because the UI control exists.
+- Go tests, Go lint, frontend production build, Docker build and ZimaOS Compose/MariaDB bootstrap validation pass on the latest PR head.
+- Browser/runtime verification confirms the search metadata dropdown behaviour, direct-URL metadata/path consistency, artist-tag persistence and Library Integrity scan recovery.
+- Update this roadmap with exact test results and any remaining limitations. Do not claim the integrity scan or artist-tag defect fixed until the corresponding runtime checks pass.
