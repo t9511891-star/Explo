@@ -56,11 +56,12 @@ class LibraryIntegrityReportBoundary extends Component {
   }
 }
 
-function ArtworkPreview({ kind, id }) {
-  const [failed, setFailed] = useState(!id)
+function ArtworkPreview({ kind = 'track', id, src }) {
+  const imageSource = src || (id ? musicCatalogArtworkURL(kind, id) : '')
+  const [failed, setFailed] = useState(!imageSource)
   if (failed) return <div aria-label="Embedded artwork unavailable" title="No embedded or catalogue artwork available" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[8px] text-white/40">No cover</div>
   return <img
-    src={musicCatalogArtworkURL(kind, id)}
+    src={imageSource}
     alt="Embedded cover artwork"
     loading="lazy"
     onError={() => setFailed(true)}
@@ -1682,7 +1683,9 @@ export default function MusicSearch() {
                   <p className="mt-2 text-[10px] leading-relaxed text-[#999]">These tracks contain non-Latin title text but no existing TITLEROMANIZED tag. This scan only identifies candidates; it does not guess readings or change metadata.</p>
                   <div className="mt-3 space-y-2">
                     {filteredRomanisationNeeded.slice(0, integrityVisible.romanisation).map(track => (
-                      <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <ArtworkPreview id={track.id} />
+                        <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium" dir="auto">{track.original_title || track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">TITLEROMANIZED tag missing</div>
@@ -1718,7 +1721,9 @@ export default function MusicSearch() {
                       const suggestion = artworkSuggestionByPath[track.path]
                       const proposal = artworkProposalByPath[track.path]
                       const busy = !!artworkRepairLoading[track.path]
-                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      return <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <ArtworkPreview id={track.id} src={suggestion?.coverUrl || ytMusicArtworkSuggestionByPath[track.path]?.coverUrl} />
+                        <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">{track.artwork_issue === 'low_resolution' ? 'Low-resolution artwork (' + track.artwork_width + '×' + track.artwork_height + ')' : track.artwork_issue === 'unreadable' ? 'Artwork dimensions could not be read' : 'No embedded or folder artwork found'}</div>
@@ -1848,7 +1853,9 @@ export default function MusicSearch() {
                     {filteredMissingMetadata.slice(0, integrityVisible.missing).map(track => {
                       const proposal = repairByPath[track.path]
                       const busy = !!repairLoading[track.path]
-                      return <div key={track.path} className="rounded-lg border border-[#333] bg-[#101010] p-3">
+                      return <div key={track.path} className="flex items-start gap-3 rounded-lg border border-[#333] bg-[#101010] p-3">
+                        <ArtworkPreview id={track.id} />
+                        <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-medium">{track.title || 'Unknown title'}{track.artist ? ' — ' + track.artist : ''}</div>
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">Missing: {track.missing_fields.join(', ')}</div>
