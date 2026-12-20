@@ -205,6 +205,7 @@ export default function MusicSearch() {
       titleSuffixType: titleSuffix ? titleSuffixType : '',
       titleSuffixApproved: !!(titleSuffix && titleSuffixType !== 'none'),
       fullTitleOverride: String(options.fullTitleOverride || '').trim(),
+      filenameOverride: String(options.filenameOverride || '').trim(),
       artistSuffix: options.artistSuffix || '',
       artistSuffixType: options.artistSuffix ? (options.artistSuffixType || '') : '',
       artistSuffixApproved: !!(options.artistSuffix && options.artistSuffixType && options.artistSuffixType !== 'none'),
@@ -1210,6 +1211,14 @@ export default function MusicSearch() {
                   placeholder={track.title + (options.titleSuffix ? ' - ' + options.titleSuffix : '')}
                   className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-3 py-2 text-[12px] text-white outline-none focus:border-accent" />
                 <span className="mt-1 block text-[10px] text-[#777]">Replaces the complete track title, including everything before and after any hyphen. Leave empty to use the proposed title.</span>
+              </label>
+              <label className="mt-3 block text-[10px] text-[#aaa]">
+                Output filename (without extension)
+                <input value={options.filenameOverride || ''}
+                  onChange={event => updateTrackOption(track.videoId, { filenameOverride: event.target.value })}
+                  maxLength={180} placeholder="Leave empty to use the generated filename"
+                  className="mt-1 w-full rounded-md border border-[#333] bg-[#090909] px-3 py-2 text-[12px] text-white outline-none focus:border-accent" />
+                <span className="mt-1 block text-[10px] text-[#777]">Changes only the saved audio filename. Explo keeps the selected audio extension and embedded track title unchanged.</span>
               </label>
             </div>
             <div className="mt-3 border-t border-[#2b2b2b] pt-3">
