@@ -1,6 +1,8 @@
 package client
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"explo/src/models"
@@ -52,4 +54,14 @@ func TestValidateLibrarySongIDsCapsBatchSize(t *testing.T) {
 	if err := c.ValidateLibrarySongIDs(ids); err == nil {
 		t.Fatal("expected oversized song ID batch to be rejected")
 	}
+}
+
+func TestSubsonicSongPathIsDecodedButPlaylistPathIsNotExposed(t *testing.T) {
+	var response SubResponse
+	payload := []byte(`{"subsonic-response":{"song":{"id":"song-1","path":"/music/private/track.flac"}}}`)
+	if err := json.Unmarshal(payload, &response); err != nil { t.Fatal(err) }
+	if got := response.SubsonicResponse.Song.Path; got != "/music/private/track.flac" { t.Fatalf("song path = %q, want decoded path", got) }
+	encoded, err := json.Marshal(Playlist{Entry: []PlaylistSong{{ID: "song-1", Path: "/music/private/track.flac"}}})
+	if err != nil { t.Fatal(err) }
+	if strings.Contains(string(encoded), "/music/private/track.flac") { t.Fatalf("playlist response exposed a filesystem path: %s", encoded) }
 }
