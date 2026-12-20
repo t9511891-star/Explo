@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -20,8 +21,11 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
+	scanStarted := time.Now()
+	slog.Info("library integrity scan request started")
 	report, err := (libraryintegrity.Scanner{MusicRoot: env.MusicRoot}).Scan(ctx)
 	if err != nil {
+		slog.Error("library integrity scan request failed", "elapsed", time.Since(scanStarted), "err", err, "context_error", ctx.Err())
 		if ctx.Err() != nil {
 			http.Error(w, "library scan was cancelled or exceeded its time limit", http.StatusRequestTimeout)
 		} else {
@@ -61,6 +65,7 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 		sort.Slice(report.ArtistCreditIssues, func(i, j int) bool { return report.ArtistCreditIssues[i].Path < report.ArtistCreditIssues[j].Path })
 	
 	}
+	slog.Info("library integrity scan report ready", "elapsed", time.Since(scanStarted), "files_scanned", report.FilesScanned, "scan_errors", len(report.ScanErrors), "missing_metadata", len(report.MissingMetadata), "missing_artwork", len(report.MissingArtwork), "artist_credit_issues", len(report.ArtistCreditIssues), "romanisation_needed", len(report.RomanisationNeeded), "duplicate_groups", len(report.Duplicates))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(report)
 }
