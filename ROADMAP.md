@@ -3,8 +3,8 @@
 > **Last reviewed:** 2026-12-20
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
-> **Integrated commit:** `32e1bfb703db98965f14323dcede906a96547662`  
-> **Source branch:** `feature/safe-title-romanisation`  
+> **Integrated commit:** `6a7ae867f8c67c4b723cc6cc24603ebad668d370`  
+> **Source branch:** `release/integrated-phase3-music-management`  
 > **Previous integrated baseline:** `0f67dab67a72fcd5aa642f079247835088e7950c`
 
 This is the authoritative development and testing roadmap for this Explo fork. It records what is present in the repository, what has automated test coverage, what still needs real-world verification, and what remains planned or deliberately deferred.
@@ -1335,3 +1335,12 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Updated Explo's HTTP User-Agent contact URL to identify the maintained fork rather than the original upstream repository.
 - Added tests for recovery after temporary 503 responses, retry pacing delays, Retry-After handling and the identifying User-Agent.
 - Important limitation: the limiter is process-local. Multiple Explo instances or unrelated applications sharing the same public IP can still collectively exceed MusicBrainz's per-IP limit; this implementation reduces Explo's own contribution but cannot coordinate unrelated clients.
+
+
+### Playlist Management — track-search path resolution follow-up (2026-12-20)
+
+- Runtime feedback after the first ZimaOS deployment confirms that playlist listing, creation and deletion work, but the **Add tracks** search returns no usable results. Playlist Management is not considered complete until selecting and adding tracks works end to end.
+- The playlist search reused the regular Subsonic library matcher, which applies Explo's tenant-root file filter to the `path` field returned by `search3`. Some Subsonic-compatible servers omit that path from search-result song objects; those otherwise valid results are consequently rejected by the tenant filter.
+- Updated the dedicated Playlist Management search to resolve a missing search-result path through the authenticated account's `getSong` endpoint before applying the existing tenant-root filter. Results that cannot be resolved to a file path, whose returned song ID does not match the requested ID, or whose path is outside the tenant's allocated music root remain excluded. This preserves tenant isolation rather than bypassing it.
+- Added a regression test where `search3` omits the path and `getSong` supplies a valid tenant-local path. CI must validate the change before publication.
+- **Status:** implementation and regression test are on branch `fix/navidrome-playlist-track-search`; automated validation and a fresh ZimaOS runtime test are pending. Do not mark Playlist Management complete until the user can search, select, add, and see the resulting tracks in both Explo and Navis.
