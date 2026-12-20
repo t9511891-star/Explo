@@ -300,7 +300,7 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		}
 		cache.Tracks = append(cache.Tracks, cachedTrack{
 			Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist, Artists: track.Artists,
-			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath,
+			Release: track.Album, CoverURL: track.CoverURL, CoverPath: track.CoverPath, MetadataOverrides: track.MetadataOverrides,
 			TitleRomanized: track.TitleRomanized, ArtistRomanized: track.ArtistRomanized,
 			YoutubeID: track.VideoID, DurationMS: track.DurationMS, StrictMatch: true,
 			TitleSuffix: track.TitleSuffix, FullTitleOverride: track.FullTitleOverride, FilenameOverride: track.FilenameOverride, MetadataOverrides: track.MetadataOverrides, TitleSuffixType: track.TitleSuffixType, TitleSuffixApproved: track.TitleSuffixApproved,
