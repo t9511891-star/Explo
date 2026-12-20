@@ -1256,6 +1256,15 @@ This scope is based on the user's latest runtime feedback after PR #37 was merge
 - CI and browser/runtime validation for the extracted component and the renewed Library Integrity scan are pending. The missing-import fix is confirmed by source inspection, but successful scan execution still needs ZimaOS verification.
 
 
+### Metadata Repair — artwork preview and structured artist credits (2026-12-20)
+
+- Added a persistent artwork preview tile to Artist Metadata Repair. If an artwork request fails or the catalogue has no image, the UI now shows an explicit “No cover” placeholder instead of silently hiding the image element. This makes missing artwork distinguishable from a blank layout; it does not fabricate cover art.
+- Replaced the single artist-credit textareas in Library Integrity's artist repair editor with structured primary-artist rows and optional secondary/featured-artist rows. Users can add/remove primary artists and add featured artists with `feat.`, `featuring`, `ft.`, `with`, `vs.`, `presents`, or a custom affix.
+- Existing artist-credit text is initially preserved as one exact entry; punctuation is never parsed as an artist separator. Users must explicitly edit that entry before splitting it into distinct artists. Empty rows do not enter the proposed credit, and adding a blank row alone does not submit a metadata change.
+- The editor composes only non-empty names into the existing player-facing `artist` / `artist_credit` and `album_artist` / `album_artist_credit` tags. It retains the existing preview → backup-backed apply → accept/restore workflow.
+- **Integrity limitation:** this UI composes display credits into existing string tags. Per-artist MusicBrainz IDs and format-native multi-value artist arrays are not yet represented independently; do not claim those are implemented. Verify MP3, FLAC/Vorbis and Opus round-trips before release.
+- Validation and ZimaOS runtime verification are pending.
+
 ### Playlist Management — Subsonic/Navidrome API integration direction (2026-12-20)
 
 - **Decision / implementation direction:** Prefer managing Navidrome playlists through its supported Subsonic-compatible REST API rather than maintaining a parallel playlist representation that Navidrome clients cannot see or synchronize.
