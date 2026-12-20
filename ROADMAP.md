@@ -1383,3 +1383,18 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Added MariaDB integration coverage asserting that duplicate identity discovery returns the expected linked track and album details.
 - Added a mocked Subsonic workflow test that exercises playlist Add Tracks end to end at the client/API boundary: search3 hit without a path → authenticated getSong path resolution → tenant-root validation → updatePlaylist with the Navidrome song ID → getPlaylist reload confirming the added entry. This specifically guards against accidentally passing Explo catalogue/provider IDs or skipping tenant path validation.
 - **Validation boundary:** GitHub Actions must pass on the final branch commit before the image is published. The mocked Subsonic workflow validates the complete request sequence, but it does not replace a live ZimaOS/Navidrome/Navis acceptance test; the published test image is where the real account, mount mapping, playlist visibility and Navis synchronization must be confirmed.
+
+### Next in line — Navidrome account permissions for playlist track search (2026-12-20)
+
+- **Observed runtime failure:** Navidrome search found a song for `game`, but Playlist Management rejected it because its resolved path did not pass Explo's tenant-root verification (`path lookups failed: 0; paths rejected by tenant-root verification: 1`).
+- **Requested direction:** investigate using the authenticated user's Navidrome account/library permissions as the primary user-facing filter for which tracks may be selected and added. The authenticated Navidrome account should determine which songs that user is allowed to access; do not require every permitted song to be physically located beneath a separately configured per-tenant folder if the deployment intentionally exposes a shared library through Navidrome.
+- **Security requirement:** do not simply remove tenant isolation or trust an arbitrary search result. Define and test an explicit authorization model that combines the authenticated Navidrome identity and its library visibility with Explo's tenant ownership boundaries. A user's permitted library must never grant access to another Explo tenant's private data or playlists. If a deployment uses shared music storage, document how account-level Navidrome permissions safely authorize access to it. Resolve song IDs through the authenticated account and continue validating that the returned song ID matches the requested ID.
+- **Acceptance tests:** cover a permitted track outside the tenant's dedicated folder, a track hidden from the authenticated Navidrome account, cross-tenant/private content, missing or mismatched song IDs, unresolved paths, and shared-library mounts. The `game` search case must succeed only when the authenticated account is authorized to access that song under the chosen policy.
+- **Status:** planned; investigate and agree the authorization boundary before changing the current fail-closed tenant-root check.
+
+### Next in line — Replace browser confirmation with the app's modal dialog (2026-12-20)
+
+- Replace the browser-native confirmation popup used by the affected workflow with the application's existing styled modal/popup component and interaction pattern.
+- Preserve the current confirmation behavior and backend operation, which has been reported to work correctly. This is a UI-only improvement: keep the same explicit confirmation step, clear action context, cancel path, and success/error handling; do not alter merge/reconciliation semantics.
+- **Status:** planned; reuse the established in-app modal styling and avoid native browser dialogs.
+
