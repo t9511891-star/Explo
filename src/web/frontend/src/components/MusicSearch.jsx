@@ -87,8 +87,8 @@ function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
     for (const row of nextFeatured) {
       const name = row.name.trim()
       if (!name) continue
-      const affix = row.affix === 'Custom' ? (row.customAffix || '') : (row.affix || 'feat.')
-      credit += (affix ? ' ' + affix : '') + ' ' + name
+      const affix = row.affix === 'Custom' ? (row.customAffix || '').trim() : (row.affix || 'feat.')
+      credit += affix ? ' ' + affix + ' ' + name : ' & ' + name
     }
     lastEmittedValue.current = credit
     onChange(credit)
@@ -1793,7 +1793,6 @@ export default function MusicSearch() {
                     {filteredArtistCreditIssues.slice(0, integrityVisible.artist).map(track => {
                       const editor = artistRepairByPath[track.path]
                       const busy = !!editor?.loading
-                      const primaryFields = ['artist','album_artist']
                       const secondaryFields = ['original_artist','artist_romanized','artist_translated','artist_alternative','artist_sort','album_artist_sort','performer','composer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
                       return <div key={track.path} className="rounded-lg border border-[#3b352b] bg-[#101010] p-3">
                         <div className="flex min-w-0 items-start gap-3">
