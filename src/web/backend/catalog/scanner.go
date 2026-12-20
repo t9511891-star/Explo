@@ -700,14 +700,35 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 			}
 		}
 	} else {
-		// Name-only metadata must never attach to a row with a different MBID.
-		var id int64
-		err := db.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? AND musicbrainz_artist_id IS NULL ORDER BY artist_id LIMIT 1", normalized).Scan(&id)
-		if err == nil {
-			return id, nil
+		// Without an MBID, a name is safe to reuse only when it identifies
+		// exactly one existing artist row. This also lets legacy metadata
+		// reuse an MBID-backed row when it is the sole identity for that name.
+		rows, queryErr := db.QueryContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name = ? ORDER BY artist_id LIMIT 2", normalized)
+		if queryErr != nil {
+			return 0, queryErr
 		}
-		if err != sql.ErrNoRows {
-			return 0, err
+		var candidates []int64
+		for rows.Next() {
+			var candidate int64
+			if scanErr := rows.Scan(&candidate); scanErr != nil {
+				_ = rows.Close()
+				return 0, scanErr
+			}
+			candidates = append(candidates, candidate)
+		}
+		rowsErr := rows.Err()
+		closeErr := rows.Close()
+		if rowsErr != nil {
+			return 0, rowsErr
+		}
+		if closeErr != nil {
+			return 0, closeErr
+		}
+		if len(candidates) == 1 {
+			return candidates[0], nil
+		}
+		if len(candidates) > 1 {
+			return 0, fmt.Errorf("artist name %q matches multiple catalogue identities; an explicit MusicBrainz ID or manual reconciliation is required", name)
 		}
 	}
 
