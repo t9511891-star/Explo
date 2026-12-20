@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork } from '../lib/api'
 
+const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","album_artist","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
+
 function durationLabel(milliseconds) {
   const seconds = Math.floor((Number(milliseconds) || 0) / 1000)
   if (!seconds) return ''
@@ -531,8 +533,8 @@ export default function MusicSearch() {
     setArtistRepairByPath(current => ({ ...current, [path]: { ...(current[path] || {}), loading: true, message: '' } }))
     try {
       const result = await inspectTrackArtistCredits(path)
-      const fields = result.fields || {}
-      setArtistRepairByPath(current => ({ ...current, [path]: { fields: { ...fields }, original: { ...fields }, research: null, proposal: null, loading: false, message: 'Credits loaded. Edit the primary and secondary credits, then preview the changes.' } }))
+      const fields = Object.fromEntries(ARTIST_CREDIT_EDITABLE_FIELDS.map(field => [field, result.fields?.[field] || '']))
+      setArtistRepairByPath(current => ({ ...current, [path]: { fields, original: { ...fields }, research: null, proposal: null, loading: false, message: 'Credits loaded. Edit the primary and secondary credits, then preview the changes.' } }))
     } catch (err) {
       setArtistRepairByPath(current => ({ ...current, [path]: { ...(current[path] || {}), loading: false, message: err.message || 'Could not inspect artist credits.' } }))
     }
@@ -563,8 +565,7 @@ export default function MusicSearch() {
     const path = track.path
     const state = artistRepairByPath[path]
     if (!state?.fields || state.loading) return
-    const editableFields = ['artist','album_artist','original_artist','artist_romanized','artist_translated','artist_alternative','artist_sort','album_artist_sort','composer','performer','conductor','lyricist','arranger','remixer','producer','engineer','writer','orchestra','ensemble','soloist','musicbrainz_artist_id','musicbrainz_album_artist_id']
-    const metadata = Object.fromEntries(editableFields
+    const metadata = Object.fromEntries(ARTIST_CREDIT_EDITABLE_FIELDS
       .filter(field => Object.prototype.hasOwnProperty.call(state.fields, field) && String(state.fields[field] || '') !== String(state.original?.[field] || ''))
       .map(field => [field, String(state.fields[field] || '').trim()]))
     if (!Object.keys(metadata).length) {
