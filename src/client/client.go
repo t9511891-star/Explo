@@ -354,6 +354,26 @@ func (c *Client) DeletePlaylist() error {
 }
 
 func BestMatch(track *models.Track, results []SearchResult, minScore int) (SearchResult, bool) {
+	if track == nil {
+		return SearchResult{}, false
+	}
+	// Preserve an exact MusicBrainz recording match as the strongest identity
+	// signal, then accept an exact normalized title + primary artist pair. The
+	// latter is the cross-run duplicate guard and intentionally ignores album,
+	// duration and the configurable fuzzy-match threshold.
+	for _, result := range results {
+		if track.MusicBrainzTrackID != "" && result.MBID == track.MusicBrainzTrackID {
+			result.Score = definitiveMatchScore
+			return result, true
+		}
+	}
+	for _, result := range results {
+		if sameNormalizedTitleAndArtist(track, result) {
+			result.Score = definitiveMatchScore
+			return result, true
+		}
+	}
+
 	bestScore := -1
 	var best SearchResult
 	nmTrack := NormalisedTrack{
@@ -391,16 +411,19 @@ func strongSameRecordingMatch(track *models.Track, result SearchResult) bool {
 		return track.MusicBrainzTrackID == result.MBID
 	}
 
+	return sameNormalizedTitleAndArtist(track, result)
+}
+
+// sameNormalizedTitleAndArtist is the deliberately permissive duplicate rule
+// shared by every music-server client's automatic-run library check.
+func sameNormalizedTitleAndArtist(track *models.Track, result SearchResult) bool {
+	if track == nil {
+		return false
+	}
 	title := util.NormalizeTitle(track.CleanTitle)
 	if title == "" || title != util.NormalizeTitle(result.Title) {
 		return false
 	}
-
-	// For library deduplication, the normalized title + exact primary artist
-	// credit is sufficient evidence that the track is already present. Album
-	// and duration are intentionally not required: compilation releases,
-	// metadata differences, edits and rounded durations must not trigger a
-	// second download of a song the user already owns.
 	artist := normalizeArtistCredit(track.MainArtist)
 	if artist == "" {
 		artist = normalizeArtistCredit(track.Artist)
@@ -420,7 +443,7 @@ func strongSameRecordingMatch(track *models.Track, result SearchResult) bool {
 }
 
 func normalizeArtistCredit(value string) string {
-	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
 }
 
 const definitiveMatchScore = 1000
