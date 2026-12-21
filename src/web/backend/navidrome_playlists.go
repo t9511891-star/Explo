@@ -36,6 +36,7 @@ type navidromePlaylistSong struct {
 	Album string `json:"album"`
 	Duration int `json:"duration"`
 	ArtworkURL string `json:"artwork_url,omitempty"`
+	FallbackArtworkURL string `json:"fallback_artwork_url,omitempty"`
 }
 
 func navidromePlaylistResponse(p client.Playlist, canEdit bool, musicRoot string) navidromePlaylistItem {
@@ -43,8 +44,11 @@ func navidromePlaylistResponse(p client.Playlist, canEdit bool, musicRoot string
 	for _, song := range p.Entry {
 		relative := tenantRelativeArtworkPath(musicRoot, song.Path)
 		artworkURL := ""
-		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) } else if strings.TrimSpace(song.CoverArt) != "" { artworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(song.CoverArt) }
-		entry = append(entry, navidromePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration, ArtworkURL: artworkURL})
+		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) }
+		fallbackArtworkURL := ""
+		if strings.TrimSpace(song.CoverArt) != "" { fallbackArtworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(song.CoverArt) }
+		if artworkURL == "" { artworkURL = fallbackArtworkURL }
+		entry = append(entry, navidromePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration, ArtworkURL: artworkURL, FallbackArtworkURL: fallbackArtworkURL})
 	}
 	return navidromePlaylistItem{Playlist: p, Entry: entry, CanEdit: canEdit, ReadOnly: !canEdit}
 }
@@ -165,12 +169,16 @@ func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Re
 		Album string `json:"album"`
 		Duration int `json:"duration"`
 		ArtworkURL string `json:"artwork_url,omitempty"`
+		FallbackArtworkURL string `json:"fallback_artwork_url,omitempty"`
 	}
 	out := make([]item, 0, len(results))
 	for _, result := range results { relative := tenantRelativeArtworkPath(env.MusicRoot, result.Path)
 		artworkURL := ""
-		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) } else if strings.TrimSpace(result.CoverArt) != "" { artworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(result.CoverArt) }
-		out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, artworkURL}) }
+		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) }
+		fallbackArtworkURL := ""
+		if strings.TrimSpace(result.CoverArt) != "" { fallbackArtworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(result.CoverArt) }
+		if artworkURL == "" { artworkURL = fallbackArtworkURL }
+		out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, artworkURL, fallbackArtworkURL}) }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 }
