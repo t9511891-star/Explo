@@ -191,6 +191,24 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	// The durable ledger intentionally has no FK to catalogue albums; remove
 	// this isolated migration fixture so later catalogue assertions remain scoped.
 	if _, err := db.ExecContext(ctx, "DELETE FROM music_albums WHERE album_id=?", legacyAlbumID); err != nil { t.Fatal(err) }
+	// A legacy record without per-track evidence may only suggest a current
+	// album when both its normalized title and artist-credit text match. It
+	// must still require a fresh MusicBrainz review before any reattachment.
+	currentLegacyPathHash := make([]byte, 32)
+	currentLegacyPathHash[0] = 10
+	currentLegacyResult, err := db.ExecContext(ctx, `INSERT INTO music_albums
+		(title,normalized_title,album_artist_id,album_artist_credit,relative_path,path_hash,curated)
+		VALUES (?,?,?,?,?,?,?)`, "Legacy Verified","legacy verified",mainArtistID,"aiobahn 81",
+		"non-curated/aiobahn 81/Legacy Verified",currentLegacyPathHash,false)
+	if err != nil { t.Fatal(err) }
+	currentLegacyAlbumID, err := currentLegacyResult.LastInsertId()
+	if err != nil { t.Fatal(err) }
+	currentLegacyTrackPathHash := make([]byte,32)
+	currentLegacyTrackPathHash[0] = 11
+	if _, err := db.ExecContext(ctx, `INSERT INTO music_tracks
+		(title,normalized_title,artist_credit,album_id,main_artist_id,relative_path,path_hash,duration_ms)
+		VALUES (?,?,?,?,?,?,?,?)`, "Legacy Track","legacy track","aiobahn 81",currentLegacyAlbumID,mainArtistID,
+		"non-curated/aiobahn 81/Legacy Verified/01 - Legacy Track.mp3",currentLegacyTrackPathHash,180000); err != nil { t.Fatal(err) }
 	verifiedRepairRecorder := httptest.NewRecorder()
 	manager.HandleVerifiedReleaseRepairCandidates(verifiedRepairRecorder, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/album-repair/verified-ledger", nil), env)
 	if verifiedRepairRecorder.Code != http.StatusOK { t.Fatalf("verified repair queue status = %d: %s", verifiedRepairRecorder.Code, verifiedRepairRecorder.Body.String()) }
@@ -200,12 +218,23 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	}
 	if err := json.Unmarshal(verifiedRepairRecorder.Body.Bytes(), &verifiedRepairResult); err != nil { t.Fatal(err) }
 	if verifiedRepairResult.Total != 2 || len(verifiedRepairResult.Candidates) != 2 {
-		t.Fatalf("durable legacy verification repair candidates = %#v; want both valid and malformed legacy records retained", verifiedRepairResult)
+		t.Fatalf("durable legacy verification repair candidates = %#v; want one manual candidate and one unresolved record", verifiedRepairResult)
 	}
+	var manualCandidate, unresolvedCandidate bool
 	for _, candidate := range verifiedRepairResult.Candidates {
-		if candidate.ReleaseVerification != "unresolved" || candidate.AlbumID != 0 {
-			t.Fatalf("orphaned legacy verification candidate should remain unresolved and detached: %#v", candidate)
+		if candidate.ReleaseVerification != "unresolved" {
+			t.Fatalf("legacy verification candidate must remain unresolved until fresh review: %#v", candidate)
 		}
+		if candidate.AlbumID == currentLegacyAlbumID && candidate.TrackID > 0 &&
+			strings.Contains(candidate.RepairReason,"not an automatic reattachment") {
+			manualCandidate = true
+		}
+		if candidate.AlbumID == 0 && candidate.TrackID < 0 {
+			unresolvedCandidate = true
+		}
+	}
+	if !manualCandidate || !unresolvedCandidate {
+		t.Fatalf("legacy repair did not expose both safe manual candidate and unresolved fallback: %#v", verifiedRepairResult.Candidates)
 	}
 
 	trackPathHash := make([]byte, 32)
