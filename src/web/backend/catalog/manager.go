@@ -16,6 +16,7 @@ var ErrScanAlreadyRunning = errors.New("a music library scan is already running"
 
 type Manager struct {
 	mu      sync.Mutex
+	recoveryMu sync.Mutex
 	running map[string]context.CancelFunc
 	done    map[string]chan struct{}
 	reindexStatus map[string]*ReindexStatus
