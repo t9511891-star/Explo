@@ -534,6 +534,7 @@ func TestParseAudioTagsPreservesExplicitOriginalTitleAndCompleteArtistIDs(t *tes
   "musicbrainz_artist_ids": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
  }, "track.flac", audioProbe{})
  if got.OriginalTitle != "原題" { t.Fatalf("original title = %q", got.OriginalTitle) }
+ if got.MusicBrainzArtistID != "123e4567-e89b-12d3-a456-426614174000" { t.Fatalf("singular primary artist ID = %q", got.MusicBrainzArtistID) }
  if got.MusicBrainzArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" {
   t.Fatalf("complete artist IDs = %q", got.MusicBrainzArtistIDs)
  }
