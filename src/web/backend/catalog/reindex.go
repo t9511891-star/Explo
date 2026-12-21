@@ -263,12 +263,21 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			slog.Warn("retaining incomplete verified release evidence; manual reconciliation required", "verification_id", record.id, "release_id", record.releaseID)
 			continue
 		}
+		var activeForAlbum int
+		if err := env.ReadOnlyDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM music_verified_album_releases
+			WHERE decision='verified' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=?`, review.AlbumID).Scan(&activeForAlbum); err != nil {
+			return fmt.Errorf("check for conflicting verified release evidence: %w", err)
+		}
+		if activeForAlbum > 1 {
+			slog.Warn("multiple explicit verified releases exist for one prior album; retaining all evidence for manual selection", "verification_id", record.id, "album_id", review.AlbumID, "active_releases", activeForAlbum)
+			continue
+		}
 		newTrackIDs := make([]int64, 0, len(review.Tracks))
 		var rebuiltAlbumID int64
-		valid := true
+		pathsValid, snapshotsMatch, identitiesMatch := true, true, true
 		for _, oldTrack := range review.Tracks {
-			if !oldTrack.Matched || oldTrack.FileHash == "" || oldTrack.RelativePath == "" {
-				valid = false
+			if !oldTrack.Matched || oldTrack.RelativePath == "" {
+				pathsValid = false
 				break
 			}
 			var trackID, albumID int64
@@ -277,19 +286,38 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 				COALESCE(LOWER(HEX(file_hash)),''), COALESCE(musicbrainz_recording_id,'')
 				FROM music_tracks WHERE relative_path=? AND is_missing=0 LIMIT 2`,
 				oldTrack.RelativePath).Scan(&trackID, &albumID, &currentHash, &currentRecordingID)
-			if err != nil || albumID == 0 || !strings.EqualFold(currentHash, oldTrack.FileHash) {
-				valid = false
+			if err != nil || albumID == 0 {
+				pathsValid = false
 				break
 			}
+			if oldTrack.FileHash == "" || !strings.EqualFold(currentHash, oldTrack.FileHash) { snapshotsMatch = false }
 			if oldTrack.RecordingID != "" && currentRecordingID != "" && !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) {
-				valid = false
-				break
+				identitiesMatch = false
 			}
-			if rebuiltAlbumID == 0 { rebuiltAlbumID = albumID } else if rebuiltAlbumID != albumID { valid = false; break }
+			if rebuiltAlbumID == 0 { rebuiltAlbumID = albumID } else if rebuiltAlbumID != albumID { pathsValid = false; break }
 			newTrackIDs = append(newTrackIDs, trackID)
 		}
-		if !valid || rebuiltAlbumID == 0 || len(newTrackIDs) != len(review.Tracks) {
-			slog.Warn("verified release could not be safely reattached after reindex; durable evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID)
+		if !pathsValid || rebuiltAlbumID == 0 || len(newTrackIDs) != len(review.Tracks) {
+			slog.Warn("verified release could not be safely mapped to current tracks; durable evidence retained for manual reconciliation", "verification_id", record.id, "release_id", record.releaseID)
+			continue
+		}
+		var rebuiltTrackCount int
+		if err := env.ReadOnlyDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND is_missing=0", rebuiltAlbumID).Scan(&rebuiltTrackCount); err != nil {
+			return fmt.Errorf("count rebuilt tracks for verified release: %w", err)
+		}
+		if rebuiltTrackCount != len(review.Tracks) { snapshotsMatch = false }
+		for index, trackID := range newTrackIDs { review.Tracks[index].TrackID = trackID }
+		review.AlbumID = rebuiltAlbumID
+		if !snapshotsMatch || !identitiesMatch {
+			// Keep the verified evidence discoverable in the repair queue, but do
+			// not recreate a verified catalogue relationship until it is reviewed
+			// against the current files and current MusicBrainz release.
+			evidence, marshalErr := json.Marshal(review)
+			if marshalErr != nil { return fmt.Errorf("refresh mapped verified evidence for repair: %w", marshalErr) }
+			if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?", string(evidence), record.id); err != nil {
+				return fmt.Errorf("retain mapped verified evidence for repair: %w", err)
+			}
+			slog.Warn("verified release requires revalidation after reindex; mapped evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID, "snapshots_match", snapshotsMatch, "recording_identities_match", identitiesMatch, "rebuilt_track_count", rebuiltTrackCount)
 			continue
 		}
 
