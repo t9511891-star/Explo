@@ -833,9 +833,22 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 	// tuple for unlinked music) identifies exactly one catalogue row. Ambiguous
 	// duplicates are kept separate rather than merged by guesswork.
 	targetAlbumID := int64(0)
+	releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID)
 	if existingAlbumID.Valid {
-		targetAlbumID = existingAlbumID.Int64
-	} else if releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID); releaseID != "" {
+		var storedReleaseID sql.NullString
+		lookupErr := env.WriteDB.QueryRowContext(ctx, "SELECT musicbrainz_release_id FROM music_albums WHERE album_id=?", existingAlbumID.Int64).Scan(&storedReleaseID)
+		if lookupErr != nil && lookupErr != sql.ErrNoRows {
+			return 0, fmt.Errorf("read existing track album release identity: %w", lookupErr)
+		}
+		storedID := strings.TrimSpace(storedReleaseID.String)
+		// Preserve the existing album row when the embedded release ID is
+		// unchanged or absent. If the file was retagged to a different release,
+		// do not silently repurpose the old album row for the new release.
+		if releaseID == "" || storedID == "" || strings.EqualFold(storedID, releaseID) {
+			targetAlbumID = existingAlbumID.Int64
+		}
+	}
+	if targetAlbumID == 0 && releaseID != "" {
 		candidate, unique, lookupErr := findUniqueAlbumID(ctx, env.WriteDB,
 			"SELECT album_id FROM music_albums WHERE musicbrainz_release_id=? ORDER BY album_id LIMIT 2", releaseID)
 		if lookupErr != nil {
@@ -853,7 +866,7 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 				targetAlbumID = candidate
 			}
 		}
-	} else {
+	} else if targetAlbumID == 0 {
 		candidate, unique, lookupErr := findUniqueAlbumID(ctx, env.WriteDB,
 			"SELECT album_id FROM music_albums WHERE relative_path=? AND normalized_title=? AND album_artist_credit=? ORDER BY album_id LIMIT 2",
 			relativeDir, normalizeName(indexed.Album), indexed.AlbumArtistCredit)
