@@ -18,6 +18,7 @@ import (
 	"explo/src/util"
 	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/settings"
+	"explo/src/web/backend/tenant"
 )
 
 type navidromePlaylistItem struct {
