@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"net/http"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -47,21 +48,23 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 	args := []any{search, pattern, pattern, pattern, pattern, pattern}
 	var total int
 	if err := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE "+where, args...).Scan(&total); err != nil {
+		slog.Error("Album Repair candidate count failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err)
 		http.Error(w, "could not count Album Repair candidates", http.StatusInternalServerError); return
 	}
 	query := "SELECT t.track_id,COALESCE(a.album_id,0),t.title,t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),CASE WHEN EXISTS (SELECT 1 FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified') THEN 'verified' WHEN COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,''))='' THEN 'no-release-id' ELSE COALESCE(v.decision,'unverified') END,(SELECT vv.release_id FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified' ORDER BY vv.reviewed_at DESC LIMIT 1) FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id LEFT JOIN music_album_release_verifications v ON v.album_id=a.album_id AND v.release_id=COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,'')) WHERE "+where+" ORDER BY COALESCE(ma.name,''),t.title,t.track_id LIMIT ? OFFSET ?"
 	queryArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, queryArgs...)
-	if err != nil { http.Error(w, "could not load Album Repair candidates", http.StatusInternalServerError); return }
+	if err != nil { slog.Error("Album Repair candidate query failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err); http.Error(w, "could not load Album Repair candidates", http.StatusInternalServerError); return }
 	defer func() { _ = rows.Close() }()
 	candidates := make([]AlbumRepairCandidate, 0)
 	for rows.Next() {
 		var candidate AlbumRepairCandidate
 		if err := rows.Scan(&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,&candidate.AlbumMusicBrainzReleaseID,&candidate.ReleaseVerification,&candidate.VerifiedReleaseID); err != nil {
+			slog.Error("Album Repair candidate row scan failed", "user_id", env.UserID, "database", env.DatabaseName, "track_id", candidate.TrackID, "err", err)
 			http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return
 		}
 		candidates = append(candidates, candidate)
 	}
-	if err := rows.Err(); err != nil { http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return }
+	if err := rows.Err(); err != nil { slog.Error("Album Repair candidate row iteration failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err); http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return }
 	writeJSON(w, http.StatusOK, map[string]any{"candidates": candidates, "total": total, "limit": limit, "offset": offset})
 }
