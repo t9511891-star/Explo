@@ -61,7 +61,12 @@ Added MariaDB integration coverage for both indexing orders (name-only first, th
 - Added MariaDB integration tests for successful reference transfer/MBID carry-over, conflicting MBIDs and ordered-credit collisions. They require CI's TEST_MARIADB_DSN; no successful run is recorded yet.
 - **Still required:** run Go/frontend/lint/Docker CI; expand preview to show affected track and album records (not only counts); exercise the workflow against existing duplicate catalogue data; verify the subsequent scan retries failed files such as BALALAIKA. The implementation is not yet release-ready.
 
-## 2026-12-21 — Dedicated Album Repair workflow (scope agreed; implementation pending)
+## 2026-12-21 — Dedicated Album Repair workflow (implementation in progress)
+
+- Added a tenant-scoped, read-only candidate inventory endpoint and frontend API client for the upcoming Single classification review queue. It returns track/catalogue IDs, title, primary artist and full artist credit, current album and album-artist credit, path, curation partition, and any MusicBrainz release IDs already present in tags/catalogue.
+- **Important:** a MusicBrainz ID read from a file tag is not treated as verified. The inventory deliberately does not silently exclude tracks merely because an ID is present. Release verification, persistent verification state, the selectable review UI, safeguarded metadata-only bulk apply, and album-group verification remain outstanding.
+
+## 2026-12-21 — Dedicated Album Repair workflow (scope agreed; scope agreed; implementation pending)
 
 Album Repair is a distinct workflow within Music Management → Metadata Repair. It must not be hidden among per-track metadata repair proposals or run automatically during scans.
 

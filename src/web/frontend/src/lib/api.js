@@ -272,6 +272,13 @@ export function metadataRepairArtworkURL(path) {
   return '/api/ui/metadata/repair/artwork?path=' + encodeURIComponent(path || '')
 }
 
+export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0 } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/candidates?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load Album Repair candidates')
+  return res.json()
+}
+
 export async function fetchMusicCatalogDetail(kind, id) {
   const params = new URLSearchParams({ kind, id: String(id) })
   const res = await apiFetch('/api/ui/music/catalog/detail?' + params.toString())
