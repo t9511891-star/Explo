@@ -172,3 +172,30 @@ func TestFindReleaseTrackRejectsUniqueTitleMatchAtConflictingKnownPosition(t *te
   t.Fatalf("corroborated title fallback = (%d, %q)", got, by)
  }
 }
+
+func TestAlbumReleaseEvidenceHashIgnoresLocalFileSnapshotChanges(t *testing.T) {
+	review := AlbumReleaseReview{
+		AlbumID: 1,
+		ReleaseID: "123e4567-e89b-12d3-a456-426614174000",
+		ReleaseTitle: "Verified release",
+		ReleaseArtistCredits: []MusicBrainzArtistCredit{{Name:"Artist", ID:"223e4567-e89b-12d3-a456-426614174000"}},
+		Tracks: []AlbumReleaseTrackReview{{
+			TrackID: 10, RelativePath: "Artist/Album/Track.flac", LocalTitle: "Track",
+			LocalArtist: "Artist", Matched: true, RecordingID: "323e4567-e89b-12d3-a456-426614174000",
+			MusicBrainzReleaseTrackID: "423e4567-e89b-12d3-a456-426614174000",
+			FileHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		}},
+	}
+	first, err := albumReleaseEvidenceHash(review)
+	if err != nil { t.Fatal(err) }
+	review.Tracks[0].TrackID = 99
+	review.Tracks[0].RelativePath = "Artist/Album/Track-renamed.flac"
+	review.Tracks[0].FileHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	second, err := albumReleaseEvidenceHash(review)
+	if err != nil { t.Fatal(err) }
+	if first != second { t.Fatalf("evidence hash changed with local file snapshot: %s != %s", first, second) }
+	review.Tracks[0].RecordingID = "523e4567-e89b-12d3-a456-426614174000"
+	third, err := albumReleaseEvidenceHash(review)
+	if err != nil { t.Fatal(err) }
+	if first == third { t.Fatal("evidence hash did not change when the MusicBrainz recording identity changed") }
+}
