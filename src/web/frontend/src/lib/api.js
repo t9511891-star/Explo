@@ -279,6 +279,12 @@ export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0, sear
   return res.json()
 }
 
+export async function fetchAlbumRepairGroups() {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/groups')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load album metadata consistency queue')
+  return res.json()
+}
+
 export async function fetchAlbumReleaseReview(albumId, releaseId) {
   const params = new URLSearchParams({ albumId: String(albumId), releaseId })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
