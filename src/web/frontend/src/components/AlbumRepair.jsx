@@ -199,7 +199,7 @@ export default function AlbumRepair() {
       album_artist: sourceReview.releaseArtistCredit,
       album_artist_credit: sourceReview.releaseArtistCredit,
       musicbrainz_album_id: sourceReview.releaseId,
-      musicbrainz_album_artist_id: resolvedArtistIDs,
+      musicbrainz_album_artist_id: artistIDs[0].toLowerCase(),
       explo_verified: '1',
       explo_verification_version: '1',
       explo_verification_method: 'musicbrainz-release-review',
