@@ -244,3 +244,27 @@ func TestSearchLibraryReportsNavidromeHitsThatCannotBeTenantVerified(t *testing.
 		t.Fatalf("unexpected diagnostic: %v", err)
 	}
 }
+
+
+func TestSubsonicSearchSongsUsesAuthenticatedAccountLibraryOutsideTenantRoot(t *testing.T) {
+	musicRoot := t.TempDir()
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/search3" {
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"shared-library-song","title":"BLUE MOON","artist":"9Lana","album":"Other Album","duration":203,"path":"/shared/navidrome/music/curated/9Lana/BLUE_MOON-9Lana.mp3"}]}}}`))
+	})
+	c.Cfg.TenantMode = true
+	c.Cfg.MusicRoot = musicRoot
+
+	track := &models.Track{CleanTitle: "BLUE MOON", MainArtist: "9Lana", Album: "Different Album", Duration: 204000}
+	if err := c.SearchSongs([]*models.Track{track}); err != nil {
+		t.Fatalf("SearchSongs returned error: %v", err)
+	}
+	if !track.Present || track.ID != "shared-library-song" {
+		t.Fatalf("account-visible shared-library match was rejected: Present=%v ID=%q", track.Present, track.ID)
+	}
+}
