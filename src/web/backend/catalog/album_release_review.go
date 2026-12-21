@@ -443,10 +443,14 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 		if copyErr != nil || closeErr != nil { http.Error(w, "could not calculate an imprinted track snapshot", http.StatusInternalServerError); return }
 		rawHash := hash.Sum(nil)
 		review.Tracks[index].FileHash = hex.EncodeToString(rawHash)
+		var trackID int64
+		if err := tx.QueryRowContext(r.Context(), "SELECT track_id FROM music_tracks WHERE relative_path=? AND album_id=? AND is_missing=0 FOR UPDATE", relative, input.AlbumID).Scan(&trackID); err != nil {
+			http.Error(w, "a verified track is no longer present in the current catalogue", http.StatusConflict); return
+		}
 		// Refresh the catalogue hash but force the next scan to re-probe metadata.
 		// Setting file_size=0 prevents the scanner's size/mtime fast path from
 		// skipping the newly imprinted or restored tags.
-		if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET file_hash=?,file_size=0 WHERE relative_path=? AND album_id=? AND is_missing=0", rawHash, relative, input.AlbumID); err != nil {
+		if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET file_hash=?,file_size=0 WHERE track_id=?", rawHash, trackID); err != nil {
 			http.Error(w, "could not refresh the catalogue file snapshot", http.StatusInternalServerError); return
 		}
 	}
