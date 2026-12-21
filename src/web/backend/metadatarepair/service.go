@@ -998,6 +998,8 @@ func (s Service) applyLocked(ctx context.Context, id string) (result Proposal, r
 		if err != nil { return Proposal{}, fmt.Errorf("verify original-file backup: %w", err) }
 		return Proposal{}, ErrConflict
 	}
+	originalAudioPackets, err := s.audioPacketHashes(ctx, target)
+	if err != nil { _ = os.Remove(backup); return Proposal{}, fmt.Errorf("verify original audio stream: %w", err) }
 	keepBackup := false
 	defer func() { if !keepBackup { _ = os.Remove(backup) } }()
 	p.BackupPath = backup
@@ -1028,6 +1030,11 @@ func (s Service) applyLocked(ctx context.Context, id string) (result Proposal, r
 	outInfo, err := os.Lstat(temp)
 	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size() == 0 {
 		return Proposal{}, errors.New("metadata remux did not produce a valid output file")
+	}
+	remuxedAudioPackets, packetErr := s.audioPacketHashes(ctx, temp)
+	if packetErr != nil { return Proposal{}, fmt.Errorf("verify remuxed audio stream (original retained): %w", packetErr) }
+	if !equalPacketHashes(originalAudioPackets, remuxedAudioPackets) {
+		return Proposal{}, errors.New("audio packet integrity check failed; original file retained")
 	}
 	// Verify every requested field through ffprobe before replacing the original.
 	// This catches format-specific tag loss or unsupported custom verification tags.
@@ -1329,6 +1336,27 @@ func (s Service) safeTarget(relative string) (string, error) {
 	if err != nil { return "", err }
 	if !info.Mode().IsRegular() { return "", errors.New("track is no longer a regular file") }
 	return target, nil
+}
+
+func (s Service) audioPacketHashes(ctx context.Context, path string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-select_streams", "a",
+		"-show_packets", "-show_data_hash", "sha256", "-show_entries", "packet=data_hash", "-of", "csv=p=0", path)
+	output, err := cmd.Output()
+	if err != nil { return nil, fmt.Errorf("hash audio packets with ffprobe: %w", err) }
+	lines := strings.Split(string(output), "\n")
+	hashes := make([]string, 0, len(lines))
+	for _, line := range lines {
+		value := strings.TrimSpace(line)
+		if value != "" { hashes = append(hashes, value) }
+	}
+	if len(hashes) == 0 { return nil, errors.New("ffprobe found no audio packet hashes") }
+	return hashes, nil
+}
+
+func equalPacketHashes(left, right []string) bool {
+	if len(left) == 0 || len(left) != len(right) { return false }
+	for index := range left { if left[index] != right[index] { return false } }
+	return true
 }
 
 func (s Service) readTags(ctx context.Context, target string) (map[string]string, error) {
