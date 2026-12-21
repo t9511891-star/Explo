@@ -14,3 +14,24 @@ func TestCanEditNavidromePlaylistRequiresExactOwnerAndWritablePlaylist(t *testin
 	}
 	for _, tt := range tests { t.Run(tt.name,func(t *testing.T){ if got:=canEditNavidromePlaylist(tt.playlist,tt.username); got!=tt.want { t.Fatalf("canEditNavidromePlaylist()=%v, want %v",got,tt.want) } }) }
 }
+
+
+func TestExactNavidromePlaylistSongIDUsesTitleAndArtistOnly(t *testing.T) {
+	results := []client.SearchResult{
+		{ID: "different-artist", Title: "BLUE MOON", Artist: "Another Artist"},
+		{ID: "same-track", Title: "BLUE MOON", Artist: "9Lana", Album: "Compilation", Duration: 199},
+	}
+	if got := exactNavidromePlaylistSongID("Blue Moon", "9Lana", results); got != "same-track" {
+		t.Fatalf("matched song ID = %q, want same-track", got)
+	}
+}
+
+func TestExactNavidromePlaylistSongIDRejectsSimilarButDifferentTitleOrArtist(t *testing.T) {
+	results := []client.SearchResult{
+		{ID: "wrong-title", Title: "BLUE MOON (Live)", Artist: "9Lana"},
+		{ID: "wrong-artist", Title: "BLUE MOON", Artist: "Another Artist"},
+	}
+	if got := exactNavidromePlaylistSongID("BLUE MOON", "9Lana", results); got != "" {
+		t.Fatalf("matched song ID = %q, want no match", got)
+	}
+}
