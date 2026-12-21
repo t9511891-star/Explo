@@ -144,7 +144,13 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	legacyEvidence := `{"albumId":1,"releaseId":"123e4567-e89b-12d3-a456-426614174000","releaseGroupId":"223e4567-e89b-12d3-a456-426614174000","releaseType":"Single","tracks":[]}`
+	legacyEvidenceBytes, err := json.Marshal(map[string]any{
+		"albumId": albumID, "releaseId": "123e4567-e89b-12d3-a456-426614174000",
+		"releaseGroupId": "223e4567-e89b-12d3-a456-426614174000", "releaseType": "Single",
+		"tracks": []any{}, "localTrackCount": 0,
+	})
+	if err != nil { t.Fatal(err) }
+	legacyEvidence := string(legacyEvidenceBytes)
 	if _, err := db.ExecContext(ctx, `INSERT INTO music_album_release_verifications
 		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
 		 release_track_count,matched_track_count,evidence_json,reviewed_at)
