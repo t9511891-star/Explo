@@ -1720,3 +1720,6 @@ The implementation is deliberately split into two independently reviewable workf
 
 - Added migration 000010 to distinguish active verified ledger entries from explicitly rejected historical entries. Re-verifying a different release for an album supersedes the prior active decision; rejecting a release updates the durable ledger too, so rejected records are not resurrected by reindex or shown in the repair queue.
 - Verification confirmation now re-hashes the actual on-disk files (not only the last catalogue snapshot) before accepting the decision. After Keep/Restore, the snapshot endpoint updates the current track hash and deliberately invalidates the scanner size fast path so the next scan must re-read the written tags.
+
+
+- Strengthened the file-write safeguard: before replacing an audio file, metadata repair now compares FFprobe SHA-256 hashes for every audio packet in the original and remuxed output. The original remains in place if any audio packet changes or cannot be verified. Local packet-hash round-trip checks passed for MP3, FLAC, Opus and Vorbis/Ogg; APE still needs a fixture-based runtime check.
