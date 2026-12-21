@@ -227,6 +227,12 @@ func validMusicBrainzID(value string) bool {
 }
 
 func (s Service) CreateProposal(ctx context.Context, relativePath string, proposed map[string]string) (Proposal, error) {
+	return s.CreateProposalWithExpectedHash(ctx, relativePath, proposed, "")
+}
+
+// CreateProposalWithExpectedHash rejects a proposal if the file no longer matches
+// the exact catalogue snapshot used to establish a MusicBrainz track mapping.
+func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePath string, proposed map[string]string, expectedSHA256 string) (Proposal, error) {
 	if err := s.validateRoots(); err != nil { return Proposal{}, err }
 	if len(proposed) == 0 { return Proposal{}, errors.New("at least one metadata field is required") }
 	if len(proposed) > len(allowedFields) { return Proposal{}, errors.New("too many metadata fields") }
@@ -254,6 +260,7 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 	if !info.Mode().IsRegular() { return Proposal{}, errors.New("track must be a regular file, not a symlink or special file") }
 	hash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
+	if expectedSHA256 != "" && (len(expectedSHA256) != 64 || !strings.EqualFold(expectedSHA256, hash)) { return Proposal{}, ErrConflict }
 	current, err := s.readTags(ctx, target)
 	if err != nil { return Proposal{}, err }
 	afterProbeHash, err := fileSHA256(target)
