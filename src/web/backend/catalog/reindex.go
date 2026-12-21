@@ -227,6 +227,61 @@ func restoreVerifiedArtistCredits(ctx context.Context, tx *sql.Tx, ownerTable, o
 	return nil
 }
 
+type reindexedTrackSnapshot struct {
+	trackID, albumID int64
+	fileHash, recordingID, releaseTrackID, relativePath string
+}
+
+// findReindexedVerifiedTrack prefers immutable MusicBrainz identities so a
+// previously imprinted track can still be found after Folder Integrity moves
+// it. If IDs are absent/ambiguous, it falls back to the exact prior path.
+func findReindexedVerifiedTrack(ctx context.Context, db *sql.DB, old AlbumReleaseTrackReview) (reindexedTrackSnapshot, error) {
+	queries:=make([]struct{query string; value string},0,3)
+	if old.MusicBrainzReleaseTrackID!="" {
+		queries=append(queries,struct{query,value string}{
+			`SELECT track_id,COALESCE(album_id,0),COALESCE(LOWER(HEX(file_hash)),''),COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_release_track_id,''),relative_path
+			FROM music_tracks WHERE musicbrainz_release_track_id=? AND is_missing=0 LIMIT 2`,
+			old.MusicBrainzReleaseTrackID,
+		})
+	}
+	if old.RecordingID!="" {
+		queries=append(queries,struct{query,value string}{
+			`SELECT track_id,COALESCE(album_id,0),COALESCE(LOWER(HEX(file_hash)),''),COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_release_track_id,''),relative_path
+			FROM music_tracks WHERE musicbrainz_recording_id=? AND is_missing=0 LIMIT 2`,
+			old.RecordingID,
+		})
+	}
+	queries=append(queries,struct{query,value string}{
+		`SELECT track_id,COALESCE(album_id,0),COALESCE(LOWER(HEX(file_hash)),''),COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_release_track_id,''),relative_path
+		FROM music_tracks WHERE relative_path=? AND is_missing=0 LIMIT 2`,
+		old.RelativePath,
+	})
+	for queryIndex, candidate:=range queries {
+		rows,err:=db.QueryContext(ctx,candidate.query,candidate.value)
+		if err!=nil{return reindexedTrackSnapshot{},err}
+		var found reindexedTrackSnapshot
+		count:=0
+		for rows.Next(){
+			count++
+			if count==1 {
+				if err:=rows.Scan(&found.trackID,&found.albumID,&found.fileHash,&found.recordingID,&found.releaseTrackID,&found.relativePath);err!=nil{_ = rows.Close();return reindexedTrackSnapshot{},err}
+			}
+		}
+		rowErr:=rows.Err()
+		closeErr:=rows.Close()
+		if rowErr!=nil{return reindexedTrackSnapshot{},rowErr}
+		if closeErr!=nil{return reindexedTrackSnapshot{},closeErr}
+		if count==1{return found,nil}
+		if count>1 {
+			// A release-track ID should be unique. A recording may legitimately
+			// appear more than once, so try the exact path in that case.
+			if queryIndex==0{return reindexedTrackSnapshot{},fmt.Errorf("verified release-track identity is ambiguous")}
+			continue
+		}
+	}
+	return reindexedTrackSnapshot{},sql.ErrNoRows
+}
+
 func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environment) error {
 	rows, err := env.ReadOnlyDB.QueryContext(ctx, `SELECT verification_id, source_album_id, release_id,
 		release_group_id, release_title, release_artist_credit, release_date,
@@ -280,22 +335,21 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 				pathsValid = false
 				break
 			}
-			var trackID, albumID int64
-			var currentHash, currentRecordingID string
-			err := env.ReadOnlyDB.QueryRowContext(ctx, `SELECT track_id, COALESCE(album_id,0),
-				COALESCE(LOWER(HEX(file_hash)),''), COALESCE(musicbrainz_recording_id,'')
-				FROM music_tracks WHERE relative_path=? AND is_missing=0 LIMIT 2`,
-				oldTrack.RelativePath).Scan(&trackID, &albumID, &currentHash, &currentRecordingID)
-			if err != nil || albumID == 0 {
+			current, lookupErr := findReindexedVerifiedTrack(ctx, env.ReadOnlyDB, oldTrack)
+			if lookupErr != nil || current.albumID == 0 {
 				pathsValid = false
 				break
 			}
-			if oldTrack.FileHash == "" || !strings.EqualFold(currentHash, oldTrack.FileHash) { snapshotsMatch = false }
-			if oldTrack.RecordingID != "" && currentRecordingID != "" && !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) {
+			if oldTrack.FileHash == "" || !strings.EqualFold(current.fileHash, oldTrack.FileHash) { snapshotsMatch = false }
+			if oldTrack.RecordingID != "" && !strings.EqualFold(current.recordingID, oldTrack.RecordingID) {
 				identitiesMatch = false
 			}
-			if rebuiltAlbumID == 0 { rebuiltAlbumID = albumID } else if rebuiltAlbumID != albumID { pathsValid = false; break }
-			newTrackIDs = append(newTrackIDs, trackID)
+			if oldTrack.MusicBrainzReleaseTrackID != "" && !strings.EqualFold(current.releaseTrackID, oldTrack.MusicBrainzReleaseTrackID) {
+				identitiesMatch = false
+			}
+			if rebuiltAlbumID == 0 { rebuiltAlbumID = current.albumID } else if rebuiltAlbumID != current.albumID { pathsValid = false; break }
+			review.Tracks[len(newTrackIDs)].RelativePath = current.relativePath
+			newTrackIDs = append(newTrackIDs, current.trackID)
 		}
 		if !pathsValid || rebuiltAlbumID == 0 || len(newTrackIDs) != len(review.Tracks) {
 			slog.Warn("verified release could not be safely mapped to current tracks; durable evidence retained for manual reconciliation", "verification_id", record.id, "release_id", record.releaseID)
