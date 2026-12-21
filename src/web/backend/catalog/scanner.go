@@ -784,16 +784,32 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 	return result.LastInsertId()
 }
 
-func albumCatalogueIdentityHash(pathHash [32]byte, releaseID string, storedIdentity []byte) [32]byte {
-	if releaseID = strings.TrimSpace(releaseID); releaseID != "" {
-		return sha256.Sum256([]byte("musicbrainz-release:" + strings.ToLower(releaseID)))
+func albumCatalogueIdentityHash(albumID int64) [32]byte {
+	return sha256.Sum256([]byte("catalogue-album:" + strconv.FormatInt(albumID, 10)))
+}
+
+func findUniqueAlbumID(ctx context.Context, db *sql.DB, query string, args ...any) (int64, bool, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return 0, false, err
 	}
-	if len(storedIdentity) == sha256.Size {
-		var identity [32]byte
-		copy(identity[:], storedIdentity)
-		return identity
+	defer func() { _ = rows.Close() }()
+	var albumID int64
+	count := 0
+	for rows.Next() {
+		count++
+		if count == 1 {
+			if err := rows.Scan(&albumID); err != nil {
+				return 0, false, err
+			}
+		} else {
+			break
+		}
 	}
-	return pathHash
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	return albumID, count == 1, nil
 }
 
 func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, relative string, indexed indexedAudio, artistIDs []int64, curated bool, existingAlbumID sql.NullInt64) (int64, error) {
@@ -811,22 +827,55 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 		albumArtistID = artistIDs[0]
 	}
 	coverPath := findCoverPath(env.MusicRoot, relativeDir)
-	// For unlinked albums, the physical directory hash remains the stable
-	// identity and is updated transactionally when Folder Integrity moves it.
-	// Verified MusicBrainz releases use a location-independent identity so
-	// multiple releases can share the artist-level Singles directory.
-	var storedIdentity []byte
-	if existingAlbumID.Valid && strings.TrimSpace(indexed.MusicBrainzAlbumID) == "" {
-		// If a moved track is re-probed but its embedded tags do not contain a
-		// release ID, retain the album identity already linked to that track.
-		// This prevents a later scan from collapsing several Singles folders
-		// into one album simply because their physical directory is shared.
-		identityErr := env.WriteDB.QueryRowContext(ctx, "SELECT catalogue_identity_hash FROM music_albums WHERE album_id=?", existingAlbumID.Int64).Scan(&storedIdentity)
-		if identityErr != nil && identityErr != sql.ErrNoRows {
-			return 0, fmt.Errorf("read existing album catalogue identity: %w", identityErr)
+
+	// Prefer the album already linked to this track. For a newly indexed track,
+	// reuse an album only when the MusicBrainz release ID (or the path/title
+	// tuple for unlinked music) identifies exactly one catalogue row. Ambiguous
+	// duplicates are kept separate rather than merged by guesswork.
+	targetAlbumID := int64(0)
+	if existingAlbumID.Valid {
+		targetAlbumID = existingAlbumID.Int64
+	} else if releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID); releaseID != "" {
+		candidate, unique, lookupErr := findUniqueAlbumID(ctx, env.WriteDB,
+			"SELECT album_id FROM music_albums WHERE musicbrainz_release_id=? ORDER BY album_id LIMIT 2", releaseID)
+		if lookupErr != nil {
+			return 0, fmt.Errorf("find catalogue album by MusicBrainz release ID: %w", lookupErr)
+		}
+		if unique {
+			targetAlbumID = candidate
+		} else {
+			candidate, unique, lookupErr = findUniqueAlbumID(ctx, env.WriteDB,
+				"SELECT album_id FROM music_albums WHERE relative_path=? AND musicbrainz_release_id=? ORDER BY album_id LIMIT 2", relativeDir, releaseID)
+			if lookupErr != nil {
+				return 0, fmt.Errorf("find catalogue album by release and path: %w", lookupErr)
+			}
+			if unique {
+				targetAlbumID = candidate
+			}
+		}
+	} else {
+		candidate, unique, lookupErr := findUniqueAlbumID(ctx, env.WriteDB,
+			"SELECT album_id FROM music_albums WHERE relative_path=? AND normalized_title=? AND album_artist_credit=? ORDER BY album_id LIMIT 2",
+			relativeDir, normalizeName(indexed.Album), indexed.AlbumArtistCredit)
+		if lookupErr != nil {
+			return 0, fmt.Errorf("find catalogue album by path and metadata: %w", lookupErr)
+		}
+		if unique {
+			targetAlbumID = candidate
 		}
 	}
-	identityHash := albumCatalogueIdentityHash(pathHash, indexed.MusicBrainzAlbumID, storedIdentity)
+
+	var identityHash [32]byte
+	if targetAlbumID > 0 {
+		identityHash = albumCatalogueIdentityHash(targetAlbumID)
+		if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums SET catalogue_identity_hash=? WHERE album_id=?", identityHash[:], targetAlbumID); err != nil {
+			return 0, fmt.Errorf("ensure stable catalogue album identity: %w", err)
+		}
+	} else {
+		seed := strings.Join([]string{"new-album", pathIdentity, normalizeName(indexed.Album), normalizeName(indexed.AlbumArtistCredit), strings.ToLower(strings.TrimSpace(indexed.MusicBrainzAlbumID))}, "\x00")
+		identityHash = sha256.Sum256([]byte(seed))
+	}
+
 	result, err := env.WriteDB.ExecContext(ctx, upsertAlbumSQL,
 		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], identityHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
 	if err != nil {
@@ -835,6 +884,10 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 	albumID, err := result.LastInsertId()
 	if err != nil {
 		return 0, fmt.Errorf("read catalogue album ID: %w", err)
+	}
+	stableIdentity := albumCatalogueIdentityHash(albumID)
+	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums SET catalogue_identity_hash=? WHERE album_id=?", stableIdentity[:], albumID); err != nil {
+		return 0, fmt.Errorf("persist stable catalogue album identity: %w", err)
 	}
 	if _, err := env.WriteDB.ExecContext(ctx, "DELETE FROM music_album_artists WHERE album_id = ?", albumID); err != nil {
 		return 0, fmt.Errorf("replace album artist relationships: %w", err)
@@ -845,7 +898,7 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 			role = "contributor"
 		}
 		if _, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_album_artists (album_id, artist_id, artist_role, position) VALUES (?, ?, ?, ?)", albumID, artistID, role, position); err != nil {
-			return 0, fmt.Errorf("save album artist relationship: %w", err)
+			return 0, fmt.Errorf("save album artist relationships: %w", err)
 		}
 	}
 	return albumID, nil
