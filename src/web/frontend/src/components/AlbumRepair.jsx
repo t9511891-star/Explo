@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint } from '../lib/api'
 
 const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -32,6 +32,7 @@ export default function AlbumRepair() {
   const [reviewData, setReviewData] = useState(null)
   const [manualAlbumArtistIDs, setManualAlbumArtistIDs] = useState('')
   const [reviewBusy, setReviewBusy] = useState(false)
+  const [imprintSyncPending, setImprintSyncPending] = useState(false)
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
   const allSelectableSelected = selectableRows.length > 0 && selectableRows.every(row => !!selected[row.trackId])
@@ -155,7 +156,18 @@ export default function AlbumRepair() {
       setMessage('Some proposal backups remain unresolved. The affected tracks show their recovery errors below; do not start another repair until these statuses are reconciled.')
     } else {
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), keep ? 'Metadata changes were kept after review; the rollback backup was finalized.' : 'Original metadata was restored from the rollback backup.']; return next })
-      setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+      if (proposalMode === 'albums' && reviewData?.albumId && reviewData?.releaseId) {
+        try {
+          await recordVerifiedMetadataImprint(reviewData.albumId, reviewData.releaseId)
+          setImprintSyncPending(false)
+          setMessage(keep ? 'Verified metadata was imprinted and its new file snapshots were saved. Run a catalogue scan before reviewing Folder Integrity.' : 'Original metadata was restored and the durable verification snapshots were refreshed.')
+        } catch (err) {
+          setImprintSyncPending(true)
+          setMessage('The file operation completed, but durable verification snapshots could not be refreshed. Do not run a database reindex until you retry this evidence sync. ' + (err.message || ''))
+        }
+      } else {
+        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+      }
       setAppliedIds([])
       setProposals([])
       if (queueView === 'albums') await loadGroups(); else await load()
@@ -363,6 +375,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     </>}
     {queueView === 'albums' && releaseReviewPanel}
     {queueView === 'verified' && <p className="text-xs text-white/50">Each verified release is checked against MusicBrainz again when you open its review. After a successful match, the approved evidence is used to prepare a metadata imprint preview. Existing non-empty conflicting IDs are never silently overwritten; resolve conflicts before applying.</p>}
+    {imprintSyncPending && reviewData?.albumId && reviewData?.releaseId && <button type="button" onClick={async () => { setBusy(true); try { await recordVerifiedMetadataImprint(reviewData.albumId, reviewData.releaseId); setImprintSyncPending(false); setMessage('Durable verified file snapshots were refreshed successfully. A database reindex is safe to proceed after a successful catalogue scan.') } catch (err) { setError(err.message || 'Could not refresh durable verification snapshots') } finally { setBusy(false) } }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
     {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
