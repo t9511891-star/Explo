@@ -413,7 +413,7 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 	var verificationID int64
 	var evidenceJSON string
 	err = tx.QueryRowContext(r.Context(), `SELECT verification_id,evidence_json FROM music_verified_album_releases
-		WHERE release_id=? AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID, input.AlbumID).Scan(&verificationID, &evidenceJSON)
+		WHERE release_id=? AND decision='verified' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID, input.AlbumID).Scan(&verificationID, &evidenceJSON)
 	if err != nil { http.Error(w, "durable verified release evidence was not found", http.StatusNotFound); return }
 	var review AlbumReleaseReview
 	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || review.AlbumID != input.AlbumID || !strings.EqualFold(review.ReleaseID, input.ReleaseID) || len(review.Tracks) == 0 {
@@ -526,6 +526,12 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  _,execErr:=tx.ExecContext(r.Context(),"INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,release_date,release_track_count,matched_track_count,evidence_json,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE decision=VALUES(decision),release_title=VALUES(release_title),release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),release_track_count=VALUES(release_track_count),matched_track_count=VALUES(matched_track_count),evidence_json=VALUES(evidence_json),reviewed_at=NOW()",input.AlbumID,input.ReleaseID,input.Decision,review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseTrackCount,review.MatchedTrackCount,string(evidence))
  if execErr!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
+  if _, err := tx.ExecContext(r.Context(), "UPDATE music_album_release_verifications SET decision='rejected' WHERE album_id=? AND decision='verified' AND release_id<>?", input.AlbumID, input.ReleaseID); err != nil {
+   http.Error(w, "could not supersede the previous verified release decision", 500); return
+  }
+  if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET decision='rejected' WHERE CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? AND release_id<>?", input.AlbumID, input.ReleaseID); err != nil {
+   http.Error(w, "could not supersede the previous durable release decision", 500); return
+  }
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
   // Persist the complete, explicitly approved evidence independently of the
   // rebuildable catalogue album row. This ledger intentionally survives a
@@ -536,7 +542,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
    ON DUPLICATE KEY UPDATE release_group_id=VALUES(release_group_id),release_title=VALUES(release_title),
     release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),
     release_status=VALUES(release_status),release_type=VALUES(release_type),
-    evidence_json=VALUES(evidence_json),provenance='explicit_review',metadata_version=1,verified_at=NOW()`,
+    evidence_json=VALUES(evidence_json),decision='verified',provenance='explicit_review',metadata_version=1,verified_at=NOW()`,
    input.AlbumID,input.ReleaseID,review.ReleaseGroupID,review.ReleaseTitle,review.ReleaseArtistCredit,
    review.ReleaseDate,review.ReleaseStatus,primaryType,string(evidence)); err != nil {
    http.Error(w, "could not persist durable verified release evidence", 500); return
@@ -545,6 +551,9 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
    http.Error(w, "could not persist the verified release identity in the catalogue", 500); return
   }
  } else {
+  if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET decision='rejected' WHERE release_id=? AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=?", input.ReleaseID, input.AlbumID); err != nil {
+   http.Error(w, "could not update the durable verification decision", 500); return
+  }
   // Recompute from any remaining verified decision; rejecting one candidate
   // must not erase a different verified release decision for the same album.
   if _, err := tx.ExecContext(r.Context(), `UPDATE music_albums SET release_type=COALESCE((
