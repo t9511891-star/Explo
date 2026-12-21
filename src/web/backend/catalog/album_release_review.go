@@ -6,7 +6,6 @@ import (
  "crypto/sha256"
  "io"
  "os"
- "path/filepath"
  "encoding/hex"
  "database/sql"
  "encoding/json"
@@ -417,10 +416,11 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 		WHERE release_id=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID).Scan(&verificationID, &evidenceJSON)
 	if err != nil { http.Error(w, "durable verified release evidence was not found", http.StatusNotFound); return }
 	var review AlbumReleaseReview
-	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || review.ReleaseID != input.ReleaseID || len(review.Tracks) == 0 {
+	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || !strings.EqualFold(review.ReleaseID, input.ReleaseID) || len(review.Tracks) == 0 {
 		http.Error(w, "durable verified release evidence is invalid", http.StatusConflict); return
 	}
-	if _, err := tx.ExecContext(r.Context(), "SELECT 1 FROM music_album_release_verifications WHERE album_id=? AND release_id=? AND decision='verified' FOR UPDATE", input.AlbumID, input.ReleaseID); err != nil {
+	var verifiedDecision int
+	if err := tx.QueryRowContext(r.Context(), "SELECT 1 FROM music_album_release_verifications WHERE album_id=? AND release_id=? AND decision='verified' FOR UPDATE", input.AlbumID, input.ReleaseID).Scan(&verifiedDecision); err != nil {
 		http.Error(w, "current release verification could not be confirmed", http.StatusConflict); return
 	}
 	seen := make(map[string]struct{}, len(review.Tracks))
