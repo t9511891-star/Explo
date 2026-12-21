@@ -789,9 +789,67 @@ func (s Service) GetProposal(id string) (Proposal, error) {
 	return s.loadProposal(id)
 }
 
-func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr error) {
+func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
+	return s.applyLocked(ctx, id)
+}
+
+// ApplyBatch applies only the explicitly supplied pending proposals. It holds
+// the tenant repair lock for the complete batch, preflights every source before
+// changing any file, and restores already-applied members in reverse order if
+// a later member fails. Folder moves are intentionally outside this operation;
+// Folder Integrity owns all filesystem organisation.
+func (s Service) ApplyBatch(ctx context.Context, ids []string) ([]Proposal, error) {
+	if len(ids) == 0 || len(ids) > 500 {
+		return nil, errors.New("batch must contain between 1 and 500 explicit proposal IDs")
+	}
+	unlock := s.lockOperations()
+	defer unlock()
+
+	seen := make(map[string]struct{}, len(ids))
+	proposals := make([]Proposal, 0, len(ids))
+	for _, id := range ids {
+		if !validID(id) { return nil, errors.New("batch contains an invalid proposal ID") }
+		if _, exists := seen[id]; exists { return nil, errors.New("batch contains a duplicate proposal ID") }
+		seen[id] = struct{}{}
+		p, err := s.loadProposal(id)
+		if err != nil { return nil, err }
+		if p.Status != "pending" { return nil, ErrState }
+		if p.ArtworkMode != "" || p.ArtworkPath != "" { return nil, errors.New("artwork proposals cannot be included in metadata batches") }
+		target, err := s.safeTarget(p.Path)
+		if err != nil { return nil, err }
+		hash, err := fileSHA256(target)
+		if err != nil { return nil, err }
+		if hash != p.OriginalSHA { return nil, ErrConflict }
+		proposals = append(proposals, p)
+	}
+	applied := make([]Proposal, 0, len(proposals))
+	for _, p := range proposals {
+		if err := ctx.Err(); err != nil {
+			return nil, s.rollbackBatchLocked(applied, err)
+		}
+		result, err := s.applyLocked(ctx, p.ID)
+		if err != nil { return nil, s.rollbackBatchLocked(applied, err) }
+		applied = append(applied, result)
+	}
+	return applied, nil
+}
+
+func (s Service) rollbackBatchLocked(applied []Proposal, cause error) error {
+	var rollbackErrors []error
+	for i := len(applied)-1; i >= 0; i-- {
+		if _, err := s.restoreLocked(applied[i].ID); err != nil {
+			rollbackErrors = append(rollbackErrors, fmt.Errorf("rollback proposal %s: %w", applied[i].ID, err))
+		}
+	}
+	if len(rollbackErrors) > 0 {
+		return fmt.Errorf("metadata batch failed: %w; rollback incomplete: %w", cause, errors.Join(rollbackErrors...))
+	}
+	return fmt.Errorf("metadata batch failed; all previously applied tracks were restored: %w", cause)
+}
+
+func (s Service) applyLocked(ctx context.Context, id string) (result Proposal, retErr error) {
 	p, err := s.loadProposal(id)
 	if err != nil { return Proposal{}, err }
 	if p.Status != "pending" { return Proposal{}, ErrState }
