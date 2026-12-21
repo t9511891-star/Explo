@@ -1412,3 +1412,14 @@ Added an **Extract romanisation from title** action above the romanisation input
 - **Feedback:** the save confirmation reports how many tracks were added immediately and how many remain pending until their downloads are indexed by Navidrome.
 - **Regression coverage:** tests cover same-title/same-artist matches with different album and duration, missing album/duration, case differences, high fuzzy thresholds, and rejection of a different artist. Backend tests cover exact title/artist-to-Navidrome-song-ID mapping and rejection of near matches.
 - **Validation:** implementation is on feature/automatic-run-library-dedupe-and-subsonic-save. GitHub Actions and integrated image build must pass before publishing. Live ZimaOS/Navidrome/Navis verification is still required, including BLUE MOON by 9Lana, both curated and non-curated copies, and manual Save as permanent jam followed by an automatic run.
+
+
+### Run-level library reuse, automatic Navidrome playlists and artist-credit integrity (2026-12-21)
+
+- Automatic/manual run track matching now uses the authenticated Subsonic account's search3 results as the library permission boundary, consistent with the Navidrome playlist manager. Shared-library files visible to that account are eligible matches even when outside Explo's private download root; tenant-specific credentials and playlist ownership remain enforced.
+- Already-present tracks remain in the run's track collection, are skipped by the downloader, and can be resolved to their existing Navidrome song IDs for playlist creation.
+- Automatic playlist creation now follows manual-save semantics: include only tracks currently indexed/available in Navidrome and allow an empty playlist while all requested downloads are still pending. Missing tracks do not abort creation.
+- Artist-credit parsing treats compact +81 as part of the artist name, while & separates the two primary collaborators in Aiobahn +81 & DEMONDICE. A MusicBrainz outage no longer collapses that credit into a synthetic combined artist or marks the track as a confirmed metadata-integrity error. Existing known single-artist names such as MYTH & ROID retain their whole-credit identity when MusicBrainz verifies them.
+- Regression tests cover shared-library reuse, pending/available playlist track inclusion, empty automatic playlists, and the Aiobahn +81 / DEMONDICE artist-credit case.
+- Existing stale catalogue relationships from previous scans may still need a library rescan; this change prevents the parser from recreating the incorrect split going forward. Verify that a rescan removes stale 81 and combined-credit artist rows before considering the catalogue cleanup complete.
+- CI/runtime verification is pending.
