@@ -230,7 +230,13 @@ func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, int, error)
 			Path: song.Path, Duration: song.Duration, MBID: song.MusicBrainzID,
 		})
 	}
-	return filterSearchResultsForClient(searchData, c.Cfg), len(searchData), nil
+	// search3 results are scoped by the authenticated Subsonic account. This is
+	// the same permission boundary used by Explo's Navidrome playlist manager:
+	// a permitted shared-library track may live outside the tenant's private
+	// download root. Keep tenant data and playlist ownership isolated through
+	// tenant-specific credentials/configuration, not by rejecting account-visible
+	// library paths here.
+	return searchData, len(searchData), nil
 }
 
 // filterExactMusicBrainzRecording keeps only results whose recording ID exactly
