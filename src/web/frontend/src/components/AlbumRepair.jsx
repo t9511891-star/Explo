@@ -191,6 +191,10 @@ export default function AlbumRepair() {
       setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
       return
     }
+    if (sourceReview.releaseArtistCredits?.length && artistIDs.length !== sourceReview.releaseArtistCredits.length) {
+      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Provide exactly one album-artist UUID for each ordered MusicBrainz album artist credit.'] }))
+      return
+    }
     const resolvedArtistIDs = [...new Set(artistIDs.map(id => id.toLowerCase()))].join(';')
     setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified album…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
@@ -318,7 +322,7 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision, reviewData?.reviewToken)
+      await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision, reviewData?.reviewToken, decision === 'verified' ? manualAlbumArtistIDs : '')
       if (decision === 'verified' && reviewData?.eligible) {
         const approvedReview = { ...reviewData, decision: 'verified' }
         setReviewData(approvedReview)
