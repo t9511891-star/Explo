@@ -311,8 +311,8 @@ export function metadataRepairArtworkURL(path) {
   return '/api/ui/metadata/repair/artwork?path=' + encodeURIComponent(path || '')
 }
 
-export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0, search = '', includeVerified = false } = {}) {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset), search, includeVerified: String(includeVerified) })
+export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0, search = '', includeVerified = false, verifiedOnly = false } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset), search, includeVerified: String(includeVerified), verifiedOnly: String(verifiedOnly) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/candidates?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not load Album Repair candidates')
   return res.json()
