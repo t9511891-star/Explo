@@ -99,6 +99,20 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatalf("migration version 7 recorded %d times; want 1", reviewSessionMigrationCount)
 	}
 
+	for _, version := range []uint{8, 9} {
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = ?", version).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 { t.Fatalf("migration version %d recorded %d times; want 1", version, count) }
+	}
+	var durableLedgerCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='music_verified_album_releases'").Scan(&durableLedgerCount); err != nil { t.Fatal(err) }
+	if durableLedgerCount != 1 { t.Fatalf("durable verified release ledger exists %d times; want 1", durableLedgerCount) }
+	var releaseTrackColumnCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='music_tracks' AND column_name='musicbrainz_release_track_id'").Scan(&releaseTrackColumnCount); err != nil { t.Fatal(err) }
+	if releaseTrackColumnCount != 1 { t.Fatalf("release-track identity column exists %d times; want 1", releaseTrackColumnCount) }
+
 	result, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name) VALUES (?, ?)", "aiobahn 81", "aiobahn 81")
 	if err != nil {
 		t.Fatal(err)
