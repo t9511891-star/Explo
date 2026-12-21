@@ -1,3 +1,19 @@
+## 2026-12-22 — Navidrome Singles grouping discrepancy
+
+### Follow-up required — Navidrome still presents verified singles as separate albums
+
+**Observed runtime behaviour; investigation required before changing metadata or folder conventions.**
+
+- Although Folder Structure Check / Folder Integrity now correctly moves verified singles into the artist-level `Singles` folder, Navidrome still displays the songs as individual albums instead of grouping them as singles under the artist.
+- Investigate how Navidrome's scanner and Subsonic API derive album identity and grouping, including whether the current embedded `ALBUM=Single` convention, album-artist tags/IDs, release identifiers, directory layout, or Navidrome's own album-grouping behaviour are responsible.
+- Establish whether Navidrome supports a safe and consistent way to present these tracks as one artist-level Singles collection without collapsing genuinely distinct releases or corrupting Explo's catalogue identity.
+- Reproduce with a small controlled set containing multiple verified singles by one artist, singles by multiple artists, and at least one ordinary album. Compare embedded tags, Explo catalogue records, filesystem paths, and Navidrome's indexed album/artist results before and after a Navidrome rescan.
+- Evaluate any proposed change against Navidrome's supported metadata/Subsonic behaviour. Do not assume that folder placement alone controls album grouping, and do not rewrite release IDs or album metadata merely to force a visual grouping.
+- Any eventual fix must preserve each track's verified MusicBrainz release evidence in Explo, keep distinct single releases distinguishable where required, avoid merging unrelated albums, and remain stable across Explo scans/reindexing and Navidrome rescans.
+- **Status:** Folder Integrity's physical routing into the artist-level `Singles` folder is confirmed working; Navidrome presentation/grouping is a separate unresolved integration issue. No fix is implemented or validated yet.
+
+---
+
 ## 2026-12-22 — Verified-release reviewed-track path safety regression and review artwork
 
 ### High priority — reviewed track paths are repeatedly rejected as unsafe
