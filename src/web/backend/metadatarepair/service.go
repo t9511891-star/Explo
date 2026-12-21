@@ -99,7 +99,7 @@ var allowedFields = map[string]string{
 	"release_type": "releasetype", "release_status": "releasestatus",
 	"musicbrainz_track_id": "musicbrainz_track_id",
 	"musicbrainz_album_id": "musicbrainz_album_id",
-	"musicbrainz_artist_id": "musicbrainz_artist_id",
+	"musicbrainz_artist_id": "musicbrainz_artist_id", "musicbrainz_artist_ids": "musicbrainz_artist_ids",
 	"musicbrainz_album_artist_id": "musicbrainz_album_artist_id",
 	"musicbrainz_release_group_id": "musicbrainz_release_group_id",
 	"musicbrainz_release_track_id": "musicbrainz_release_track_id",
@@ -114,7 +114,7 @@ func metadataTag(field, extension string) string {
 		overrides = map[string]string{
 			"artist_credit":"ARTIST_CREDIT", "album_artist_credit":"ALBUM_ARTIST_CREDIT", "media":"TMED", "release_type":"MusicBrainz Album Type", "release_status":"MusicBrainz Album Status",
 			"musicbrainz_track_id":"MusicBrainz Track Id", "musicbrainz_album_id":"MusicBrainz Album Id",
-			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id",
+			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_artist_ids":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id",
 			"musicbrainz_release_group_id":"MusicBrainz Release Group Id", "musicbrainz_release_track_id":"MusicBrainz Release Track Id",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED", "title_alternative":"TITLEALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTISTROMANIZED", "artist_translated":"ARTISTTRANSLATED", "artist_alternative":"ARTISTALTERNATIVE",
@@ -124,7 +124,7 @@ func metadataTag(field, extension string) string {
 			"album_artist":"albumartist", "album_artist_credit":"ALBUMARTIST_CREDIT", "artist_credit":"ARTIST_CREDIT", "artist_sort":"artistsort", "media":"Media",
 			"release_type":"ReleaseType", "release_status":"ReleaseStatus",
 			"musicbrainz_track_id":"MusicBrainz_TrackId", "musicbrainz_album_id":"MusicBrainz_AlbumId",
-			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
+			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_artist_ids":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
 			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED", "title_alternative":"TITLE_ALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTIST_ROMANIZED", "artist_translated":"ARTIST_TRANSLATED", "artist_alternative":"ARTIST_ALTERNATIVE",
@@ -170,7 +170,7 @@ func metadataTagAliases(field string) []string {
 	case "release_status": return []string{"musicbrainz album status", "releasestatus", "musicbrainz_albumstatus"}
 	case "musicbrainz_track_id": return []string{"musicbrainz track id", "musicbrainz_trackid"}
 	case "musicbrainz_album_id": return []string{"musicbrainz album id", "musicbrainz_albumid"}
-	case "musicbrainz_artist_id": return []string{"musicbrainz artist id", "musicbrainz_artistid"}
+	case "musicbrainz_artist_id", "musicbrainz_artist_ids": return []string{"musicbrainz artist id", "musicbrainz_artistid"}
 	case "musicbrainz_album_artist_id": return []string{"musicbrainz album artist id", "musicbrainz_albumartistid"}
 	case "musicbrainz_release_group_id": return []string{"musicbrainz release group id", "musicbrainz_releasegroupid"}
 	case "musicbrainz_release_track_id": return []string{"musicbrainz release track id", "musicbrainz_releasetrackid"}
@@ -239,6 +239,11 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 		if strings.ContainsRune(value, 0) || len(value) > 4096 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s", field) }
 		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
+		}
+		if value != "" && field == "musicbrainz_artist_ids" {
+			ids := strings.Split(value, ";")
+			if len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: too many artist UUIDs", field) }
+			for _, id := range ids { if !validMusicBrainzID(strings.TrimSpace(id)) { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: every artist must have a MusicBrainz UUID", field) } }
 		}
 		cleaned[field] = value
 	}
