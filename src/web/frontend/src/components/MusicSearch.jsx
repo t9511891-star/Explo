@@ -186,6 +186,7 @@ export default function MusicSearch() {
   const [integrityFilter, setIntegrityFilter] = useState('')
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
+  const [translationInputByPath, setTranslationInputByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityVisible, setIntegrityVisible] = useState({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
   const [integrityError, setIntegrityError] = useState('')
@@ -917,10 +918,13 @@ export default function MusicSearch() {
     setRepairLoading(current => ({ ...current, [track.path]: true }))
     setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
-      const proposal = await previewManualTrackMetadataRepair(track.path, { title_romanized: title })
-      if (proposal.changes?.some(change => change.field !== 'title_romanized')) throw new Error('The server returned changes outside TITLEROMANIZED; no proposal was accepted.')
+      const metadata = { title_romanized: title }
+      const translation = String(translationInputByPath[track.path] || '').trim()
+      if (translation) metadata.title_translated = translation
+      const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
+      if (proposal.changes?.some(change => !['title_romanized', 'title_translated'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
-      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the TITLEROMANIZED-only change below.' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the romanised title and translation tag changes below. The original title remains unchanged.' }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare romanisation preview.' }))
     } finally {
@@ -1848,11 +1852,12 @@ export default function MusicSearch() {
                           </div>
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
-                            <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag change</button>
+                            <input type="text" value={translationInputByPath[track.path] || ''} onChange={event => setTranslationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Translation (optional)" aria-label="Translated title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
+                            <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag changes</button>
                           </div>
                         </>}
                         {repairByPath[track.path] && <div className="mt-3 rounded-md border border-[#444] bg-[#181818] p-2">
-                          <div className="text-[10px] font-semibold text-[#ddd]">TITLEROMANIZED proposal</div>
+                          <div className="text-[10px] font-semibold text-[#ddd]">Title variant proposal</div>
                           <div className="mt-1 text-[10px] text-[#aaa]">Current: {repairByPath[track.path].current?.title_romanized || '(empty)'}</div>
                           <div className="mt-1 text-[10px] text-white">Proposed: {repairByPath[track.path].proposed?.title_romanized || '(empty)'}</div>
                           <div className="mt-2 text-[10px] text-[#aaa]">Status: {repairByPath[track.path].status}</div>
