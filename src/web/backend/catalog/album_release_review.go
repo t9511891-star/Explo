@@ -568,9 +568,12 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
    if len(ids) == 0 || len(ids) != len(review.ReleaseArtistCredits) || len(ids) > 100 {
     http.Error(w,"manual album artist IDs must provide exactly one UUID for each MusicBrainz album artist credit",http.StatusBadRequest); return
    }
+   seenArtistIDs := make(map[string]struct{},len(ids))
    for index, id := range ids {
     id = strings.ToLower(strings.TrimSpace(id))
     if !releaseIDPattern.MatchString(id) { http.Error(w,"every manual album artist ID must be a valid MusicBrainz UUID",http.StatusBadRequest); return }
+    if _, exists := seenArtistIDs[id]; exists { http.Error(w,"manual album artist IDs must be unique and retain MusicBrainz credit order",http.StatusBadRequest); return }
+    seenArtistIDs[id] = struct{}{}
     review.ReleaseArtistCredits[index].ID = id
    }
    review.AlbumArtistMusicBrainzID = strings.Join(ids,";")
