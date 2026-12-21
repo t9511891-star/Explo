@@ -19,19 +19,19 @@ import (
 var releaseIDPattern=regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 var mbReleaseMu sync.Mutex
 var mbReleaseLast time.Time
-type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist struct{Name string `json:"name"`} `json:"artist"` }
+type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist struct{ID string `json:"id"`; Name string `json:"name"`} `json:"artist"` }
 type mbRecording struct { ID string `json:"id"`; Title string `json:"title"`; Credit []mbCredit `json:"artist-credit"` }
 type mbTrack struct { Title string `json:"title"`; Recording mbRecording `json:"recording"` }
 type mbMedium struct { Count int `json:"track-count"`; Tracks []mbTrack `json:"tracks"` }
-type mbRelease struct { ID string `json:"id"`; Title string `json:"title"`; Date string `json:"date"`; Status string `json:"status"`; Credit []mbCredit `json:"artist-credit"`; Media []mbMedium `json:"media"` }
+type mbRelease struct { ID string `json:"id"`; Title string `json:"title"`; Date string `json:"date"`; Status string `json:"status"`; Credit []mbCredit `json:"artist-credit"`; ReleaseGroup struct{ID string `json:"id"`} `json:"release-group"`; Media []mbMedium `json:"media"` }
 type AlbumReleaseReview struct {
  AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; ReleaseTitle string `json:"releaseTitle"`
- ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseDate string `json:"releaseDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`
+ ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseDate string `json:"releaseDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
  ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`
  TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`
  Tracks []AlbumReleaseTrackReview `json:"tracks"`; Decision string `json:"decision,omitempty"`
 }
-type AlbumReleaseTrackReview struct { LocalTitle string `json:"localTitle"`; LocalArtist string `json:"localArtist"`; Matched bool `json:"matched"`; MatchedBy string `json:"matchedBy,omitempty"`; ReleaseTrackTitle string `json:"releaseTrackTitle,omitempty"` }
+type AlbumReleaseTrackReview struct { TrackID int64 `json:"trackId"`; RelativePath string `json:"relativePath"`; LocalTitle string `json:"localTitle"`; LocalArtist string `json:"localArtist"`; Matched bool `json:"matched"`; MatchedBy string `json:"matchedBy,omitempty"`; ReleaseTrackTitle string `json:"releaseTrackTitle,omitempty"` }
 type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"` }
 
 func creditText(items []mbCredit) string { var b strings.Builder; for _,x:=range items { if x.Name!="" {b.WriteString(x.Name)} else {b.WriteString(x.Artist.Name)}; b.WriteString(x.Join) }; return strings.TrimSpace(b.String()) }
@@ -59,16 +59,17 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context,db *sql.DB,albumID
  if albumID<=0||!releaseIDPattern.MatchString(releaseID){return AlbumReleaseReview{},fmt.Errorf("a valid album ID and MusicBrainz release UUID are required")}
  var title,artist string
  if err:=db.QueryRowContext(ctx,"SELECT title,COALESCE(album_artist_credit,'') FROM music_albums WHERE album_id=? AND is_missing=0",albumID).Scan(&title,&artist);err!=nil{if err==sql.ErrNoRows{return AlbumReleaseReview{},fmt.Errorf("album was not found in this tenant catalogue")};return AlbumReleaseReview{},err}
- rows,err:=db.QueryContext(ctx,"SELECT title,artist_credit,COALESCE(musicbrainz_recording_id,'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id",albumID);if err!=nil{return AlbumReleaseReview{},err};defer func() { _ = rows.Close() }()
- type local struct{title,artist,recordingID string};locals:=[]local{}
- for rows.Next(){var t local;if err:=rows.Scan(&t.title,&t.artist,&t.recordingID);err!=nil{return AlbumReleaseReview{},err};locals=append(locals,t)}
+ rows,err:=db.QueryContext(ctx,"SELECT track_id,title,artist_credit,relative_path,COALESCE(musicbrainz_recording_id,'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id",albumID);if err!=nil{return AlbumReleaseReview{},err};defer func() { _ = rows.Close() }()
+ type local struct{id int64;title,artist,path,recordingID string};locals:=[]local{}
+ for rows.Next(){var t local;if err:=rows.Scan(&t.id,&t.title,&t.artist,&t.path,&t.recordingID);err!=nil{return AlbumReleaseReview{},err};locals=append(locals,t)}
  if err:=rows.Err();err!=nil{return AlbumReleaseReview{},err};if len(locals)==0{return AlbumReleaseReview{},fmt.Errorf("album has no indexed tracks to verify")}
  release,err:=fetchMBRelease(ctx,releaseID);if err!=nil{return AlbumReleaseReview{},err}
  releaseArtist:=creditText(release.Credit);type remote struct{title,artist,recordingID string};remoteTracks:=[]remote{};trackCount:=0
  for _,medium:=range release.Media{trackCount+=medium.Count;for _,track:=range medium.Tracks{a:=creditText(track.Recording.Credit);if a==""{a=releaseArtist};t:=track.Recording.Title;if t==""{t=track.Title};remoteTracks=append(remoteTracks,remote{t,a,track.Recording.ID})}}
- review:=AlbumReleaseReview{AlbumID:albumID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseDate:release.Date,ReleaseStatus:release.Status,ReleaseTrackCount:trackCount,LocalTrackCount:len(locals),TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:normalizedReleaseText(artist)==normalizedReleaseText(releaseArtist),Tracks:[]AlbumReleaseTrackReview{}}
+ review:=AlbumReleaseReview{AlbumID:albumID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseDate:release.Date,ReleaseStatus:release.Status,ReleaseTrackCount:trackCount,LocalTrackCount:len(locals),TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:normalizedReleaseText(artist)==normalizedReleaseText(releaseArtist),ReleaseGroupID:release.ReleaseGroup.ID,Tracks:[]AlbumReleaseTrackReview{}}
+ if len(release.Credit)>0{review.AlbumArtistMusicBrainzID=release.Credit[0].Artist.ID}
  used:=make([]bool,len(remoteTracks))
- for _,localTrack:=range locals{item:=AlbumReleaseTrackReview{LocalTitle:localTrack.title,LocalArtist:localTrack.artist};for i,remoteTrack:=range remoteTracks{if used[i]{continue};recordingIDMatch:=localTrack.recordingID!=""&&strings.EqualFold(localTrack.recordingID,remoteTrack.recordingID);textMatch:=normalizedReleaseText(localTrack.title)==normalizedReleaseText(remoteTrack.title)&&(normalizedReleaseText(localTrack.artist)==normalizedReleaseText(remoteTrack.artist)||normalizedReleaseText(localTrack.artist)==normalizedReleaseText(releaseArtist));if recordingIDMatch||textMatch{used[i]=true;item.Matched=true;item.ReleaseTrackTitle=remoteTrack.title;if recordingIDMatch{item.MatchedBy="recording-id"}else{item.MatchedBy="title-and-artist"};review.MatchedTrackCount++;break}};review.Tracks=append(review.Tracks,item)}
+ for _,localTrack:=range locals{item:=AlbumReleaseTrackReview{TrackID:localTrack.id,RelativePath:localTrack.path,LocalTitle:localTrack.title,LocalArtist:localTrack.artist};for i,remoteTrack:=range remoteTracks{if used[i]{continue};recordingIDMatch:=localTrack.recordingID!=""&&strings.EqualFold(localTrack.recordingID,remoteTrack.recordingID);textMatch:=normalizedReleaseText(localTrack.title)==normalizedReleaseText(remoteTrack.title)&&(normalizedReleaseText(localTrack.artist)==normalizedReleaseText(remoteTrack.artist)||normalizedReleaseText(localTrack.artist)==normalizedReleaseText(releaseArtist));if recordingIDMatch||textMatch{used[i]=true;item.Matched=true;item.ReleaseTrackTitle=remoteTrack.title;if recordingIDMatch{item.MatchedBy="recording-id"}else{item.MatchedBy="title-and-artist"};review.MatchedTrackCount++;break}};review.Tracks=append(review.Tracks,item)}
  review.Eligible=review.TitleMatches&&review.ArtistMatches&&review.MatchedTrackCount==review.LocalTrackCount
  return review,nil
 }
