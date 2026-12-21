@@ -36,7 +36,7 @@ func (m *Manager) HandleAlbumDuplicateList(w http.ResponseWriter, r *http.Reques
 		   AND a.normalized_title IN (SELECT normalized_title FROM music_albums WHERE is_missing=0 GROUP BY normalized_title HAVING COUNT(*)>1)
 		 ORDER BY a.normalized_title, a.album_id`)
 	if err != nil { http.Error(w, "could not load duplicate album identities", http.StatusInternalServerError); return }
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	groups := make([]DuplicateAlbumGroup, 0)
 	index := map[string]int{}
 	for rows.Next() {
