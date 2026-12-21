@@ -279,6 +279,23 @@ export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0, sear
   return res.json()
 }
 
+export async function fetchAlbumReleaseReview(albumId, releaseId) {
+  const params = new URLSearchParams({ albumId: String(albumId), releaseId })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not review MusicBrainz release')
+  return res.json()
+}
+
+export async function saveAlbumReleaseVerification(albumId, releaseId, decision) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/verification', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ albumId, releaseId, decision }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save release review decision')
+  return res.json()
+}
+
 export async function fetchMusicCatalogDetail(kind, id) {
   const params = new URLSearchParams({ kind, id: String(id) })
   const res = await apiFetch('/api/ui/music/catalog/detail?' + params.toString())
