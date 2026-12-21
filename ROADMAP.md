@@ -1729,3 +1729,6 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - Added migration 000011 to backfill every older verified database decision, including records with missing or malformed review JSON. These are retained as unresolved repair-queue entries rather than being silently lost when the old verification table is later rebuilt.
+
+
+- Metadata read-back now checks both container-level and stream-level tags. This is required for Ogg/Vorbis and Opus, where FFprobe exposes tags under `streams[].tags` rather than `format.tags`; a dedicated stream-tag test was added.
