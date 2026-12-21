@@ -422,7 +422,6 @@ func strongSameRecordingMatch(track *models.Track, result SearchResult) bool {
 func normalizeArtistCredit(value string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 }
-}
 
 const definitiveMatchScore = 1000
 func rankResult(track NormalisedTrack, r SearchResult) int {
