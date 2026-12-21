@@ -29,7 +29,11 @@ func (s Service) ResearchArtistCreditAlternatives(ctx context.Context, relativeP
 			"original": credit,
 			"candidates": candidates,
 			"complete": complete,
-			"needs_review": !complete || len(candidates) == 0,
+			// A MusicBrainz outage is not evidence that the file's artist credit
+			// is wrong. Keep incomplete research visible as a transient state, but
+			// do not repeatedly raise it as a metadata-integrity finding.
+			"needs_review": complete && len(candidates) == 0,
+			"research_incomplete": !complete,
 			"reason": reason,
 		}
 	}
