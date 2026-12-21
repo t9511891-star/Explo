@@ -317,23 +317,42 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 					return fmt.Errorf("restore verified artist credit for track %d: %w", newTrackIDs[index], err)
 				}
 			}
-			if oldTrack.RecordingID == "" { continue }
-			if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_recording_id=?,
-				musicbrainz_track_id=? WHERE track_id=? AND (musicbrainz_recording_id IS NULL OR musicbrainz_recording_id=?)
-				AND (musicbrainz_track_id IS NULL OR musicbrainz_track_id=?)`,
-				oldTrack.RecordingID, oldTrack.RecordingID, newTrackIDs[index], oldTrack.RecordingID, oldTrack.RecordingID); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("restore verified recording identity for rebuilt track %d: %w", newTrackIDs[index], err)
+			if oldTrack.RecordingID != "" {
+				if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_recording_id=?,
+					musicbrainz_track_id=? WHERE track_id=? AND (musicbrainz_recording_id IS NULL OR musicbrainz_recording_id=?)
+					AND (musicbrainz_track_id IS NULL OR musicbrainz_track_id=?)`,
+					oldTrack.RecordingID, oldTrack.RecordingID, newTrackIDs[index], oldTrack.RecordingID, oldTrack.RecordingID); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("restore verified recording identity for rebuilt track %d: %w", newTrackIDs[index], err)
+				}
+				var currentRecordingID, currentTrackID string
+				if err = tx.QueryRowContext(ctx, "SELECT COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_track_id,'') FROM music_tracks WHERE track_id=?", newTrackIDs[index]).Scan(&currentRecordingID, &currentTrackID); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("validate restored recording identity: %w", err)
+				}
+				if !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) || !strings.EqualFold(currentTrackID, oldTrack.RecordingID) {
+					_ = tx.Rollback()
+					valid = false
+					break
+				}
 			}
-			var currentRecordingID, currentTrackID string
-			if err = tx.QueryRowContext(ctx, "SELECT COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_track_id,'') FROM music_tracks WHERE track_id=?", newTrackIDs[index]).Scan(&currentRecordingID, &currentTrackID); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("validate restored recording identity: %w", err)
-			}
-			if !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) || !strings.EqualFold(currentTrackID, oldTrack.RecordingID) {
-				_ = tx.Rollback()
-				valid = false
-				break
+			if oldTrack.MusicBrainzReleaseTrackID != "" {
+				if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_release_track_id=?
+					WHERE track_id=? AND (musicbrainz_release_track_id IS NULL OR musicbrainz_release_track_id=?)`,
+					oldTrack.MusicBrainzReleaseTrackID, newTrackIDs[index], oldTrack.MusicBrainzReleaseTrackID); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("restore verified release-track identity for rebuilt track %d: %w", newTrackIDs[index], err)
+				}
+				var currentReleaseTrackID string
+				if err = tx.QueryRowContext(ctx, "SELECT COALESCE(musicbrainz_release_track_id,'') FROM music_tracks WHERE track_id=?", newTrackIDs[index]).Scan(&currentReleaseTrackID); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("validate restored release-track identity: %w", err)
+				}
+				if !strings.EqualFold(currentReleaseTrackID, oldTrack.MusicBrainzReleaseTrackID) {
+					_ = tx.Rollback()
+					valid = false
+					break
+				}
 			}
 			review.Tracks[index].TrackID = newTrackIDs[index]
 		}
