@@ -152,7 +152,7 @@ export default function AlbumRepair() {
     try {
       await saveAlbumReleaseVerification(reviewRow.albumId, reviewData.releaseId, decision)
       setMessage(decision === 'verified' ? 'Release verified and saved for this tenant. Its tracks are protected from Single classification.' : 'Release ID marked rejected for this tenant. The associated tracks can now be reviewed for Single classification.')
-      setReviewData(null); setReviewRow(null); await load()
+      setReviewData(null); setReviewRow(null); if (queueView === 'albums') await loadGroups(); else await load()
     } catch (err) { setError(err.message || 'Could not save release review decision') }
     finally { setReviewBusy(false) }
   }
@@ -194,6 +194,18 @@ export default function AlbumRepair() {
       </div>
       <button type="button" onClick={previewSelected} disabled={!selectedRows.length || busy || appliedIds.length > 0} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-35">{busy ? 'Working…' : 'Preview selected as Singles'}</button>
     </div>
+    {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
+    {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
+    {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
+      <h3 className="text-sm font-semibold text-white">Preview · {proposals.length} selected track(s)</h3>
+      {proposals.map(item => <div key={item.trackId} className="border-b border-white/[0.07] pb-2 last:border-0"><div className="text-sm text-white">{item.title}</div><div className="mt-1 text-xs text-white/45">{item.path}</div><div className="mt-1 text-xs text-white/65">{(item.proposal.changes || []).map(change => change.field + ': ' + (change.current || '(empty)') + ' → ' + (change.proposed || '(empty)')).join(' · ')}</div></div>)}
+      <button type="button" onClick={applySelected} disabled={busy || proposals.length !== selectedRows.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>
+    </div>}
+    {appliedIds.length > 0 && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
+      <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
+      <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
+    </div>}
+    </>}
     {reviewRow && <div className="space-y-3 rounded-lg border border-white/15 bg-white/[0.03] p-3">
       <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">MusicBrainz release review · {reviewRow.album}</h3><button type="button" onClick={() => { setReviewRow(null); setReviewData(null) }} className="text-xs text-white/50">Close</button></div>
       {reviewBusy && <p className="text-xs text-white/60">Looking up the release and its complete track listing…</p>}
@@ -208,18 +220,6 @@ export default function AlbumRepair() {
         {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified: all album and track checks must match. You can reject this ID or enter another release UUID and review it.</p>}
       </div>}
     </div>}
-    {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
-    {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
-    {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
-      <h3 className="text-sm font-semibold text-white">Preview · {proposals.length} selected track(s)</h3>
-      {proposals.map(item => <div key={item.trackId} className="border-b border-white/[0.07] pb-2 last:border-0"><div className="text-sm text-white">{item.title}</div><div className="mt-1 text-xs text-white/45">{item.path}</div><div className="mt-1 text-xs text-white/65">{(item.proposal.changes || []).map(change => change.field + ': ' + (change.current || '(empty)') + ' → ' + (change.proposed || '(empty)')).join(' · ')}</div></div>)}
-      <button type="button" onClick={applySelected} disabled={busy || proposals.length !== selectedRows.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>
-    </div>}
-    {appliedIds.length > 0 && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
-      <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
-      <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
-    </div>}
-    </>}
     {queueView === 'albums' && <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.length} album identity group(s) need metadata review</span><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div>
       {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No incomplete album metadata groups found.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
