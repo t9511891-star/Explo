@@ -307,10 +307,11 @@ func (c *Subsonic) CreatePlaylist(tracks []*models.Track) error {
 		return fmt.Errorf("failed to find existing playlist: %w", err)
 	}
 
-	trackIDParams, matchedTracks := subsonicPlaylistTrackIDParams(tracks)
-	if matchedTracks == 0 {
-		return fmt.Errorf("no tracks matched in the Navidrome library; refusing to create an empty playlist")
-	}
+	// Automatic runs may finish before any of their requested tracks have
+	// been indexed by Navidrome. Match manual playlist saving: create/update
+	// the playlist with the IDs that are currently available, including an
+	// empty playlist when none are indexed yet. Missing tracks are not errors.
+	trackIDParams, _ := subsonicPlaylistTrackIDParams(tracks)
 
 	var reqParam string
 	if c.Cfg.PlaylistID != "" {
