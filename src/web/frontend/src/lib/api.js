@@ -6,12 +6,39 @@ export function resetCSRFToken() {
   csrfToken = null
 }
 
+function csrfCookieToken() {
+  const cookie = document.cookie.split(';').map(value => value.trim()).find(value => value.startsWith('explo_csrf='))
+  if (!cookie) return ''
+  try { return decodeURIComponent(cookie.slice('explo_csrf='.length)) }
+  catch { return cookie.slice('explo_csrf='.length) }
+}
+
 async function ensureCSRF() {
   if (csrfToken) return csrfToken
 
-  const res = await fetch('/api/ui/csrf')
-  const data = await res.json()
-  csrfToken = data.csrf_token
+  const res = await fetch('/api/ui/csrf', { credentials: 'include', headers: { Accept: 'application/json' } })
+  const body = await res.text()
+  if (!res.ok) throw new Error(body || 'Could not obtain a CSRF token (HTTP ' + res.status + ')')
+
+  let data = {}
+  if (body.trim()) {
+    try {
+      data = JSON.parse(body)
+    } catch {
+      // Persistent sessions also expose the same session-bound token in a
+      // readable cookie. This safely recovers when a proxy returns an empty
+      // or malformed CSRF response body without weakening server validation.
+      data = {}
+    }
+  }
+
+  csrfToken = typeof data.csrf_token === 'string' && data.csrf_token
+    ? data.csrf_token
+    : csrfCookieToken()
+
+  if (!csrfToken) {
+    throw new Error('The CSRF endpoint returned no usable token. Refresh the page and sign in again; no metadata request was sent.')
+  }
   return csrfToken
 }
 
