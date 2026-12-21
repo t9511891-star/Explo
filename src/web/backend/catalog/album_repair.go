@@ -26,6 +26,7 @@ type AlbumRepairCandidate struct {
 	AlbumMusicBrainzReleaseID string `json:"albumMusicBrainzReleaseId,omitempty"`
 	ReleaseVerification string `json:"releaseVerification"`
 	VerifiedReleaseID string `json:"verifiedReleaseId,omitempty"`
+	RepairReason string `json:"repairReason,omitempty"`
 }
 
 func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
