@@ -534,3 +534,15 @@ func TestMusicBrainzArtistIDListValidationAndTagMapping(t *testing.T) {
   if got := metadataTag("musicbrainz_artist_ids", extension); got == "" { t.Errorf("artist ID list tag missing for %s", extension) }
  }
 }
+
+func TestCreateProposalWithExpectedHashRejectsChangedCatalogueSnapshot(t *testing.T) {
+ s := testService(t)
+ expected, err := fileSHA256(filepath.Join(s.MusicRoot, "song.mp3"))
+ if err != nil { t.Fatal(err) }
+ proposal, err := s.CreateProposalWithExpectedHash(context.Background(), "song.mp3", map[string]string{"title":"After"}, expected)
+ if err != nil { t.Fatalf("matching catalogue hash rejected: %v", err) }
+ if proposal.Status != "pending" { t.Fatalf("proposal status = %q", proposal.Status) }
+ if _, err := s.CreateProposalWithExpectedHash(context.Background(), "song.mp3", map[string]string{"title":"Different"}, strings.Repeat("0", 64)); !errors.Is(err, ErrConflict) {
+  t.Fatalf("stale catalogue hash error = %v, want ErrConflict", err)
+ }
+}
