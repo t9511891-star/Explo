@@ -520,3 +520,17 @@ func TestApplyBatchRecoversInterruptedBatchBeforeStartingAnother(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if recovered.Status != "restored" { t.Fatalf("interrupted proposal state = %q", recovered.Status) }
 }
+
+func TestMusicBrainzArtistIDListValidationAndTagMapping(t *testing.T) {
+ s := testService(t)
+ valid := "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000"
+ proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_artist_ids": valid})
+ if err != nil { t.Fatalf("valid ordered artist ID list rejected: %v", err) }
+ if proposal.Proposed["musicbrainz_artist_ids"] != valid { t.Fatalf("artist IDs changed during preview: %q", proposal.Proposed["musicbrainz_artist_ids"]) }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_artist_ids": "123e4567-e89b-12d3-a456-426614174000;not-a-uuid"}); err == nil {
+  t.Fatal("invalid member of artist ID list was accepted")
+ }
+ for _, extension := range []string{".mp3", ".flac", ".opus", ".ogg", ".ape"} {
+  if got := metadataTag("musicbrainz_artist_ids", extension); got == "" { t.Errorf("artist ID list tag missing for %s", extension) }
+ }
+}
