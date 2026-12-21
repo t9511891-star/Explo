@@ -800,12 +800,79 @@ func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 // changing any file, and restores already-applied members in reverse order if
 // a later member fails. Folder moves are intentionally outside this operation;
 // Folder Integrity owns all filesystem organisation.
+type metadataBatchJournal struct {
+	ID string `json:"id"`
+	ProposalIDs []string `json:"proposal_ids"`
+	Status string `json:"status"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (s Service) saveBatchJournal(j metadataBatchJournal) error {
+	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "batches"))
+	if err != nil { return err }
+	data, err := json.MarshalIndent(j, "", "  ")
+	if err != nil { return err }
+	file, err := os.CreateTemp(dir, ".batch-*.tmp")
+	if err != nil { return err }
+	name := file.Name()
+	defer os.Remove(name)
+	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
+	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
+	if err := file.Sync(); err != nil { _ = file.Close(); return err }
+	if err := file.Close(); err != nil { return err }
+	return os.Rename(name, filepath.Join(dir, j.ID+".json"))
+}
+
+// recoverBatchesLocked rolls back any batch interrupted before its durable
+// completed marker. The manifest contains the complete proposal ID set before
+// the first file is touched, so a crash between a file replacement and a
+// journal update is still recoverable by inspecting each proposal's state.
+func (s Service) recoverBatchesLocked() error {
+	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "batches"))
+	if err != nil { return err }
+	entries, err := os.ReadDir(dir)
+	if err != nil { return err }
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") { continue }
+		path := filepath.Join(dir, entry.Name())
+		info, err := os.Lstat(path)
+		if err != nil { return err }
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return errors.New("batch recovery manifest is not a regular file") }
+		data, err := os.ReadFile(path)
+		if err != nil { return err }
+		var journal metadataBatchJournal
+		if err := json.Unmarshal(data, &journal); err != nil { return fmt.Errorf("read metadata batch recovery manifest %s: %w", entry.Name(), err) }
+		if !validID(journal.ID) || journal.ID+".json" != entry.Name() || len(journal.ProposalIDs) == 0 || len(journal.ProposalIDs) > 500 {
+			return errors.New("metadata batch recovery manifest failed validation")
+		}
+		if journal.Status == "completed" || journal.Status == "rolled_back" { continue }
+		if journal.Status != "applying" { return errors.New("metadata batch recovery manifest has an unknown state") }
+		var rollbackErrors []error
+		for i := len(journal.ProposalIDs)-1; i >= 0; i-- {
+			p, loadErr := s.loadProposal(journal.ProposalIDs[i])
+			if errors.Is(loadErr, ErrNotFound) { rollbackErrors = append(rollbackErrors, loadErr); continue }
+			if loadErr != nil { rollbackErrors = append(rollbackErrors, loadErr); continue }
+			if p.Status == "applied" {
+				if _, restoreErr := s.restoreLocked(p.ID); restoreErr != nil { rollbackErrors = append(rollbackErrors, fmt.Errorf("restore interrupted proposal %s: %w", p.ID, restoreErr)) }
+			} else if p.Status != "pending" && p.Status != "restored" {
+				rollbackErrors = append(rollbackErrors, fmt.Errorf("proposal %s has unexpected state %q during batch recovery", p.ID, p.Status))
+			}
+		}
+		if len(rollbackErrors) > 0 { return fmt.Errorf("interrupted metadata batch %s needs recovery: %w", journal.ID, errors.Join(rollbackErrors...)) }
+		journal.Status = "rolled_back"
+		journal.UpdatedAt = nowUTC()
+		if err := s.saveBatchJournal(journal); err != nil { return fmt.Errorf("persist metadata batch recovery result: %w", err) }
+	}
+	return nil
+}
+
 func (s Service) ApplyBatch(ctx context.Context, ids []string) ([]Proposal, error) {
 	if len(ids) == 0 || len(ids) > 500 {
 		return nil, errors.New("batch must contain between 1 and 500 explicit proposal IDs")
 	}
 	unlock := s.lockOperations()
 	defer unlock()
+	if err := s.recoverBatchesLocked(); err != nil { return nil, err }
 
 	seen := make(map[string]struct{}, len(ids))
 	proposals := make([]Proposal, 0, len(ids))
@@ -824,14 +891,31 @@ func (s Service) ApplyBatch(ctx context.Context, ids []string) ([]Proposal, erro
 		if hash != p.OriginalSHA { return nil, ErrConflict }
 		proposals = append(proposals, p)
 	}
+	batchID, err := newID()
+	if err != nil { return nil, err }
+	journal := metadataBatchJournal{ID: batchID, ProposalIDs: append([]string(nil), ids...), Status: "applying", UpdatedAt: nowUTC()}
+	if err := s.saveBatchJournal(journal); err != nil { return nil, fmt.Errorf("persist metadata batch recovery manifest: %w", err) }
 	applied := make([]Proposal, 0, len(proposals))
 	for _, p := range proposals {
 		if err := ctx.Err(); err != nil {
-			return nil, s.rollbackBatchLocked(applied, err)
+			rollbackErr := s.rollbackBatchLocked(applied, err)
+			if !strings.Contains(rollbackErr.Error(), "rollback incomplete") { journal.Status = "rolled_back"; journal.UpdatedAt = nowUTC(); _ = s.saveBatchJournal(journal) }
+			return nil, rollbackErr
 		}
 		result, err := s.applyLocked(ctx, p.ID)
-		if err != nil { return nil, s.rollbackBatchLocked(applied, err) }
+		if err != nil {
+			rollbackErr := s.rollbackBatchLocked(applied, err)
+			if !strings.Contains(rollbackErr.Error(), "rollback incomplete") { journal.Status = "rolled_back"; journal.UpdatedAt = nowUTC(); _ = s.saveBatchJournal(journal) }
+			return nil, rollbackErr
+		}
 		applied = append(applied, result)
+	}
+	journal.Status = "completed"
+	journal.UpdatedAt = nowUTC()
+	if err := s.saveBatchJournal(journal); err != nil {
+		rollbackErr := s.rollbackBatchLocked(applied, err)
+		if !strings.Contains(rollbackErr.Error(), "rollback incomplete") { journal.Status = "rolled_back"; journal.UpdatedAt = nowUTC(); _ = s.saveBatchJournal(journal) }
+		return nil, rollbackErr
 	}
 	return applied, nil
 }
