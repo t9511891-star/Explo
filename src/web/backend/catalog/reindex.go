@@ -393,7 +393,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			}
 			review.Tracks[index].TrackID = newTrackIDs[index]
 		}
-		if !valid {
+		if !identityRestoreValid {
 			_ = tx.Rollback()
 			slog.Warn("verified release recording identity conflicts with rebuilt metadata; evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID)
 			continue
