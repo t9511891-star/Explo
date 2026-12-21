@@ -784,6 +784,18 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 	return result.LastInsertId()
 }
 
+func albumCatalogueIdentityHash(pathHash [32]byte, releaseID string, storedIdentity []byte) [32]byte {
+	if releaseID = strings.TrimSpace(releaseID); releaseID != "" {
+		return sha256.Sum256([]byte("musicbrainz-release:" + strings.ToLower(releaseID)))
+	}
+	if len(storedIdentity) == sha256.Size {
+		var identity [32]byte
+		copy(identity[:], storedIdentity)
+		return identity
+	}
+	return pathHash
+}
+
 func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, relative string, indexed indexedAudio, artistIDs []int64, curated bool, existingAlbumID sql.NullInt64) (int64, error) {
 	relativeDir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(relative)))
 	if relativeDir == "." {
@@ -803,22 +815,18 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 	// identity and is updated transactionally when Folder Integrity moves it.
 	// Verified MusicBrainz releases use a location-independent identity so
 	// multiple releases can share the artist-level Singles directory.
-	identityHash := pathHash
-	if releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID); releaseID != "" {
-		identityHash = sha256.Sum256([]byte("musicbrainz-release:" + strings.ToLower(releaseID)))
-	} else if existingAlbumID.Valid {
+	var storedIdentity []byte
+	if existingAlbumID.Valid && strings.TrimSpace(indexed.MusicBrainzAlbumID) == "" {
 		// If a moved track is re-probed but its embedded tags do not contain a
 		// release ID, retain the album identity already linked to that track.
 		// This prevents a later scan from collapsing several Singles folders
 		// into one album simply because their physical directory is shared.
-		var storedIdentity []byte
 		identityErr := env.WriteDB.QueryRowContext(ctx, "SELECT catalogue_identity_hash FROM music_albums WHERE album_id=?", existingAlbumID.Int64).Scan(&storedIdentity)
-		if identityErr == nil && len(storedIdentity) == sha256.Size {
-			copy(identityHash[:], storedIdentity)
-		} else if identityErr != nil && identityErr != sql.ErrNoRows {
+		if identityErr != nil && identityErr != sql.ErrNoRows {
 			return 0, fmt.Errorf("read existing album catalogue identity: %w", identityErr)
 		}
 	}
+	identityHash := albumCatalogueIdentityHash(pathHash, indexed.MusicBrainzAlbumID, storedIdentity)
 	result, err := env.WriteDB.ExecContext(ctx, upsertAlbumSQL,
 		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], identityHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
 	if err != nil {
