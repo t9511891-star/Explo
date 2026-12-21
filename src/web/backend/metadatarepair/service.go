@@ -807,7 +807,7 @@ type metadataBatchJournal struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
-func (s Service) saveBatchJournal(j metadataBatchJournal) error {
+func (s Service) saveBatchJournal(j metadataBatchJournal) (retErr error) {
 	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "batches"))
 	if err != nil { return err }
 	data, err := json.MarshalIndent(j, "", "  ")
@@ -815,12 +815,13 @@ func (s Service) saveBatchJournal(j metadataBatchJournal) error {
 	file, err := os.CreateTemp(dir, ".batch-*.tmp")
 	if err != nil { return err }
 	name := file.Name()
-	defer func() { _ = os.Remove(name) }()
+	defer func() { if removeErr := os.Remove(name); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, removeErr) } }()
 	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
 	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
 	if err := file.Sync(); err != nil { _ = file.Close(); return err }
 	if err := file.Close(); err != nil { return err }
-	return os.Rename(name, filepath.Join(dir, j.ID+".json"))
+	if err := os.Rename(name, filepath.Join(dir, j.ID+".json")); err != nil { return err }
+	return syncDirectory(dir)
 }
 
 // recoverBatchesLocked rolls back any batch interrupted before its durable
@@ -875,6 +876,7 @@ func (s Service) ApplyBatch(ctx context.Context, ids []string) ([]Proposal, erro
 	if err := s.recoverBatchesLocked(); err != nil { return nil, err }
 
 	seen := make(map[string]struct{}, len(ids))
+	seenPaths := make(map[string]struct{}, len(ids))
 	proposals := make([]Proposal, 0, len(ids))
 	for _, id := range ids {
 		if !validID(id) { return nil, errors.New("batch contains an invalid proposal ID") }
@@ -883,6 +885,9 @@ func (s Service) ApplyBatch(ctx context.Context, ids []string) ([]Proposal, erro
 		p, err := s.loadProposal(id)
 		if err != nil { return nil, err }
 		if p.Status != "pending" { return nil, ErrState }
+		cleanPath := filepath.Clean(p.Path)
+		if _, exists := seenPaths[cleanPath]; exists { return nil, errors.New("batch contains multiple proposals for the same track") }
+		seenPaths[cleanPath] = struct{}{}
 		if p.ArtworkMode != "" || p.ArtworkPath != "" { return nil, errors.New("artwork proposals cannot be included in metadata batches") }
 		target, err := s.safeTarget(p.Path)
 		if err != nil { return nil, err }
@@ -1348,6 +1353,15 @@ func (s Service) saveProposal(p Proposal) (retErr error) {
 	if err := file.Sync(); err != nil { _ = file.Close(); return err }
 	if err := file.Close(); err != nil { return err }
 	return os.Rename(name, filepath.Join(dir, p.ID+".json"))
+}
+
+func syncDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil { return err }
+	syncErr := dir.Sync()
+	closeErr := dir.Close()
+	if syncErr != nil { return syncErr }
+	return closeErr
 }
 
 func newID() (string, error) {
