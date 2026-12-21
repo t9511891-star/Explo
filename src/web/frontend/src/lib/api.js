@@ -592,6 +592,19 @@ export async function applyTrackMetadataRepair(id) {
   return res.json()
 }
 
+export async function applyTrackMetadataRepairBatch(proposalIds) {
+  if (!Array.isArray(proposalIds) || proposalIds.length === 0 || proposalIds.length > 500 || proposalIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{32}$/i.test(id)) || new Set(proposalIds).size !== proposalIds.length) {
+    throw new Error('Select between 1 and 500 unique metadata proposals')
+  }
+  const res = await apiFetch('/api/ui/metadata/repair/apply-batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ proposal_ids: proposalIds }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not apply metadata batch')
+  return res.json()
+}
+
 export async function acceptTrackMetadataRepair(id) {
   const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id) + '/accept', { method: 'POST' })
   if (!res.ok) throw new Error(await res.text())
