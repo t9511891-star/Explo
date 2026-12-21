@@ -335,6 +335,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			_ = tx.Rollback()
 			return fmt.Errorf("restore verified album artist credit: %w", err)
 		}
+		identityRestoreValid := true
 		for index, oldTrack := range review.Tracks {
 			albumArtistMBID := ""
 			if len(review.ReleaseArtistCredits) > 0 && releaseIDPattern.MatchString(strings.TrimSpace(review.ReleaseArtistCredits[0].ID)) {
@@ -368,7 +369,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 				}
 				if !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) || !strings.EqualFold(currentTrackID, oldTrack.RecordingID) {
 					_ = tx.Rollback()
-					valid = false
+					identityRestoreValid = false
 					break
 				}
 			}
@@ -386,7 +387,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 				}
 				if !strings.EqualFold(currentReleaseTrackID, oldTrack.MusicBrainzReleaseTrackID) {
 					_ = tx.Rollback()
-					valid = false
+					identityRestoreValid = false
 					break
 				}
 			}
