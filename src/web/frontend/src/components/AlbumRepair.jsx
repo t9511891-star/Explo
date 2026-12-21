@@ -246,7 +246,8 @@ export default function AlbumRepair() {
         {reviewData.decision && <p>Previously saved decision: {reviewData.decision}</p>}
         <div className="flex flex-wrap gap-2"><button type="button" onClick={() => saveReleaseDecision('verified')} disabled={reviewBusy || !reviewData.eligible} className="rounded bg-emerald-500 px-3 py-2 font-semibold text-black disabled:opacity-35">Confirm correct release</button><button type="button" onClick={() => saveReleaseDecision('rejected')} disabled={reviewBusy} className="rounded border border-amber-300/30 px-3 py-2 text-amber-100 disabled:opacity-35">Reject this ID</button></div>
         {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified: all album and track checks must match. You can reject this ID or enter another release UUID and review it.</p>}
-        {reviewData.eligible && <button type="button" onClick={previewAlbumMetadata} disabled={busy || reviewBusy} className="rounded bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-40">Preview verified album metadata for all tracks</button>}
+        {reviewData.eligible && reviewData.decision !== 'verified' && <p className="text-white/55">Confirm the release first; metadata application is enabled only after the verified decision is saved.</p>}
+        {reviewData.eligible && reviewData.decision === 'verified' && <button type="button" onClick={previewAlbumMetadata} disabled={busy || reviewBusy} className="rounded bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-40">Preview verified album metadata for all tracks</button>}
       </div>}
     </div>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
