@@ -60,7 +60,59 @@ func releaseArtistIDs(items []mbCredit) string {
  }
  return strings.Join(ids, ";")
 }
-func normalizedReleaseText(s string) string { var b strings.Builder; for _,r:=range strings.ToLower(strings.TrimSpace(s)){if unicode.IsLetter(r)||unicode.IsNumber(r){b.WriteRune(r)}};return b.String() }
+func normalizedReleaseText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var artistCreditJoinerPattern = regexp.MustCompile(`(?i)\b(?:feat(?:uring)?|ft|and|with)\b`)
+
+func normalizedArtistCreditParts(s string) string {
+	return normalizedReleaseText(artistCreditJoinerPattern.ReplaceAllString(s, " "))
+}
+
+// artistCreditMatches accepts different join phrases (for example "&" versus
+// "feat.") only when the ordered artist names themselves are identical.
+// A single artist name such as "MYTH & ROID" is compared intact.
+func artistCreditMatches(local string, remote []mbCredit) bool {
+	if len(remote) == 0 {
+		return false
+	}
+	localNormalized := normalizedReleaseText(local)
+	if len(remote) == 1 {
+		name := remote[0].Name
+		if name == "" {
+			name = remote[0].Artist.Name
+		}
+		return localNormalized != "" && localNormalized == normalizedReleaseText(name)
+	}
+	var remoteNames strings.Builder
+	for _, item := range remote {
+		name := item.Name
+		if name == "" {
+			name = item.Artist.Name
+		}
+		remoteNames.WriteString(normalizedReleaseText(name))
+	}
+	return localNormalized != "" && normalizedArtistCreditParts(local) == remoteNames.String()
+}
+
+func equivalentArtistCreditText(left, right string) bool {
+	leftNormalized, rightNormalized := normalizedReleaseText(left), normalizedReleaseText(right)
+	if leftNormalized == "" || rightNormalized == "" {
+		return false
+	}
+	if leftNormalized == rightNormalized {
+		return true
+	}
+	return normalizedArtistCreditParts(left) == normalizedArtistCreditParts(right)
+}
+
 func matchAlbumTrack(localTitle, localArtist, localRecordingID, releaseTitle, releaseArtist, releaseRecordingID, albumArtist string) (bool, string) {
 	if localRecordingID != "" && strings.EqualFold(localRecordingID, releaseRecordingID) {
 		return true, "recording-id"
@@ -68,8 +120,7 @@ func matchAlbumTrack(localTitle, localArtist, localRecordingID, releaseTitle, re
 	if normalizedReleaseText(localTitle) != normalizedReleaseText(releaseTitle) {
 		return false, ""
 	}
-	localCredit := normalizedReleaseText(localArtist)
-	if localCredit == normalizedReleaseText(releaseArtist) || localCredit == normalizedReleaseText(albumArtist) {
+	if equivalentArtistCreditText(localArtist, releaseArtist) || equivalentArtistCreditText(localArtist, albumArtist) {
 		return true, "title-and-artist"
 	}
 	return false, ""
@@ -93,7 +144,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context,db *sql.DB,albumID
  release,err:=fetchMBRelease(ctx,releaseID);if err!=nil{return AlbumReleaseReview{},err}
  releaseArtist:=creditText(release.Credit);type remote struct{title,artist,recordingID string};remoteTracks:=[]remote{};releaseTracks:=[]MusicBrainzReleaseTrack{};trackCount:=0
  for mediumIndex,medium:=range release.Media{trackCount+=medium.Count;disc:=medium.Position;if disc==0{disc=mediumIndex+1};for trackIndex,track:=range medium.Tracks{a:=creditText(track.Recording.Credit);if a==""{a=releaseArtist};t:=track.Recording.Title;if t==""{t=track.Title};remoteTracks=append(remoteTracks,remote{t,a,track.Recording.ID});number:=track.Number;if number==""{number=fmt.Sprint(track.Position)};if number=="0"{number=fmt.Sprint(trackIndex+1)};releaseTracks=append(releaseTracks,MusicBrainzReleaseTrack{DiscNumber:disc,TrackNumber:number,Title:t,ArtistCredit:a,RecordingID:track.Recording.ID})}}
- review:=AlbumReleaseReview{AlbumID:albumID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseArtistCredits:releaseArtistCredits(release.Credit),ReleaseDate:release.Date,OriginalDate:release.ReleaseGroup.FirstReleaseDate,ReleaseStatus:release.Status,ReleaseTrackCount:trackCount,LocalTrackCount:len(locals),TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:normalizedReleaseText(artist)==normalizedReleaseText(releaseArtist),ReleaseGroupID:release.ReleaseGroup.ID,ReleaseType:release.ReleaseGroup.PrimaryType,Tracks:[]AlbumReleaseTrackReview{},ReleaseTracks:releaseTracks}
+ review:=AlbumReleaseReview{AlbumID:albumID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseArtistCredits:releaseArtistCredits(release.Credit),ReleaseDate:release.Date,OriginalDate:release.ReleaseGroup.FirstReleaseDate,ReleaseStatus:release.Status,ReleaseTrackCount:trackCount,LocalTrackCount:len(locals),TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:artistCreditMatches(artist,release.Credit),ReleaseGroupID:release.ReleaseGroup.ID,ReleaseType:release.ReleaseGroup.PrimaryType,Tracks:[]AlbumReleaseTrackReview{},ReleaseTracks:releaseTracks}
  if len(release.ReleaseGroup.SecondaryTypes)>0{review.ReleaseType += " ("+strings.Join(release.ReleaseGroup.SecondaryTypes,", ")+")"}
  review.AlbumArtistMusicBrainzID = releaseArtistIDs(release.Credit)
  used:=make([]bool,len(remoteTracks))
