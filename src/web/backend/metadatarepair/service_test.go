@@ -175,7 +175,7 @@ func TestArtworkRepairApplyAndRestoreKeepsOriginalUntilAcceptance(t *testing.T) 
 	if err := os.MkdirAll(coverDir,0700); err != nil { t.Fatal(err) }
 	cover := filepath.Join(coverDir,"cover.jpg")
 	if err := os.WriteFile(cover,[]byte("validated image fixture"),0600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(s.FFprobe,[]byte("#!/bin/sh\ncase \"$*\" in *select_streams*) printf '%s' '{\"streams\":[{\"width\":800,\"height\":800}]}' ;; *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;; esac\n"),0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(s.FFprobe,[]byte("#!/bin/sh\ncase \"$*\" in *show_packets*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;; *select_streams*) printf '%s' '{\"streams\":[{\"width\":800,\"height\":800}]}' ;; *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;; esac\n"),0700); err != nil { t.Fatal(err) }
 	ffmpeg := "#!/bin/sh\ninput=''\nprevious=''\noutput=''\nfor arg in \"$@\"; do if [ \"$previous\" = '-i' ] && [ -z \"$input\" ]; then input=\"$arg\"; fi; previous=\"$arg\"; output=\"$arg\"; done\ncp \"$input\" \"$output\"\n"
 	if err := os.WriteFile(s.FFmpeg,[]byte(ffmpeg),0700); err != nil { t.Fatal(err) }
 	track := filepath.Join(s.MusicRoot,"song.mp3")
