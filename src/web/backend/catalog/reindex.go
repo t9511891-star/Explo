@@ -580,7 +580,7 @@ func (m *Manager) RecoverInterruptedReindex(env tenant.Environment) (result erro
 		}
 	}
 	if err := tx.Commit(); err != nil { return fmt.Errorf("commit interrupted catalogue recovery: %w", err) }
-	for _, table := range reindexTables {
+	for _, table := range reindexSnapshotTables() {
 		if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)); err != nil { return fmt.Errorf("remove recovered reindex snapshot %s: %w", table, err) }
 	}
 	slog.Warn("restored previous tenant music catalogue after interrupted reindex", "user_id", env.UserID, "database", env.DatabaseName)
