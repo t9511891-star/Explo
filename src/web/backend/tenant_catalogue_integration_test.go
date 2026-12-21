@@ -199,8 +199,13 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		Total int `json:"total"`
 	}
 	if err := json.Unmarshal(verifiedRepairRecorder.Body.Bytes(), &verifiedRepairResult); err != nil { t.Fatal(err) }
-	if verifiedRepairResult.Total != 1 || len(verifiedRepairResult.Candidates) != 1 || verifiedRepairResult.Candidates[0].ReleaseVerification != "unresolved" {
-		t.Fatalf("durable orphaned verification repair candidate = %#v", verifiedRepairResult)
+	if verifiedRepairResult.Total != 2 || len(verifiedRepairResult.Candidates) != 2 {
+		t.Fatalf("durable legacy verification repair candidates = %#v; want both valid and malformed legacy records retained", verifiedRepairResult)
+	}
+	for _, candidate := range verifiedRepairResult.Candidates {
+		if candidate.ReleaseVerification != "unresolved" || candidate.AlbumID != 0 {
+			t.Fatalf("orphaned legacy verification candidate should remain unresolved and detached: %#v", candidate)
+		}
 	}
 
 	trackPathHash := make([]byte, 32)
