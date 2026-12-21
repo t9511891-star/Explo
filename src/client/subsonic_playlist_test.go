@@ -243,3 +243,24 @@ func TestPlaylistSearchUsesNavidromeAccountPermissionsForSharedLibraryTracks(t *
 		t.Fatalf("account-authorized shared-library song failed validation: %v", err)
 	}
 }
+
+
+// TestValidateLibrarySongIDsRejectsTracksHiddenFromNavidromeAccount verifies
+// that a guessed song ID cannot bypass the configured account's library access.
+func TestValidateLibrarySongIDsRejectsTracksHiddenFromNavidromeAccount(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/rest/getSong" {
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.URL.Query().Get("id"); got != "private-song" {
+			t.Errorf("getSong ID = %q, want private-song", got)
+		}
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Not found"}}}`))
+	})
+	if err := c.ValidateLibrarySongIDs([]string{"private-song"}); err == nil {
+		t.Fatal("song ID hidden from the authenticated Navidrome account was accepted")
+	}
+}
