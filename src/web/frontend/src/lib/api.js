@@ -738,6 +738,22 @@ export async function reconcileDuplicateArtistIdentity(sourceArtistId, canonical
   return res.json()
 }
 
+export async function fetchDuplicateAlbumIdentities() {
+  const res = await apiFetch('/api/ui/music/catalog/album-duplicates')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load duplicate album identities')
+  return res.json()
+}
+
+export async function reconcileDuplicateAlbumIdentity(sourceAlbumId, canonicalAlbumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-duplicates/reconcile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sourceAlbumId, canonicalAlbumId, confirm: true }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile album identity')
+  return res.json()
+}
+
 export async function fetchAlbumMetadataTargets(albumId) {
   const res = await apiFetch('/api/ui/music/catalog/album-metadata-targets?album_id=' + encodeURIComponent(albumId))
   if (!res.ok) throw new Error(await res.text())
