@@ -83,6 +83,22 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatalf("migration version 1 recorded %d times; want 1", migrationCount)
 	}
 
+
+	var reviewSessionTableCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'music_album_release_review_sessions'").Scan(&reviewSessionTableCount); err != nil {
+		t.Fatal(err)
+	}
+	if reviewSessionTableCount != 1 {
+		t.Fatalf("release review session table exists %d times; want 1", reviewSessionTableCount)
+	}
+	var reviewSessionMigrationCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = 7").Scan(&reviewSessionMigrationCount); err != nil {
+		t.Fatal(err)
+	}
+	if reviewSessionMigrationCount != 1 {
+		t.Fatalf("migration version 7 recorded %d times; want 1", reviewSessionMigrationCount)
+	}
+
 	result, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name) VALUES (?, ?)", "aiobahn 81", "aiobahn 81")
 	if err != nil {
 		t.Fatal(err)
