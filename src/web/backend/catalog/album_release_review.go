@@ -496,6 +496,40 @@ func validateAlbumReleaseReviewSnapshot(ctx context.Context, tx *sql.Tx, review 
  return nil
 }
 
+
+func sameVerifiedTrackPathSet(left, right AlbumReleaseReview) bool {
+	if len(left.Tracks)==0 || len(left.Tracks)!=len(right.Tracks) { return false }
+	paths:=make(map[string]struct{},len(left.Tracks))
+	for _, track:=range left.Tracks {
+		path:=strings.TrimSpace(track.RelativePath)
+		if path=="" { return false }
+		paths[path]=struct{}{}
+	}
+	if len(paths)!=len(left.Tracks) { return false }
+	for _, track:=range right.Tracks {
+		if _,ok:=paths[strings.TrimSpace(track.RelativePath)];!ok { return false }
+	}
+	return true
+}
+
+func supersedePriorVerifiedLedgerEntries(ctx context.Context, tx *sql.Tx, current AlbumReleaseReview, releaseID string) error {
+	rows,err:=tx.QueryContext(ctx,`SELECT verification_id,release_id,evidence_json FROM music_verified_album_releases
+		WHERE decision='verified' AND release_id<>? FOR UPDATE`,releaseID)
+	if err!=nil{return fmt.Errorf("load previous verified ledger entries: %w",err)}
+	type priorEntry struct{id int64; releaseID,evidence string}
+	var prior []priorEntry
+	for rows.Next(){var item priorEntry;if err:=rows.Scan(&item.id,&item.releaseID,&item.evidence);err!=nil{_ = rows.Close();return err};prior=append(prior,item)}
+	if err:=rows.Err();err!=nil{_ = rows.Close();return err}
+	if err:=rows.Close();err!=nil{return err}
+	for _,item:=range prior{
+		var previous AlbumReleaseReview
+		if err:=json.Unmarshal([]byte(item.evidence),&previous);err!=nil{continue}
+		if !sameVerifiedTrackPathSet(previous,current){continue}
+		if _,err:=tx.ExecContext(ctx,"UPDATE music_verified_album_releases SET decision='rejected' WHERE verification_id=?",item.id);err!=nil{return fmt.Errorf("supersede previous verified release %s: %w",item.releaseID,err)}
+	}
+	return nil
+}
+
 func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
  if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
@@ -531,6 +565,9 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   }
   if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET decision='rejected' WHERE CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? AND release_id<>?", input.AlbumID, input.ReleaseID); err != nil {
    http.Error(w, "could not supersede the previous durable release decision", 500); return
+  }
+  if err := supersedePriorVerifiedLedgerEntries(r.Context(), tx, review, input.ReleaseID); err != nil {
+   http.Error(w, "could not reconcile prior verified release evidence", 500); return
   }
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
   // Persist the complete, explicitly approved evidence independently of the
