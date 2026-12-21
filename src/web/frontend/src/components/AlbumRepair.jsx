@@ -195,7 +195,11 @@ export default function AlbumRepair() {
       setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Provide exactly one album-artist UUID for each ordered MusicBrainz album artist credit.'] }))
       return
     }
-    const resolvedArtistIDs = [...new Set(artistIDs.map(id => id.toLowerCase()))].join(';')
+    if (new Set(artistIDs.map(id => id.toLowerCase())).size !== artistIDs.length) {
+      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Album-artist UUIDs must be unique and follow the MusicBrainz credit order.'] }))
+      return
+    }
+    const resolvedArtistIDs = artistIDs.map(id => id.toLowerCase()).join(';')
     setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified album…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
