@@ -1094,6 +1094,10 @@ func (s Service) Accept(id string) (Proposal, error) {
 func (s Service) Restore(id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
+	return s.restoreLocked(id)
+}
+
+func (s Service) restoreLocked(id string) (Proposal, error) {
 	p, err := s.loadProposal(id)
 	if err != nil { return Proposal{}, err }
 	if p.Status == "restored" { return p, nil }
