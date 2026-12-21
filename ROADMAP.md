@@ -1509,3 +1509,18 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Accepted title, romanised-title and translated-title changes also refresh their corresponding track catalogue fields immediately.
 - Added a regression assertion that folder apply returns the exact completed move operation needed for catalogue synchronization.
 - Remaining validation: full Go tests, lint, frontend build, integrated release checks, and Docker image publication must all pass before this branch is merged or an image is announced.
+
+
+## 2026-12-21 — Album Repair and Folder Integrity responsibility boundary
+
+The implementation is deliberately split into two independently reviewable workflows:
+
+- **Album Repair owns metadata only.** It reviews and writes embedded single/album tags and MusicBrainz release identity. It must not move, rename, create, or delete music files or directories.
+- **Folder Integrity owns filesystem organisation only.** It derives expected paths from the already-updated embedded metadata/catalogue, previews moves, and performs collision-safe/recoverable moves while synchronising catalogue paths and hashes.
+- The hand-off is metadata write → catalogue refresh/scan → Folder Integrity preview → explicit move apply → integrity rescan. Re-running Folder Integrity after a successful operation must be idempotent.
+- Album Repair must retain tenant-scoped root validation, exact selected-track IDs, stale-file hash checks, verified backups, durable batch recovery state, and rollback on any failed tag write. Album verification must validate the actual MusicBrainz release metadata and compare the release's title, artist credit and track list; UUID syntax alone is not verification.
+- Single candidates are independent of album verification. A single conversion writes ALBUM=Single, aligns album artist/primary album-artist credit to the track's primary artist, clears incompatible release identity, and preserves featured/contributor credits. Only explicitly selected tracks may change.
+- Album verification applies reviewed album-level metadata to the selected album group while preserving track-specific tags and credits. Unverified or inconsistent group members must be visible before applying changes.
+- The previous inferred romanisation checkbox that rewrote an album tag when it resembled a track title has been removed. Album romanisation remains a separate reviewed album-level operation.
+
+**Current implementation status:** responsibility boundary agreed and the unsafe inferred romanisation-to-album-tag action removed from the track romanisation UI. The dedicated Album Repair queues, guarded metadata-only batch transaction, MusicBrainz release validation, and Folder Integrity hand-off remain in progress. No claim of end-to-end completion or runtime safety is made until automated tests and failure/recovery cases pass.
