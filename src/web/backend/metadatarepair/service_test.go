@@ -580,9 +580,7 @@ func TestEqualPacketHashesRequiresIdenticalAudioPayloads(t *testing.T) {
 
 func TestReadTagsIncludesStreamLevelVorbisAndOpusTags(t *testing.T) {
 	s := testService(t)
-	script := `#!/bin/sh
-printf '%s' '{"streams":[{"tags":{"EXPLO_VERIFIED":"1","MusicBrainz Album Id":"123e4567-e89b-12d3-a456-426614174000"}}]}'
-`
+	script := "#!/bin/sh\nprintf '%s' '{\"streams\":[{\"tags\":{\"EXPLO_VERIFIED\":\"1\",\"MusicBrainz Album Id\":\"123e4567-e89b-12d3-a456-426614174000\"}}]}'\n"
 	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
 	tags, err := s.readTags(context.Background(), "song.opus")
 	if err != nil { t.Fatal(err) }
