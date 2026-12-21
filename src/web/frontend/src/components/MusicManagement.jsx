@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PlaylistManagement from './PlaylistManagement'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets, suggestTrackRomanisation } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -66,6 +66,10 @@ function MusicLibraryManagement({ enabled = true }) {
   const [artistCreditProposal, setArtistCreditProposal] = useState(null)
   const [artistCreditBusy, setArtistCreditBusy] = useState(false)
   const [artistCreditMessage, setArtistCreditMessage] = useState('')
+  const [titleVariantDraft, setTitleVariantDraft] = useState({ romanized: '', translated: '' })
+  const [titleVariantProposal, setTitleVariantProposal] = useState(null)
+  const [titleVariantBusy, setTitleVariantBusy] = useState(false)
+  const [titleVariantMessage, setTitleVariantMessage] = useState('')
   const [albumMetadataEditorOpen, setAlbumMetadataEditorOpen] = useState(false)
   const [albumMetadataBusy, setAlbumMetadataBusy] = useState(false)
   const [albumMetadataTargets, setAlbumMetadataTargets] = useState([])
@@ -370,6 +374,83 @@ function MusicLibraryManagement({ enabled = true }) {
     setArtistCreditProposal(null)
     setArtistCreditMessage('')
   }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
+
+  useEffect(() => {
+    if (activeDetail?.kind !== 'track' || !activeDetail?.data?.item) return
+    const item = activeDetail.data.item
+    setTitleVariantDraft({ romanized: item.titleRomanized || '', translated: item.titleTranslated || '' })
+    setTitleVariantProposal(null)
+    setTitleVariantMessage('')
+  }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
+
+  const findVerifiedRomanisation = async () => {
+    const path = activeDetail?.data?.item?.relativePath
+    if (!path || titleVariantBusy) return
+    setTitleVariantBusy(true)
+    setTitleVariantMessage('')
+    try {
+      const result = await suggestTrackRomanisation(path)
+      setTitleVariantDraft(current => ({ ...current, romanized: result.title_romanized || '' }))
+      setTitleVariantProposal(null)
+      setTitleVariantMessage('Verified MusicBrainz romanisation found. Preview the change before writing it.')
+    } catch (err) {
+      setTitleVariantMessage(err.message || 'No verified romanisation was found. You can enter one manually below.')
+    } finally { setTitleVariantBusy(false) }
+  }
+
+  const previewTitleVariantChanges = async () => {
+    const path = activeDetail?.data?.item?.relativePath
+    if (!path || titleVariantBusy) return
+    const metadata = {}
+    const item = activeDetail.data.item
+    if (titleVariantDraft.romanized.trim() !== (item.titleRomanized || '')) metadata.title_romanized = titleVariantDraft.romanized.trim()
+    if (titleVariantDraft.translated.trim() !== (item.titleTranslated || '')) metadata.title_translated = titleVariantDraft.translated.trim()
+    if (!Object.keys(metadata).length) { setTitleVariantMessage('Enter a romanised title or translation before previewing.'); return }
+    setTitleVariantBusy(true)
+    setTitleVariantMessage('')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(path, metadata)
+      setTitleVariantProposal(proposal)
+      setTitleVariantMessage('Review the exact tag changes. The original title remains unchanged.')
+    } catch (err) { setTitleVariantMessage(err.message || 'Could not prepare title variant changes') }
+    finally { setTitleVariantBusy(false) }
+  }
+
+  const applyTitleVariantChanges = async () => {
+    if (!titleVariantProposal?.id || titleVariantBusy) return
+    setTitleVariantBusy(true)
+    try {
+      const proposal = await applyTrackMetadataRepair(titleVariantProposal.id)
+      setTitleVariantProposal(proposal)
+      setTitleVariantMessage('Title variants written with a rollback backup. Accept to keep them or restore the original file.')
+    } catch (err) { setTitleVariantMessage(err.message || 'Could not apply title variant changes') }
+    finally { setTitleVariantBusy(false) }
+  }
+
+  const acceptTitleVariantChanges = async () => {
+    if (!titleVariantProposal?.id || titleVariantBusy) return
+    setTitleVariantBusy(true)
+    try {
+      const proposal = await acceptTrackMetadataRepair(titleVariantProposal.id)
+      setTitleVariantProposal(proposal)
+      await refreshArtistCreditDetail()
+      setTitleVariantProposal(null)
+      setTitleVariantMessage('Title variants accepted and the catalogue refreshed.')
+    } catch (err) { setTitleVariantMessage(err.message || 'Could not accept title variant changes') }
+    finally { setTitleVariantBusy(false) }
+  }
+
+  const restoreTitleVariantChanges = async () => {
+    if (!titleVariantProposal?.id || titleVariantBusy) return
+    setTitleVariantBusy(true)
+    try {
+      await restoreTrackMetadataRepair(titleVariantProposal.id)
+      await refreshArtistCreditDetail()
+      setTitleVariantProposal(null)
+      setTitleVariantMessage('Original file restored and the catalogue refreshed.')
+    } catch (err) { setTitleVariantMessage(err.message || 'Could not restore the original file') }
+    finally { setTitleVariantBusy(false) }
+  }
 
   const researchArtistCredits = async () => {
     const path = activeDetail?.data?.item?.relativePath
@@ -952,6 +1033,22 @@ function MusicLibraryManagement({ enabled = true }) {
                 <DetailField label="Translated album" value={item.albumTranslated || item.translatedAlbum} />
                 <DetailField label="Duration" value={formatDuration(item.durationMs)} />
                 <DetailField label="Curation" value={item.curated ? 'Curated' : 'Not curated'} />
+              </div>
+              <div className="space-y-3 rounded-xl border border-emerald-300/20 bg-emerald-300/[0.035] p-4">
+                <div><h3 className="text-sm font-semibold text-white">Title romanisation and translation</h3><p className="mt-1 text-xs leading-relaxed text-white/55">Keep the original title intact. Add or edit a romanised title and translation independently; changes are previewed and backed up before they are accepted.</p></div>
+                <label className="block text-xs text-white/65">Romanised title
+                  <input value={titleVariantDraft.romanized} onChange={event => { setTitleVariantDraft(current => ({ ...current, romanized: event.target.value })); setTitleVariantProposal(null) }} placeholder="Enter the title in Latin script" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-emerald-300/50" />
+                </label>
+                <label className="block text-xs text-white/65">Translated title
+                  <input value={titleVariantDraft.translated} onChange={event => { setTitleVariantDraft(current => ({ ...current, translated: event.target.value })); setTitleVariantProposal(null) }} placeholder="Enter a translation (optional)" className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm text-white outline-none focus:border-emerald-300/50" />
+                </label>
+                {titleVariantProposal?.changes?.length > 0 && <div className="rounded-lg border border-white/10 bg-black/20 p-3"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/55">Proposed changes</div><div className="space-y-2">{titleVariantProposal.changes.map(change => <div key={change.field} className="grid gap-1 text-xs sm:grid-cols-2"><div className="text-white/45">{change.field.replaceAll('_', ' ')}</div><div className="break-all text-white/80">{change.current || '—'} <span className="text-emerald-300">→</span> {change.proposed || '—'}</div></div>)}</div></div>}
+                {titleVariantMessage && <p className="text-xs text-emerald-100/80" role="status">{titleVariantMessage}</p>}
+                <div className="flex flex-wrap gap-2">
+                  {!titleVariantProposal && <><button type="button" onClick={findVerifiedRomanisation} disabled={titleVariantBusy} className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs text-white/75 hover:bg-white/10 disabled:opacity-50">{titleVariantBusy ? 'Searching…' : 'Find verified romanisation'}</button><button type="button" onClick={previewTitleVariantChanges} disabled={titleVariantBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs font-medium text-emerald-100 disabled:opacity-50">{titleVariantBusy ? 'Preparing…' : 'Preview title changes'}</button></>}
+                  {titleVariantProposal?.status === 'pending' && <button type="button" onClick={applyTitleVariantChanges} disabled={titleVariantBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Apply changes</button>}
+                  {titleVariantProposal?.status === 'applied' && <><button type="button" onClick={acceptTitleVariantChanges} disabled={titleVariantBusy} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-xs text-emerald-100 disabled:opacity-50">Accept changes</button><button type="button" onClick={restoreTitleVariantChanges} disabled={titleVariantBusy} className="rounded-lg border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 disabled:opacity-50">Restore original</button></>}
+                </div>
               </div>
               <div className="space-y-3 rounded-xl border border-violet-300/20 bg-violet-300/[0.035] p-4">
                 <div><h3 className="text-sm font-semibold text-white">MusicBrainz artist-credit alternatives</h3><p className="mt-1 text-xs leading-relaxed text-white/55">Research checks the complete credit and every contiguous grouping independently for both the track artist and album artist. Provider errors return no partial alternatives.</p></div>
