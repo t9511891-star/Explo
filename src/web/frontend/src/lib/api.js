@@ -338,7 +338,11 @@ export async function saveAlbumReleaseVerification(albumId, releaseId, decision)
     body: JSON.stringify({ albumId, releaseId, decision }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not save release review decision')
-  return res.json()
+  // The verification endpoint commits the decision and intentionally returns
+  // HTTP 200 with an empty body. Do not parse that empty success response as
+  // JSON: doing so reports a false failure after the database commit succeeded.
+  const body = await res.text()
+  return body.trim() ? JSON.parse(body) : { ok: true }
 }
 
 export async function fetchMusicCatalogDetail(kind, id) {
