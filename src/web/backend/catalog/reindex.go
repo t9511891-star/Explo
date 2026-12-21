@@ -153,12 +153,6 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 	if current := m.reindexStatus[env.UserID]; current != nil { current.TotalFiles = len(files) }
 	m.mu.Unlock()
 	if err := m.runScan(ctx, env, scanID); err != nil { return rollback(fmt.Errorf("reindex scan failed; previous catalogue restored: %w", err)) }
-	// Reattach durable, explicitly verified release decisions only when every
-	// reviewed file is still present with the exact reviewed path and SHA-256.
-	// Unmatched evidence remains in the independent ledger for manual repair.
-	if err := restoreVerifiedReleasesAfterReindex(ctx, env); err != nil {
-		return rollback(fmt.Errorf("restore verified release relationships after reindex: %w", err))
-	}
 	for _, table := range created {
 		if _, err := env.WriteDB.ExecContext(context.Background(), "DROP TABLE IF EXISTS "+table); err != nil {
 			slog.Error("completed reindex but could not remove backup table", "table", table, "user_id", env.UserID, "err", err)
