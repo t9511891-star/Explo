@@ -90,7 +90,10 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			}
 			err := loadCurrentTrack("t.relative_path=?",oldTrack.RelativePath)
 			if err != nil && oldTrack.MusicBrainzReleaseTrackID!="" {
-				err = loadCurrentTrack("t.musicbrainz_release_track_id=?",oldTrack.MusicBrainzReleaseTrackID)
+				var matches int
+				if countErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_release_track_id=? AND is_missing=0",oldTrack.MusicBrainzReleaseTrackID).Scan(&matches);countErr==nil && matches==1 {
+					err = loadCurrentTrack("t.musicbrainz_release_track_id=?",oldTrack.MusicBrainzReleaseTrackID)
+				}
 			}
 			if err != nil && oldTrack.RecordingID!="" {
 				var matches int
