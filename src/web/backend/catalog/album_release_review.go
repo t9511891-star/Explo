@@ -3,6 +3,7 @@ package catalog
 import (
  "context"
  "crypto/rand"
+ "crypto/sha256"
  "encoding/hex"
  "database/sql"
  "encoding/json"
@@ -32,7 +33,7 @@ type MusicBrainzArtistCredit struct {
 type AlbumReleaseReview struct {
  AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; ReleaseTitle string `json:"releaseTitle"`
  ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseArtistCredits []MusicBrainzArtistCredit `json:"releaseArtistCredits"`; ReleaseDate string `json:"releaseDate,omitempty"`; OriginalDate string `json:"originalDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseType string `json:"releaseType,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
- ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`; SafeFileHashCount int `json:"safeFileHashCount"`
+ ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`; SafeFileHashCount int `json:"safeFileHashCount"`; EvidenceHash string `json:"evidenceHash,omitempty"`
  TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`
  Tracks []AlbumReleaseTrackReview `json:"tracks"`; ReleaseTracks []MusicBrainzReleaseTrack `json:"releaseTracks"`; Decision string `json:"decision,omitempty"`; ReviewToken string `json:"reviewToken,omitempty"`
 }
@@ -375,6 +376,9 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  // Store authoritative MusicBrainz evidence server-side; confirmation reuses it.
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
  evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
+ evidenceDigest:=sha256.Sum256(evidence)
+ review.EvidenceHash=hex.EncodeToString(evidenceDigest[:])
+ evidence,err=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE expires_at<=NOW()");err!=nil{http.Error(w,"could not prepare release review session",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,release_id,evidence_json,expires_at) VALUES (?,?,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence));err!=nil{http.Error(w,"could not store release review evidence",500);return}
  review.ReviewToken=token
