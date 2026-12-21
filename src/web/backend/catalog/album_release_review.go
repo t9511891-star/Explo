@@ -120,7 +120,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  if execErr!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
-  if _, err := tx.ExecContext(r.Context(), "UPDATE music_albums SET musicbrainz_release_id=?, musicbrainz_release_group_id=?, release_type=?, catalogue_identity_hash=UNHEX(SHA2(CONCAT('musicbrainz-release:', LOWER(?)), 256)) WHERE album_id=?", input.ReleaseID, nullableString(review.ReleaseGroupID), primaryType, input.ReleaseID, input.AlbumID); err != nil {
+  if _, err := tx.ExecContext(r.Context(), "UPDATE music_albums SET musicbrainz_release_id=?, musicbrainz_release_group_id=?, release_type=?, catalogue_identity_hash=UNHEX(SHA2(CONCAT('catalogue-album:', album_id), 256)) WHERE album_id=?", input.ReleaseID, nullableString(review.ReleaseGroupID), primaryType, input.AlbumID); err != nil {
    http.Error(w, "could not persist the verified release identity in the catalogue", 500); return
   }
  } else {
