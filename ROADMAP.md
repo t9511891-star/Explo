@@ -1443,3 +1443,11 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Added an automatic Japanese-to-Hepburn romanisation endpoint using the already-installed `pykakasi` runtime dependency. Its suggestion populates the same editable field as manual entry and title-suffix extraction; it is not treated as MusicBrainz-verified metadata.
 - Added an optional checkbox in Library Integrity romanisation repair to also set the embedded `TITLE` tag to `{original title} - {romanisation}` in the same preview/apply transaction. It remains off by default. This changes the embedded title tag only; collision-checked filename renaming and catalogue/Navidrome path reconciliation remain outstanding.
 - These additions are on PR #52 and require Go/frontend tests plus full integrated CI before merge or image publication.
+
+
+### Completion pass 2026-12-21 — title rename and duplicate album reconciliation
+
+- Implemented safe title-based filename rename when a romanisation proposal is accepted. It uses a no-overwrite hard-link/unlink operation in the same directory, retains the original extension, rejects collisions, and leaves the original filename untouched on failure. The proposal records the prior relative path; the acceptance handler updates the tenant catalogue relative path and SHA-256 path hash. Restore remains available before acceptance; accepted repairs are final, consistent with the existing repair lifecycle.
+- Added duplicate album identity discovery and reviewed merge UI alongside duplicate artist reconciliation. The backend only allows matching normalized album titles and the same album-artist identity, blocks conflicting MusicBrainz release/release-group IDs, transfers track references and non-conflicting ordered album-artist credits, and deletes only the duplicate catalogue identity. Audio files and directories are never moved or deleted.
+- Added authenticated catalogue routes and frontend API functions for album duplicate discovery and reconciliation.
+- Existing deferred HTTP 403 retries, auto-romanisation and optional combined embedded title remain in the branch. Full CI is required to validate these combined changes before merge or image publication.
