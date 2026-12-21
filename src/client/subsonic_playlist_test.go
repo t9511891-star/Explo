@@ -323,8 +323,8 @@ func TestAutomaticPlaylistCreationAllowsOnlyCurrentlyIndexedTracks(t *testing.T)
 	if c.Cfg.PlaylistID != "created-playlist" {
 		t.Fatalf("playlist ID = %q, want created-playlist", c.Cfg.PlaylistID)
 	}
-	if len(requests) != 3 {
-		t.Fatalf("Subsonic requests = %#v, want list/create/update", requests)
+	if len(requests) != 2 {
+		t.Fatalf("Subsonic requests = %#v, want list/create", requests)
 	}
 }
 
