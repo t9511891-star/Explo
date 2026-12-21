@@ -252,6 +252,7 @@ export default function AlbumRepair() {
       setMessage('Preview ready for ' + prepared.length + ' track(s), including recording IDs and verified artist credits where supplied. Review the exact tag changes before applying.')
     }
     setBusy(false)
+    return failures.length ? null : prepared
   }
 
   const reviewRelease = async row => {
@@ -298,7 +299,24 @@ export default function AlbumRepair() {
         setReviewData(approvedReview)
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing a metadata imprint preview from the exact approved MusicBrainz evidence; no file is changed until you apply it.'] }))
         setReviewBusy(false)
-        await previewAlbumMetadata(approvedReview, true)
+        const prepared = await previewAlbumMetadata(approvedReview, true)
+        if (Array.isArray(prepared) && prepared.length > 0) {
+          setBusy(true)
+          try {
+            const applied = await applyTrackMetadataRepairBatch(prepared.map(item => item.proposal.id))
+            const ids = (applied.applied || []).map(item => item.id)
+            if (ids.length !== prepared.length) throw new Error('The server did not confirm every verified metadata proposal. Inspect proposal recovery state before proceeding.')
+            setAppliedIds(ids)
+            setTrackDiagnostics(current => {
+              const next = { ...current }
+              for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Verified metadata was imprinted with rollback backups after your explicit release confirmation. Review the changes and choose Keep or Restore.']
+              return next
+            })
+            setMessage('The verified release metadata has been imprinted automatically. Original files are backed up; review the exact changes below, then choose Keep changes or Restore changes.')
+          } catch (err) {
+            setMessage('The verified metadata preview was created, but automatic imprinting did not complete. The repair service attempted rollback; inspect each affected track before retrying. ' + (err.message || ''))
+          } finally { setBusy(false) }
+        }
       } else {
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'This release ID was explicitly rejected for this tenant.'] }))
         setReviewData(null); setReviewRow(null)
@@ -378,10 +396,11 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     {imprintSyncPending && reviewData?.albumId && reviewData?.releaseId && <button type="button" onClick={async () => { setBusy(true); try { await recordVerifiedMetadataImprint(reviewData.albumId, reviewData.releaseId); setImprintSyncPending(false); setMessage('Durable verified file snapshots were refreshed successfully. A database reindex is safe to proceed after a successful catalogue scan.') } catch (err) { setError(err.message || 'Could not refresh durable verification snapshots') } finally { setBusy(false) } }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
-    {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
+    {proposals.length > 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
       <h3 className="text-sm font-semibold text-white">Preview · {proposals.length} selected track(s)</h3>
       {proposals.map(item => <div key={item.trackId} className="flex items-start gap-3 border-b border-white/[0.07] pb-2 last:border-0"><EmbeddedArtwork path={item.path} /><div className="min-w-0"><div className="text-sm text-white">{item.title}</div><div className="mt-1 text-xs text-white/45">{item.path}</div><div className="mt-1 text-xs text-white/65">{(item.proposal.changes || []).map(change => change.field + ': ' + (change.current || '(empty)') + ' → ' + (change.proposed || '(empty)')).join(' · ')}</div></div></div>)}
-      <button type="button" onClick={applySelected} disabled={busy || !proposals.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>
+      {appliedIds.length === 0 && <button type="button" onClick={applySelected} disabled={busy || !proposals.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>}
+      {appliedIds.length > 0 && <p className="text-xs text-amber-100/80">Changes are applied but not finalized. Keep changes preserves the imprint; Restore changes returns the original files.</p>}
     </div>}
     {appliedIds.length > 0 && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
       <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
