@@ -160,6 +160,12 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 	`); err != nil {
 		return fmt.Errorf("remove orphaned artist identities after catalogue scan: %w", err)
 	}
+	// Verified decisions live independently of the rebuildable catalogue.
+	// Reconcile them after every successful scan as well as after full reindex,
+	// so a routine scan cannot erase an explicit user verification.
+	if err := restoreVerifiedReleasesAfterReindex(ctx, env); err != nil {
+		return fmt.Errorf("reconcile verified releases after catalogue scan: %w", err)
+	}
 	_, err = env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET status = 'completed', completed_at = NOW(), last_error = NULL WHERE scan_id = ?", scanID)
 	if err != nil {
 		return fmt.Errorf("complete catalogue scan: %w", err)
