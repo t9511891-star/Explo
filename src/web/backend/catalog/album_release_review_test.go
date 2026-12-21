@@ -198,6 +198,11 @@ func TestAlbumReleaseEvidenceHashIgnoresLocalFileSnapshotChanges(t *testing.T) {
 	third, err := albumReleaseEvidenceHash(review)
 	if err != nil { t.Fatal(err) }
 	if first == third { t.Fatal("evidence hash did not change when the MusicBrainz recording identity changed") }
+	review.Tracks[0].RecordingID = "323e4567-e89b-12d3-a456-426614174000"
+	review.ReleaseArtistCredits[0].ID = "623e4567-e89b-12d3-a456-426614174000"
+	fourth, err := albumReleaseEvidenceHash(review)
+	if err != nil { t.Fatal(err) }
+	if first == fourth { t.Fatal("evidence hash did not change when a manually resolved album artist ID changed") }
 }
 
 func TestSameVerifiedTrackPathSetRequiresExactAlbumTrackSet(t *testing.T) {
