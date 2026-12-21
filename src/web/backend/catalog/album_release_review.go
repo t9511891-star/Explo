@@ -512,9 +512,9 @@ func sameVerifiedTrackPathSet(left, right AlbumReleaseReview) bool {
 	return true
 }
 
-func supersedePriorVerifiedLedgerEntries(ctx context.Context, tx *sql.Tx, current AlbumReleaseReview, releaseID string) error {
+func supersedePriorVerifiedLedgerEntries(ctx context.Context, tx *sql.Tx, current AlbumReleaseReview, releaseID string, sourceAlbumID int64) error {
 	rows,err:=tx.QueryContext(ctx,`SELECT verification_id,release_id,evidence_json FROM music_verified_album_releases
-		WHERE decision='verified' AND release_id<>? FOR UPDATE`,releaseID)
+		WHERE decision='verified' AND (release_id<>? OR source_album_id<>?) FOR UPDATE`,releaseID,sourceAlbumID)
 	if err!=nil{return fmt.Errorf("load previous verified ledger entries: %w",err)}
 	type priorEntry struct{id int64; releaseID,evidence string}
 	var prior []priorEntry
@@ -566,7 +566,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET decision='rejected' WHERE CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? AND release_id<>?", input.AlbumID, input.ReleaseID); err != nil {
    http.Error(w, "could not supersede the previous durable release decision", 500); return
   }
-  if err := supersedePriorVerifiedLedgerEntries(r.Context(), tx, review, input.ReleaseID); err != nil {
+  if err := supersedePriorVerifiedLedgerEntries(r.Context(), tx, review, input.ReleaseID, input.AlbumID); err != nil {
    http.Error(w, "could not reconcile prior verified release evidence", 500); return
   }
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
