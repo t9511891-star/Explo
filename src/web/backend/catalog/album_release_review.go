@@ -30,7 +30,7 @@ type MusicBrainzArtistCredit struct {
 type AlbumReleaseReview struct {
  AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; ReleaseTitle string `json:"releaseTitle"`
  ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseArtistCredits []MusicBrainzArtistCredit `json:"releaseArtistCredits"`; ReleaseDate string `json:"releaseDate,omitempty"`; OriginalDate string `json:"originalDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseType string `json:"releaseType,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
- ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`
+ ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`; SafeFileHashCount int `json:"safeFileHashCount"`
  TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`
  Tracks []AlbumReleaseTrackReview `json:"tracks"`; ReleaseTracks []MusicBrainzReleaseTrack `json:"releaseTracks"`; Decision string `json:"decision,omitempty"`
 }
@@ -50,6 +50,7 @@ type AlbumReleaseTrackReview struct {
  ReleaseArtistIDs string `json:"releaseArtistIds,omitempty"`
  DiscNumber int `json:"discNumber,omitempty"`
  TrackNumber string `json:"trackNumber,omitempty"`
+ FileHash string `json:"fileHash,omitempty"`
 }
 type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"` }
 
@@ -232,14 +233,14 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
   if err == sql.ErrNoRows { return AlbumReleaseReview{}, fmt.Errorf("album was not found in this tenant catalogue") }
   return AlbumReleaseReview{}, err
  }
- rows, err := db.QueryContext(ctx, "SELECT track_id,title,COALESCE(title_original,''),COALESCE(title_romanized,''),artist_credit,relative_path,COALESCE(musicbrainz_recording_id,''),COALESCE(disc_number,0),COALESCE(track_number,0) FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id", albumID)
+ rows, err := db.QueryContext(ctx, "SELECT track_id,title,COALESCE(title_original,''),COALESCE(title_romanized,''),artist_credit,relative_path,COALESCE(musicbrainz_recording_id,''),COALESCE(disc_number,0),COALESCE(track_number,0),COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id", albumID)
  if err != nil { return AlbumReleaseReview{}, err }
  defer func() { _ = rows.Close() }()
- type localTrack struct { id int64; title, explicitOriginalTitle, romanizedTitle, artist, path, recordingID string; discNumber, trackNumber int }
+ type localTrack struct { id int64; title, explicitOriginalTitle, romanizedTitle, artist, path, recordingID, fileHash string; discNumber, trackNumber int }
  locals := []localTrack{}
  for rows.Next() {
   var item localTrack
-  if err := rows.Scan(&item.id, &item.title, &item.explicitOriginalTitle, &item.romanizedTitle, &item.artist, &item.path, &item.recordingID, &item.discNumber, &item.trackNumber); err != nil { return AlbumReleaseReview{}, err }
+  if err := rows.Scan(&item.id, &item.title, &item.explicitOriginalTitle, &item.romanizedTitle, &item.artist, &item.path, &item.recordingID, &item.discNumber, &item.trackNumber, &item.fileHash); err != nil { return AlbumReleaseReview{}, err }
   item.title = originalTitleForReleaseMatch(item.title, item.explicitOriginalTitle, item.romanizedTitle)
   locals = append(locals, item)
  }
@@ -289,7 +290,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
  review.AlbumArtistMusicBrainzID = releaseArtistIDs(release.Credit)
  used := make([]bool, len(candidates))
  for _, local := range locals {
-  item := AlbumReleaseTrackReview{TrackID: local.id, RelativePath: local.path, LocalTitle: local.title, LocalArtist: local.artist}
+  item := AlbumReleaseTrackReview{TrackID: local.id, RelativePath: local.path, LocalTitle: local.title, LocalArtist: local.artist, FileHash: local.fileHash}
   index, matchedBy := findReleaseTrack(local.title, local.artist, local.recordingID, local.discNumber, local.trackNumber, candidates, used, releaseArtist)
   if index >= 0 {
    candidate := candidates[index]
@@ -305,11 +306,12 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
    item.DiscNumber = candidate.discNumber
    item.TrackNumber = fmt.Sprint(candidate.trackNumber)
    review.MatchedTrackCount++
+   if local.fileHash != "" { review.SafeFileHashCount++ }
   }
   review.Tracks = append(review.Tracks, item)
  }
  // Album title/artist differences are repair proposals, not blockers. Every local track must still match uniquely.
- review.Eligible = review.LocalTrackCount > 0 && review.MatchedTrackCount == review.LocalTrackCount
+ review.Eligible = review.LocalTrackCount > 0 && review.MatchedTrackCount == review.LocalTrackCount && review.SafeFileHashCount == review.LocalTrackCount
  return review, nil
 }
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
@@ -322,7 +324,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
  if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
  var review AlbumReleaseReview
- if input.Decision=="verified"{var err error;review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,input.AlbumID,input.ReleaseID);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return};if !review.Eligible{http.Error(w,"not every indexed local track has a unique MusicBrainz match; ambiguous or unmatched tracks cannot be verified",http.StatusConflict);return}}else{review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}}
+ if input.Decision=="verified"{var err error;review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,input.AlbumID,input.ReleaseID);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return};if !review.Eligible{http.Error(w,"not every indexed local track must have a unique MusicBrainz match and a stable catalogue SHA-256 snapshot before verification",http.StatusConflict);return}}else{review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}}
  evidence,_:=json.Marshal(review)
  tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
  if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
