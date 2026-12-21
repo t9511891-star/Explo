@@ -21,6 +21,13 @@ type Manager struct {
 	reindexStatus map[string]*ReindexStatus
 }
 
+func (m *Manager) IsRunning(userID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, exists := m.running[userID]
+	return exists
+}
+
 func NewManager() *Manager {
 	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{}), reindexStatus: make(map[string]*ReindexStatus)}
 }
