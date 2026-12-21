@@ -59,7 +59,7 @@ func tenantYTMusicAuthPath(dataRoot string) (string, error) {
 }
 
 func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil { return err }
