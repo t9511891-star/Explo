@@ -21,6 +21,7 @@ JOIN (
     WHERE decision = 'verified' AND evidence_json IS NOT NULL
       AND JSON_VALID(evidence_json)
     GROUP BY album_id
+    HAVING COUNT(DISTINCT JSON_UNQUOTE(JSON_EXTRACT(evidence_json, '$.releaseType'))) = 1
 ) verified ON verified.album_id = a.album_id
 SET a.release_type = CASE
     WHEN LOWER(verified.release_type) LIKE 'single%' THEN 'Single'
