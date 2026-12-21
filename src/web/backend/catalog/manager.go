@@ -18,10 +18,11 @@ type Manager struct {
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
 	done    map[string]chan struct{}
+	reindexStatus map[string]*ReindexStatus
 }
 
 func NewManager() *Manager {
-	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{})}
+	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{}), reindexStatus: make(map[string]*ReindexStatus)}
 }
 
 // StartScan schedules a scan for the authenticated tenant. The scan uses the
