@@ -703,11 +703,11 @@ export async function createExistingTrackArtworkURLProposal(path, artworkUrl) {
 }
 
 
-export async function previewManualTrackMetadataRepair(path, metadata) {
+export async function previewManualTrackMetadataRepair(path, metadata, expectedSHA256 = '') {
   const res = await apiFetch('/api/ui/metadata/repair/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, metadata }),
+    body: JSON.stringify({ path, metadata, ...(expectedSHA256 ? { expected_sha256: expectedSHA256 } : {}) }),
   })
   if (!res.ok) throw new Error(await res.text())
   return res.json()
