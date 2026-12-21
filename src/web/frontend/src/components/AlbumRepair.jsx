@@ -44,9 +44,8 @@ export default function AlbumRepair() {
     setError('')
     try {
       const includeVerified = displayVerifiedReleases || queueView === 'verified'
-      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified })
-      const candidates = result.candidates || []
-      setRows(queueView === 'verified' ? candidates.filter(row => row.releaseVerification === 'verified') : candidates)
+      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified, verifiedOnly: queueView === 'verified' })
+      setRows(result.candidates || [])
       setTotal(Number(result.total) || 0)
       setSelected({})
     } catch (err) {
