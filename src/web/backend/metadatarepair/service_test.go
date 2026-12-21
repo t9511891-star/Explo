@@ -611,6 +611,47 @@ func TestEqualPacketHashesRequiresIdenticalAudioPayloads(t *testing.T) {
 	if equalPacketHashes(nil,nil) { t.Fatal("empty audio packet streams must not be accepted") }
 }
 
+func TestReadTagsIncludesCompleteVerifiedReleaseMetadata(t *testing.T) {
+	s := testService(t)
+	tags := map[string]string{
+		"MusicBrainz Album Id": "123e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Release Group Id": "223e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Track Id": "323e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Release Track Id": "423e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Artist Id": "523e4567-e89b-12d3-a456-426614174000;623e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Album Artist Id": "723e4567-e89b-12d3-a456-426614174000;823e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Album Type": "Single",
+		"MusicBrainz Album Status": "Official",
+		"EXPLO_VERIFIED": "1",
+		"EXPLO_VERIFICATION_VERSION": "1",
+		"EXPLO_VERIFICATION_METHOD": "musicbrainz-release-review",
+		"EXPLO_VERIFIED_AT": "2026-12-22T00:00:00Z",
+		"EXPLO_EVIDENCE_HASH": strings.Repeat("a",64),
+	}
+	payload, err := json.Marshal(map[string]any{"format":map[string]any{"tags":tags}})
+	if err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\nprintf '%s' '" + strings.ReplaceAll(string(payload), "'", "'\\''") + "'\n"
+	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	got, err := s.readTags(context.Background(), "song.mp3")
+	if err != nil { t.Fatal(err) }
+	want := map[string]string{
+		"musicbrainz_album_id": tags["MusicBrainz Album Id"],
+		"musicbrainz_release_group_id": tags["MusicBrainz Release Group Id"],
+		"musicbrainz_track_id": tags["MusicBrainz Track Id"],
+		"musicbrainz_release_track_id": tags["MusicBrainz Release Track Id"],
+		"musicbrainz_artist_ids": tags["MusicBrainz Artist Id"],
+		"musicbrainz_album_artist_ids": tags["MusicBrainz Album Artist Id"],
+		"release_type": "Single", "release_status": "Official",
+		"explo_verified": "1", "explo_verification_version": "1",
+		"explo_verification_method": "musicbrainz-release-review",
+		"explo_verified_at": "2026-12-22T00:00:00Z",
+		"explo_evidence_hash": strings.Repeat("a",64),
+	}
+	for field, expected := range want {
+		if got[field] != expected { t.Errorf("verified metadata field %q = %q, want %q (all tags: %#v)", field, got[field], expected, got) }
+	}
+}
+
 func TestReadTagsIncludesStreamLevelVorbisAndOpusTags(t *testing.T) {
 	s := testService(t)
 	script := "#!/bin/sh\nprintf '%s' '{\"streams\":[{\"tags\":{\"EXPLO_VERIFIED\":\"1\",\"MusicBrainz Album Id\":\"123e4567-e89b-12d3-a456-426614174000\"}}]}'\n"
