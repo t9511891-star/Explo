@@ -70,3 +70,60 @@ func TestAlbumRepairQueuesReadMigratedCatalogue(t *testing.T) {
 	if shownVerified.Code != http.StatusOK { t.Fatalf("verified candidate queue returned %d: %s", shownVerified.Code, shownVerified.Body.String()) }
 	if !strings.Contains(shownVerified.Body.String(), "Queue Track") { t.Fatalf("Display Verified Releases omitted verified track: %s", shownVerified.Body.String()) }
 }
+
+
+func TestHistoricalVerifiedSinglesMigrateWithoutMergingDuplicateReleaseRows(t *testing.T) {
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" { t.Skip("TEST_MARIADB_DSN is not configured") }
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_historical_verified_singles")
+	db, err := sql.Open("mysql", dsn)
+	if err != nil { t.Fatal(err) }
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close test database: %v", err) } }()
+	ctx := context.Background()
+	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("apply current tenant migrations: %v", err) }
+
+	// Recreate the version-4 schema so this test exercises the real version-5
+	// upgrade path with historical verification evidence already present.
+	_, err = db.ExecContext(ctx, `ALTER TABLE music_albums
+		DROP INDEX uq_music_albums_catalogue_identity,
+		DROP INDEX idx_music_albums_path_hash,
+		DROP INDEX idx_music_albums_release_type,
+		DROP COLUMN catalogue_identity_hash,
+		DROP COLUMN release_type,
+		ADD UNIQUE KEY uq_music_albums_path_hash (path_hash)`)
+	if err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_schema_migrations WHERE version=5"); err != nil { t.Fatal(err) }
+
+	artist, err := db.ExecContext(ctx, "INSERT INTO music_artists (name,normalized_name) VALUES ('Historical Artist','historical artist')")
+	if err != nil { t.Fatal(err) }
+	artistID, err := artist.LastInsertId()
+	if err != nil { t.Fatal(err) }
+	releaseID := "12345678-1234-4234-8234-123456789abc"
+	releaseGroupID := "aaaaaaaa-1234-4234-8234-123456789abc"
+	albumIDs := make([]int64, 0, 2)
+	for index, folder := range []string{"Old Folder A", "Old Folder B"} {
+		hash := make([]byte, 32)
+		hash[0] = byte(index + 1)
+		album, err := db.ExecContext(ctx, "INSERT INTO music_albums (title,normalized_title,album_artist_id,album_artist_credit,musicbrainz_release_id,relative_path,path_hash) VALUES ('Historical Single','historical single',?,'Historical Artist',?,?,?)", artistID, releaseID, "Historical Artist/"+folder, hash)
+		if err != nil { t.Fatal(err) }
+		albumID, err := album.LastInsertId()
+		if err != nil { t.Fatal(err) }
+		albumIDs = append(albumIDs, albumID)
+		evidence := `{"releaseType":"Single","releaseId":"` + releaseID + `","releaseGroupId":"` + releaseGroupID + `"}`
+		if _, err := db.ExecContext(ctx, "INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,evidence_json) VALUES (?,?,'verified','Historical Single','Historical Artist',?)", albumID, releaseID, evidence); err != nil { t.Fatal(err) }
+	}
+
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("apply historical Singles migration: %v", err) }
+	identities := map[string]bool{}
+	for _, albumID := range albumIDs {
+		var gotReleaseID, gotGroupID, releaseType, identity string
+		if err := db.QueryRowContext(ctx, "SELECT musicbrainz_release_id,musicbrainz_release_group_id,release_type,HEX(catalogue_identity_hash) FROM music_albums WHERE album_id=?", albumID).Scan(&gotReleaseID,&gotGroupID,&releaseType,&identity); err != nil { t.Fatal(err) }
+		if gotReleaseID != releaseID || gotGroupID != releaseGroupID || releaseType != "Single" {
+			t.Fatalf("historical verified Single was not restored: release=%q group=%q type=%q", gotReleaseID, gotGroupID, releaseType)
+		}
+		if identity == "" || identities[identity] { t.Fatalf("album row identity is missing or collided: %q", identity) }
+		identities[identity] = true
+	}
+	if len(identities) != 2 { t.Fatalf("duplicate release rows were merged or assigned the same identity: %#v", identities) }
+}
