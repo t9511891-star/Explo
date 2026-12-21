@@ -133,7 +133,7 @@ func metadataTag(field, extension string) string {
 			"album_artist":"albumartist", "album_artist_credit":"ALBUMARTIST_CREDIT", "artist_credit":"ARTIST_CREDIT", "artist_sort":"artistsort", "media":"Media",
 			"release_type":"ReleaseType", "release_status":"ReleaseStatus",
 			"musicbrainz_track_id":"MusicBrainz_TrackId", "musicbrainz_album_id":"MusicBrainz_AlbumId",
-			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_artist_ids":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId", "musicbrainz_album_artist_ids":"MusicBrainz_AlbumArtistId",
+			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_artist_ids":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId", "musicbrainz_album_artist_ids":"MusicBrainz_AlbumArtistId", "musicbrainz_album_artist_ids":"MusicBrainz_AlbumArtistId",
 			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED", "title_alternative":"TITLE_ALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTIST_ROMANIZED", "artist_translated":"ARTIST_TRANSLATED", "artist_alternative":"ARTIST_ALTERNATIVE",
@@ -158,7 +158,7 @@ func requiresMetadataReadback(field string) bool {
 	case "artist", "artist_credit", "album", "album_artist", "album_artist_credit",
 		"date", "original_date", "release_type", "release_status",
 		"musicbrainz_track_id", "musicbrainz_album_id", "musicbrainz_artist_id",
-		"musicbrainz_artist_ids", "musicbrainz_album_artist_id",
+		"musicbrainz_artist_ids", "musicbrainz_album_artist_id", "musicbrainz_album_artist_ids",
 		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
 		"explo_verified", "explo_verification_version", "explo_verification_method",
 		"explo_verified_at", "explo_evidence_hash":
