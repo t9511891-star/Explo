@@ -530,6 +530,14 @@ func TestMusicBrainzArtistIDListValidationAndTagMapping(t *testing.T) {
  if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_artist_ids": "123e4567-e89b-12d3-a456-426614174000;not-a-uuid"}); err == nil {
   t.Fatal("invalid member of artist ID list was accepted")
  }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_release_track_id": "not-a-uuid"}); err == nil {
+  t.Fatal("invalid MusicBrainz release-track ID was accepted")
+ }
+ albumArtistIDs := "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000"
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_id": albumArtistIDs}); err != nil {
+  t.Fatalf("valid ordered album-artist ID list rejected: %v", err)
+ }
+
  for _, extension := range []string{".mp3", ".flac", ".opus", ".ogg", ".ape"} {
   if got := metadataTag("musicbrainz_artist_ids", extension); got == "" { t.Errorf("artist ID list tag missing for %s", extension) }
  }
