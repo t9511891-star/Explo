@@ -467,10 +467,36 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"updatedTracks": len(review.Tracks), "evidenceHash": review.EvidenceHash})
 }
 
+func mergeStoredAlbumArtistIDs(ctx context.Context, db *sql.DB, review *AlbumReleaseReview) error {
+	var evidenceJSON string
+	err:=db.QueryRowContext(ctx,`SELECT evidence_json FROM music_verified_album_releases
+		WHERE release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1`,review.ReleaseID).Scan(&evidenceJSON)
+	if err==sql.ErrNoRows{return nil}
+	if err!=nil{return fmt.Errorf("load previously verified album artist IDs: %w",err)}
+	var previous AlbumReleaseReview
+	if err:=json.Unmarshal([]byte(evidenceJSON),&previous);err!=nil{return nil}
+	if len(previous.ReleaseArtistCredits)==0 || len(previous.ReleaseArtistCredits)!=len(review.ReleaseArtistCredits){return nil}
+	ids:=make([]string,0,len(review.ReleaseArtistCredits))
+	for index, oldCredit:=range previous.ReleaseArtistCredits{
+		current:=review.ReleaseArtistCredits[index]
+		if !strings.EqualFold(strings.TrimSpace(oldCredit.Name),strings.TrimSpace(current.Name)) || oldCredit.JoinPhrase!=current.JoinPhrase || !releaseIDPattern.MatchString(strings.TrimSpace(oldCredit.ID)){return nil}
+		oldID:=strings.ToLower(strings.TrimSpace(oldCredit.ID))
+		currentID:=strings.ToLower(strings.TrimSpace(current.ID))
+		if currentID!="" && currentID!=oldID{return nil}
+		ids=append(ids,oldID)
+	}
+	for index,id:=range ids{review.ReleaseArtistCredits[index].ID=id}
+	review.AlbumArtistMusicBrainzID=strings.Join(ids,";")
+	return nil
+}
+
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  albumID,err:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64);if err!=nil||albumID<=0{http.Error(w,"valid albumId is required",400);return}
  id:=strings.TrimSpace(r.URL.Query().Get("releaseId"));review,err:=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,albumID,id);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return}
  _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
+ if review.Decision!="rejected" {
+  if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",http.StatusInternalServerError);return}
+ }
  // Store authoritative MusicBrainz evidence server-side; confirmation reuses it.
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
  evidenceHash, hashErr := albumReleaseEvidenceHash(review)
