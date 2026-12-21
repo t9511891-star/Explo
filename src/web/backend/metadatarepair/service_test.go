@@ -453,3 +453,64 @@ func TestSuggestYTMusicArtworkRequiresConfiguredAuthPath(t *testing.T) {
 		t.Fatalf("expected a clear missing-auth-path error, got %v", err)
 	}
 }
+
+
+func TestApplyBatchAppliesOnlyExplicitProposalsAndCompletesJournal(t *testing.T) {
+	s := testService(t)
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	first, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"First"})
+	if err != nil { t.Fatal(err) }
+	second, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Second"})
+	if err != nil { t.Fatal(err) }
+	untouched, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title_romanized":"Untouched"})
+	if err == nil { t.Fatal("a second pending proposal against the same source should still be independently creatable only if source unchanged") }
+	results, err := s.ApplyBatch(context.Background(), []string{first.ID, second.ID})
+	if err != nil { t.Fatal(err) }
+	if len(results) != 2 || results[0].Status != "applied" || results[1].Status != "applied" { t.Fatalf("unexpected batch results: %#v", results) }
+	for _, result := range results {
+		journalDir := filepath.Join(s.DataRoot, "metadata-repairs", "batches")
+		entries, readErr := os.ReadDir(journalDir)
+		if readErr != nil || len(entries) != 1 { t.Fatalf("expected one durable batch journal, entries=%d err=%v", len(entries), readErr) }
+		var journal metadataBatchJournal
+		data, readErr := os.ReadFile(filepath.Join(journalDir, entries[0].Name()))
+		if readErr != nil { t.Fatal(readErr) }
+		if err := json.Unmarshal(data, &journal); err != nil { t.Fatal(err) }
+		if journal.Status != "completed" { t.Fatalf("batch journal status = %q", journal.Status) }
+		_ = result
+	}
+	if untouched.ID != "" { t.Fatal("unexpected proposal was created") }
+}
+
+func TestApplyBatchRollsBackEarlierTracksWhenLaterRemuxFails(t *testing.T) {
+	s := testService(t)
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	first, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"First"})
+	if err != nil { t.Fatal(err) }
+	second, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Second"})
+	if err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\noutput=''\ninput=''\nprevious=''\nfor arg in \"$@\"; do if [ \"$previous\" = '-i' ]; then input=\"$arg\"; fi; previous=\"$arg\"; output=\"$arg\"; done\ncase \"$output\" in *"+second.ID+"*) echo simulated second-track failure >&2; exit 1;; esac\ncp \"$input\" \"$output\"\n"
+	if err := os.WriteFile(s.FFmpeg, []byte(script), 0700); err != nil { t.Fatal(err) }
+	_, err = s.ApplyBatch(context.Background(), []string{first.ID, second.ID})
+	if err == nil || !strings.Contains(err.Error(), "all previously applied tracks were restored") { t.Fatalf("expected fully rolled-back batch error, got %v", err) }
+	p, err := s.GetProposal(first.ID)
+	if err != nil { t.Fatal(err) }
+	if p.Status != "restored" { t.Fatalf("first proposal state after rollback = %q", p.Status) }
+	if _, err := os.Stat(filepath.Join(s.backupDir(), first.ID+".mp3")); !os.IsNotExist(err) { t.Fatal("rolled-back batch retained an unnecessary backup") }
+}
+
+func TestApplyBatchRecoversInterruptedBatchBeforeStartingAnother(t *testing.T) {
+	s := testService(t)
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	interrupted, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"Interrupted"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.applyLocked(context.Background(), interrupted.ID); err != nil { t.Fatal(err) }
+	batchID, err := newID()
+	if err != nil { t.Fatal(err) }
+	if err := s.saveBatchJournal(metadataBatchJournal{ID:batchID, ProposalIDs:[]string{interrupted.ID}, Status:"applying", UpdatedAt:nowUTC()}); err != nil { t.Fatal(err) }
+	next, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Next"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.ApplyBatch(context.Background(), []string{next.ID}); err != nil { t.Fatal(err) }
+	recovered, err := s.GetProposal(interrupted.ID)
+	if err != nil { t.Fatal(err) }
+	if recovered.Status != "restored" { t.Fatalf("interrupted proposal state = %q", recovered.Status) }
+}
