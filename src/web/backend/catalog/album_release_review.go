@@ -37,6 +37,19 @@ type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseI
 
 func creditText(items []mbCredit) string { var b strings.Builder; for _,x:=range items { if x.Name!="" {b.WriteString(x.Name)} else {b.WriteString(x.Artist.Name)}; b.WriteString(x.Join) }; return strings.TrimSpace(b.String()) }
 func normalizedReleaseText(s string) string { var b strings.Builder; for _,r:=range strings.ToLower(strings.TrimSpace(s)){if unicode.IsLetter(r)||unicode.IsNumber(r){b.WriteRune(r)}};return b.String() }
+func matchAlbumTrack(localTitle, localArtist, localRecordingID, releaseTitle, releaseArtist, releaseRecordingID, albumArtist string) (bool, string) {
+	if localRecordingID != "" && strings.EqualFold(localRecordingID, releaseRecordingID) {
+		return true, "recording-id"
+	}
+	if normalizedReleaseText(localTitle) != normalizedReleaseText(releaseTitle) {
+		return false, ""
+	}
+	localCredit := normalizedReleaseText(localArtist)
+	if localCredit == normalizedReleaseText(releaseArtist) || localCredit == normalizedReleaseText(albumArtist) {
+		return true, "title-and-artist"
+	}
+	return false, ""
+}
 func fetchMBRelease(ctx context.Context,id string)(mbRelease,error){
  mbReleaseMu.Lock();defer mbReleaseMu.Unlock()
  if !mbReleaseLast.IsZero(){if d:=1100*time.Millisecond-time.Since(mbReleaseLast);d>0{timer:=time.NewTimer(d);select{case<-ctx.Done():timer.Stop();return mbRelease{},ctx.Err();case<-timer.C:}}}
@@ -71,7 +84,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context,db *sql.DB,albumID
  if len(release.ReleaseGroup.SecondaryTypes)>0{review.ReleaseType += " ("+strings.Join(release.ReleaseGroup.SecondaryTypes,", ")+")"}
  if len(release.Credit)>0{review.AlbumArtistMusicBrainzID=release.Credit[0].Artist.ID}
  used:=make([]bool,len(remoteTracks))
- for _,localTrack:=range locals{item:=AlbumReleaseTrackReview{TrackID:localTrack.id,RelativePath:localTrack.path,LocalTitle:localTrack.title,LocalArtist:localTrack.artist};for i,remoteTrack:=range remoteTracks{if used[i]{continue};recordingIDMatch:=localTrack.recordingID!=""&&strings.EqualFold(localTrack.recordingID,remoteTrack.recordingID);textMatch:=normalizedReleaseText(localTrack.title)==normalizedReleaseText(remoteTrack.title)&&(normalizedReleaseText(localTrack.artist)==normalizedReleaseText(remoteTrack.artist)||normalizedReleaseText(localTrack.artist)==normalizedReleaseText(releaseArtist));if recordingIDMatch||textMatch{used[i]=true;item.Matched=true;item.ReleaseTrackTitle=remoteTrack.title;if recordingIDMatch{item.MatchedBy="recording-id"}else{item.MatchedBy="title-and-artist"};review.MatchedTrackCount++;break}};review.Tracks=append(review.Tracks,item)}
+ for _,localTrack:=range locals{item:=AlbumReleaseTrackReview{TrackID:localTrack.id,RelativePath:localTrack.path,LocalTitle:localTrack.title,LocalArtist:localTrack.artist};for i,remoteTrack:=range remoteTracks{if used[i]{continue};matched,matchedBy:=matchAlbumTrack(localTrack.title,localTrack.artist,localTrack.recordingID,remoteTrack.title,remoteTrack.artist,remoteTrack.recordingID,releaseArtist);if matched{used[i]=true;item.Matched=true;item.ReleaseTrackTitle=remoteTrack.title;item.MatchedBy=matchedBy;review.MatchedTrackCount++;break}};review.Tracks=append(review.Tracks,item)}
  review.Eligible=review.TitleMatches&&review.ArtistMatches&&review.MatchedTrackCount==review.LocalTrackCount
  return review,nil
 }
