@@ -57,7 +57,7 @@ type AlbumReleaseTrackReview struct {
  TrackNumber string `json:"trackNumber,omitempty"`
  FileHash string `json:"fileHash,omitempty"`
 }
-type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"`; ReviewToken string `json:"reviewToken,omitempty"` }
+type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"`; ReviewToken string `json:"reviewToken,omitempty"`; AlbumArtistIDs string `json:"albumArtistIds,omitempty"` }
 
 func creditText(items []mbCredit) string { var b strings.Builder; for _,x:=range items { if x.Name!="" {b.WriteString(x.Name)} else {b.WriteString(x.Artist.Name)}; b.WriteString(x.Join) }; return strings.TrimSpace(b.String()) }
 func releaseArtistCredits(items []mbCredit) []MusicBrainzArtistCredit {
@@ -563,6 +563,18 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   if err!=nil { http.Error(w,"the release review has expired or is no longer available; review the release again",http.StatusConflict); return }
   if err=json.Unmarshal([]byte(evidenceJSON),&review);err!=nil { http.Error(w,"stored release review evidence is invalid; review the release again",http.StatusConflict); return }
   if review.AlbumID!=input.AlbumID || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible { http.Error(w,"stored release review evidence does not authorize this verification",http.StatusConflict); return }
+  if strings.TrimSpace(input.AlbumArtistIDs) != "" {
+   ids := strings.FieldsFunc(input.AlbumArtistIDs, func(r rune) bool { return r == ';' || r == ',' })
+   if len(ids) == 0 || len(ids) != len(review.ReleaseArtistCredits) || len(ids) > 100 {
+    http.Error(w,"manual album artist IDs must provide exactly one UUID for each MusicBrainz album artist credit",http.StatusBadRequest); return
+   }
+   for index, id := range ids {
+    id = strings.ToLower(strings.TrimSpace(id))
+    if !releaseIDPattern.MatchString(id) { http.Error(w,"every manual album artist ID must be a valid MusicBrainz UUID",http.StatusBadRequest); return }
+    review.ReleaseArtistCredits[index].ID = id
+   }
+   review.AlbumArtistMusicBrainzID = strings.Join(ids,";")
+  }
   // The catalogue snapshot alone is insufficient if a file changed after the
   // last scan. Re-hash every reviewed path on disk before accepting approval.
   for _, track := range review.Tracks {
