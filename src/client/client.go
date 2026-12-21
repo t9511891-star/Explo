@@ -395,31 +395,33 @@ func strongSameRecordingMatch(track *models.Track, result SearchResult) bool {
 	if title == "" || title != util.NormalizeTitle(result.Title) {
 		return false
 	}
-	artist := strings.TrimSpace(track.MainArtist)
+
+	// For library deduplication, the normalized title + exact primary artist
+	// credit is sufficient evidence that the track is already present. Album
+	// and duration are intentionally not required: compilation releases,
+	// metadata differences, edits and rounded durations must not trigger a
+	// second download of a song the user already owns.
+	artist := normalizeArtistCredit(track.MainArtist)
 	if artist == "" {
-		artist = strings.TrimSpace(track.Artist)
+		artist = normalizeArtistCredit(track.Artist)
 	}
-	artistMatches := artist != "" && strings.EqualFold(artist, result.Artist)
-	if !artistMatches && len(result.Artists) > 0 {
-		artistMatches = artist != "" && strings.EqualFold(artist, result.Artists[0])
-	}
-	if !artistMatches {
+	if artist == "" {
 		return false
 	}
-
-	durationKnown := track.Duration > 0 && result.Duration > 0
-	durationDelta := 0
-	if durationKnown {
-		durationDelta = util.Abs(track.Duration/1000 - result.Duration)
-		// Different edits or recordings should not be hidden by a title/artist match.
-		if durationDelta > 10 {
-			return false
+	if normalizeArtistCredit(result.Artist) == artist {
+		return true
+	}
+	for _, candidate := range result.Artists {
+		if normalizeArtistCredit(candidate) == artist {
+			return true
 		}
 	}
-	albumMatches := strings.TrimSpace(track.Album) != "" &&
-		strings.TrimSpace(result.Album) != "" &&
-		strings.EqualFold(strings.TrimSpace(track.Album), strings.TrimSpace(result.Album))
-	return albumMatches || (durationKnown && durationDelta <= 3)
+	return false
+}
+
+func normalizeArtistCredit(value string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+}
 }
 
 const definitiveMatchScore = 1000
