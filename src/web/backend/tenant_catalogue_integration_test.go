@@ -144,8 +144,16 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	legacyAlbumPathHash := make([]byte, 32)
+	legacyAlbumPathHash[0] = 9
+	legacyResult, err := db.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, relative_path, path_hash, curated) VALUES (?, ?, ?, ?, ?, ?)", "Legacy Verified", "legacy verified", mainArtistID, "non-curated/aiobahn 81/Legacy Verified", legacyAlbumPathHash, false)
+	if err != nil { t.Fatal(err) }
+	legacyAlbumID, err := legacyResult.LastInsertId()
+	if err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "INSERT INTO music_album_artists (album_id, artist_id, artist_role, position) VALUES (?, ?, 'primary', 0)", legacyAlbumID, mainArtistID); err != nil { t.Fatal(err) }
+
 	legacyEvidenceBytes, err := json.Marshal(map[string]any{
-		"albumId": albumID, "releaseId": "123e4567-e89b-12d3-a456-426614174000",
+		"albumId": legacyAlbumID, "releaseId": "123e4567-e89b-12d3-a456-426614174000",
 		"releaseGroupId": "223e4567-e89b-12d3-a456-426614174000", "releaseType": "Single",
 		"tracks": []any{}, "localTrackCount": 0,
 	})
@@ -154,15 +162,15 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO music_album_release_verifications
 		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
 		 release_track_count,matched_track_count,evidence_json,reviewed_at)
-		VALUES (?,?,'verified','Demons Shot','aiobahn 81','2026-01-01',1,1,?,NOW())`,
-		albumID, "123e4567-e89b-12d3-a456-426614174000", legacyEvidence); err != nil { t.Fatal(err) }
+		VALUES (?,?,'verified','Legacy Verified','aiobahn 81','2026-01-01',1,1,?,NOW())`,
+		legacyAlbumID, "123e4567-e89b-12d3-a456-426614174000", legacyEvidence); err != nil { t.Fatal(err) }
 	if _, err := db.ExecContext(ctx, "DELETE FROM music_verified_album_releases"); err != nil { t.Fatal(err) }
 	if _, err := db.ExecContext(ctx, "DELETE FROM music_schema_migrations WHERE version=8"); err != nil { t.Fatal(err) }
 	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("reapply legacy verified-release import migration: %v", err) }
 	var importedProvenance, importedGroup, importedType string
 	if err := db.QueryRowContext(ctx, `SELECT provenance,release_group_id,release_type
 		FROM music_verified_album_releases WHERE source_album_id=? AND release_id=?`,
-		albumID, "123e4567-e89b-12d3-a456-426614174000").Scan(&importedProvenance,&importedGroup,&importedType); err != nil { t.Fatalf("legacy verified decision was not imported: %v", err) }
+		legacyAlbumID, "123e4567-e89b-12d3-a456-426614174000").Scan(&importedProvenance,&importedGroup,&importedType); err != nil { t.Fatalf("legacy verified decision was not imported: %v", err) }
 	if importedProvenance != "legacy_database" || importedGroup != "223e4567-e89b-12d3-a456-426614174000" || importedType != "Single" {
 		t.Fatalf("legacy verified release import = (%q,%q,%q)", importedProvenance, importedGroup, importedType)
 	}
