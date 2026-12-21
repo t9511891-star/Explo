@@ -154,6 +154,55 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 	return nil
 }
 
+// RecoverInterruptedReindex restores the snapshot if the process stopped after
+// clearing the catalogue but before a successful scan completed. It is called
+// before tenant catalogue requests when no in-process maintenance job is active.
+func (m *Manager) RecoverInterruptedReindex(env tenant.Environment) error {
+	m.recoveryMu.Lock()
+	defer m.recoveryMu.Unlock()
+	if m.IsRunning(env.UserID) { return nil }
+
+	present := 0
+	for _, table := range reindexTables {
+		var exists int
+		if err := env.WriteDB.QueryRow("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", backupTableName(table)).Scan(&exists); err != nil {
+			return fmt.Errorf("inspect interrupted reindex snapshot: %w", err)
+		}
+		if exists > 0 { present++ }
+	}
+	if present == 0 { return nil }
+
+	// A partial set can only be left by snapshot creation, which happens before
+	// any catalogue rows are cleared. The live catalogue is still authoritative.
+	if present < len(reindexTables) {
+		for _, table := range reindexTables { _, _ = env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)) }
+		slog.Warn("removed incomplete pre-reindex snapshots; live catalogue was not reset", "user_id", env.UserID)
+		return nil
+	}
+
+	latest, err := LatestScan(context.Background(), env.ReadOnlyDB)
+	if err != nil { return fmt.Errorf("inspect catalogue state after interrupted reindex: %w", err) }
+	if latest != nil && (latest.Status == "completed" || latest.Status == "failed") {
+		for _, table := range reindexTables { if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)); err != nil { return fmt.Errorf("remove completed reindex snapshot %s: %w", table, err) } }
+		return nil
+	}
+
+	tx, err := env.WriteDB.BeginTx(context.Background(), nil)
+	if err != nil { return fmt.Errorf("begin interrupted reindex recovery: %w", err) }
+	for _, table := range reindexTables {
+		if _, err := tx.Exec("DELETE FROM "+table); err != nil { _ = tx.Rollback(); return fmt.Errorf("clear partial catalogue table %s during recovery: %w", table, err) }
+	}
+	for _, table := range reindexRestoreOrder {
+		if _, err := tx.Exec("INSERT INTO "+table+" SELECT * FROM "+backupTableName(table)); err != nil { _ = tx.Rollback(); return fmt.Errorf("restore interrupted catalogue table %s: %w", table, err) }
+	}
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit interrupted catalogue recovery: %w", err) }
+	for _, table := range reindexTables {
+		if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)); err != nil { return fmt.Errorf("remove recovered reindex snapshot %s: %w", table, err) }
+	}
+	slog.Warn("restored previous tenant music catalogue after interrupted reindex", "user_id", env.UserID, "database", env.DatabaseName)
+	return nil
+}
+
 func (m *Manager) HandleStartReindex(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
 	if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
 	if err := m.StartReindex(env); err != nil {
