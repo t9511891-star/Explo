@@ -318,6 +318,28 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 				WHERE relative_path = ? AND is_missing = 0`, artistID, proposal.Path)
 			if err != nil { http.Error(w, "repair accepted but catalogue artist identifier could not be refreshed", http.StatusInternalServerError); return }
 		}
+		if albumTitle, ok := proposal.Proposed["album"]; ok {
+			normalized := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(albumTitle)), " "))
+			_, err = env.WriteDB.ExecContext(r.Context(), `
+				UPDATE music_albums a
+				JOIN music_tracks t ON t.album_id = a.album_id
+				SET a.title = ?, a.normalized_title = ?
+				WHERE t.relative_path = ? AND t.is_missing = 0`, albumTitle, normalized, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue album name could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if title, ok := proposal.Proposed["title"]; ok {
+			normalized := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(title)), " "))
+			_, err = env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET title=?, normalized_title=? WHERE relative_path=? AND is_missing=0", title, normalized, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue track title could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if romanized, ok := proposal.Proposed["title_romanized"]; ok {
+			_, err = env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET title_romanized=? WHERE relative_path=? AND is_missing=0", romanized, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue romanised title could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if translated, ok := proposal.Proposed["title_translated"]; ok {
+			_, err = env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET title_translated=? WHERE relative_path=? AND is_missing=0", translated, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue translated title could not be refreshed", http.StatusInternalServerError); return }
+		}
 	}
 	_, artistCreditChanged := proposal.Proposed["artist"]
 	_, albumArtistChanged := proposal.Proposed["album_artist"]
