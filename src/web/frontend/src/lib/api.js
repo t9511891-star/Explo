@@ -331,11 +331,11 @@ export async function fetchAlbumReleaseReview(albumId, releaseId) {
   return res.json()
 }
 
-export async function saveAlbumReleaseVerification(albumId, releaseId, decision) {
+export async function saveAlbumReleaseVerification(albumId, releaseId, decision, reviewToken = "") {
   const res = await apiFetch('/api/ui/music/catalog/album-repair/verification', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ albumId, releaseId, decision }),
+    body: JSON.stringify({ albumId, releaseId, decision, ...(decision === "verified" ? { reviewToken } : {}) }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not save release review decision')
   // The verification endpoint commits the decision and intentionally returns
