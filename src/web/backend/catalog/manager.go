@@ -37,6 +37,8 @@ func NewManager() *Manager {
 // StartScan schedules a scan for the authenticated tenant. The scan uses the
 // tenant's own database and music root and continues independently of the HTTP request.
 func (m *Manager) StartScan(env tenant.Environment) (int64, error) {
+	m.recoveryMu.Lock()
+	defer m.recoveryMu.Unlock()
 	if err := env.Validate(); err != nil {
 		return 0, err
 	}
