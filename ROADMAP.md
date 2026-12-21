@@ -61,6 +61,19 @@ Added MariaDB integration coverage for both indexing orders (name-only first, th
 - Added MariaDB integration tests for successful reference transfer/MBID carry-over, conflicting MBIDs and ordered-credit collisions. They require CI's TEST_MARIADB_DSN; no successful run is recorded yet.
 - **Still required:** run Go/frontend/lint/Docker CI; expand preview to show affected track and album records (not only counts); exercise the workflow against existing duplicate catalogue data; verify the subsequent scan retries failed files such as BALALAIKA. The implementation is not yet release-ready.
 
+## 2026-12-21 — Explicit single album identity and artist-level Singles folders (implementation planned)
+
+Replace album-name/fallback inference with an explicit embedded album tag convention for singles:
+
+- A track classified as a single has embedded `ALBUM=Single` (exact canonical value).
+- Its folder is `Singles` directly under its own primary track artist, inside the existing `curated` or `non-curated` partition. Never inherit another album's album artist or release identity.
+- For a single, set the album artist/album-artist credit to the same primary artist as the track artist. Multi-artist track credits remain track credits; the single's album artist is still the primary artist.
+- Folder Repair must recognize this special album identity and keep singles under the correct artist's `Singles` directory. It must not move them into a conventional album folder based on stale or mismatched catalogue album metadata.
+- Replace the previous optional “album tag matches track title” fallback checkbox with an explicit, reviewed single-conversion action that writes the canonical album tag and album-artist metadata together, previews the target folder, and applies the metadata/path/catalogue changes as one recoverable operation.
+- Keep album-title romanisation as a separate feature for genuine albums in non-Latin scripts. Preserve the original album title in its dedicated metadata field and store the romanised album title as the display/folder title only through the reviewed album-level workflow. Album romanisation must not determine single status.
+
+Required coverage: single conversion with one and multiple primary/credited artists; curated and non-curated paths; existing `Singles` directory reuse; collision and rollback handling; Folder Repair stability; Navidrome scan/grouping; ordinary album romanisation unaffected. Runtime verification against the user's ZimaOS/Navidrome library remains required.
+
 ## Current repository and release baseline
 
 - **2026-12-18 — Music Management purge control layout correction (in progress).** The non-curated purge action must not become a third flex-column item between the Tracks/Albums/Artists selector and the scope/search controls. Keep the existing flat, single-row toolbar arrangement; place the text-style purge action alongside the scope controls only while Tracks + Non-curated is selected. At desktop widths the view selector, scope controls, purge action and filter should remain aligned without forcing either segmented selector into an unintended second row. Preserve the existing review-first purge flow and its visibility conditions. Add responsive/layout regression coverage where the frontend test setup permits; verify the toolbar at desktop and narrow viewport widths.
