@@ -179,14 +179,15 @@ export default function AlbumRepair() {
 
   const previewAlbumMetadata = async (sourceReview = reviewData, allowDuringReview = false) => {
     if (!sourceReview?.eligible || busy || (reviewBusy && !allowDuringReview)) return
+    const diagnosticTrackId = sourceReview.tracks?.[0]?.trackId || reviewRow?.trackId
     const artistIDSource = manualAlbumArtistIDs.trim() || sourceReview.albumArtistMusicBrainzId || ''
     const artistIDs = artistIDSource.split(/[;,]/).map(value => value.trim()).filter(Boolean)
     if (!artistIDs.length) {
-      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
+      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
       return
     }
     if (artistIDs.some(id => !MUSICBRAINZ_ARTIST_UUID.test(id))) {
-      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
+      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
       return
     }
     const resolvedArtistIDs = [...new Set(artistIDs.map(id => id.toLowerCase()))].join(';')
@@ -255,6 +256,26 @@ export default function AlbumRepair() {
     return failures.length ? null : prepared
   }
 
+  const imprintVerifiedMetadata = async (sourceReview, allowDuringReview = false) => {
+    const prepared = await previewAlbumMetadata(sourceReview, allowDuringReview)
+    if (!Array.isArray(prepared) || prepared.length === 0) return
+    setBusy(true)
+    try {
+      const applied = await applyTrackMetadataRepairBatch(prepared.map(item => item.proposal.id))
+      const ids = (applied.applied || []).map(item => item.id)
+      if (ids.length !== prepared.length) throw new Error('The server did not confirm every verified metadata proposal. Inspect proposal recovery state before proceeding.')
+      setAppliedIds(ids)
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Verified metadata was imprinted with rollback backups after your explicit release confirmation. Review the changes and choose Keep or Restore.']
+        return next
+      })
+      setMessage('Verified metadata was imprinted automatically. Original files are backed up; review the exact changes below, then choose Keep changes or Restore changes. Do not run a catalogue reindex until this choice is completed.')
+    } catch (err) {
+      setMessage('The verified metadata preview was created, but automatic imprinting did not complete. The repair service attempted rollback; inspect each affected track before retrying. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
   const reviewRelease = async row => {
     const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
@@ -280,6 +301,9 @@ export default function AlbumRepair() {
         perTrack[track.trackId] = messages
       }
       setTrackDiagnostics(current => ({ ...current, ...perTrack }))
+      if (queueView === 'verified' && result.decision === 'verified' && result.eligible) {
+        await imprintVerifiedMetadata(result, true)
+      }
     } catch (err) {
       setTrackDiagnostics(current => ({ ...current, [row.trackId]: [(err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; this is not evidence that the ID is invalid.'] }))
     } finally { setReviewBusy(false) }
@@ -299,24 +323,7 @@ export default function AlbumRepair() {
         setReviewData(approvedReview)
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing and safely applying the metadata imprint from the exact approved MusicBrainz evidence.'] }))
         setReviewBusy(false)
-        const prepared = await previewAlbumMetadata(approvedReview, true)
-        if (Array.isArray(prepared) && prepared.length > 0) {
-          setBusy(true)
-          try {
-            const applied = await applyTrackMetadataRepairBatch(prepared.map(item => item.proposal.id))
-            const ids = (applied.applied || []).map(item => item.id)
-            if (ids.length !== prepared.length) throw new Error('The server did not confirm every verified metadata proposal. Inspect proposal recovery state before proceeding.')
-            setAppliedIds(ids)
-            setTrackDiagnostics(current => {
-              const next = { ...current }
-              for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Verified metadata was imprinted with rollback backups after your explicit release confirmation. Review the changes and choose Keep or Restore.']
-              return next
-            })
-            setMessage('The verified release metadata has been imprinted automatically. Original files are backed up; review the exact changes below, then choose Keep changes or Restore changes. Do not run a catalogue reindex until this choice is completed.')
-          } catch (err) {
-            setMessage('The verified metadata preview was created, but automatic imprinting did not complete. The repair service attempted rollback; inspect each affected track before retrying. ' + (err.message || ''))
-          } finally { setBusy(false) }
-        }
+        await imprintVerifiedMetadata(approvedReview, true)
       } else {
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'This release ID was explicitly rejected for this tenant.'] }))
         setReviewData(null); setReviewRow(null)
