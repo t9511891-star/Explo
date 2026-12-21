@@ -1,6 +1,8 @@
 package backend
 
 import (
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"database/sql"
 	"errors"
@@ -76,6 +78,48 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter,r *http.Request) 
 		status:=http.StatusBadRequest
 		if errors.Is(err,folderrepair.ErrStalePlan){status=http.StatusConflict}
 		http.Error(w,err.Error(),status);return
+	}
+	env,err:=tenant.FromContext(r.Context())
+	if err!=nil {
+		rollbackErr:=service.RollbackApplied(result.Operations)
+		if rollbackErr!=nil { http.Error(w,"folder moves completed but tenant context failed and rollback needs attention: "+rollbackErr.Error(),http.StatusInternalServerError); return }
+		http.Error(w,"tenant catalogue unavailable; folder moves were rolled back",http.StatusServiceUnavailable); return
+	}
+	tx,err:=env.WriteDB.BeginTx(r.Context(),nil)
+	if err!=nil {
+		rollbackErr:=service.RollbackApplied(result.Operations)
+		if rollbackErr!=nil { http.Error(w,"catalogue transaction failed and folder rollback needs attention: "+rollbackErr.Error(),http.StatusInternalServerError); return }
+		http.Error(w,"could not start catalogue update; folder moves were rolled back",http.StatusInternalServerError); return
+	}
+	rollbackCatalogueAndFiles:=func(message string) {
+		_ = tx.Rollback()
+		if rollbackErr:=service.RollbackApplied(result.Operations); rollbackErr!=nil {
+			http.Error(w,message+"; filesystem rollback also needs attention: "+rollbackErr.Error(),http.StatusInternalServerError)
+		} else { http.Error(w,message+"; folder moves were rolled back",http.StatusInternalServerError) }
+	}
+	for _,op:=range result.Operations {
+		if op.Kind!="move_misplaced_track" { continue }
+		oldPath:=filepath.ToSlash(op.Source)
+		newPath:=filepath.ToSlash(op.Destination)
+		pathHash:=sha256.Sum256([]byte(newPath))
+		update,updateErr:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET relative_path=?, path_hash=? WHERE relative_path=? AND is_missing=0",newPath,pathHash[:],oldPath)
+		if updateErr!=nil { rollbackCatalogueAndFiles("could not update the moved track catalogue path"); return }
+		if affected,_:=update.RowsAffected(); affected!=1 { rollbackCatalogueAndFiles("the moved track no longer matches exactly one catalogue row"); return }
+		oldAlbumDir:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(oldPath)))
+		newAlbumDir:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(newPath)))
+		oldParts:=strings.Split(oldAlbumDir,"/")
+		newParts:=strings.Split(newAlbumDir,"/")
+		if len(oldParts)>=3 && len(newParts)>=3 {
+			albumHash:=sha256.Sum256([]byte(newAlbumDir))
+			if _,updateErr=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?, path_hash=? WHERE relative_path=? AND curated=?",newAlbumDir,albumHash[:],oldAlbumDir,strings.EqualFold(oldParts[0],"curated")); updateErr!=nil {
+				rollbackCatalogueAndFiles("could not update the moved album catalogue path"); return
+			}
+		}
+	}
+	if err:=tx.Commit();err!=nil {
+		rollbackErr:=service.RollbackApplied(result.Operations)
+		if rollbackErr!=nil { http.Error(w,"catalogue commit failed and filesystem rollback needs attention: "+rollbackErr.Error(),http.StatusInternalServerError); return }
+		http.Error(w,"catalogue commit failed; folder moves were rolled back",http.StatusInternalServerError); return
 	}
 	w.Header().Set("Content-Type","application/json")
 	_ = json.NewEncoder(w).Encode(result)
