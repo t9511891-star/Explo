@@ -367,7 +367,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		}
 		if s.isExcluded(destinationRel) { continue }
 		if sourceRel == destinationRel { continue }
-		destinationKey:=filepath.Clean(destinationRel)
+		destinationKey:=strings.ToLower(filepath.Clean(destinationRel))
 		if previousSources,exists:=plannedDestinations[destinationKey];exists {
 			conflictedDestinations[destinationKey]=true
 			reason:="Multiple catalogue tracks resolve to the same destination path. No move will be applied until the duplicate path mapping is reviewed manually."
@@ -390,7 +390,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if len(conflictedDestinations)>0 {
 		filtered:=plan.Operations[:0]
 		for _,operation:=range plan.Operations {
-			if operation.Kind=="move_misplaced_track"&&conflictedDestinations[filepath.Clean(operation.Destination)] { continue }
+			if operation.Kind=="move_misplaced_track"&&conflictedDestinations[strings.ToLower(filepath.Clean(operation.Destination))] { continue }
 			filtered=append(filtered,operation)
 		}
 		plan.Operations=filtered
