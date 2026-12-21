@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
 
 const PAGE_SIZE = 100
+
+function EmbeddedArtwork({ path, size = 'h-12 w-12' }) {
+  const [failed, setFailed] = useState(!path)
+  if (failed) return <div aria-label="Embedded artwork unavailable" title="No embedded artwork available" className={size + ' flex shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[8px] text-white/40'}>No cover</div>
+  return <img src={metadataRepairArtworkURL(path)} alt="Embedded cover artwork" loading="lazy" onError={() => setFailed(true)} className={size + ' shrink-0 rounded-lg bg-white/[0.06] object-cover'} />
+}
 
 export default function AlbumRepair() {
   const [rows, setRows] = useState([])
@@ -10,6 +16,7 @@ export default function AlbumRepair() {
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
+  const [displayVerifiedReleases, setDisplayVerifiedReleases] = useState(false)
   const [selected, setSelected] = useState({})
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -22,13 +29,15 @@ export default function AlbumRepair() {
   const [reviewRow, setReviewRow] = useState(null)
   const [reviewData, setReviewData] = useState(null)
   const [reviewBusy, setReviewBusy] = useState(false)
+  const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
+  const allSelectableSelected = selectableRows.length > 0 && selectableRows.every(row => !!selected[row.trackId])
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search })
+      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedReleases })
       setRows(result.candidates || [])
       setTotal(Number(result.total) || 0)
       setSelected({})
@@ -37,7 +46,7 @@ export default function AlbumRepair() {
       setRows([])
       setTotal(0)
     } finally { setLoading(false) }
-  }, [offset, search])
+  }, [offset, search, displayVerifiedReleases])
 
   useEffect(() => { load() }, [load])
 
@@ -53,9 +62,14 @@ export default function AlbumRepair() {
 
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
-    const next = {}
-    if (checked) rows.forEach(row => { const hasID = !!(row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId); if ((!hasID && row.releaseVerification !== 'verified') || row.releaseVerification === 'rejected') next[row.trackId] = true })
-    setSelected(next)
+    setSelected(current => {
+      const next = { ...current }
+      for (const row of selectableRows) {
+        if (checked) next[row.trackId] = true
+        else delete next[row.trackId]
+      }
+      return next
+    })
   }
 
   const previewSelected = async () => {
@@ -214,14 +228,17 @@ export default function AlbumRepair() {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
       <span>{total} candidate track(s) · {selectedRows.length} selected on this page</span>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={rows.length > 0 && rows.every(row => !!selected[row.trackId])} onChange={event => togglePage(event.target.checked)} /> Select this page</label>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={allSelectableSelected} disabled={!selectableRows.length} onChange={event => togglePage(event.target.checked)} /> Select this page</label>
+      </div>
     </div>
     {loading ? <p className="py-8 text-center text-sm text-white/50">Loading candidates…</p> : rows.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No candidate tracks found.</p> : <div className="overflow-x-auto rounded-lg border border-white/10">
       <table className="w-full min-w-[760px] text-left text-xs">
         <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Select</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.trackId} className="border-t border-white/[0.07] align-top">
-          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!!(row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) && row.releaseVerification !== 'rejected'} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
-          <td className="p-3"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div></td>
+          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
+          <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div></div></div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
           <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div><input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={reviewBusy || !row.albumId} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div></td>
