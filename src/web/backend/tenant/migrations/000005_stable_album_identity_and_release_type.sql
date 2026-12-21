@@ -40,6 +40,5 @@ END;
 -- intentionally share Artist/Singles. The stable identity remains unique.
 ALTER TABLE music_albums
     DROP INDEX uq_music_albums_path_hash,
-    MODIFY COLUMN catalogue_identity_hash BINARY(32) NOT NULL,
     ADD UNIQUE KEY uq_music_albums_catalogue_identity (catalogue_identity_hash),
     ADD KEY idx_music_albums_release_type (release_type);
