@@ -1402,3 +1402,13 @@ Added an **Extract romanisation from title** action above the romanisation input
 - **Status:** implementation in progress on `feature/navidrome-account-library-and-confirmation-modal`.
 - **Implemented target:** the Settings page's **Reset all settings** action now uses an in-app alert dialog rather than browser-native `confirm()`/`alert()`. It explains the impact, provides Cancel/Reset actions, shows failures inline, and prevents duplicate submissions while reset is running. The reset API operation and reload flow are unchanged.
 
+
+
+## 2026-12-21 — Automatic-run duplicate prevention and Navidrome saved-jam sync
+
+- **Duplicate prevention:** changed the shared BestMatch path used by automatic runs so an exact normalized track-title + primary-artist match in the connected library is definitive evidence that the song already exists. The check is case-insensitive for artist credits and ignores album and duration differences, so copies in either curated/ or non-curated/ suppress another download. It also bypasses the configurable fuzzy threshold for this exact pair; unrelated artists or merely similar titles do not match.
+- **Playlist reuse:** existing Subsonic song IDs are retained on matched tracks. The normal run pipeline therefore skips downloading them and includes their existing Navidrome IDs when it creates or updates the playlist.
+- **Manual saved jams:** the Save as permanent jam action now also creates or updates the corresponding playlist through the authenticated account's Subsonic API when Explo is configured for Subsonic/Navidrome. It matches existing songs by exact normalized title and artist, writes real Navidrome song IDs, and creates an empty playlist when the tracks have not been indexed yet so the next normal run can populate that same playlist. If an owned playlist with the same name already exists, it is updated rather than duplicated. Other users' playlists are never reused or modified.
+- **Feedback:** the save confirmation reports how many tracks were added immediately and how many remain pending until their downloads are indexed by Navidrome.
+- **Regression coverage:** tests cover same-title/same-artist matches with different album and duration, missing album/duration, case differences, high fuzzy thresholds, and rejection of a different artist. Backend tests cover exact title/artist-to-Navidrome-song-ID mapping and rejection of near matches.
+- **Validation:** implementation is on feature/automatic-run-library-dedupe-and-subsonic-save. GitHub Actions and integrated image build must pass before publishing. Live ZimaOS/Navidrome/Navis verification is still required, including BLUE MOON by 9Lana, both curated and non-curated copies, and manual Save as permanent jam followed by an automatic run.
