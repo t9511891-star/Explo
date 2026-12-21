@@ -297,8 +297,9 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 		if err != nil { return fmt.Errorf("begin verified release reconciliation: %w", err) }
 		primaryType := strings.TrimSpace(strings.SplitN(record.releaseType, " (", 2)[0])
 		if _, err = tx.ExecContext(ctx, `UPDATE music_albums SET musicbrainz_release_id=?,
-			musicbrainz_release_group_id=NULLIF(?,''), release_type=? WHERE album_id=?`,
-			record.releaseID, record.releaseGroupID, primaryType, rebuiltAlbumID); err != nil {
+			musicbrainz_release_group_id=CASE WHEN ?<>'' THEN ? ELSE musicbrainz_release_group_id END,
+			release_type=? WHERE album_id=?`,
+			record.releaseID, record.releaseGroupID, record.releaseGroupID, primaryType, rebuiltAlbumID); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("restore verified release identity on rebuilt album %d: %w", rebuiltAlbumID, err)
 		}
@@ -312,8 +313,9 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 				albumArtistMBID = strings.ToLower(strings.TrimSpace(review.ReleaseArtistCredits[0].ID))
 			}
 			if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_album_id=?,
-				musicbrainz_release_group_id=NULLIF(?,''), musicbrainz_album_artist_id=NULLIF(?, '')
-				WHERE track_id=?`, record.releaseID, record.releaseGroupID, albumArtistMBID, newTrackIDs[index]); err != nil {
+				musicbrainz_release_group_id=CASE WHEN ?<>'' THEN ? ELSE musicbrainz_release_group_id END,
+				musicbrainz_album_artist_id=CASE WHEN ?<>'' THEN ? ELSE musicbrainz_album_artist_id END
+				WHERE track_id=?`, record.releaseID, record.releaseGroupID, record.releaseGroupID, albumArtistMBID, albumArtistMBID, newTrackIDs[index]); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("restore verified release identity on rebuilt track %d: %w", newTrackIDs[index], err)
 			}
