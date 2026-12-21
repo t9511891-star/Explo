@@ -181,6 +181,8 @@ export default function AlbumRepair() {
       musicbrainz_album_artist_id: resolvedArtistIDs,
     }
     if (reviewData.releaseGroupId) metadata.musicbrainz_release_group_id = reviewData.releaseGroupId
+    if (reviewData.releaseType) metadata.release_type = reviewData.releaseType.split(' (')[0]
+    if (reviewData.releaseStatus) metadata.release_status = reviewData.releaseStatus
     if (reviewData.releaseDate) metadata.date = reviewData.releaseDate
     if (reviewData.originalDate) metadata.original_date = reviewData.originalDate
     for (const track of reviewData.tracks || []) {
@@ -288,7 +290,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         <div className="space-y-1 rounded bg-black/20 p-2"><div className="font-semibold text-white/80">MusicBrainz release track listing</div><div className="max-h-48 space-y-1 overflow-auto">{(reviewData.releaseTracks || []).map((track, index) => <div key={index} className="flex justify-between gap-2"><span>{track.discNumber}.{track.trackNumber} · {track.title} — {track.artistCredit}</span><span className="text-white/35">{track.recordingId ? 'Recording ID' : ''}</span></div>)}</div></div>
         {reviewData.decision && <p>Previously saved decision: {reviewData.decision}</p>}
         <div className="flex flex-wrap gap-2"><button type="button" onClick={() => saveReleaseDecision('verified')} disabled={reviewBusy || !reviewData.eligible} className="rounded bg-emerald-500 px-3 py-2 font-semibold text-black disabled:opacity-35">Confirm correct release</button><button type="button" onClick={() => saveReleaseDecision('rejected')} disabled={reviewBusy} className="rounded border border-amber-300/30 px-3 py-2 text-amber-100 disabled:opacity-35">Reject this ID</button></div>
-        {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified until every local track has a unique match. Album title or artist differences are allowed and will be included in the reviewed metadata preview.</p>}
+        {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified until every local track has a unique match and a stable indexed file hash. Album title or artist differences are allowed and will be included in the reviewed metadata preview.</p>}
         {reviewData.eligible && reviewData.decision !== 'verified' && <p className="text-white/55">Confirm the release first; metadata application is enabled only after the verified decision is saved.</p>}
         {reviewData.eligible && reviewData.decision === 'verified' && <button type="button" onClick={previewAlbumMetadata} disabled={busy || reviewBusy} className="rounded bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-40">Preview verified album metadata for all tracks</button>}
       </div>}
