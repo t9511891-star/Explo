@@ -301,25 +301,6 @@ func (c *DownloadClient) needsDownloadDir() bool {
 }
 
 
-func filterLocalTracks(tracks *[]*models.Track, preDownload bool) { // filter local tracks
-	filteredTracks := (*tracks)[:0]
-
-	for _, t := range *tracks {
-		switch {
-		case preDownload && !t.Present:
-			// keep only unavailable tracks if c.FilterLocal is true
-			filteredTracks = append(filteredTracks, t)
-
-		case !preDownload && t.Present:
-			// keep only tracks already present locally
-			t.Present = false // reset so music system can reuse the field
-			filteredTracks = append(filteredTracks, t)
-		}
-	}
-
-	*tracks = filteredTracks
-}
-
 func buildDownloadFilename(track *models.Track, extension string) (string, error) {
 	if track == nil {
 		return "", fmt.Errorf("cannot build filename for a nil track")
