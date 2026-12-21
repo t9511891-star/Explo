@@ -39,6 +39,7 @@ func (s *Server) registerRoutes() {
 	s.registerSettingRoutes()
 	s.registerPlaylistRoutes()
 	if s.persistentAuth != nil {
+		s.mux.Handle("GET /api/ui/navidrome/cover-art", s.auth(s.handleNavidromeCoverArt))
 		s.mux.Handle("GET /api/ui/navidrome/playlists", s.auth(s.handleNavidromePlaylists))
 		s.mux.Handle("GET /api/ui/navidrome/playlists/{id}", s.auth(s.handleNavidromePlaylistDetail))
 		s.mux.Handle("GET /api/ui/navidrome/search", s.auth(s.handleNavidromePlaylistSearch))
