@@ -131,6 +131,42 @@ func equivalentArtistCreditText(left, right string) bool {
 	return normalizedArtistCreditParts(left) == normalizedArtistCreditParts(right)
 }
 
+// releaseTitleMatchCandidates keeps the full local title as the first choice.
+// It additionally permits a narrowly defined original-script + romanisation
+// form (for example "九尾 - KYUBI") when the prefix contains non-Latin letters
+// and the suffix is Latin-only. This is matching evidence only: it never edits
+// the stored title. The normal artist and unique track-position checks still apply.
+func releaseTitleMatchCandidates(title string) []string {
+ title = strings.TrimSpace(title)
+ if title == "" { return nil }
+ candidates := []string{title}
+ seen := map[string]bool{normalizedReleaseText(title): true}
+ for _, separator := range []string{" - ", " — ", " – "} {
+  index := strings.LastIndex(title, separator)
+  if index <= 0 || index+len(separator) >= len(title) { continue }
+  original := strings.TrimSpace(title[:index])
+  romanized := strings.TrimSpace(title[index+len(separator):])
+  hasNonLatin := false
+  for _, r := range original { if unicode.IsLetter(r) && r > unicode.MaxASCII { hasNonLatin = true; break } }
+  latinOnly := true
+  hasLatin := false
+  for _, r := range romanized {
+   if unicode.IsLetter(r) {
+    if r > unicode.MaxASCII { latinOnly = false; break }
+    hasLatin = true
+   } else if !unicode.IsNumber(r) && !unicode.IsSpace(r) && r != '\'' && r != '-' && r != '.' {
+    latinOnly = false; break
+   }
+  }
+  key := normalizedReleaseText(original)
+  if hasNonLatin && latinOnly && hasLatin && key != "" && !seen[key] {
+   candidates = append(candidates, original)
+   seen[key] = true
+  }
+ }
+ return candidates
+}
+
 // originalTitleForReleaseMatch prefers the explicit ORIGINALTITLE tag. If it
 // is absent, it removes a romanised suffix only when that suffix exactly equals
 // the separately stored TITLE_ROMANIZED value. It never guesses at hyphens.
@@ -210,18 +246,28 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
   }
  }
  textMatches := make([]int, 0, 1)
+ titleCandidates := releaseTitleMatchCandidates(localTitle)
+ matchedByOriginalScriptSuffix := false
  for i, candidate := range tracks {
   if used[i] { continue }
-  matched, _ := matchAlbumTrack(localTitle, localArtist, "", candidate.title, candidate.artist, "", albumArtist)
+  matched := false
+  for candidateIndex, title := range titleCandidates {
+   ok, _ := matchAlbumTrack(title, localArtist, "", candidate.title, candidate.artist, "", albumArtist)
+   if ok {
+    matched = true
+    if candidateIndex > 0 { matchedByOriginalScriptSuffix = true }
+    break
+   }
+  }
   if matched { textMatches = append(textMatches, i) }
  }
  if len(textMatches) == 1 {
   index := textMatches[0]
   if discNumber > 0 || trackNumber > 0 {
    if uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber) < 0 { return -1, "" }
-   return index, "original-title-artist-and-position"
+   if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; return index, "original-title-artist-and-position"
   }
-  return index, "original-title-and-artist"
+  if matchedByOriginalScriptSuffix { return index, "original-script-title-and-artist" }; return index, "original-title-and-artist"
  }
  if len(textMatches) > 1 {
   if index := uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber); index >= 0 { return index, "original-title-artist-and-position" }
