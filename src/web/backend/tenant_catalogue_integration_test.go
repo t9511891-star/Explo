@@ -236,6 +236,13 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if !manualCandidate || !unresolvedCandidate {
 		t.Fatalf("legacy repair did not expose both safe manual candidate and unresolved fallback: %#v", verifiedRepairResult.Candidates)
 	}
+	// The temporary suggestion album is only fixture data for the legacy
+	// repair queue; remove it before the unrelated catalogue-list assertions.
+	if _, err := db.ExecContext(ctx, `DELETE FROM music_track_artists WHERE track_id IN
+		(SELECT track_id FROM music_tracks WHERE album_id=?)`, currentLegacyAlbumID); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_tracks WHERE album_id=?", currentLegacyAlbumID); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_album_artists WHERE album_id=?", currentLegacyAlbumID); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_albums WHERE album_id=?", currentLegacyAlbumID); err != nil { t.Fatal(err) }
 
 	trackPathHash := make([]byte, 32)
 	trackPathHash[0] = 2
