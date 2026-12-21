@@ -177,10 +177,10 @@ export default function AlbumRepair() {
   }
 
 
-  const previewAlbumMetadata = async (sourceReview = reviewData, allowDuringReview = false) => {
+  const previewAlbumMetadata = async (sourceReview = reviewData, allowDuringReview = false, artistIDsOverride = manualAlbumArtistIDs) => {
     if (!sourceReview?.eligible || busy || (reviewBusy && !allowDuringReview)) return
     const diagnosticTrackId = sourceReview.tracks?.[0]?.trackId || reviewRow?.trackId
-    const artistIDSource = manualAlbumArtistIDs.trim() || sourceReview.albumArtistMusicBrainzId || ''
+    const artistIDSource = artistIDsOverride.trim() || sourceReview.albumArtistMusicBrainzId || ''
     const artistIDs = artistIDSource.split(/[;,]/).map(value => value.trim()).filter(Boolean)
     if (!artistIDs.length) {
       setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
@@ -256,8 +256,8 @@ export default function AlbumRepair() {
     return failures.length ? null : prepared
   }
 
-  const imprintVerifiedMetadata = async (sourceReview, allowDuringReview = false) => {
-    const prepared = await previewAlbumMetadata(sourceReview, allowDuringReview)
+  const imprintVerifiedMetadata = async (sourceReview, allowDuringReview = false, artistIDsOverride = manualAlbumArtistIDs) => {
+    const prepared = await previewAlbumMetadata(sourceReview, allowDuringReview, artistIDsOverride)
     if (!Array.isArray(prepared) || prepared.length === 0) return
     setBusy(true)
     try {
@@ -302,7 +302,7 @@ export default function AlbumRepair() {
       }
       setTrackDiagnostics(current => ({ ...current, ...perTrack }))
       if (queueView === 'verified' && result.decision === 'verified' && result.eligible) {
-        await imprintVerifiedMetadata(result, true)
+        await imprintVerifiedMetadata(result, true, '')
       }
     } catch (err) {
       setTrackDiagnostics(current => ({ ...current, [row.trackId]: [(err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; this is not evidence that the ID is invalid.'] }))
@@ -323,7 +323,7 @@ export default function AlbumRepair() {
         setReviewData(approvedReview)
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing and safely applying the metadata imprint from the exact approved MusicBrainz evidence.'] }))
         setReviewBusy(false)
-        await imprintVerifiedMetadata(approvedReview, true)
+        await imprintVerifiedMetadata(approvedReview, true, manualAlbumArtistIDs)
       } else {
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'This release ID was explicitly rejected for this tenant.'] }))
         setReviewData(null); setReviewRow(null)
