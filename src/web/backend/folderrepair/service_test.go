@@ -548,3 +548,39 @@ func TestVerifiedSingleDoesNotOverwriteExistingSinglesFile(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if string(got) != "existing audio" { t.Fatalf("pre-existing destination was overwritten: %q", got) }
 }
+
+
+func TestVerifiedSingleAlreadyInSinglesFolderIsIdempotent(t *testing.T) {
+	s := testService(t)
+	relative := "curated/Example Artist/Singles/01 - BALALAIKA.flac"
+	path := filepath.Join(s.MusicRoot, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("single audio"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: relative, ArtistTitle: "Example Artist", AlbumTitle: "BALALAIKA", VerifiedSingle: true}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	for _, op := range plan.Operations {
+		if op.Kind == "move_misplaced_track" && strings.Contains(op.Reason, "verified as a Single") {
+			t.Fatalf("already organised verified single was scheduled to move again: %#v", op)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil { t.Fatal(err) }
+	if string(got) != "single audio" { t.Fatalf("single file changed during read-only scan: %q", got) }
+}
+
+func TestUnverifiedTrackIsNotGroupedAsSingle(t *testing.T) {
+	s := testService(t)
+	relative := "curated/Example Artist/Old Release/01 - Track.flac"
+	path := filepath.Join(s.MusicRoot, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("unverified audio"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: relative, ArtistTitle: "Example Artist", AlbumTitle: "BALALAIKA", VerifiedSingle: false}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	for _, op := range plan.Operations {
+		if op.Kind == "move_misplaced_track" && strings.Contains(op.Reason, "verified as a Single") {
+			t.Fatalf("unverified track was incorrectly classified as a Single: %#v", op)
+		}
+	}
+}
