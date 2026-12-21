@@ -38,7 +38,7 @@ func (m *Manager) HandleAlbumRepairGroups(w http.ResponseWriter,r *http.Request,
         CASE WHEN EXISTS(SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.decision='verified') THEN 'verified'
              WHEN COALESCE(a.musicbrainz_release_id,'')='' THEN 'no-release-id'
              ELSE COALESCE((SELECT v.decision FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.release_id=a.musicbrainz_release_id),'unverified') END,
-        (SELECT v.release_id FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.decision='verified' ORDER BY v.reviewed_at DESC LIMIT 1)
+        COALESCE((SELECT v.release_id FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.decision='verified' ORDER BY v.reviewed_at DESC LIMIT 1),'')
    FROM music_albums a
   WHERE a.is_missing=0 AND LOWER(TRIM(a.title))<>'single'
     AND EXISTS(SELECT 1 FROM music_tracks t WHERE t.album_id=a.album_id AND t.is_missing=0)
