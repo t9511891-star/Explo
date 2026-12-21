@@ -185,11 +185,13 @@ export default function AlbumRepair() {
     finally { setReviewBusy(false) }
   }
   const saveReleaseDecision = async decision => {
-    if (!reviewRow || !reviewData || reviewBusy) return
+    if (!reviewRow || reviewBusy || (decision === 'verified' && (!reviewData || !reviewData.eligible))) return
+    const releaseId = (reviewData?.releaseId || releaseIds[reviewRow.trackId] || reviewRow.verifiedReleaseId || reviewRow.albumMusicBrainzReleaseId || reviewRow.trackMusicBrainzAlbumId || reviewRow.releaseId || '').trim()
+    if (!releaseId) { setError('Enter a MusicBrainz release UUID before saving a decision.'); return }
     setReviewBusy(true); setError('')
     try {
-      await saveAlbumReleaseVerification(reviewRow.albumId, reviewData.releaseId, decision)
-      setMessage(decision === 'verified' ? 'Release verified and saved for this tenant. Its tracks are protected from Single classification.' : 'Release ID marked rejected for this tenant. The associated tracks can now be reviewed for Single classification.')
+      await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision)
+      setMessage(decision === 'verified' ? 'Release verified and saved for this tenant. Its tracks are protected from Single classification.' : 'Release ID explicitly marked rejected for this tenant. The associated tracks can now be reviewed for Single classification.')
       setReviewData(null); setReviewRow(null); if (queueView === 'albums') await loadGroups(); else await load()
     } catch (err) { setError(err.message || 'Could not save release review decision') }
     finally { setReviewBusy(false) }
@@ -236,6 +238,7 @@ export default function AlbumRepair() {
     {reviewRow && <div className="space-y-3 rounded-lg border border-white/15 bg-white/[0.03] p-3">
       <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">MusicBrainz release review · {reviewRow.album}</h3><button type="button" onClick={() => { setReviewRow(null); setReviewData(null) }} className="text-xs text-white/50">Close</button></div>
       {reviewBusy && <p className="text-xs text-white/60">Looking up the release and its complete track listing…</p>}
+      {!reviewData && !reviewBusy && <div className="space-y-2 text-xs text-white/60"><p>The release could not be loaded or has not been looked up yet. A provider error is not proof that the ID is incorrect; it remains pending unless you explicitly reject it.</p><button type="button" onClick={() => saveReleaseDecision('rejected')} disabled={reviewBusy || !(releaseIds[reviewRow.trackId] || reviewRow.verifiedReleaseId || reviewRow.albumMusicBrainzReleaseId || reviewRow.trackMusicBrainzAlbumId || reviewRow.releaseId)} className="rounded border border-amber-300/30 px-3 py-2 text-amber-100 disabled:opacity-35">Mark this ID rejected manually</button></div>}
       {reviewData && <div className="space-y-2 text-xs text-white/75">
         <div className="text-sm font-medium text-white">{reviewData.releaseTitle}</div>
         <div>{reviewData.releaseArtistCredit} · {reviewData.releaseDate || 'Date unavailable'} · {reviewData.releaseStatus || 'Status unavailable'}</div><div>Release type: {reviewData.releaseType || 'Not specified by MusicBrainz'}</div>
