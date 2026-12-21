@@ -1635,3 +1635,12 @@ The implementation is deliberately split into two independently reviewable workf
 - Playlist Management now uses the tenant-validated local artwork route first and carries a fallback URL for Navidrome's opaque `coverArt` ID. If local embedded/sidecar artwork is missing, the UI retries through an authenticated server-side Subsonic `getCoverArt` proxy. Playlist entries and library-search results use the same fallback; the browser receives neither Navidrome credentials nor raw server filesystem paths.
 - Added tests for original-title and position-aware matching, ambiguous matches, ordered artist IDs, stale file-hash rejection, authenticated cover-art retrieval, and local-to-Navidrome playlist artwork fallback.
 - **Validation status:** draft PR #53 passed Build and Test on commit `aed245d`: Go/MariaDB tests, Go lint, frontend build, Docker build and ZimaOS Compose validation all succeeded. The separate `Latest Release` workflow is publishing the `album-repair-test` development image; no production `latest` tag, release, merge or automatic ZimaOS deployment is involved. Runtime verification against the actual tenant library and Navidrome account remains outstanding.
+
+
+### Follow-up — MusicBrainz release-type lookup fix (2026-12-21)
+
+- Root cause of releases such as 9Lana's **BLUE MOON** showing “Not specified by MusicBrainz”: the release lookup parsed `release-group.primary-type` and `secondary-types`, but its MusicBrainz API request did not include `release-groups`. The API could therefore return release details and recordings without the classification object used by the review UI.
+- Added the `release-groups` include to the release lookup request. This allows the existing review parser to receive the primary type (Single / EP / Album) and secondary types.
+- Added a regression test asserting the release lookup requests release-group data.
+- No local music metadata, files or folders are changed by this fix.
+- CI for the follow-up commits is pending; do not treat the test image as updated until the new workflow passes and publication completes.
