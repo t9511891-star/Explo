@@ -1,13 +1,16 @@
 package backend
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/metadatarepair"
@@ -100,6 +103,23 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 
 // handleMetadataRepairRomanisationSuggest exposes only the verified romanised title
 // candidate. It deliberately does not create a multi-field metadata proposal.
+// handleMetadataRepairAutoRomanise converts Japanese titles to Hepburn romaji.
+// This is a suggestion only; the user edits and previews it before writing tags.
+func (s *Server) handleMetadataRepairAutoRomanise(w http.ResponseWriter, r *http.Request) {
+	if _, err := tenant.FromContext(r.Context()); err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Title string }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid auto-romanisation request", http.StatusBadRequest); return }
+	title := strings.TrimSpace(input.Title)
+	if title == "" || len(title) > 500 { http.Error(w, "enter a title of 1–500 characters", http.StatusBadRequest); return }
+	script := "import sys, pykakasi; k=pykakasi.kakasi(); print(''.join(x['hepburn'] for x in k.convert(sys.argv[1])).strip())"
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second); defer cancel()
+	output, err := exec.CommandContext(ctx, "python3", "-c", script, title).Output()
+	if err != nil { http.Error(w, "automatic romanisation is unavailable", http.StatusBadGateway); return }
+	romanised := strings.TrimSpace(string(output))
+	if romanised == "" { http.Error(w, "could not produce a romanised title", http.StatusNotFound); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"title_romanized": romanised})
+}
 func (s *Server) handleMetadataRepairRomanisationSuggest(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -309,6 +329,7 @@ func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Requ
 func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/romanisation-suggest", s.auth(s.handleMetadataRepairRomanisationSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/auto-romanise", s.auth(s.handleMetadataRepairAutoRomanise))
 	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/inspect", s.auth(s.handleMetadataRepairArtistCreditsInspect))
 	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/research", s.auth(s.handleMetadataRepairArtistCreditsResearch))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))
