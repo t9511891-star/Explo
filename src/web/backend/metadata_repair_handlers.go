@@ -21,6 +21,7 @@ import (
 type metadataRepairPreviewRequest struct {
 	Path     string            `json:"path"`
 	Metadata map[string]string `json:"metadata"`
+	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
 }
 
 type metadataRepairResponse struct {
@@ -255,7 +256,7 @@ func (s *Server) handleMetadataRepairPreview(w http.ResponseWriter, r *http.Requ
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	var input metadataRepairPreviewRequest
 	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid repair request", http.StatusBadRequest); return }
-	proposal, err := service.CreateProposal(r.Context(), input.Path, input.Metadata)
+	proposal, err := service.CreateProposalWithExpectedHash(r.Context(), input.Path, input.Metadata, input.ExpectedSHA256)
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
