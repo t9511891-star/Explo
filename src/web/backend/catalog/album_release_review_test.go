@@ -23,8 +23,8 @@ func TestCreditTextPreservesJoinPhrases(t *testing.T) {
 
 func TestReleaseArtistIDsPreserveCompleteOrderedCredit(t *testing.T) {
  credits := []mbCredit{
-  {Name: "Artist One", Join: " & ", Artist: struct { ID string `json:"id"`; Name string `json:"name"` }{ID: "123e4567-e89b-12d3-a456-426614174000", Name: "Artist One"}},
-  {Name: "Artist Two", Artist: struct { ID string `json:"id"`; Name string `json:"name"` }{ID: "223e4567-e89b-12d3-a456-426614174000", Name: "Artist Two"}},
+  {Name: "Artist One", Join: " & ", Artist: mbArtist{ID: "123e4567-e89b-12d3-a456-426614174000", Name: "Artist One"}},
+  {Name: "Artist Two", Artist: mbArtist{ID: "223e4567-e89b-12d3-a456-426614174000", Name: "Artist Two"}},
  }
  got := releaseArtistIDs(credits)
  want := "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000"
@@ -36,9 +36,9 @@ func TestReleaseArtistIDsPreserveCompleteOrderedCredit(t *testing.T) {
 }
 
 func TestReleaseArtistIDsRejectIncompleteOrInvalidCredit(t *testing.T) {
- valid := mbCredit{Artist: struct { ID string `json:"id"`; Name string `json:"name"` }{ID: "123e4567-e89b-12d3-a456-426614174000"}}
- missing := mbCredit{Artist: struct { ID string `json:"id"`; Name string `json:"name"` }{Name: "Unknown ID"}}
- invalid := mbCredit{Artist: struct { ID string `json:"id"`; Name string `json:"name"` }{ID: "not-a-uuid"}}
+ valid := mbCredit{Artist: mbArtist{ID: "123e4567-e89b-12d3-a456-426614174000"}}
+ missing := mbCredit{Artist: mbArtist{Name: "Unknown ID"}}
+ invalid := mbCredit{Artist: mbArtist{ID: "not-a-uuid"}}
  if got := releaseArtistIDs([]mbCredit{valid, missing}); got != "" { t.Fatalf("incomplete credit IDs = %q, want empty", got) }
  if got := releaseArtistIDs([]mbCredit{valid, invalid}); got != "" { t.Fatalf("invalid credit IDs = %q, want empty", got) }
  if got := releaseArtistIDs(nil); got != "" { t.Fatalf("empty credit IDs = %q, want empty", got) }
