@@ -134,7 +134,9 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 	}
 
 	c.processDownloadedAudio(*tracks)
-	filterLocalTracks(tracks, false)
+	// Do not filter the run's track list down to only local/downloaded files.
+	// Playlist creation performs a fresh library lookup and includes every
+	// account-visible match while naturally omitting tracks that are still absent.
 }
 func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 	albumDirs := make(map[string]struct{})
