@@ -221,6 +221,8 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 		"disc": "1",
 		"disctotal": "1",
 		"musicbrainz_artistid": "artist-mbid",
+		"albumartist": "Artist One; Artist Two",
+		"musicbrainz_albumartistid": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
 		"musicbrainz_albumid": "release-mbid",
 	}, "うっせぇわ-Ado.mp3", probe)
 	if got.TitleTranslated != "Usseewa" || got.AlbumTranslated != "Kyogen" || got.ArtistTranslated != "Ado" {
@@ -237,6 +239,11 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 	}
 	if got.RawMetadata != probe.RawMetadata {
 		t.Fatalf("complete ffprobe metadata was not preserved: %q", got.RawMetadata)
+	}
+	if got.MusicBrainzAlbumArtistID != "123e4567-e89b-12d3-a456-426614174000" ||
+		got.MusicBrainzAlbumArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" ||
+		len(got.AlbumArtists) != 2 || got.AlbumArtists[0].Name != "Artist One" || got.AlbumArtists[1].Name != "Artist Two" {
+		t.Fatalf("ordered album artist IDs/credits were not restored: %+v", got)
 	}
 }
 
