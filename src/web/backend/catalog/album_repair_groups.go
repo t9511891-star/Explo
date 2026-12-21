@@ -3,6 +3,7 @@ package catalog
 import (
  "fmt"
  "net/http"
+ "log/slog"
  "strings"
  "explo/src/web/backend/tenant"
 )
@@ -43,17 +44,17 @@ func (m *Manager) HandleAlbumRepairGroups(w http.ResponseWriter,r *http.Request,
     AND EXISTS(SELECT 1 FROM music_tracks t WHERE t.album_id=a.album_id AND t.is_missing=0)
     AND (COALESCE(a.musicbrainz_release_id,'')='' OR COALESCE(a.musicbrainz_release_group_id,'')='' OR COALESCE(a.musicbrainz_album_artist_id,'')='' OR COALESCE(a.album_artist_credit,'')='' OR COALESCE(a.release_year,0)=0 OR NOT EXISTS(SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.release_id=a.musicbrainz_release_id AND v.decision='verified'))
   ORDER BY a.normalized_title,a.album_artist_id,a.album_artist_credit,a.title,a.album_id`)
- if err!=nil{http.Error(w,"could not load album metadata consistency queue",http.StatusInternalServerError);return}
+ if err!=nil{slog.Error("album metadata consistency query failed","user_id",env.UserID,"database",env.DatabaseName,"err",err);http.Error(w,"could not load album metadata consistency queue",http.StatusInternalServerError);return}
  defer func(){_ = rows.Close()}()
  groups:=[]AlbumRepairAlbumGroup{};index:=map[string]int{}
  for rows.Next(){
   var normalized,credit string;var artistID int64;var album AlbumRepairAlbumIdentity
-  if err:=rows.Scan(&normalized,&artistID,&credit,&album.AlbumID,&album.Title,&album.RelativePath,&album.ReleaseID,&album.ReleaseGroupID,&album.AlbumArtistMusicBrainzID,&album.ReleaseYear,&album.ReleaseDate,&album.TrackCount,&album.Verification,&album.VerifiedReleaseID);err!=nil{http.Error(w,"could not read album metadata consistency queue",500);return}
+  if err:=rows.Scan(&normalized,&artistID,&credit,&album.AlbumID,&album.Title,&album.RelativePath,&album.ReleaseID,&album.ReleaseGroupID,&album.AlbumArtistMusicBrainzID,&album.ReleaseYear,&album.ReleaseDate,&album.TrackCount,&album.Verification,&album.VerifiedReleaseID);err!=nil{slog.Error("album metadata consistency row scan failed","user_id",env.UserID,"database",env.DatabaseName,"album_id",album.AlbumID,"err",err);http.Error(w,"could not read album metadata consistency queue",500);return}
   identity:=fmt.Sprintf("artist:%d",artistID);if artistID==0{identity="credit:"+normalizedReleaseText(credit)}
   key:=strings.TrimSpace(normalized)+"|"+identity
   i,ok:=index[key];if !ok{i=len(groups);index[key]=i;groups=append(groups,AlbumRepairAlbumGroup{Key:key,NormalizedTitle:normalized,AlbumArtistID:artistID,AlbumArtistCredit:credit,Albums:[]AlbumRepairAlbumIdentity{}})}
   groups[i].Albums=append(groups[i].Albums,album)
  }
- if err:=rows.Err();err!=nil{http.Error(w,"could not read album metadata consistency queue",500);return}
+ if err:=rows.Err();err!=nil{slog.Error("album metadata consistency row iteration failed","user_id",env.UserID,"database",env.DatabaseName,"err",err);http.Error(w,"could not read album metadata consistency queue",500);return}
  writeJSON(w,http.StatusOK,map[string]any{"groups":groups,"total":len(groups)})
 }
