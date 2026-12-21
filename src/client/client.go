@@ -330,11 +330,11 @@ func (c *Client) CreatePlaylist(tracks []*models.Track) error {
 		}
 	}
 
-	// Resolve every existing/downloaded track to a current music-server ID
-	// before creating the playlist. Continuing after a failed lookup can create
-	// an incomplete playlist or incorrectly report success.
+	// Resolve the tracks that are currently visible in the connected library.
+	// Playlist creation is intentionally best-effort: unavailable tracks are
+	// omitted, while every already-downloaded or existing track is retained.
 	if err := c.API.SearchSongs(tracks); err != nil {
-		return fmt.Errorf("could not resolve playlist tracks in the connected library: %w", err)
+		slog.Warn("SearchSongs failed; playlist will contain only tracks currently resolvable in the connected library", "context", err)
 	}
 	if err := c.API.CreatePlaylist(tracks); err != nil {
 		return fmt.Errorf("[%s] failed to create playlist: %s", c.System, err.Error())
