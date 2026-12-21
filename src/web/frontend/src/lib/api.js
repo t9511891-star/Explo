@@ -550,6 +550,16 @@ export async function inspectTrackArtistCredits(path) {
   return res.json()
 }
 
+export async function autoRomaniseTitle(title) {
+  const res = await apiFetch('/api/ui/metadata/repair/auto-romanise', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not automatically romanise title')
+  return res.json()
+}
+
 export async function suggestTrackRomanisation(path) {
   const res = await apiFetch('/api/ui/metadata/repair/romanisation-suggest', {
     method: 'POST',
