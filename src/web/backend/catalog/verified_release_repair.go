@@ -1,0 +1,143 @@
+package catalog
+
+import (
+	"encoding/json"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+
+	"explo/src/web/backend/tenant"
+)
+
+// HandleVerifiedReleaseRepairCandidates reconstructs the repair queue from the
+// durable ledger rather than relying on the rebuildable verification table.
+// Path matches are used only to locate current tracks; changed file snapshots
+// are explicitly marked for revalidation and are never silently re-approved.
+func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 { http.Error(w, "invalid candidate limit", http.StatusBadRequest); return }
+		limit = value
+	}
+	if limit > 100 { limit = 100 }
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 { http.Error(w, "invalid candidate offset", http.StatusBadRequest); return }
+		offset = value
+	}
+	search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
+	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT verification_id,release_id,release_title,
+		release_artist_credit,evidence_json FROM music_verified_album_releases
+		ORDER BY verified_at DESC,verification_id DESC`)
+	if err != nil { http.Error(w, "could not load durable verified release evidence", http.StatusInternalServerError); return }
+	type ledgerRow struct {
+		id int64
+		releaseID, title, artist, evidence string
+	}
+	var ledger []ledgerRow
+	for rows.Next() {
+		var item ledgerRow
+		if err := rows.Scan(&item.id,&item.releaseID,&item.title,&item.artist,&item.evidence); err != nil {
+			_ = rows.Close()
+			http.Error(w, "could not read durable verified release evidence", http.StatusInternalServerError)
+			return
+		}
+		ledger = append(ledger,item)
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); http.Error(w,"could not read durable verified release evidence",500); return }
+	if err := rows.Close(); err != nil { http.Error(w,"could not close durable verified release evidence",500); return }
+
+	candidates := make([]AlbumRepairCandidate,0)
+	seen := make(map[string]struct{})
+	for _, item := range ledger {
+		var review AlbumReleaseReview
+		if err := json.Unmarshal([]byte(item.evidence),&review); err != nil || len(review.Tracks)==0 {
+			candidates = append(candidates,AlbumRepairCandidate{
+				TrackID:-item.id, Title:item.title, ArtistCredit:item.artist, Album:item.title,
+				VerifiedReleaseID:item.releaseID, ReleaseVerification:"unresolved",
+				RepairReason:"The durable verification record has no usable track-path evidence. No automatic reattachment is possible; review the album and its files manually.",
+			})
+			continue
+		}
+		type currentTrack struct { candidate AlbumRepairCandidate; hash string }
+		current := make([]currentTrack,0,len(review.Tracks))
+		var currentAlbumID int64
+		validPaths := true
+		snapshotsMatch := true
+		for _, oldTrack := range review.Tracks {
+			var candidate AlbumRepairCandidate
+			var hash string
+			err := env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT t.track_id,COALESCE(a.album_id,0),t.title,
+				t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),
+				t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),
+				COALESCE(LOWER(HEX(t.file_hash)),'')
+				FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
+				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
+				WHERE t.relative_path=? AND t.is_missing=0 LIMIT 1`,oldTrack.RelativePath).Scan(
+				&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,
+				&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,
+				&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
+				&candidate.AlbumMusicBrainzReleaseID,&hash)
+			if err != nil || candidate.AlbumID==0 {
+				validPaths=false
+				break
+			}
+			if currentAlbumID==0 { currentAlbumID=candidate.AlbumID } else if currentAlbumID!=candidate.AlbumID {
+				validPaths=false
+				break
+			}
+			if oldTrack.FileHash=="" || !strings.EqualFold(hash,oldTrack.FileHash) { snapshotsMatch=false }
+			current=append(current,currentTrack{candidate:candidate,hash:hash})
+		}
+		if !validPaths || len(current)!=len(review.Tracks) {
+			candidates=append(candidates,AlbumRepairCandidate{
+				TrackID:-item.id, Title:item.title, ArtistCredit:item.artist, Album:item.title,
+				VerifiedReleaseID:item.releaseID, ReleaseVerification:"unresolved",
+				RepairReason:"One or more previously verified track paths are missing or now belong to different albums. The saved verification is retained, but automatic repair is blocked until the tracks are reconciled.",
+			})
+			continue
+		}
+		var currentDecision int
+		decisionErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT 1 FROM music_album_release_verifications
+			WHERE album_id=? AND release_id=? AND decision='verified' LIMIT 1`,currentAlbumID,item.releaseID).Scan(&currentDecision)
+		status:="needs-revalidation"
+		reason:="The durable verification was not reattached to the current catalogue. Review the current MusicBrainz release and confirm it again before imprinting metadata."
+		if decisionErr==nil && snapshotsMatch {
+			status="verified"
+			reason="Explicit verification and every reviewed file snapshot still match. Open the release to check current MusicBrainz evidence and repair any missing metadata tags."
+		} else if decisionErr==nil && !snapshotsMatch {
+			reason="One or more file snapshots changed since verification. Re-review the live release and confirm it again before applying metadata."
+		}
+		for _, track := range current {
+			candidate:=track.candidate
+			candidate.VerifiedReleaseID=item.releaseID
+			candidate.ReleaseVerification=status
+			candidate.RepairReason=reason
+			key:=strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
+			if _,ok:=seen[key];ok { continue }
+			seen[key]=struct{}{}
+			candidates=append(candidates,candidate)
+		}
+	}
+	filtered:=make([]AlbumRepairCandidate,0,len(candidates))
+	for _, candidate:=range candidates {
+		haystack:=strings.ToLower(strings.Join([]string{candidate.Title,candidate.ArtistCredit,candidate.MainArtist,candidate.Album,candidate.RelativePath,candidate.VerifiedReleaseID}, " "))
+		if search!="" && !strings.Contains(haystack,search) { continue }
+		filtered=append(filtered,candidate)
+	}
+	sort.SliceStable(filtered,func(i,j int)bool{
+		if filtered[i].MainArtist!=filtered[j].MainArtist { return filtered[i].MainArtist<filtered[j].MainArtist }
+		if filtered[i].Album!=filtered[j].Album { return filtered[i].Album<filtered[j].Album }
+		return filtered[i].Title<filtered[j].Title
+	})
+	total:=len(filtered)
+	if offset>=total { filtered=[]AlbumRepairCandidate{} } else {
+		end:=offset+limit
+		if end>total { end=total }
+		filtered=filtered[offset:end]
+	}
+	writeJSON(w,http.StatusOK,map[string]any{"candidates":filtered,"total":total,"limit":limit,"offset":offset})
+}
