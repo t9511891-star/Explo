@@ -19,7 +19,7 @@ func testService(t *testing.T) Service {
 	if err := os.MkdirAll(data, 0700); err != nil { t.Fatal(err) }
 	ffprobe := filepath.Join(root, "ffprobe")
 	ffmpeg := filepath.Join(root, "ffmpeg")
-	if err := os.WriteFile(ffprobe, []byte("#!/bin/sh\ncase \" $* \" in\n  *\" -show_packets \"*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '{\\\"format\\\":{\\\"tags\\\":{\\\"title\\\":\\\"Before\\\",\\\"artist\\\":\\\"Example\\\"}}}' ;;\nesac\n"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(ffprobe, []byte("#!/bin/sh\ncase \" $* \" in\n  *\" -show_packets \"*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;;\nesac\n"), 0700); err != nil { t.Fatal(err) }
 	script := "#!/bin/sh\ninput=''\nprevious=''\noutput=''\nfor arg in \"$@\"; do\n  if [ \"$previous\" = '-i' ]; then input=\"$arg\"; fi\n  previous=\"$arg\"\n  output=\"$arg\"\ndone\ncp \"$input\" \"$output\"\n"
 	if err := os.WriteFile(ffmpeg, []byte(script), 0700); err != nil { t.Fatal(err) }
 	track := filepath.Join(music, "song.mp3")
