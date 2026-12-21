@@ -257,6 +257,18 @@ export async function fetchLogs() {
 
 
 
+export async function startMusicCatalogReindex() {
+  const res = await apiFetch('/api/ui/music/catalog/reindex', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not start catalogue reindex')
+  return res.json()
+}
+
+export async function fetchMusicCatalogReindexStatus() {
+  const res = await apiFetch('/api/ui/music/catalog/reindex')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load catalogue reindex status')
+  return res.json()
+}
+
 export async function fetchMusicCatalog({ view = 'tracks', scope = 'all', search = '', limit = 50, offset = 0 } = {}) {
   const params = new URLSearchParams({ view, scope, search, limit: String(limit), offset: String(offset) })
   const res = await apiFetch('/api/ui/music/catalog?' + params.toString())
