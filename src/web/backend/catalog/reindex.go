@@ -220,7 +220,7 @@ func restoreVerifiedArtistCredits(ctx context.Context, tx *sql.Tx, ownerTable, o
 			return fmt.Errorf("restore verified track artist credit: %w", err)
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, "UPDATE music_albums SET album_artist_id=?,album_artist_credit=? WHERE album_id=?", relations[0].id, creditText, ownerID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE music_albums SET album_artist_id=?,album_artist_credit=?,musicbrainz_album_artist_id=? WHERE album_id=?", relations[0].id, creditText, ids[0], ownerID); err != nil {
 			return fmt.Errorf("restore verified album artist credit: %w", err)
 		}
 	}
@@ -307,6 +307,16 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			return fmt.Errorf("restore verified album artist credit: %w", err)
 		}
 		for index, oldTrack := range review.Tracks {
+			albumArtistMBID := ""
+			if len(review.ReleaseArtistCredits) > 0 && releaseIDPattern.MatchString(strings.TrimSpace(review.ReleaseArtistCredits[0].ID)) {
+				albumArtistMBID = strings.ToLower(strings.TrimSpace(review.ReleaseArtistCredits[0].ID))
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_album_id=?,
+				musicbrainz_release_group_id=NULLIF(?,''), musicbrainz_album_artist_id=NULLIF(?, '')
+				WHERE track_id=?`, record.releaseID, record.releaseGroupID, albumArtistMBID, newTrackIDs[index]); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("restore verified release identity on rebuilt track %d: %w", newTrackIDs[index], err)
+			}
 			if len(oldTrack.ReleaseArtistCredits) > 0 {
 				if err = restoreVerifiedArtistCredits(ctx, tx, "music_tracks", "track_id", newTrackIDs[index], oldTrack.ReleaseArtistCredits, oldTrack.ReleaseArtistCredit); err != nil {
 					_ = tx.Rollback()
