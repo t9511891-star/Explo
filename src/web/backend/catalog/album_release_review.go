@@ -691,7 +691,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
    http.Error(w, "could not refresh the catalogue release classification", 500); return
   }
  }
- if input.Decision=="verified" {
+ if len(input.ReviewToken)==64 {
   if _,err:=tx.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE review_token=?",input.ReviewToken);err!=nil { http.Error(w,"could not consume release review session",500); return }
  }
  if err := tx.Commit(); err != nil {
