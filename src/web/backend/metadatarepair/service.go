@@ -273,6 +273,7 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 		}
 		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id") {
 			ids := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' })
+			if field == "musicbrainz_album_artist_id" && len(ids) != 1 { return Proposal{}, errors.New("musicbrainz_album_artist_id must contain exactly one MusicBrainz artist UUID; use musicbrainz_artist_ids for a track artist credit") }
 			if len(ids) == 0 || len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected 1 to 100 artist UUIDs", field) }
 			for _, id := range ids { if !validMusicBrainzID(strings.TrimSpace(id)) { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: every artist must have a MusicBrainz UUID", field) } }
 		}
