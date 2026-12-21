@@ -1612,3 +1612,11 @@ The implementation is deliberately split into two independently reviewable workf
 - Re-scanning an already organised verified Single is idempotent. Non-verified tracks are not grouped as Singles. If a moved track must be re-probed and its embedded tags lack a release ID, the scanner retains the existing track-to-album catalogue identity instead of collapsing releases that share the Singles directory. Track metadata and embedded artwork are not rewritten by the move.
 - Added Folder Integrity tests for verified Single routing, multiple same-name Singles, collision with a pre-existing destination, already-organised idempotency, and unverified-track exclusion. A MariaDB migration integration test recreates the pre-v5 schema and verifies that historical verified Singles are backfilled without merging separate catalogue rows that share a MusicBrainz release ID.
 - **Validation pending:** the tenant migration, scanner SQL, Folder Integrity backend, frontend build and complete GitHub Actions suite must pass before publishing a test image. Runtime validation must confirm that a pre-existing verified release such as BALALAIKA is migrated, appears as a verified-Single move in Folder Integrity, and remains a distinct album after a subsequent catalogue scan. No merge or production publication.
+
+
+## 2026-12-21 — MusicBrainz artist-credit join phrase matching
+
+- Album release verification now compares the ordered underlying artist names rather than requiring identical display join phrases. For example, local `Aiobahn +81 & DEMONDICE` can match MusicBrainz `Aiobahn +81 feat. DEMONDICE`.
+- A single artist name such as `MYTH & ROID` remains intact; the matcher does not split ampersands inside a one-artist name.
+- Track title/artist fallback matching accepts equivalent join phrases while recording-ID matches continue to take precedence.
+- Added regression tests for join phrase differences, artist order, single artist names containing ampersands, and the DEMON'S SHOT case.

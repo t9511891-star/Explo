@@ -76,3 +76,30 @@ func TestParseMusicBrainzReleaseIncludesGroupAndTrackCredits(t *testing.T) {
 	track := release.Media[0].Tracks[0]
 	if track.Recording.ID != "recording-id" || creditText(track.Recording.Credit) != "Artist" { t.Fatalf("recording identity/credit was not parsed: %#v", track.Recording) }
 }
+
+func TestArtistCreditMatchesDifferentJoinPhrasesButPreservesOrderedNames(t *testing.T) {
+	remote := []mbCredit{
+		{Name: "Aiobahn +81", Join: " feat. ", Artist: mbArtist{Name: "Aiobahn +81"}},
+		{Name: "DEMONDICE", Artist: mbArtist{Name: "DEMONDICE"}},
+	}
+	if !artistCreditMatches("Aiobahn +81 & DEMONDICE", remote) {
+		t.Fatal("equivalent ordered artist names with a different join phrase should match")
+	}
+	if artistCreditMatches("DEMONDICE & Aiobahn +81", remote) {
+		t.Fatal("artist credit with a different artist order must not match")
+	}
+}
+
+func TestArtistCreditMatchesSingleArtistNameContainingAmpersand(t *testing.T) {
+	remote := []mbCredit{{Name: "MYTH & ROID", Artist: mbArtist{Name: "MYTH & ROID"}}}
+	if !artistCreditMatches("MYTH & ROID", remote) {
+		t.Fatal("ampersand inside a single artist name must be preserved")
+	}
+}
+
+func TestMatchAlbumTrackAcceptsEquivalentJoinPhrasesWithoutRecordingID(t *testing.T) {
+	matched, evidence := matchAlbumTrack("DEMON'S SHOT", "Aiobahn +81 & DEMONDICE", "", "DEMON’S SHOT", "Aiobahn +81 feat. DEMONDICE", "", "")
+	if !matched || evidence != "title-and-artist" {
+		t.Fatalf("equivalent artist-credit join phrase = (%v, %q), want (true, title-and-artist)", matched, evidence)
+	}
+}
