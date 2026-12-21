@@ -1550,3 +1550,12 @@ The implementation is deliberately split into two independently reviewable workf
 - After a release has been explicitly saved as verified, Album Repair can preview the verified album-level metadata for every indexed track and submit the non-empty proposals through the existing backup/recovery-backed metadata-only batch transaction. Tracks that already match all proposed tags are skipped; any other preview failure prevents the batch preview from being offered. This workflow does not move files or folders.
 - Automated tests now cover MusicBrainz response parsing, release UUID validation, artist-credit join phrase preservation, recording-ID preference, and the title/artist fallback boundary.
 - **Validation:** the corrected grouped-queue commit passed GitHub Actions run #1821. Newer commits add full release track-list rendering, verified-only metadata preview gating, and additional parser/matching tests; their complete CI run is still pending. PR #53 remains draft and must not be merged or published until the latest full CI passes and the recovery/isolation behavior has been reviewed.
+
+
+### Release review hardening — 2026-12-21
+
+- Release lookups now use the same process-wide MusicBrainz request pacing and retry implementation as the existing discovery lookups, avoiding independent rate-limiters competing for the provider.
+- The review panel supports an explicit manual rejection even when MusicBrainz cannot return the release. A timeout, outage, or 404 does not itself mark the ID rejected; only the user's separate rejection action does.
+- Verified album metadata preview now writes the release's date to the date tag and the release group's first-release date to originaldate when MusicBrainz supplies it. Missing optional MusicBrainz identifiers are omitted from the proposal instead of clearing existing values.
+- The grouped queue flags missing catalogue release year and shows release year/original date separately.
+- The latest full validation run for the code before this roadmap-only update is run #1838; the roadmap-only commit will trigger another run. No merge or image publication has been performed.
