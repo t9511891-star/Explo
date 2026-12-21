@@ -177,6 +177,13 @@ export default function MusicSearch() {
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
   const [duplicateArtistGroups, setDuplicateArtistGroups] = useState([])
+  const [duplicateAlbumGroups, setDuplicateAlbumGroups] = useState([])
+  const [duplicateAlbumCanonical, setDuplicateAlbumCanonical] = useState({})
+  const [duplicateAlbumLoading, setDuplicateAlbumLoading] = useState(false)
+  const [duplicateAlbumBusy, setDuplicateAlbumBusy] = useState({})
+  const [duplicateAlbumError, setDuplicateAlbumError] = useState('')
+  const [duplicateAlbumMessage, setDuplicateAlbumMessage] = useState('')
+  const [duplicateAlbumPending, setDuplicateAlbumPending] = useState(null)
   const [duplicateArtistCanonical, setDuplicateArtistCanonical] = useState({})
   const [duplicateArtistLoading, setDuplicateArtistLoading] = useState(false)
   const [duplicateArtistBusy, setDuplicateArtistBusy] = useState({})
@@ -839,6 +846,48 @@ export default function MusicSearch() {
       })
     } catch (err) { setDuplicateArtistError(err.message || 'Could not load duplicate artist identities.') }
     finally { setDuplicateArtistLoading(false) }
+  }
+
+  async function handleLoadDuplicateAlbums() {
+    setDuplicateAlbumLoading(true)
+    setDuplicateAlbumError('')
+    setDuplicateAlbumMessage('')
+    try {
+      const result = await fetchDuplicateAlbumIdentities()
+      const groups = result.groups || []
+      setDuplicateAlbumGroups(groups)
+      setDuplicateAlbumCanonical(current => {
+        const next = { ...current }
+        for (const group of groups) {
+          if (!group.albums.some(album => String(album.id) === String(next[group.normalizedTitle]))) next[group.normalizedTitle] = String(group.albums[0]?.id || '')
+        }
+        return next
+      })
+    } catch (err) { setDuplicateAlbumError(err.message || 'Could not load duplicate album identities.') }
+    finally { setDuplicateAlbumLoading(false) }
+  }
+
+  async function handleReconcileDuplicateAlbum(group, sourceAlbum) {
+    const canonicalId = Number(duplicateAlbumCanonical[group.normalizedTitle])
+    if (!canonicalId || canonicalId === Number(sourceAlbum.id)) return
+    const canonical = group.albums.find(album => Number(album.id) === canonicalId)
+    if (!canonical) return
+    setDuplicateAlbumPending({ group, sourceAlbum, canonical })
+  }
+
+  async function confirmDuplicateAlbumMerge() {
+    if (!duplicateAlbumPending) return
+    const { group, sourceAlbum, canonical } = duplicateAlbumPending
+    setDuplicateAlbumBusy(current => ({ ...current, [group.normalizedTitle]: true }))
+    setDuplicateAlbumError('')
+    setDuplicateAlbumMessage('')
+    try {
+      const result = await reconcileDuplicateAlbumIdentity(Number(sourceAlbum.id), Number(canonical.id))
+      setDuplicateAlbumPending(null)
+      await handleLoadDuplicateAlbums()
+      setDuplicateAlbumMessage(result.message || 'Album identity reconciled. Files and folders were not moved.')
+    } catch (err) { setDuplicateAlbumError(err.message || 'Album reconciliation failed.') }
+    finally { setDuplicateAlbumBusy(current => ({ ...current, [group.normalizedTitle]: false })) }
   }
 
   async function handleRetryCatalogueAfterArtistMerge() {
@@ -1556,6 +1605,44 @@ export default function MusicSearch() {
         </section>
         {runKind === 'replaygain' && replayGainError && <p role="alert" className="text-[11px] text-[#ef8585]">{replayGainError}</p>}
         {runKind === 'replaygain' && replayGainMessage && <p role="status" className="text-[11px] text-[#b8c99e]">{replayGainMessage}</p>}
+
+        <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-semibold text-[#ddd]">Duplicate album identities</div>
+              <p className="mt-1 text-[10px] text-[#888]">Review albums with the same normalized title and album artist. Merging redirects catalogue track references only; it never moves or deletes music files. Conflicting MusicBrainz release identities are blocked.</p>
+            </div>
+            <button type="button" onClick={handleLoadDuplicateAlbums} disabled={duplicateAlbumLoading} className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateAlbumLoading ? "Checking…" : "Find duplicate albums"}</button>
+          </div>
+          {duplicateAlbumError && <p role="alert" className="mt-2 text-[10px] text-[#ef8585]">{duplicateAlbumError}</p>}
+          {duplicateAlbumMessage && <p role="status" className="mt-2 text-[10px] text-[#b8c99e]">{duplicateAlbumMessage}</p>}
+          {duplicateAlbumGroups.map(group => {
+            const canonicalId = String(duplicateAlbumCanonical[group.normalizedTitle] || "")
+            return <div key={group.normalizedTitle} className="mt-3 rounded-lg border border-[#333] p-3">
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-white">
+                <strong>{group.albums[0]?.title || group.normalizedTitle}</strong>
+                <span className="text-[#777]">· {group.albums.length} catalogue identities</span>
+                <label className="ml-auto flex items-center gap-2 text-[10px] text-[#aaa]">Canonical
+                  <select value={canonicalId} onChange={event => setDuplicateAlbumCanonical(current => ({ ...current, [group.normalizedTitle]: event.target.value }))} className="max-w-[220px] rounded border border-[#555] bg-[#202020] px-2 py-1 text-white">
+                    {group.albums.map(album => <option key={album.id} value={String(album.id)}>{album.title} · #{album.id} · {album.artist || "Unknown artist"}</option>)}
+                  </select>
+                </label>
+              </div>
+              {group.albums.map(album => <div key={album.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#292929] py-2 text-[10px] text-[#aaa]">
+                <span>{album.title} · {album.artist || "Unknown artist"} · {album.trackCount} tracks · {album.musicBrainzReleaseId || "No release ID"} · {album.path}</span>
+                {String(album.id) === canonicalId ? <span className="text-[#b8c99e]">Canonical</span> : <button type="button" onClick={() => handleReconcileDuplicateAlbum(group, album)} disabled={!!duplicateAlbumBusy[group.normalizedTitle]} className="rounded-full border border-[#555] px-3 py-1 text-[10px] text-[#ddd] disabled:opacity-40">Review merge</button>}
+              </div>)}
+            </div>
+          })}
+          {duplicateAlbumPending && <div role="dialog" aria-modal="true" className="mt-3 rounded-lg border border-accent/50 bg-[#202020] p-3">
+            <div className="text-[11px] font-semibold text-white">Confirm album identity merge</div>
+            <p className="mt-2 text-[10px] text-[#bbb]">Merge “{duplicateAlbumPending.sourceAlbum.title}” into “{duplicateAlbumPending.canonical.title}”? {duplicateAlbumPending.sourceAlbum.trackCount} tracks will be reassigned in the catalogue. Audio files and folders will remain untouched. The operation is blocked if the album artist or MusicBrainz release identities conflict.</p>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick={() => setDuplicateAlbumPending(null)} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Cancel</button>
+              <button type="button" onClick={confirmDuplicateAlbumMerge} disabled={!!duplicateAlbumBusy[duplicateAlbumPending.group.normalizedTitle]} className="rounded-full border border-accent px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Confirm merge</button>
+            </div>
+          </div>}
+        </section>
 
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
