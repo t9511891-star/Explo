@@ -191,7 +191,7 @@ export default function AlbumRepair() {
       setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
       return
     }
-    if (sourceReview.releaseArtistCredits?.length && artistIDs.length !== sourceReview.releaseArtistCredits.length) {
+    if (artistIDs.length !== (sourceReview.releaseArtistCredits?.length || 0)) {
       setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Provide exactly one album-artist UUID for each ordered MusicBrainz album artist credit.'] }))
       return
     }
