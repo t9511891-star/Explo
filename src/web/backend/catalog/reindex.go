@@ -42,6 +42,8 @@ var reindexRestoreOrder = []string{
 func backupTableName(table string) string { return "music_reindex_backup_" + table }
 
 func (m *Manager) StartReindex(env tenant.Environment) error {
+	m.recoveryMu.Lock()
+	defer m.recoveryMu.Unlock()
 	if err := env.Validate(); err != nil { return err }
 	m.mu.Lock()
 	if _, exists := m.running[env.UserID]; exists {
