@@ -267,7 +267,23 @@ export default function AlbumRepair() {
 
   const imprintVerifiedMetadata = async (sourceReview, allowDuringReview = false, artistIDsOverride = manualAlbumArtistIDs) => {
     const prepared = await previewAlbumMetadata(sourceReview, allowDuringReview, artistIDsOverride)
-    if (!Array.isArray(prepared) || prepared.length === 0) return
+    if (!Array.isArray(prepared)) return
+    if (prepared.length === 0) {
+      // A fresh explicit review may find that every portable tag is already
+      // correct (for example, an older version wrote some of them). Refresh
+      // the durable whole-file snapshots anyway, otherwise the next reindex
+      // would keep treating this successfully reconciled release as stale.
+      setBusy(true)
+      try {
+        await recordVerifiedMetadataImprint(sourceReview.albumId, sourceReview.releaseId)
+        setImprintSyncPending(false)
+        setMessage('All verified metadata tags already match. Durable file snapshots were refreshed; run a catalogue scan before reindexing.')
+      } catch (err) {
+        setImprintSyncPending(true)
+        setMessage('The metadata already matches, but the durable file snapshots could not be refreshed. Do not run a database reindex until you retry the evidence sync. ' + (err.message || ''))
+      } finally { setBusy(false) }
+      return
+    }
     setBusy(true)
     try {
       const applied = await applyTrackMetadataRepairBatch(prepared.map(item => item.proposal.id))
