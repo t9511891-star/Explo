@@ -30,11 +30,7 @@ SET a.musicbrainz_release_id = verified.release_id,
     END;
 
 UPDATE music_albums
-SET catalogue_identity_hash = CASE
-    WHEN musicbrainz_release_id IS NOT NULL AND musicbrainz_release_id <> ''
-        THEN UNHEX(SHA2(CONCAT('musicbrainz-release:', LOWER(musicbrainz_release_id)), 256))
-    ELSE path_hash
-END;
+SET catalogue_identity_hash = UNHEX(SHA2(CONCAT('catalogue-album:', album_id), 256));
 
 -- Physical paths are no longer unique album identities: multiple releases
 -- intentionally share Artist/Singles. The stable identity remains unique.
