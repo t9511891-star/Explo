@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, autoRomaniseTitle, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -891,6 +891,21 @@ export default function MusicSearch() {
       setRepairMessageByPath(current => ({ ...current, [track.path]: 'Found a MusicBrainz-verified romanised title. Review it before creating a proposal.' }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not find a verified romanisation.' }))
+    } finally {
+      setRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
+  async function handleAutoRomaniseTitle(track) {
+    setRepairLoading(current => ({ ...current, [track.path]: true }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
+    try {
+      const sourceTitle = String(track.original_title || track.title || '').trim()
+      const result = await autoRomaniseTitle(sourceTitle)
+      setRomanisationInputByPath(current => ({ ...current, [track.path]: result.title_romanized || '' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Automatic romanisation generated. Review and edit it before previewing; it is not a verified MusicBrainz credit.' }))
+    } catch (err) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not automatically romanise this title.' }))
     } finally {
       setRepairLoading(current => ({ ...current, [track.path]: false }))
     }
@@ -1852,7 +1867,10 @@ export default function MusicSearch() {
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">TITLEROMANIZED tag missing</div>
                         {repairMessageByPath[track.path] && <p role="status" className="mt-2 text-[10px] text-[#aaa]">{repairMessageByPath[track.path]}</p>}
-                        {!repairByPath[track.path] && <button type="button" onClick={() => handleFindRomanisation(track)} disabled={!!repairLoading[track.path]} className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{repairLoading[track.path] ? 'Searching…' : 'Find romanisation'}</button>}
+                        {!repairByPath[track.path] && <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => handleFindRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{repairLoading[track.path] ? 'Searching…' : 'Find verified romanisation'}</button>
+                          <button type="button" onClick={() => handleAutoRomaniseTitle(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">{repairLoading[track.path] ? 'Romanising…' : 'Auto romanise'}</button>
+                        </div>}
                         {!repairByPath[track.path] && <>
                           <div className="mt-2">
                             <button type="button" onClick={() => handleExtractRomanisationFromTitle(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">Extract romanisation from title</button>
