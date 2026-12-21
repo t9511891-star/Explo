@@ -466,7 +466,6 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  if hashErr != nil { http.Error(w,"could not calculate release evidence integrity hash",500); return }
  review.EvidenceHash = evidenceHash
  evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
- evidence,err=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE expires_at<=NOW()");err!=nil{http.Error(w,"could not prepare release review session",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,release_id,evidence_json,expires_at) VALUES (?,?,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence));err!=nil{http.Error(w,"could not store release review evidence",500);return}
  review.ReviewToken=token
