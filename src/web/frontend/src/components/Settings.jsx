@@ -827,6 +827,7 @@ function ConfigSection({ onWizard }) {
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState('')
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const [resetError, setResetError] = useState('')
 
   const loadSettings = useCallback(async () => {
@@ -899,6 +900,8 @@ function ConfigSection({ onWizard }) {
   }
 
   const handleReset = async () => {
+    if (resetting) return
+    setResetting(true)
     setResetError('')
     try {
       await resetConfig()
@@ -912,6 +915,8 @@ function ConfigSection({ onWizard }) {
     } catch (error) {
       addActivity('Settings reset failed: ' + error.message, 'ERROR')
       setResetError('Reset failed: ' + (error.message || 'unknown error'))
+    } finally {
+      setResetting(false)
     }
   }
 
@@ -974,14 +979,14 @@ function ConfigSection({ onWizard }) {
       </div>
 
       {resetConfirmOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setResetConfirmOpen(false) }}>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !resetting) setResetConfirmOpen(false) }}>
           <section role="alertdialog" aria-modal="true" aria-labelledby="reset-settings-title" aria-describedby="reset-settings-description" className="w-full max-w-md rounded-xl border border-red-300/25 bg-[#151817] p-5 shadow-2xl">
             <h3 id="reset-settings-title" className="text-base font-semibold text-white">Reset all personal settings?</h3>
             <p id="reset-settings-description" className="mt-2 text-sm text-white/60">This clears your personal configuration and returns you to the setup wizard. Your administrator-managed music storage and other users' settings are not changed.</p>
             {resetError && <p role="alert" className="mt-3 rounded-lg border border-red-300/25 bg-red-300/10 px-3 py-2 text-xs text-red-100">{resetError}</p>}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setResetConfirmOpen(false)} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-white/75 hover:bg-white/10">Cancel</button>
-              <button type="button" onClick={handleReset} className="rounded-lg border border-red-300/40 bg-red-500/80 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500">Reset settings</button>
+              <button type="button" onClick={() => setResetConfirmOpen(false)} disabled={resetting} className="rounded-lg border border-white/15 px-4 py-2 text-sm text-white/75 hover:bg-white/10 disabled:opacity-40">Cancel</button>
+              <button type="button" onClick={handleReset} disabled={resetting} className="rounded-lg border border-red-300/40 bg-red-500/80 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:cursor-wait disabled:opacity-50">{resetting ? 'Resetting…' : 'Reset settings'}</button>
             </div>
           </section>
         </div>
