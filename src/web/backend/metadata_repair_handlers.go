@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -284,6 +285,18 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	proposal, err := service.Accept(r.PathValue("id"))
 	if err != nil { writeMetadataRepairError(w, err); return }
+
+	// If accepting a romanised title renamed the file, update the catalogue
+	// path and path hash in the same request. Navidrome will discover the new
+	// path on its next library scan.
+	if proposal.OriginalPath != "" && proposal.Path != proposal.OriginalPath {
+		env, envErr := tenant.FromContext(r.Context())
+		if envErr != nil { http.Error(w, "repair accepted but catalogue context is unavailable", http.StatusInternalServerError); return }
+		pathHash := sha256.Sum256([]byte(proposal.Path))
+		if _, dbErr := env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=? WHERE relative_path=? AND is_missing=0", proposal.Path, pathHash[:], proposal.OriginalPath); dbErr != nil {
+			http.Error(w, "repair accepted and file renamed, but catalogue path could not be updated; run a catalogue scan to reconcile it", http.StatusInternalServerError); return
+		}
+	}
 
 	// The audio file tags are the durable source of truth. Keep the tenant
 	// catalogue's searchable MBID columns in sync immediately on acceptance,
