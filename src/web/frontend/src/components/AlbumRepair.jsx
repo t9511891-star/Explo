@@ -22,6 +22,7 @@ export default function AlbumRepair() {
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [trackDiagnostics, setTrackDiagnostics] = useState({})
   const [message, setMessage] = useState('')
   const [proposals, setProposals] = useState([])
   const [proposalMode, setProposalMode] = useState('singles')
@@ -160,11 +161,11 @@ export default function AlbumRepair() {
     const artistIDSource = manualAlbumArtistIDs.trim() || reviewData.albumArtistMusicBrainzId || ''
     const artistIDs = artistIDSource.split(/[;,]/).map(value => value.trim()).filter(Boolean)
     if (!artistIDs.length) {
-      setError('MusicBrainz did not provide a complete artist ID set for this release. Enter the correct MusicBrainz artist ID(s) manually before applying album metadata.')
+      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
       return
     }
     if (artistIDs.some(id => !MUSICBRAINZ_ARTIST_UUID.test(id))) {
-      setError('Every MusicBrainz artist ID must be a valid UUID. Separate multiple IDs with semicolons or commas.')
+      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
       return
     }
     const resolvedArtistIDs = [...new Set(artistIDs.map(id => id.toLowerCase()))].join(';')
@@ -176,28 +177,49 @@ export default function AlbumRepair() {
       album_artist: reviewData.releaseArtistCredit,
       album_artist_credit: reviewData.releaseArtistCredit,
       musicbrainz_album_id: reviewData.releaseId,
+      musicbrainz_album_artist_id: resolvedArtistIDs,
     }
     if (reviewData.releaseGroupId) metadata.musicbrainz_release_group_id = reviewData.releaseGroupId
-    metadata.musicbrainz_album_artist_id = resolvedArtistIDs
     if (reviewData.releaseDate) metadata.date = reviewData.releaseDate
     if (reviewData.originalDate) metadata.original_date = reviewData.originalDate
     for (const track of reviewData.tracks || []) {
+      const trackMetadata = { ...metadata }
+      // Recording ID and release-track ID are distinct MusicBrainz identities.
+      if (track.recordingId) trackMetadata.musicbrainz_track_id = track.recordingId
+      if (track.releaseTrackId) trackMetadata.musicbrainz_release_track_id = track.releaseTrackId
+      // Only verified release artist credits are used. The complete display
+      // credit and ordered artist IDs are preserved; no separators are parsed.
+      if (track.releaseArtistCredit) {
+        trackMetadata.artist = track.releaseArtistCredit
+        trackMetadata.artist_credit = track.releaseArtistCredit
+      }
+      if (track.releaseArtistIds) {
+        const ids = track.releaseArtistIds.split(';').filter(Boolean)
+        if (ids.length && ids.every(id => MUSICBRAINZ_ARTIST_UUID.test(id))) {
+          trackMetadata.musicbrainz_artist_ids = [...new Set(ids.map(id => id.toLowerCase()))].join(';')
+          if (ids.length === 1) trackMetadata.musicbrainz_artist_id = ids[0].toLowerCase()
+        }
+      }
       try {
-        const proposal = await previewManualTrackMetadataRepair(track.relativePath, metadata)
+        const proposal = await previewManualTrackMetadataRepair(track.relativePath, trackMetadata)
         prepared.push({ trackId: track.trackId, title: track.localTitle, path: track.relativePath, proposal })
       } catch (err) {
         if ((err.message || '').includes('does not change the existing tags')) continue
-        failures.push(track.localTitle + ' (' + track.relativePath + '): ' + (err.message || 'preview failed'))
+        failures.push({ trackId: track.trackId, message: track.localTitle + ' (' + track.relativePath + '): ' + (err.message || 'preview failed') })
       }
     }
     if (failures.length) {
-      setError(failures.join('\n'))
-      setMessage('Album metadata preview incomplete. Nothing has been applied. Resolve the listed track issues and preview the complete album again.')
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]
+        return next
+      })
+      setMessage('Album metadata preview incomplete. Nothing has been applied. Resolve the issues under the affected tracks and preview the complete album again.')
     } else if (!prepared.length) {
-      setMessage('All album-level metadata tags already match the verified MusicBrainz release. No changes are needed.')
+      setMessage('All reviewed album and track metadata already matches the verified MusicBrainz release. No changes are needed.')
     } else {
       setProposals(prepared)
-      setMessage('Preview ready for ' + prepared.length + ' track(s). Review the exact tag changes before applying.')
+      setMessage('Preview ready for ' + prepared.length + ' track(s), including recording IDs and verified artist credits where supplied. Review the exact tag changes before applying.')
     }
     setBusy(false)
   }
@@ -205,24 +227,46 @@ export default function AlbumRepair() {
   const reviewRelease = async row => {
     const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
-    setReviewRow(row); setReviewData(null); setManualAlbumArtistIDs(''); setError('')
-    if (!releaseId) { setError('Enter a MusicBrainz release UUID to look it up. No release ID is inferred or assigned automatically.'); return }
+    setReviewRow(row); setReviewData(null); setManualAlbumArtistIDs('')
+    setTrackDiagnostics(current => ({ ...current, [row.trackId]: [] }))
+    if (!releaseId) {
+      setTrackDiagnostics(current => ({ ...current, [row.trackId]: ['Enter a MusicBrainz release UUID to look it up. No release ID is inferred or assigned automatically.'] }))
+      return
+    }
     setReviewBusy(true)
-    try { const result = await fetchAlbumReleaseReview(row.albumId, releaseId); setReviewData(result); setReleaseIds(current => ({ ...current, [row.trackId]: releaseId })) }
-    catch (err) { setError((err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; this is not evidence that the ID is invalid.') }
-    finally { setReviewBusy(false) }
+    try {
+      const result = await fetchAlbumReleaseReview(row.albumId, releaseId)
+      setReviewData(result)
+      setReleaseIds(current => ({ ...current, [row.trackId]: releaseId }))
+      const perTrack = {}
+      for (const track of result.tracks || []) {
+        const messages = []
+        if (!track.matched) messages.push('No unambiguous MusicBrainz track match was found. Recording ID was checked first; original title, artist credit and position were used only as fallback evidence. This track will not receive inferred IDs.')
+        else messages.push('MusicBrainz track matched by ' + (track.matchedBy || 'verified evidence') + '.')
+        if (track.matched && !track.releaseArtistIds) messages.push('MusicBrainz did not provide a complete valid artist-ID set for this track; existing track artist IDs will be preserved.')
+        perTrack[track.trackId] = messages
+      }
+      setTrackDiagnostics(current => ({ ...current, ...perTrack }))
+    } catch (err) {
+      setTrackDiagnostics(current => ({ ...current, [row.trackId]: [(err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; this is not evidence that the ID is invalid.'] }))
+    } finally { setReviewBusy(false) }
   }
   const saveReleaseDecision = async decision => {
     if (!reviewRow || reviewBusy || (decision === 'verified' && (!reviewData || !reviewData.eligible))) return
     const releaseId = (reviewData?.releaseId || releaseIds[reviewRow.trackId] || reviewRow.verifiedReleaseId || reviewRow.albumMusicBrainzReleaseId || reviewRow.trackMusicBrainzAlbumId || reviewRow.releaseId || '').trim()
-    if (!releaseId) { setError('Enter a MusicBrainz release UUID before saving a decision.'); return }
-    setReviewBusy(true); setError('')
+    if (!releaseId) {
+      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Enter a MusicBrainz release UUID before saving a decision.'] }))
+      return
+    }
+    setReviewBusy(true)
     try {
       await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision)
-      setMessage(decision === 'verified' ? 'Release verified and saved for this tenant. Its tracks are protected from Single classification.' : 'Release ID explicitly marked rejected for this tenant. The associated tracks can now be reviewed for Single classification.')
-      setReviewData(null); setReviewRow(null); if (queueView === 'albums') await loadGroups(); else await load()
-    } catch (err) { setError(err.message || 'Could not save release review decision') }
-    finally { setReviewBusy(false) }
+      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), decision === 'verified' ? 'Release verification was saved for this tenant. Track metadata remains unchanged until its separate preview is explicitly applied.' : 'This release ID was explicitly rejected for this tenant.'] }))
+      setReviewData(null); setReviewRow(null)
+      if (queueView === 'albums') await loadGroups(); else await load()
+    } catch (err) {
+      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), err.message || 'Could not save release review decision'] }))
+    } finally { setReviewBusy(false) }
   }
 
 const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg border border-white/15 bg-white/[0.03] p-3">
