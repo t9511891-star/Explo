@@ -413,10 +413,10 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 	var verificationID int64
 	var evidenceJSON string
 	err = tx.QueryRowContext(r.Context(), `SELECT verification_id,evidence_json FROM music_verified_album_releases
-		WHERE release_id=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID).Scan(&verificationID, &evidenceJSON)
+		WHERE release_id=? AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID, input.AlbumID).Scan(&verificationID, &evidenceJSON)
 	if err != nil { http.Error(w, "durable verified release evidence was not found", http.StatusNotFound); return }
 	var review AlbumReleaseReview
-	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || !strings.EqualFold(review.ReleaseID, input.ReleaseID) || len(review.Tracks) == 0 {
+	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || review.AlbumID != input.AlbumID || !strings.EqualFold(review.ReleaseID, input.ReleaseID) || len(review.Tracks) == 0 {
 		http.Error(w, "durable verified release evidence is invalid", http.StatusConflict); return
 	}
 	var verifiedDecision int
