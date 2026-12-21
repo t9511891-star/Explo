@@ -43,8 +43,10 @@ export default function AlbumRepair() {
     setLoading(true)
     setError('')
     try {
-      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedReleases })
-      setRows(result.candidates || [])
+      const includeVerified = displayVerifiedReleases || queueView === 'verified'
+      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified })
+      const candidates = result.candidates || []
+      setRows(queueView === 'verified' ? candidates.filter(row => row.releaseVerification === 'verified') : candidates)
       setTotal(Number(result.total) || 0)
       setSelected({})
     } catch (err) {
@@ -52,7 +54,7 @@ export default function AlbumRepair() {
       setRows([])
       setTotal(0)
     } finally { setLoading(false) }
-  }, [offset, search, displayVerifiedReleases])
+  }, [offset, search, displayVerifiedReleases, queueView])
 
   useEffect(() => { load() }, [load])
 
@@ -164,9 +166,9 @@ export default function AlbumRepair() {
   }
 
 
-  const previewAlbumMetadata = async () => {
-    if (!reviewData?.eligible || busy || reviewBusy) return
-    const artistIDSource = manualAlbumArtistIDs.trim() || reviewData.albumArtistMusicBrainzId || ''
+  const previewAlbumMetadata = async (sourceReview = reviewData, allowDuringReview = false) => {
+    if (!sourceReview?.eligible || busy || (reviewBusy && !allowDuringReview)) return
+    const artistIDSource = manualAlbumArtistIDs.trim() || sourceReview.albumArtistMusicBrainzId || ''
     const artistIDs = artistIDSource.split(/[;,]/).map(value => value.trim()).filter(Boolean)
     if (!artistIDs.length) {
       setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
@@ -181,18 +183,22 @@ export default function AlbumRepair() {
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
     const metadata = {
-      album: reviewData.releaseTitle,
-      album_artist: reviewData.releaseArtistCredit,
-      album_artist_credit: reviewData.releaseArtistCredit,
-      musicbrainz_album_id: reviewData.releaseId,
+      album: sourceReview.releaseTitle,
+      album_artist: sourceReview.releaseArtistCredit,
+      album_artist_credit: sourceReview.releaseArtistCredit,
+      musicbrainz_album_id: sourceReview.releaseId,
       musicbrainz_album_artist_id: resolvedArtistIDs,
+      explo_verified: '1',
+      explo_verification_version: '1',
+      explo_verification_method: 'musicbrainz-release-review',
+      explo_verified_at: new Date().toISOString(),
     }
-    if (reviewData.releaseGroupId) metadata.musicbrainz_release_group_id = reviewData.releaseGroupId
-    if (reviewData.releaseType) metadata.release_type = reviewData.releaseType.split(' (')[0]
-    if (reviewData.releaseStatus) metadata.release_status = reviewData.releaseStatus
-    if (reviewData.releaseDate) metadata.date = reviewData.releaseDate
-    if (reviewData.originalDate) metadata.original_date = reviewData.originalDate
-    for (const track of reviewData.tracks || []) {
+    if (sourceReview.releaseGroupId) metadata.musicbrainz_release_group_id = sourceReview.releaseGroupId
+    if (sourceReview.releaseType) metadata.release_type = sourceReview.releaseType.split(' (')[0]
+    if (sourceReview.releaseStatus) metadata.release_status = sourceReview.releaseStatus
+    if (sourceReview.releaseDate) metadata.date = sourceReview.releaseDate
+    if (sourceReview.originalDate) metadata.original_date = sourceReview.originalDate
+    for (const track of sourceReview.tracks || []) {
       const trackMetadata = { ...metadata }
       // Recording ID and release-track ID are distinct MusicBrainz identities.
       if (track.recordingId) trackMetadata.musicbrainz_track_id = track.recordingId
@@ -275,8 +281,16 @@ export default function AlbumRepair() {
     setReviewBusy(true)
     try {
       await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision, reviewData?.reviewToken)
-      setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), decision === 'verified' ? 'Release verification was saved for this tenant. Track metadata remains unchanged until its separate preview is explicitly applied.' : 'This release ID was explicitly rejected for this tenant.'] }))
-      setReviewData(null); setReviewRow(null)
+      if (decision === 'verified' && reviewData?.eligible) {
+        const approvedReview = { ...reviewData, decision: 'verified' }
+        setReviewData(approvedReview)
+        setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing a metadata imprint preview from the exact approved MusicBrainz evidence; no file is changed until you apply it.'] }))
+        setReviewBusy(false)
+        await previewAlbumMetadata(approvedReview, true)
+      } else {
+        setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'This release ID was explicitly rejected for this tenant.'] }))
+        setReviewData(null); setReviewRow(null)
+      }
       if (queueView === 'albums') await loadGroups(); else await load()
     } catch (err) {
       setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), err.message || 'Could not save release review decision'] }))
@@ -311,26 +325,27 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     </div>
     <div className="flex flex-wrap gap-2">
       <button type="button" onClick={() => setQueueView('singles')} className={queueView === 'singles' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Single classification</button>
+      <button type="button" onClick={() => { setOffset(0); setQueueView('verified') }} className={queueView === 'verified' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Verified metadata repair</button>
       <button type="button" onClick={() => setQueueView('albums')} className={queueView === 'albums' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Album metadata review</button>
     </div>
-    {queueView === 'singles' && <>
+    {(queueView === 'singles' || queueView === 'verified') && <>
     <div className="flex flex-wrap items-center gap-2">
       <input value={search} onChange={event => { setOffset(0); setSearch(event.target.value) }} placeholder="Filter title, artist, album or path" className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white" />
       <button type="button" onClick={load} disabled={loading || busy} className="rounded-lg border border-white/15 px-3 py-2 text-sm text-white disabled:opacity-40">Refresh</button>
       <button type="button" onClick={clearAllTrackDiagnostics} disabled={diagnosticsCount === 0} title="Clear the displayed diagnostics for all tracks; does not change proposals or repair state" className="rounded-lg border border-white/15 px-3 py-2 text-sm text-white/70 disabled:opacity-30">Clear all diagnostics{diagnosticsCount > 0 ? ' (' + diagnosticsCount + ')' : ''}</button>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
-      <span>{total} candidate track(s) · {selectedRows.length} selected on this page</span>
+      <span>{queueView === 'verified' ? rows.length + ' verified track(s) on this page · refresh to check for missing imprints' : total + ' candidate track(s) · ' + selectedRows.length + ' selected on this page'}</span>
       <div className="flex flex-wrap items-center gap-4">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={allSelectableSelected} disabled={!selectableRows.length} onChange={event => togglePage(event.target.checked)} /> Select this page</label>
+        {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label>}
+        {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={allSelectableSelected} disabled={!selectableRows.length} onChange={event => togglePage(event.target.checked)} /> Select this page</label>}
       </div>
     </div>
     {loading ? <p className="py-8 text-center text-sm text-white/50">Loading candidates…</p> : rows.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No candidate tracks found.</p> : <div className="overflow-x-auto rounded-lg border border-white/10">
       <table className="w-full min-w-[760px] text-left text-xs">
         <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Select</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
         <tbody>{rows.map(row => <Fragment key={row.trackId}><tr className="border-t border-white/[0.07] align-top">
-          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
+          <td className="p-3">{queueView === 'singles' && <input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} />}{queueView === 'verified' && <span className="text-emerald-200">Verified</span>}</td>
           <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div>{(trackDiagnostics[row.trackId] || []).length > 0 && <details className="mt-2 rounded border border-amber-300/20 bg-amber-300/[0.04] p-2"><summary className="cursor-pointer text-[10px] text-amber-100">Track diagnostics ({trackDiagnostics[row.trackId].length})</summary><div className="mt-2 flex justify-end"><button type="button" onClick={() => clearTrackDiagnostics(row.trackId)} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/65 hover:text-white" title="Clear the displayed diagnostics for this track only">Clear this track</button></div><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-amber-100/85">{trackDiagnostics[row.trackId].map((diagnostic, index) => <li key={index} className="break-words">{diagnostic}</li>)}</ul></details>}</div></div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
           <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div><input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={reviewBusy || !row.albumId} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></td>
@@ -347,6 +362,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     </div>
     </>}
     {queueView === 'albums' && releaseReviewPanel}
+    {queueView === 'verified' && <p className="text-xs text-white/50">Each verified release is checked against MusicBrainz again when you open its review. After a successful match, the approved evidence is used to prepare a metadata imprint preview. Existing non-empty conflicting IDs are never silently overwritten; resolve conflicts before applying.</p>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
     {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
