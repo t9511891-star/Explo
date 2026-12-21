@@ -458,3 +458,93 @@ func TestScanReportsTracksThatShareOneRepairDestination(t *testing.T) {
 		if string(got)!=want{t.Fatalf("source %q changed: %q",rel,got)}
 	}
 }
+
+
+func TestVerifiedSingleMovesDirectlyIntoArtistSinglesFolder(t *testing.T) {
+	s := testService(t)
+	sourceRel := "curated/Example Artist/Old Release/01 - BALALAIKA.flac"
+	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("single audio bytes"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", AlbumTitle: "BALALAIKA", VerifiedSingle: true}}
+
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	var move *Operation
+	for i := range plan.Operations {
+		if plan.Operations[i].Kind == "move_misplaced_track" && strings.Contains(plan.Operations[i].Reason, "verified as a Single") {
+			move = &plan.Operations[i]
+			break
+		}
+	}
+	if move == nil { t.Fatalf("verified single move was not planned: %#v", plan.Operations) }
+	if move.Destination != "curated/Example Artist/Singles/01 - BALALAIKA.flac" {
+		t.Fatalf("single was not routed directly into Singles: %#v", move)
+	}
+	if _, err := s.Apply(context.Background(), plan.ID, []string{move.ID}); err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(filepath.Join(s.MusicRoot, filepath.FromSlash(move.Destination)))
+	if err != nil { t.Fatal(err) }
+	if string(got) != "single audio bytes" { t.Fatalf("audio bytes changed during move: %q", got) }
+	if _, err := os.Stat(source); !os.IsNotExist(err) { t.Fatalf("original source still exists after move: %v", err) }
+}
+
+func TestVerifiedSinglesWithSameFilenameGetUniqueNames(t *testing.T) {
+	s := testService(t)
+	firstRel := "curated/Example Artist/Release A/01 - Intro.flac"
+	secondRel := "curated/Example Artist/Release B/01 - Intro.flac"
+	for rel, data := range map[string]string{firstRel: "first release audio", secondRel: "second release audio"} {
+		path := filepath.Join(s.MusicRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil { t.Fatal(err) }
+	}
+	s.Tracks = []TrackLocation{
+		{RelativePath: firstRel, ArtistTitle: "Example Artist", AlbumTitle: "Release A", VerifiedSingle: true},
+		{RelativePath: secondRel, ArtistTitle: "Example Artist", AlbumTitle: "Release B", VerifiedSingle: true},
+	}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	moves := make([]Operation, 0, 2)
+	for _, op := range plan.Operations {
+		if op.Kind == "move_misplaced_track" && strings.Contains(op.Reason, "verified as a Single") { moves = append(moves, op) }
+	}
+	if len(moves) != 2 { t.Fatalf("expected two verified single moves, got %#v", plan.Operations) }
+	if moves[0].Destination == moves[1].Destination { t.Fatalf("two singles were assigned the same destination: %#v", moves) }
+	if moves[0].Destination != "curated/Example Artist/Singles/01 - Intro.flac" || moves[1].Destination != "curated/Example Artist/Singles/01 - Intro (2).flac" {
+		t.Fatalf("unexpected deterministic collision-safe destinations: %#v", moves)
+	}
+	ids := []string{moves[0].ID, moves[1].ID}
+	if _, err := s.Apply(context.Background(), plan.ID, ids); err != nil { t.Fatal(err) }
+	for _, expected := range []struct{ path, data string }{
+		{"curated/Example Artist/Singles/01 - Intro.flac", "first release audio"},
+		{"curated/Example Artist/Singles/01 - Intro (2).flac", "second release audio"},
+	} {
+		got, err := os.ReadFile(filepath.Join(s.MusicRoot, filepath.FromSlash(expected.path)))
+		if err != nil { t.Fatal(err) }
+		if string(got) != expected.data { t.Fatalf("%s content changed: %q", expected.path, got) }
+	}
+}
+
+func TestVerifiedSingleDoesNotOverwriteExistingSinglesFile(t *testing.T) {
+	s := testService(t)
+	sourceRel := "curated/Example Artist/Release/01 - Intro.flac"
+	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
+	existing := filepath.Join(s.MusicRoot, "curated", "Example Artist", "Singles", "01 - Intro.flac")
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(existing), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("source audio"), 0644); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(existing, []byte("existing audio"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", AlbumTitle: "Release", VerifiedSingle: true}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	var move *Operation
+	for i := range plan.Operations {
+		if plan.Operations[i].Kind == "move_misplaced_track" && strings.Contains(plan.Operations[i].Reason, "verified as a Single") { move = &plan.Operations[i]; break }
+	}
+	if move == nil || move.Destination != "curated/Example Artist/Singles/01 - Intro (2).flac" {
+		t.Fatalf("existing file was not preserved with a unique destination: %#v", move)
+	}
+	if _, err := s.Apply(context.Background(), plan.ID, []string{move.ID}); err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(existing)
+	if err != nil { t.Fatal(err) }
+	if string(got) != "existing audio" { t.Fatalf("pre-existing destination was overwritten: %q", got) }
+}
