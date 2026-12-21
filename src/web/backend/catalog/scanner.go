@@ -260,7 +260,7 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	artistMBIDs := strings.Split(indexed.MusicBrainzArtistIDs, ";")
 	for index, artist := range indexed.Artists {
 		mbid := ""
-		if len(artistMBIDs) == len(indexed.Artists) && index < len(artistMBIDs) {
+		if len(artistMBIDs) == len(indexed.Artists) && index < len(artistMBIDs) && strings.TrimSpace(artistMBIDs[index]) != "" {
 			mbid = strings.TrimSpace(artistMBIDs[index])
 		} else if index == 0 {
 			mbid = indexed.MusicBrainzArtistID
