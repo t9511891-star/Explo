@@ -211,10 +211,11 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	pathHash := sha256.Sum256([]byte(relative))
 	curated := isCuratedPath(relative)
 	var existingID int64
+	var existingAlbumID sql.NullInt64
 	var existingSize int64
 	var existingModified sql.NullTime
 	var existingMetadata sql.NullString
-	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, file_size, file_modified_at, metadata_json FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingSize, &existingModified, &existingMetadata)
+	existingErr := env.WriteDB.QueryRowContext(ctx, "SELECT track_id, album_id, file_size, file_modified_at, metadata_json FROM music_tracks WHERE path_hash = ? LIMIT 1", pathHash[:]).Scan(&existingID, &existingAlbumID, &existingSize, &existingModified, &existingMetadata)
 	if existingErr == nil && existingMetadata.Valid && existingMetadata.String != "" && existingSize == info.Size() && existingModified.Valid && existingModified.Time.UTC().UnixMicro() == info.ModTime().UTC().UnixMicro() {
 		_, err := env.WriteDB.ExecContext(ctx, "UPDATE music_tracks SET is_missing = 0, curated = ?, last_seen_scan_id = ? WHERE track_id = ?", curated, scanID, existingID)
 		return err
@@ -281,7 +282,7 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 
 	var albumID any
 	if indexed.Album != "" {
-		id, err := upsertAlbum(ctx, env, scanID, relative, indexed, albumArtistIDs, curated)
+		id, err := upsertAlbum(ctx, env, scanID, relative, indexed, albumArtistIDs, curated, existingAlbumID)
 		if err != nil {
 			return err
 		}
@@ -783,7 +784,7 @@ func upsertArtist(ctx context.Context, db *sql.DB, name, musicBrainzID string) (
 	return result.LastInsertId()
 }
 
-func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, relative string, indexed indexedAudio, artistIDs []int64, curated bool) (int64, error) {
+func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, relative string, indexed indexedAudio, artistIDs []int64, curated bool, existingAlbumID sql.NullInt64) (int64, error) {
 	relativeDir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(relative)))
 	if relativeDir == "." {
 		relativeDir = ""
@@ -805,6 +806,18 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 	identityHash := pathHash
 	if releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID); releaseID != "" {
 		identityHash = sha256.Sum256([]byte("musicbrainz-release:" + strings.ToLower(releaseID)))
+	} else if existingAlbumID.Valid {
+		// If a moved track is re-probed but its embedded tags do not contain a
+		// release ID, retain the album identity already linked to that track.
+		// This prevents a later scan from collapsing several Singles folders
+		// into one album simply because their physical directory is shared.
+		var storedIdentity []byte
+		identityErr := env.WriteDB.QueryRowContext(ctx, "SELECT catalogue_identity_hash FROM music_albums WHERE album_id=?", existingAlbumID.Int64).Scan(&storedIdentity)
+		if identityErr == nil && len(storedIdentity) == sha256.Size {
+			copy(identityHash[:], storedIdentity)
+		} else if identityErr != nil && identityErr != sql.ErrNoRows {
+			return 0, fmt.Errorf("read existing album catalogue identity: %w", identityErr)
+		}
 	}
 	result, err := env.WriteDB.ExecContext(ctx, upsertAlbumSQL,
 		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], identityHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
