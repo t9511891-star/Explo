@@ -131,14 +131,31 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 		created = append(created, backup)
 		if _, err := env.WriteDB.ExecContext(ctx, "INSERT INTO "+backup+" SELECT * FROM "+table); err != nil { cleanup(); return fmt.Errorf("snapshot %s before reindex: %w", table, err) }
 	}
+	// Create the running marker before clearing the catalogue. The reset
+	// transaction re-inserts this same scan ID after deleting scan history, so
+	// crash recovery can distinguish a pre-reset snapshot from an interrupted
+	// rebuild even if the process stops immediately after the reset commits.
+	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_catalog_scans (status,started_at,total_files) VALUES ('running',NOW(),?)", len(files))
+	if err != nil { cleanup(); return fmt.Errorf("create reindex scan record: %w", err) }
+	scanID, err := result.LastInsertId()
+	if err != nil { cleanup(); return fmt.Errorf("read reindex scan ID: %w", err) }
+
 	m.setReindexStatus(env.UserID, "rebuilding", "", nil)
 	tx, err := env.WriteDB.BeginTx(ctx, nil)
 	if err != nil { cleanup(); return fmt.Errorf("begin catalogue reset: %w", err) }
 	for _, table := range reindexTables {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
-			_ = tx.Rollback(); cleanup()
+			_ = tx.Rollback()
+			_, _ = env.WriteDB.ExecContext(context.Background(), "UPDATE music_catalog_scans SET status='failed',last_error=?,completed_at=NOW() WHERE scan_id=?", "catalogue reset failed: "+err.Error(), scanID)
+			cleanup()
 			return fmt.Errorf("clear %s for reindex: %w", table, err)
 		}
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO music_catalog_scans (scan_id,status,started_at,total_files) VALUES (?,'running',NOW(),?)", scanID, len(files)); err != nil {
+		_ = tx.Rollback()
+		_, _ = env.WriteDB.ExecContext(context.Background(), "UPDATE music_catalog_scans SET status='failed',last_error=?,completed_at=NOW() WHERE scan_id=?", "could not restore running reindex marker: "+err.Error(), scanID)
+		cleanup()
+		return fmt.Errorf("restore running reindex marker after catalogue reset: %w", err)
 	}
 	if err := tx.Commit(); err != nil { return fmt.Errorf("commit catalogue reset: %w; the recovery snapshot was retained in the tenant database", err) }
 
@@ -161,10 +178,6 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 		return cause
 	}
 
-	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_catalog_scans (status,started_at,total_files) VALUES ('running',NOW(),?)", len(files))
-	if err != nil { return rollback(fmt.Errorf("create reindex scan record: %w", err)) }
-	scanID, err := result.LastInsertId()
-	if err != nil { return rollback(fmt.Errorf("read reindex scan ID: %w", err)) }
 	m.mu.Lock()
 	if current := m.reindexStatus[env.UserID]; current != nil { current.TotalFiles = len(files) }
 	m.mu.Unlock()
