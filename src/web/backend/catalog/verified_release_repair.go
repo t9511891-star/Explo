@@ -58,11 +58,58 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 	for _, item := range ledger {
 		var review AlbumReleaseReview
 		if err := json.Unmarshal([]byte(item.evidence),&review); err != nil || len(review.Tracks)==0 {
-			candidates = append(candidates,AlbumRepairCandidate{
-				TrackID:-item.id, Title:item.title, ArtistCredit:item.artist, Album:item.title,
-				VerifiedReleaseID:item.releaseID, ReleaseVerification:"unresolved",
-				RepairReason:"The durable verification record has no usable track-path evidence. No automatic reattachment is possible; review the album and its files manually.",
-			})
+			// Legacy Explo versions did not always retain per-track evidence.
+			// Offer only exact title + artist-credit catalogue candidates for
+			// manual re-review. This is not a relationship restoration: the user
+			// must open the candidate, fetch current MusicBrainz evidence, match
+			// every current track and explicitly confirm again.
+			albumRows, queryErr := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT a.album_id,a.title,
+				COALESCE(a.album_artist_credit,''),t.track_id,t.title,t.artist_credit,
+				COALESCE(ma.name,''),t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),
+				COALESCE(a.musicbrainz_release_id,'')
+				FROM music_albums a JOIN music_tracks t ON t.album_id=a.album_id
+				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
+				WHERE t.is_missing=0 AND LOWER(TRIM(a.title))<>'single'
+				ORDER BY a.album_id,t.disc_number,t.track_number,t.track_id`)
+			matchedCandidate := false
+			if queryErr == nil {
+				for albumRows.Next() {
+					var candidate AlbumRepairCandidate
+					var albumArtist string
+					if scanErr := albumRows.Scan(&candidate.AlbumID,&candidate.Album,&albumArtist,
+						&candidate.TrackID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,
+						&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
+						&candidate.AlbumMusicBrainzReleaseID); scanErr != nil {
+						queryErr = scanErr
+						break
+					}
+					if normalizedReleaseText(candidate.Album) != normalizedReleaseText(item.title) ||
+						!equivalentArtistCreditText(albumArtist, item.artist) {
+						continue
+					}
+					candidate.VerifiedReleaseID = item.releaseID
+					candidate.ReleaseVerification = "unresolved"
+					candidate.RepairReason = "Possible legacy match based on exact album title and ordered artist-credit text only. This is not an automatic reattachment. Review the current release and verify every current track before confirming."
+					key := strconv.FormatInt(candidate.AlbumID,10)+":"+strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
+					if _,ok := seen[key]; ok { continue }
+					seen[key]=struct{}{}
+					candidates=append(candidates,candidate)
+					matchedCandidate = true
+				}
+				if iterErr := albumRows.Err(); iterErr != nil { queryErr = iterErr }
+				if closeErr := albumRows.Close(); queryErr == nil && closeErr != nil { queryErr = closeErr }
+			}
+			if queryErr != nil {
+				http.Error(w,"could not find possible current albums for legacy verification repair",http.StatusInternalServerError)
+				return
+			}
+			if !matchedCandidate {
+				candidates = append(candidates,AlbumRepairCandidate{
+					TrackID:-item.id, Title:item.title, ArtistCredit:item.artist, Album:item.title,
+					VerifiedReleaseID:item.releaseID, ReleaseVerification:"unresolved",
+					RepairReason:"The durable verification record has no usable track-path evidence and no exact title/artist candidate was found. The old decision is retained; locate the current album manually and review it against MusicBrainz.",
+				})
+			}
 			continue
 		}
 		type currentTrack struct { candidate AlbumRepairCandidate }
