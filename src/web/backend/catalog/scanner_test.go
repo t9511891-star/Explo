@@ -271,7 +271,8 @@ func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
 			if strings.HasSuffix(statement, "'") {
 				t.Fatalf("%s upsert SQL ends with an unexpected quote", name)
 			}
-			if !strings.HasSuffix(statement, "VALUES(metadata_json)") {
+			if name == "track" && !strings.HasSuffix(statement, "VALUES(musicbrainz_artist_ids)") { t.Fatalf("%s upsert SQL does not end at the final artist-ID assignment", name) }
+			if name == "album" && !strings.HasSuffix(statement, "VALUES(metadata_json)") {
 				t.Fatalf("%s upsert SQL does not end at the final metadata assignment", name)
 			}
 		})
@@ -523,3 +524,17 @@ func TestAlbumCatalogueIdentitySurvivesSharedSinglesFolder(t *testing.T) {
 	}
 }
 
+
+func TestParseAudioTagsPreservesExplicitOriginalTitleAndCompleteArtistIDs(t *testing.T) {
+ got := parseAudioTags(map[string]string{
+  "title": "原題 - Saitei Kaiwai",
+  "original_title": "原題",
+  "title_romanized": "Saitei Kaiwai",
+  "artist": "Artist One & Artist Two",
+  "musicbrainz_artist_ids": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
+ }, "track.flac", audioProbe{})
+ if got.OriginalTitle != "原題" { t.Fatalf("original title = %q", got.OriginalTitle) }
+ if got.MusicBrainzArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" {
+  t.Fatalf("complete artist IDs = %q", got.MusicBrainzArtistIDs)
+ }
+}
