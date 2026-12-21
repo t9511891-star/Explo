@@ -338,7 +338,7 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
 func validateAlbumReleaseReviewSnapshot(ctx context.Context, tx *sql.Tx, review AlbumReleaseReview) error {
  rows,err:=tx.QueryContext(ctx,"SELECT track_id,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY track_id FOR UPDATE",review.AlbumID)
  if err!=nil{return fmt.Errorf("could not recheck the catalogue snapshot: %w",err)}
- defer rows.Close()
+ defer func() { _ = rows.Close() }()
  expected:=make(map[int64]string,len(review.Tracks))
  for _,track:=range review.Tracks { if track.TrackID<=0 || track.FileHash=="" { return fmt.Errorf("release review is missing a stable file hash; review the release again") }; expected[track.TrackID]=strings.ToLower(track.FileHash) }
  seen:=0
