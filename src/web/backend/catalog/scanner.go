@@ -386,6 +386,12 @@ func tagValue(tags map[string]string, keys ...string) string {
 	return ""
 }
 
+func firstMusicBrainzArtistID(value string) string {
+ parts := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' })
+ if len(parts) == 0 { return strings.TrimSpace(value) }
+ return strings.TrimSpace(parts[0])
+}
+
 func firstNonEmptyTagValue(tags map[string]string, keys ...string) string {
 	for _, key := range keys {
 		if value := tagValue(tags, key); value != "" { return value }
@@ -471,7 +477,7 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		MusicBrainzRecording: firstNonEmptyTagValue(tags, "musicbrainz_trackid", "musicbrainz_track_id", "musicbrainz_recordingid", "musicbrainz_recording_id"),
 		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_album_id", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
-		MusicBrainzArtistID: tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id"),
+		MusicBrainzArtistID: firstMusicBrainzArtistID(tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id", "musicbrainz_artist_ids")),
 		MusicBrainzAlbumArtistID: tagValue(tags, "musicbrainz_albumartistid", "musicbrainz_album_artist_id"),
 	}
 }
