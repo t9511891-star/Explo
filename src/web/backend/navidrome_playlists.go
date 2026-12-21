@@ -186,6 +186,9 @@ func (s *Server) handleUpdateNavidromePlaylist(w http.ResponseWriter, r *http.Re
 	}
 	updated, err := sub.GetPlaylist(id)
 	if err != nil { http.Error(w, "playlist was updated but could not be reloaded: "+err.Error(), http.StatusBadGateway); return }
+	if env, envErr := tenant.FromContext(r.Context()); envErr == nil {
+		for i := range updated.Entry { updated.Entry[i].Path = tenantRelativeArtworkPath(env.MusicRoot, updated.Entry[i].Path) }
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(navidromePlaylistItem{Playlist: updated, CanEdit: true, ReadOnly: false})
 }
