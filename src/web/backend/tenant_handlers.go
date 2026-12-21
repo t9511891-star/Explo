@@ -57,6 +57,10 @@ func (s *Server) catalogHandler(handler func(*catalog.Manager, tenant.Environmen
 			http.Error(w, "music catalogue is unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if r.Method != http.MethodGet && s.catalogManager.IsRunning(env.UserID) {
+			http.Error(w, "music catalogue maintenance is in progress; retry after it completes", http.StatusConflict)
+			return
+		}
 		handler(s.catalogManager, env)(w, r)
 	}
 }
