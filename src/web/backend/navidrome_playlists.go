@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -23,8 +24,25 @@ import (
 
 type navidromePlaylistItem struct {
 	client.Playlist
+	Entry []navidromePlaylistSong `json:"entry,omitempty"`
 	CanEdit bool `json:"can_edit"`
 	ReadOnly bool `json:"read_only"`
+}
+
+type navidromePlaylistSong struct {
+	client.PlaylistSong
+	ArtworkURL string `json:"artwork_url,omitempty"`
+}
+
+func navidromePlaylistResponse(p client.Playlist, canEdit bool, musicRoot string) navidromePlaylistItem {
+	entry := make([]navidromePlaylistSong, 0, len(p.Entry))
+	for _, song := range p.Entry {
+		relative := tenantRelativeArtworkPath(musicRoot, song.Path)
+		artworkURL := ""
+		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) }
+		entry = append(entry, navidromePlaylistSong{PlaylistSong: song, ArtworkURL: artworkURL})
+	}
+	return navidromePlaylistItem{Playlist: p, Entry: entry, CanEdit: canEdit, ReadOnly: !canEdit}
 }
 
 func (s *Server) navidromeClient(r *http.Request) (*client.Subsonic, string, error) {
@@ -105,12 +123,11 @@ func (s *Server) handleNavidromePlaylistDetail(w http.ResponseWriter, r *http.Re
 	if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
 	p, err := sub.GetPlaylist(r.PathValue("id"))
 	if err != nil { http.Error(w, "Navidrome could not load playlist: "+err.Error(), http.StatusBadGateway); return }
-	if env, envErr := tenant.FromContext(r.Context()); envErr == nil {
-		for i := range p.Entry { p.Entry[i].Path = tenantRelativeArtworkPath(env.MusicRoot, p.Entry[i].Path) }
-	}
+	env, envErr := tenant.FromContext(r.Context())
+	if envErr != nil { http.Error(w, "tenant music library unavailable", http.StatusServiceUnavailable); return }
 	canEdit := canEditNavidromePlaylist(p, username)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(navidromePlaylistItem{Playlist: p, CanEdit: canEdit, ReadOnly: !canEdit})
+	_ = json.NewEncoder(w).Encode(navidromePlaylistResponse(p, canEdit, env.MusicRoot))
 }
 
 func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Request) {
@@ -128,10 +145,13 @@ func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Re
 		Artist string `json:"artist"`
 		Album string `json:"album"`
 		Duration int `json:"duration"`
-		Path string `json:"path,omitempty"`
+		ArtworkURL string `json:"artwork_url,omitempty"`
 	}
 	out := make([]item, 0, len(results))
-	for _, result := range results { out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, tenantRelativeArtworkPath(env.MusicRoot, result.Path)}) }
+	for _, result := range results { relative := tenantRelativeArtworkPath(env.MusicRoot, result.Path)
+		artworkURL := ""
+		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) }
+		out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, artworkURL}) }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 }
@@ -187,11 +207,10 @@ func (s *Server) handleUpdateNavidromePlaylist(w http.ResponseWriter, r *http.Re
 	}
 	updated, err := sub.GetPlaylist(id)
 	if err != nil { http.Error(w, "playlist was updated but could not be reloaded: "+err.Error(), http.StatusBadGateway); return }
-	if env, envErr := tenant.FromContext(r.Context()); envErr == nil {
-		for i := range updated.Entry { updated.Entry[i].Path = tenantRelativeArtworkPath(env.MusicRoot, updated.Entry[i].Path) }
-	}
+	env, envErr := tenant.FromContext(r.Context())
+	if envErr != nil { http.Error(w, "tenant music library unavailable", http.StatusServiceUnavailable); return }
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(navidromePlaylistItem{Playlist: updated, CanEdit: true, ReadOnly: false})
+	_ = json.NewEncoder(w).Encode(navidromePlaylistResponse(updated, true, env.MusicRoot))
 }
 
 func (s *Server) handleDeleteNavidromePlaylist(w http.ResponseWriter, r *http.Request) {
