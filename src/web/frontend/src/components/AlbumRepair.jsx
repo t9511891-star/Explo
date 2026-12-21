@@ -191,6 +191,7 @@ export default function AlbumRepair() {
       explo_verification_version: '1',
       explo_verification_method: 'musicbrainz-release-review',
       explo_verified_at: new Date().toISOString(),
+      ...(sourceReview.evidenceHash ? { explo_evidence_hash: sourceReview.evidenceHash } : {}),
     }
     if (sourceReview.releaseGroupId) metadata.musicbrainz_release_group_id = sourceReview.releaseGroupId
     if (sourceReview.releaseType) metadata.release_type = sourceReview.releaseType.split(' (')[0]
