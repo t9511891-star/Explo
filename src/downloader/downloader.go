@@ -117,7 +117,7 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 						slog.Info("track download skipped", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "reason", "already in library; managed file already exists")
 						return nil
 					}
-					if isHTTP403DownloadError(err) {
+					if _, isYouTube := d.(*Youtube); isYouTube && isHTTP403DownloadError(err) {
 						retryMu.Lock()
 						retry403 = append(retry403, retryCandidate{downloader: d, track: track})
 						retryMu.Unlock()
