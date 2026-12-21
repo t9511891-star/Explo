@@ -231,7 +231,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 	rows, err := env.ReadOnlyDB.QueryContext(ctx, `SELECT verification_id, source_album_id, release_id,
 		release_group_id, release_title, release_artist_credit, release_date,
 		release_status, release_type, evidence_json, provenance, metadata_version, verified_at
-		FROM music_verified_album_releases ORDER BY verification_id`)
+		FROM music_verified_album_releases WHERE decision='verified' ORDER BY verification_id`)
 	if err != nil { return fmt.Errorf("load durable verified release ledger: %w", err) }
 	type durableRecord struct {
 		id, sourceAlbumID int64
