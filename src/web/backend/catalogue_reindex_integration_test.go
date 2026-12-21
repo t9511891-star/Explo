@@ -20,7 +20,7 @@ func TestCatalogueReindexRebuildsFromFiles(t *testing.T) {
 	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_catalogue_reindex")
 	db, err := sql.Open("mysql", dsn)
 	if err != nil { t.Fatal(err) }
-	defer db.Close()
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close test database: %v", err) } }()
 	ctx := context.Background()
 	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
 	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatal(err) }
@@ -49,7 +49,7 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_catalogue_reindex_rollback")
 	db, err := sql.Open("mysql", dsn)
 	if err != nil { t.Fatal(err) }
-	defer db.Close()
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close test database: %v", err) } }()
 	ctx := context.Background()
 	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
 	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatal(err) }
