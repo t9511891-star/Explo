@@ -35,6 +35,7 @@ type navidromePlaylistSong struct {
 	Artist string `json:"artist"`
 	Album string `json:"album"`
 	Duration int `json:"duration"`
+	CoverArt string `json:"cover_art,omitempty"`
 	ArtworkURL string `json:"artwork_url,omitempty"`
 }
 
@@ -43,8 +44,8 @@ func navidromePlaylistResponse(p client.Playlist, canEdit bool, musicRoot string
 	for _, song := range p.Entry {
 		relative := tenantRelativeArtworkPath(musicRoot, song.Path)
 		artworkURL := ""
-		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) }
-		entry = append(entry, navidromePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration, ArtworkURL: artworkURL})
+		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) } else if strings.TrimSpace(song.CoverArt) != "" { artworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(song.CoverArt) }
+		entry = append(entry, navidromePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration, CoverArt: song.CoverArt, ArtworkURL: artworkURL})
 	}
 	return navidromePlaylistItem{Playlist: p, Entry: entry, CanEdit: canEdit, ReadOnly: !canEdit}
 }
@@ -108,6 +109,21 @@ func tenantRelativeArtworkPath(musicRoot, rawPath string) string {
 	return filepath.ToSlash(clean)
 }
 
+
+func (s *Server) handleNavidromeCoverArt(w http.ResponseWriter, r *http.Request) {
+	coverArtID := strings.TrimSpace(r.URL.Query().Get("id"))
+	if coverArtID == "" || len(coverArtID) > 512 { http.Error(w, "valid cover-art ID is required", http.StatusBadRequest); return }
+	sub, _, err := s.navidromeClient(r)
+	if err != nil { http.Error(w, "Navidrome artwork is unavailable for this account", http.StatusServiceUnavailable); return }
+	data, contentType, err := sub.GetCoverArt(coverArtID)
+	if err != nil { http.Error(w, "Navidrome could not provide this cover image", http.StatusBadGateway); return }
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
 func (s *Server) handleNavidromePlaylists(w http.ResponseWriter, r *http.Request) {
 	sub, username, err := s.navidromeClient(r)
 	if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
@@ -154,7 +170,7 @@ func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Re
 	out := make([]item, 0, len(results))
 	for _, result := range results { relative := tenantRelativeArtworkPath(env.MusicRoot, result.Path)
 		artworkURL := ""
-		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) }
+		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) } else if strings.TrimSpace(result.CoverArt) != "" { artworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(result.CoverArt) }
 		out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, artworkURL}) }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
