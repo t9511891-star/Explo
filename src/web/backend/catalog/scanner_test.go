@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"errors"
 	"context"
 	"encoding/json"
 	"encoding/binary"
@@ -459,5 +460,33 @@ func TestCollectAudioFilesFailsOnPermissionDeniedSubtree(t *testing.T) {
 
 	if _, err := collectAudioFiles(root); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatalf("catalogue discovery must fail visibly rather than report a partial scan, got %v", err)
+	}
+}
+
+
+func TestParseArtistCreditVerifiedKeepsAiobahnPlus81AsPrimaryCollaborator(t *testing.T) {
+	lookups := map[string]bool{"aiobahn +81": true, "demondice": true}
+	got, review, reason := parseArtistCreditVerified(context.Background(), "Aiobahn +81 & DEMONDICE", "Aiobahn +81 & DEMONDICE", func(_ context.Context, name string) (bool, error) {
+		return lookups[normalizeName(name)], nil
+	})
+	if review || reason != "" || len(got) != 2 {
+		t.Fatalf("expected two verified primary artists: artists=%#v review=%v reason=%q", got, review, reason)
+	}
+	if got[0].Name != "Aiobahn +81" || got[1].Name != "DEMONDICE" || got[0].Role != "primary" || got[1].Role != "primary" {
+		t.Fatalf("unexpected artist credit: %#v", got)
+	}
+	for _, artist := range got {
+		if artist.Name == "Aiobahn" || artist.Name == "81" || artist.Name == "Aiobahn +81 & DEMONDICE" {
+			t.Fatalf("combined or incorrectly split artist identity was created: %#v", got)
+		}
+	}
+}
+
+func TestParseArtistCreditVerifiedDoesNotCollapseCollaboratorsDuringMusicBrainzOutage(t *testing.T) {
+	got, review, _ := parseArtistCreditVerified(context.Background(), "Aiobahn +81 & DEMONDICE", "Aiobahn +81 & DEMONDICE", func(_ context.Context, _ string) (bool, error) {
+		return false, errors.New("MusicBrainz returned 503")
+	})
+	if review || len(got) != 2 || got[0].Name != "Aiobahn +81" || got[1].Name != "DEMONDICE" {
+		t.Fatalf("provider outage must preserve deterministic artist components without a false review: artists=%#v review=%v", got, review)
 	}
 }
