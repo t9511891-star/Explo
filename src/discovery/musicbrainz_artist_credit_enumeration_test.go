@@ -72,3 +72,37 @@ func TestEnumerateArtistCreditRejectsEmptySegments(t *testing.T) {
 	candidates,complete,reason:=enumerateArtistCreditWithLookup(context.Background(),"A & ",lookup)
 	if complete||len(candidates)!=0||!strings.Contains(reason,"empty segment"){t.Fatalf("expected invalid empty segment, got %#v %v %q",candidates,complete,reason)}
 }
+
+
+func TestEnumerateArtistCreditKeepsCompactPlusSuffixInArtistName(t *testing.T) {
+	lookedUp := make([]string, 0)
+	lookup := func(_ context.Context, name string) (*ArtistCreditMember, error) {
+		lookedUp = append(lookedUp, name)
+		switch name {
+		case "Aiobahn +81":
+			return &ArtistCreditMember{Name: name, MBID: "mbid-aiobahn-plus81"}, nil
+		case "DEMONDICE":
+			return &ArtistCreditMember{Name: name, MBID: "mbid-demondice"}, nil
+		default:
+			return nil, nil
+		}
+	}
+	candidates, complete, reason := enumerateArtistCreditWithLookup(context.Background(), "Aiobahn +81 & DEMONDICE", lookup)
+	if !complete || reason != "" {
+		t.Fatalf("artist credit research incomplete: %q", reason)
+	}
+	found := false
+	for _, candidate := range candidates {
+		if len(candidate.Artists) == 2 && candidate.Artists[0].Name == "Aiobahn +81" && candidate.Artists[1].Name == "DEMONDICE" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected Aiobahn +81 to remain one artist and DEMONDICE to be the second; candidates=%#v", candidates)
+	}
+	for _, name := range lookedUp {
+		if name == "Aiobahn" || name == "81" {
+			t.Fatalf("compact +81 suffix was incorrectly split into an artist segment: lookups=%#v", lookedUp)
+		}
+	}
+}

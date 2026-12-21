@@ -33,7 +33,9 @@ type ArtistCreditMember struct {
 	Role       string `json:"role"`
 }
 
-var artistCreditDelimiter = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+|(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
+// A plus sign is a collaboration delimiter only when surrounded by spaces.
+// This preserves artist names containing compact suffixes such as "Aiobahn +81".
+var artistCreditDelimiter = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+|(?:\s*(?:&|,|×)\s*|\s+\+\s+|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 type artistCreditLookupResponse struct {
 	Artists []struct {

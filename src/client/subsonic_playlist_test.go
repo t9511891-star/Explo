@@ -290,3 +290,67 @@ func TestCreateManagedPlaylistAllowsEmptyPlaylistForPendingDownloads(t *testing.
 		t.Fatalf("created playlist ID = %q, want navidrome-playlist-1", created.ID)
 	}
 }
+
+
+func TestAutomaticPlaylistCreationAllowsOnlyCurrentlyIndexedTracks(t *testing.T) {
+	requests := make([]string, 0)
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/getPlaylists":
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","playlists":{"playlist":[]}}}`))
+		case "/rest/createPlaylist":
+			if got := r.URL.Query()["songId"]; len(got) != 1 || got[0] != "available-song" {
+				t.Errorf("automatic playlist song IDs = %#v, want only available-song", got)
+			}
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","playlist":{"id":"created-playlist","name":"Automatic Mix"}}}`))
+		case "/rest/updatePlaylist":
+			if got := r.URL.Query().Get("playlistId"); got != "created-playlist" {
+				t.Errorf("updated playlist ID = %q", got)
+			}
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok"}}`))
+		default:
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	tracks := []*models.Track{{ID: "available-song"}, {ID: ""}, nil}
+	c.Cfg.PlaylistName = "Automatic Mix"
+	if err := c.CreatePlaylist(tracks); err != nil {
+		t.Fatalf("automatic playlist creation should omit unavailable tracks: %v", err)
+	}
+	if c.Cfg.PlaylistID != "created-playlist" {
+		t.Fatalf("playlist ID = %q, want created-playlist", c.Cfg.PlaylistID)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("Subsonic requests = %#v, want list/create", requests)
+	}
+}
+
+func TestAutomaticPlaylistCreationAllowsEmptyPlaylistWhileTracksArePending(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/getPlaylists":
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","playlists":{"playlist":[]}}}`))
+		case "/rest/createPlaylist":
+			if got := r.URL.Query()["songId"]; len(got) != 0 {
+				t.Errorf("pending playlist unexpectedly contains song IDs: %#v", got)
+			}
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","playlist":{"id":"empty-pending-playlist","name":"Pending Mix"}}}`))
+		case "/rest/updatePlaylist":
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok"}}`))
+		default:
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	c.Cfg.PlaylistName = "Pending Mix"
+	if err := c.CreatePlaylist([]*models.Track{{ID: ""}}); err != nil {
+		t.Fatalf("automatic playlist creation should allow an empty pending playlist: %v", err)
+	}
+	if c.Cfg.PlaylistID != "empty-pending-playlist" {
+		t.Fatalf("playlist ID = %q, want empty-pending-playlist", c.Cfg.PlaylistID)
+	}
+}

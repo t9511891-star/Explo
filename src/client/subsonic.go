@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -149,26 +150,31 @@ func (c *Subsonic) AddLibrary() error {
 
 func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 	processed, matched, fallbackSearches := 0, 0, 0
+	lookupErrors := make([]error, 0)
+	// Clear every incoming ID before making any request. If one search fails,
+	// no provider-side or stale ID can leak into the best-effort playlist.
+	for _, track := range tracks {
+		if track != nil {
+			track.ID = ""
+			track.Present = false
+		}
+	}
 	for _, track := range tracks {
 		if track == nil {
 			continue
 		}
 		processed++
 
-		// Provider IDs are not Navidrome song IDs. Clear them before each library lookup.
-		track.ID = ""
-		track.Present = false
-
 		searchQuery := util.CleanSearchTitle(track.CleanTitle)
 		searchData, rawTitleCandidates, err := c.searchSongsByQuery(searchQuery)
 		if err != nil {
-			return err
+			lookupErrors = append(lookupErrors, fmt.Errorf("%s by %s: %w", track.CleanTitle, track.MainArtist, err))
+			continue
 		}
 		eligibleTitleCandidates := len(searchData)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
 		fallbackAttempted, rawFallbackCandidates, eligibleFallbackCandidates := false, 0, 0
-		// A title search can return unrelated results (including results that are
-		// later rejected by tenant-path filtering). Try the recording ID whenever
+		// A title search can return unrelated results. Try the recording ID whenever
 		// the title candidates do not produce an accepted match, not only when the
 		// server returns an empty result list.
 		if !ok && strings.TrimSpace(track.MusicBrainzTrackID) != "" {
@@ -178,7 +184,8 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 				"query", searchQuery, "mbid", track.MusicBrainzTrackID)
 			searchData, rawFallbackCandidates, err = c.searchSongsByQuery(track.MusicBrainzTrackID)
 			if err != nil {
-				return err
+				lookupErrors = append(lookupErrors, fmt.Errorf("%s by %s (MusicBrainz recording lookup): %w", track.CleanTitle, track.MainArtist, err))
+				continue
 			}
 			// An MBID lookup is an identity fallback, not another fuzzy title
 			// search. Only an exact recording-ID result may establish presence.
@@ -204,7 +211,7 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 	slog.Info("[subsonic] Navidrome library matching completed",
 		"tracks", processed, "matched", matched, "unmatched", processed-matched,
 		"mbidFallbackSearches", fallbackSearches)
-	return nil
+	return errors.Join(lookupErrors...)
 }
 
 // searchSongsByQuery returns tenant-eligible results and the raw result count.
@@ -230,7 +237,13 @@ func (c *Subsonic) searchSongsByQuery(query string) ([]SearchResult, int, error)
 			Path: song.Path, Duration: song.Duration, MBID: song.MusicBrainzID,
 		})
 	}
-	return filterSearchResultsForClient(searchData, c.Cfg), len(searchData), nil
+	// search3 results are scoped by the authenticated Subsonic account. This is
+	// the same permission boundary used by Explo's Navidrome playlist manager:
+	// a permitted shared-library track may live outside the tenant's private
+	// download root. Keep tenant data and playlist ownership isolated through
+	// tenant-specific credentials/configuration, not by rejecting account-visible
+	// library paths here.
+	return searchData, len(searchData), nil
 }
 
 // filterExactMusicBrainzRecording keeps only results whose recording ID exactly
@@ -301,10 +314,11 @@ func (c *Subsonic) CreatePlaylist(tracks []*models.Track) error {
 		return fmt.Errorf("failed to find existing playlist: %w", err)
 	}
 
-	trackIDParams, matchedTracks := subsonicPlaylistTrackIDParams(tracks)
-	if matchedTracks == 0 {
-		return fmt.Errorf("no tracks matched in the Navidrome library; refusing to create an empty playlist")
-	}
+	// Automatic runs may finish before any of their requested tracks have
+	// been indexed by Navidrome. Match manual playlist saving: create/update
+	// the playlist with the IDs that are currently available, including an
+	// empty playlist when none are indexed yet. Missing tracks are not errors.
+	trackIDParams, _ := subsonicPlaylistTrackIDParams(tracks)
 
 	var reqParam string
 	if c.Cfg.PlaylistID != "" {

@@ -62,9 +62,9 @@ func NewDownloader(cfg *cfg.DownloadConfig, httpClient *util.HttpClient, filterL
 }
 
 func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
-	if c.Cfg.ExcludeLocal { // remove locally found tracks, so they can't be added to playlist
-		filterLocalTracks(tracks, true)
-	}
+	// Keep already-present tracks in the run's track list. They must not be
+	// downloaded again, but they still belong in the resulting playlist. The
+	// download loop below already skips Present tracks.
 
 	if c.needsDownloadDir() {
 		if err := os.MkdirAll(c.Cfg.DownloadDir, 0755); err != nil {
@@ -134,7 +134,9 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 	}
 
 	c.processDownloadedAudio(*tracks)
-	filterLocalTracks(tracks, false)
+	// Do not filter the run's track list down to only local/downloaded files.
+	// Playlist creation performs a fresh library lookup and includes every
+	// account-visible match while naturally omitting tracks that are still absent.
 }
 func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 	albumDirs := make(map[string]struct{})
@@ -298,25 +300,6 @@ func (c *DownloadClient) needsDownloadDir() bool {
 	return c.Cfg.Slskd.MigrateDL
 }
 
-
-func filterLocalTracks(tracks *[]*models.Track, preDownload bool) { // filter local tracks
-	filteredTracks := (*tracks)[:0]
-
-	for _, t := range *tracks {
-		switch {
-		case preDownload && !t.Present:
-			// keep only unavailable tracks if c.FilterLocal is true
-			filteredTracks = append(filteredTracks, t)
-
-		case !preDownload && t.Present:
-			// keep only tracks already present locally
-			t.Present = false // reset so music system can reuse the field
-			filteredTracks = append(filteredTracks, t)
-		}
-	}
-
-	*tracks = filteredTracks
-}
 
 func buildDownloadFilename(track *models.Track, extension string) (string, error) {
 	if track == nil {

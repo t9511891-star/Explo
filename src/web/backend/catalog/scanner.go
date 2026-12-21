@@ -456,7 +456,9 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 }
 
 var featuredSeparator = regexp.MustCompile(`(?i)\s+(?:feat(?:uring)?\.?|ft\.?|with|w/)\s+`)
-var collaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|\+|×)\s*|\s+(?:and|x|vs\.?|versus)\s+)`)
+// Compact plus suffixes are part of artist names (for example "Aiobahn +81").
+// Treat plus as a collaboration separator only when it has whitespace on both sides.
+var collaborationSeparator = regexp.MustCompile(`(?i)(?:\s*(?:&|,|×)\s*|\s+\+\s+|\s+(?:and|x|vs\.?|versus)\s+)`)
 
 var knownSingleArtistNames = map[string]struct{}{
 	"earth, wind & fire": {}, "simon & garfunkel": {}, "hall & oates": {},
@@ -569,35 +571,46 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 		name = strings.TrimSpace(name)
 		if name == "" { return }
 		if collaborationSeparator.MatchString(name) {
+			if _, knownSingle := knownSingleArtistNames[strings.ToLower(name)]; knownSingle && verify != nil {
+				if combined, err := verify(ctx, name); err == nil && combined {
+					out = append(out, artistCredit{Name: name, Role: role})
+					return
+				}
+			}
 			if verify == nil {
 				needsReview = true
 				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+name)
 				out = append(out, artistCredit{Name: name, Role: role})
 				return
 			}
-			combined, combinedErr := verify(ctx, name)
-			if combinedErr == nil && combined {
-				out = append(out, artistCredit{Name: name, Role: role})
-				return
-			}
+			// Do not persist the raw combined credit as an artist identity when
+			// its components are independently listed in the tags. A temporary
+			// MusicBrainz outage must not collapse those components back into one
+			// synthetic artist (or repeatedly flag the same track for repair).
 			parts := collaborationSeparator.Split(name, -1)
 			verifiedParts := make([]string, 0, len(parts))
 			allVerified := len(parts) > 1
+			transientFailure := false
 			for _, candidate := range parts {
 				candidate = strings.TrimSpace(candidate)
 				if candidate == "" { continue }
 				ok, lookupErr := verify(ctx, candidate)
-				if lookupErr != nil || !ok {
+				if lookupErr != nil {
 					allVerified = false
-					if lookupErr != nil { reasons = append(reasons, "MusicBrainz could not verify artist "+candidate+": "+lookupErr.Error()) } else { reasons = append(reasons, "MusicBrainz could not find artist "+candidate) }
+					transientFailure = true
+					reasons = append(reasons, "MusicBrainz could not verify artist "+candidate+": "+lookupErr.Error())
+				} else if !ok {
+					allVerified = false
+					reasons = append(reasons, "MusicBrainz could not find artist "+candidate)
 				}
 				verifiedParts = append(verifiedParts, candidate)
 			}
-			if allVerified {
+			if allVerified || (transientFailure && len(verifiedParts) > 1) {
 				for _, candidate := range verifiedParts { out = append(out, artistCredit{Name: candidate, Role: role}) }
+				// A provider outage is incomplete research, not a confirmed
+				// metadata-integrity error.
 			} else {
 				needsReview = true
-				if combinedErr != nil { reasons = append(reasons, "MusicBrainz could not verify combined artist credit "+name+": "+combinedErr.Error()) }
 				out = append(out, artistCredit{Name: name, Role: role})
 			}
 			return

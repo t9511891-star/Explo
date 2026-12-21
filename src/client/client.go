@@ -330,8 +330,11 @@ func (c *Client) CreatePlaylist(tracks []*models.Track) error {
 		}
 	}
 
-	if err := c.API.SearchSongs(tracks); err != nil { // search newly added songs
-		slog.Warn("SearchSongs failed", "context", err)
+	// Resolve the tracks that are currently visible in the connected library.
+	// Playlist creation is intentionally best-effort: unavailable tracks are
+	// omitted, while every already-downloaded or existing track is retained.
+	if err := c.API.SearchSongs(tracks); err != nil {
+		slog.Warn("SearchSongs failed; playlist will contain only tracks currently resolvable in the connected library", "context", err)
 	}
 	if err := c.API.CreatePlaylist(tracks); err != nil {
 		return fmt.Errorf("[%s] failed to create playlist: %s", c.System, err.Error())

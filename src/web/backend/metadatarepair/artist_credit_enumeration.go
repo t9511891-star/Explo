@@ -11,6 +11,10 @@ import (
 // ResearchArtistCreditAlternatives independently enumerates verified
 // interpretations of the track and album-artist credits. It is read-only;
 // incomplete MusicBrainz research never returns a partial candidate list.
+func artistCreditNeedsReview(complete bool, candidateCount int) bool {
+	return complete && candidateCount == 0
+}
+
 func (s Service) ResearchArtistCreditAlternatives(ctx context.Context, relativePath string) (map[string]any, error) {
 	target, err := s.safeTarget(relativePath)
 	if err != nil { return nil, err }
@@ -29,7 +33,11 @@ func (s Service) ResearchArtistCreditAlternatives(ctx context.Context, relativeP
 			"original": credit,
 			"candidates": candidates,
 			"complete": complete,
-			"needs_review": !complete || len(candidates) == 0,
+			// A MusicBrainz outage is not evidence that the file's artist credit
+			// is wrong. Keep incomplete research visible as a transient state, but
+			// do not repeatedly raise it as a metadata-integrity finding.
+			"needs_review": artistCreditNeedsReview(complete, len(candidates)),
+			"research_incomplete": !complete,
 			"reason": reason,
 		}
 	}
