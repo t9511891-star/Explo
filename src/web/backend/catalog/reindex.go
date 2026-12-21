@@ -266,6 +266,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			review.Tracks[index].TrackID = newTrackIDs[index]
 		}
 		if !valid {
+			_ = tx.Rollback()
 			slog.Warn("verified release recording identity conflicts with rebuilt metadata; evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID)
 			continue
 		}
@@ -285,7 +286,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			_ = tx.Rollback()
 			return fmt.Errorf("restore verified release decision on rebuilt album: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET source_album_id=?, evidence_json=? WHERE verification_id=?", rebuiltAlbumID, string(evidence), record.id); err != nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?", string(evidence), record.id); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("refresh durable verified release snapshot: %w", err)
 		}
