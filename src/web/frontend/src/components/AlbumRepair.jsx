@@ -37,7 +37,7 @@ export default function AlbumRepair() {
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
     const next = {}
-    if (checked) rows.forEach(row => { next[row.trackId] = true })
+    if (checked) rows.forEach(row => { if (!row.albumMusicBrainzReleaseId && !row.trackMusicBrainzAlbumId) next[row.trackId] = true })
     setSelected(next)
   }
 
@@ -122,7 +122,7 @@ export default function AlbumRepair() {
   return <section className="space-y-4 rounded-xl border border-white/10 bg-[#111] p-4">
     <div>
       <h2 className="text-lg font-semibold text-white">Album Repair</h2>
-      <p className="mt-1 text-sm text-white/55">Review tracks individually before classifying selected tracks as singles. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
+      <p className="mt-1 text-sm text-white/55">Review tracks individually before classifying selected tracks as singles. Tracks carrying a MusicBrainz release ID are held back until release verification is implemented. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <input value={search} onChange={event => { setOffset(0); setSearch(event.target.value) }} placeholder="Filter title, artist, album or path" className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white" />
@@ -136,10 +136,10 @@ export default function AlbumRepair() {
       <table className="w-full min-w-[760px] text-left text-xs">
         <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Select</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.trackId} className="border-t border-white/[0.07] align-top">
-          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
+          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
           <td className="p-3"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
-          <td className="p-3"><div className="text-amber-200">Not verified</div><div className="mt-1 break-all text-white/40">{row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || 'No release ID present'}</div></td>
+          <td className="p-3">{row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId ? <div className="text-amber-200">Release ID needs verification first</div> : <div className="text-white/60">No release ID present</div>}<div className="mt-1 break-all text-white/40">{row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div></td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div></td>
         </tr>)}</tbody>
       </table>
