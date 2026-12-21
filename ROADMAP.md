@@ -1589,3 +1589,14 @@ The implementation is deliberately split into two independently reviewable workf
 - Audited other song-list views: Music Search and Music Management catalogue track rows already display artwork; added artwork to metadata target and non-curated purge lists. Playlist Management now receives server-generated artwork URLs derived from tenant-relative paths in Navidrome's Subsonic response; raw filesystem paths remain private, and the artwork handler validates each request within the tenant music root. The recently deleted history stores only title/artist/timestamp and no longer has the source audio file, so embedded artwork cannot be recovered there.
 - Added a MariaDB integration assertion that verified releases are hidden by default and appear only when `includeVerified=true` is requested.
 - **Validation pending:** run Go lint/tests, frontend build, Docker build and ZimaOS Compose validation; then verify the visual behaviour in the isolated test image. No merge or production release yet.
+
+
+
+### Follow-up requested 2026-12-21 — apply verified release artist IDs album-wide
+
+- Release review now exposes every artist in MusicBrainz's ordered release artist-credit, including each artist name, MusicBrainz artist UUID and join phrase. Automatic album-artist ID resolution succeeds only when every credited artist has a valid UUID; it no longer silently takes only the first artist from a multi-artist credit.
+- Verified album metadata preview automatically applies the complete ordered artist-ID set (semicolon-separated) to every matched local track in the reviewed album group through the existing backup/recovery-backed metadata-only transaction.
+- Added a manual override field for one or more artist UUIDs. This is available when MusicBrainz omits an ID or the user needs to correct the artist identity. Every entered ID is UUID-validated before preview; an incomplete automatic ID set requires manual completion rather than silently writing a partial credit.
+- The override affects only the album-artist MusicBrainz ID tag in the reviewed album preview; it does not rewrite track artist credits or catalogue artist relationships. Those remain separate metadata/identity operations.
+- Added unit coverage for ordered multi-artist ID resolution, join-phrase/credit preservation, and rejecting incomplete or invalid automatic ID sets.
+- **Validation status:** implementation committed to the existing draft PR branch. Go tests/lint, frontend build and complete CI have not yet been confirmed for these commits; runtime verification against a multi-artist release remains required. No merge or image publication.
