@@ -1738,3 +1738,26 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - The ledger-backed repair queue uses the same identity fallback as reindex when old paths have moved: a unique release-track ID, then a recording ID only when it is unique in the current library. Ambiguous identities remain unresolved.
+
+## 2026-12-22 — Verified-release persistence, metadata imprint and legacy repair (implementation in progress)
+
+The three requested parts are being implemented as one workflow:
+
+1. **Durable verification and reindex**
+   - Tenant migration 000008 stores explicit verified-release evidence independently of rebuildable catalogue album rows. Migrations 000010–000011 retain rejected decisions and backfill malformed/empty legacy evidence as unresolved records instead of dropping it.
+   - Reindex preserves this ledger, maps reviewed tracks using release-track/recording IDs before exact paths, and reattaches album identity, ordered artist credits, recording IDs and release-track IDs only when the complete current track set, snapshots and identities remain consistent.
+   - Changed snapshots or identity conflicts remain discoverable for revalidation; multiple conflicting verified releases are not automatically selected.
+
+2. **Metadata imprint after explicit verification**
+   - Album Repair prepares metadata-only proposals for every uniquely matched track after the user confirms the release. Proposals include release ID, release-group ID, recording ID, release-track ID, ordered artist IDs/credits, album-artist IDs/credits, release type/status/date and Explo verification provenance/evidence hash where available.
+   - The existing backup-backed apply/keep/restore process is used. After keep or restore, the durable evidence file snapshots are refreshed; a failed refresh blocks reindex until retried.
+   - Format-specific tag mappings and read-back requirements exist for MP3, FLAC, Opus, Ogg and APE/WavPack/ Musepack families. Added mapping coverage for the verified-release field set.
+
+3. **Verified Metadata Repair and legacy reconciliation**
+   - Album Repair includes a Verified Metadata Repair queue built from the durable ledger, including records that were not reattached by reindex.
+   - Records with valid historical track evidence can be mapped to current files and flagged verified or needing revalidation. Changed files require a fresh live MusicBrainz review before any new imprint.
+   - Older records without usable per-track evidence now offer possible current album candidates only when normalized album title and ordered artist-credit text match exactly. These are explicitly unresolved manual-review candidates; the candidate is not linked or approved automatically. The user must fetch current MusicBrainz evidence, match every current track and explicitly confirm again. Records with no safe candidate remain visible as unresolved.
+
+**Automated validation status:** an earlier Go test run exposed an outdated integration assertion that expected only the well-formed legacy record, despite the new migration intentionally retaining malformed historical records too. The assertion was corrected and expanded to cover both a manual re-review candidate and an unresolved fallback, and metadata tag mapping tests were added. Latest CI for commit `2ddd2b5d0ccb96cc4cc044761062912f1fefb059` is pending.
+
+**Still required before release:** confirm the latest Go test run; add/complete MariaDB integration coverage for successful full reindex restoration, changed-file revalidation, conflicting releases, legacy manual re-review, and failed reindex rollback; verify actual FFmpeg tag round-trips (including multi-artist ordered IDs) for each supported container; ensure all partial failures restore or retain recoverable backups; and perform runtime testing in the ZimaOS test deployment. No production image or deployment is authorized by this work.
