@@ -376,7 +376,10 @@ func TestScanRepairsArtistAndAlbumFolderMismatchAndPreservesDiscFolder(t *testin
 	if move==nil{t.Fatalf("expected artist and album folder repair: %#v",plan)}
 	want:="non-curated/Correct Artist/Correct Album/Disc 2/02 - Track.flac"
 	if move.Destination!=want{t.Fatalf("destination %q, want %q",move.Destination,want)}
-	if _,err:=s.Apply(context.Background(),plan.ID,[]string{move.ID});err!=nil{t.Fatal(err)}
+	applied,err:=s.Apply(context.Background(),plan.ID,[]string{move.ID});if err!=nil{t.Fatal(err)}
+	if len(applied.Operations)!=1 || applied.Operations[0].Source!=sourceRel || applied.Operations[0].Destination!=want {
+		t.Fatalf("apply result did not expose the exact completed move for catalogue synchronization: %#v",applied.Operations)
+	}
 	got,err:=os.ReadFile(filepath.Join(s.MusicRoot,filepath.FromSlash(want)));if err!=nil{t.Fatal(err)}
 	if string(got)!="audio"{t.Fatalf("moved audio changed: %q",got)}
 }
