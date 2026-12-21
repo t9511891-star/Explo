@@ -571,6 +571,10 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 		name = strings.TrimSpace(name)
 		if name == "" { return }
 		if collaborationSeparator.MatchString(name) {
+			if _, knownSingle := knownSingleArtistNames[strings.ToLower(name)]; knownSingle {
+				out = append(out, artistCredit{Name: name, Role: role})
+				return
+			}
 			if verify == nil {
 				needsReview = true
 				reasons = append(reasons, "MusicBrainz artist verification was unavailable for "+name)
