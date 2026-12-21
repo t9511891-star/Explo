@@ -530,6 +530,25 @@ func supersedePriorVerifiedLedgerEntries(ctx context.Context, tx *sql.Tx, curren
 	return nil
 }
 
+func rejectMatchingVerifiedLedgerEntries(ctx context.Context, tx *sql.Tx, current AlbumReleaseReview) error {
+	rows,err:=tx.QueryContext(ctx,`SELECT verification_id,release_id,evidence_json FROM music_verified_album_releases
+		WHERE decision='verified' FOR UPDATE`)
+	if err!=nil{return fmt.Errorf("load verified ledger entries for rejection: %w",err)}
+	type entry struct{id int64; releaseID,evidence string}
+	var entries []entry
+	for rows.Next(){var item entry;if err:=rows.Scan(&item.id,&item.releaseID,&item.evidence);err!=nil{_ = rows.Close();return err};entries=append(entries,item)}
+	if err:=rows.Err();err!=nil{_ = rows.Close();return err}
+	if err:=rows.Close();err!=nil{return err}
+	for _,item:=range entries{
+		if !strings.EqualFold(item.releaseID,current.ReleaseID){continue}
+		var previous AlbumReleaseReview
+		if err:=json.Unmarshal([]byte(item.evidence),&previous);err!=nil{continue}
+		if !sameVerifiedTrackPathSet(previous,current){continue}
+		if _,err:=tx.ExecContext(ctx,"UPDATE music_verified_album_releases SET decision='rejected' WHERE verification_id=?",item.id);err!=nil{return fmt.Errorf("reject matching durable verified release: %w",err)}
+	}
+	return nil
+}
+
 func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
  if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
@@ -588,8 +607,19 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
    http.Error(w, "could not persist the verified release identity in the catalogue", 500); return
   }
  } else {
-  if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET decision='rejected' WHERE release_id=? AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=?", input.ReleaseID, input.AlbumID); err != nil {
-   http.Error(w, "could not update the durable verification decision", 500); return
+  rejectedEvidence := AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}
+  if len(input.ReviewToken)==64 {
+   var evidenceJSON string
+   if err := tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND album_id=? AND release_id=? AND expires_at>NOW() FOR UPDATE",input.ReviewToken,input.AlbumID,input.ReleaseID).Scan(&evidenceJSON); err == nil {
+    if json.Unmarshal([]byte(evidenceJSON),&rejectedEvidence)==nil && rejectedEvidence.AlbumID==input.AlbumID && strings.EqualFold(rejectedEvidence.ReleaseID,input.ReleaseID) {
+     if err := rejectMatchingVerifiedLedgerEntries(r.Context(),tx,rejectedEvidence); err != nil { http.Error(w,"could not update the durable verification decision",500); return }
+    }
+   }
+  }
+  if len(rejectedEvidence.Tracks)==0 {
+   if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET decision='rejected' WHERE release_id=? AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=?", input.ReleaseID, input.AlbumID); err != nil {
+    http.Error(w, "could not update the durable verification decision", 500); return
+   }
   }
   // Recompute from any remaining verified decision; rejecting one candidate
   // must not erase a different verified release decision for the same album.
