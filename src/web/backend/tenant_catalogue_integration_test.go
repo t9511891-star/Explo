@@ -144,6 +144,23 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	legacyEvidence := `{"albumId":1,"releaseId":"123e4567-e89b-12d3-a456-426614174000","releaseGroupId":"223e4567-e89b-12d3-a456-426614174000","releaseType":"Single","tracks":[]}`
+	if _, err := db.ExecContext(ctx, `INSERT INTO music_album_release_verifications
+		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
+		 release_track_count,matched_track_count,evidence_json,reviewed_at)
+		VALUES (?,?,'verified','Demons Shot','aiobahn 81','2026-01-01',1,1,?,NOW())`,
+		albumID, "123e4567-e89b-12d3-a456-426614174000", legacyEvidence); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_verified_album_releases"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_schema_migrations WHERE version=8"); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("reapply legacy verified-release import migration: %v", err) }
+	var importedProvenance, importedGroup, importedType string
+	if err := db.QueryRowContext(ctx, `SELECT provenance,release_group_id,release_type
+		FROM music_verified_album_releases WHERE source_album_id=? AND release_id=?`,
+		albumID, "123e4567-e89b-12d3-a456-426614174000").Scan(&importedProvenance,&importedGroup,&importedType); err != nil { t.Fatalf("legacy verified decision was not imported: %v", err) }
+	if importedProvenance != "legacy_database" || importedGroup != "223e4567-e89b-12d3-a456-426614174000" || importedType != "Single" {
+		t.Fatalf("legacy verified release import = (%q,%q,%q)", importedProvenance, importedGroup, importedType)
+	}
+
 	trackPathHash := make([]byte, 32)
 	trackPathHash[0] = 2
 	result, err = db.ExecContext(ctx, "INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, relative_path, path_hash, duration_ms, bpm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", "Demons Shot", "demons shot", albumID, mainArtistID, "non-curated/aiobahn 81/Demons Shot/01 - Demons Shot.mp3", trackPathHash, 210000, 128)
