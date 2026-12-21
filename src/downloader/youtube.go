@@ -388,20 +388,6 @@ func reserveOutputFile(path string) (func(bool), error) {
 	}, nil
 }
 
-func fetchAndSaveVideo(ctx context.Context, cfg Youtube, track *models.Track) bool {
-	stream, err := getVideo(ctx, cfg, track.ID)
-	if err != nil {
-		slog.Error("failed getting stream for video", "trackID", track.ID, "err", err)
-		return false
-	}
-
-	if stream != nil {
-		return saveVideo(cfg, track, stream)
-	}
-
-	slog.Error("stream was empty for video", "trackID", track.ID)
-	return false
-}
 
 func (c *Youtube) GetDownloadStatus(tracks []*models.Track) (map[string]FileStatus, error) {
 	return nil, fmt.Errorf("no monitoring required")
