@@ -4,6 +4,9 @@ import (
  "context"
  "crypto/rand"
  "crypto/sha256"
+ "io"
+ "os"
+ "path/filepath"
  "encoding/hex"
  "database/sql"
  "encoding/json"
@@ -369,15 +372,100 @@ func newAlbumReleaseReviewToken() (string, error) {
  if _, err := rand.Read(raw); err != nil { return "", fmt.Errorf("generate release review token: %w", err) }
  return hex.EncodeToString(raw), nil
 }
+
+func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
+	// Hash only the immutable MusicBrainz evidence and match decisions. Local
+	// paths, catalogue IDs and file hashes are deliberately excluded because
+	// metadata imprinting changes the whole-file hash without changing audio.
+	review.EvidenceHash = ""
+	review.ReviewToken = ""
+	review.Decision = ""
+	for i := range review.Tracks {
+		review.Tracks[i].TrackID = 0
+		review.Tracks[i].RelativePath = ""
+		review.Tracks[i].LocalTitle = ""
+		review.Tracks[i].LocalArtist = ""
+		review.Tracks[i].FileHash = ""
+	}
+	payload, err := json.Marshal(review)
+	if err != nil { return "", err }
+	digest := sha256.Sum256(payload)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+// HandleVerifiedMetadataImprint records the post-remux file snapshots after
+// the user explicitly keeps the verified metadata proposals. This keeps future
+// reindex reconciliation bound to the exact, now-imprinted files.
+func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var input struct {
+		AlbumID int64 `json:"albumId"`
+		ReleaseID string `json:"releaseId"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || input.AlbumID <= 0 || !releaseIDPattern.MatchString(input.ReleaseID) {
+		http.Error(w, "albumId and a valid MusicBrainz release UUID are required", http.StatusBadRequest)
+		return
+	}
+	tx, err := env.WriteDB.BeginTx(r.Context(), nil)
+	if err != nil { http.Error(w, "could not start verified metadata reconciliation", http.StatusInternalServerError); return }
+	defer func() { _ = tx.Rollback() }()
+	var verificationID int64
+	var evidenceJSON string
+	err = tx.QueryRowContext(r.Context(), `SELECT verification_id,evidence_json FROM music_verified_album_releases
+		WHERE release_id=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID).Scan(&verificationID, &evidenceJSON)
+	if err != nil { http.Error(w, "durable verified release evidence was not found", http.StatusNotFound); return }
+	var review AlbumReleaseReview
+	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || review.ReleaseID != input.ReleaseID || len(review.Tracks) == 0 {
+		http.Error(w, "durable verified release evidence is invalid", http.StatusConflict); return
+	}
+	if _, err := tx.ExecContext(r.Context(), "SELECT 1 FROM music_album_release_verifications WHERE album_id=? AND release_id=? AND decision='verified' FOR UPDATE", input.AlbumID, input.ReleaseID); err != nil {
+		http.Error(w, "current release verification could not be confirmed", http.StatusConflict); return
+	}
+	seen := make(map[string]struct{}, len(review.Tracks))
+	for index := range review.Tracks {
+		relative := strings.TrimSpace(review.Tracks[index].RelativePath)
+		if relative == "" { http.Error(w, "verified evidence is missing a track path", http.StatusConflict); return }
+		if _, exists := seen[relative]; exists { http.Error(w, "verified evidence contains duplicate track paths", http.StatusConflict); return }
+		seen[relative] = struct{}{}
+		target, resolveErr := tenant.ResolveWithinRoot(env.MusicRoot, relative)
+		if resolveErr != nil { http.Error(w, "verified track path is no longer safe", http.StatusConflict); return }
+		info, statErr := os.Lstat(target)
+		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			http.Error(w, "a verified track is missing or is no longer a regular file", http.StatusConflict); return
+		}
+		file, openErr := os.Open(target)
+		if openErr != nil { http.Error(w, "could not inspect an imprinted verified track", http.StatusConflict); return }
+		hash := sha256.New()
+		_, copyErr := io.Copy(hash, file)
+		closeErr := file.Close()
+		if copyErr != nil || closeErr != nil { http.Error(w, "could not calculate an imprinted track snapshot", http.StatusInternalServerError); return }
+		review.Tracks[index].FileHash = hex.EncodeToString(hash.Sum(nil))
+	}
+	review.SafeFileHashCount = len(review.Tracks)
+	evidence, err := json.Marshal(review)
+	if err != nil { http.Error(w, "could not update verified release evidence", http.StatusInternalServerError); return }
+	if _, err := tx.ExecContext(r.Context(), "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?", string(evidence), verificationID); err != nil {
+		http.Error(w, "could not save imprinted file snapshots", http.StatusInternalServerError); return
+	}
+	if _, err := tx.ExecContext(r.Context(), "UPDATE music_album_release_verifications SET evidence_json=? WHERE album_id=? AND release_id=? AND decision='verified'", string(evidence), input.AlbumID, input.ReleaseID); err != nil {
+		http.Error(w, "could not refresh current verification evidence", http.StatusInternalServerError); return
+	}
+	if err := tx.Commit(); err != nil { http.Error(w, "could not commit imprinted file snapshots", http.StatusInternalServerError); return }
+	writeJSON(w, http.StatusOK, map[string]any{"updatedTracks": len(review.Tracks), "evidenceHash": review.EvidenceHash})
+}
+
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  albumID,err:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64);if err!=nil||albumID<=0{http.Error(w,"valid albumId is required",400);return}
  id:=strings.TrimSpace(r.URL.Query().Get("releaseId"));review,err:=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,albumID,id);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return}
  _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
  // Store authoritative MusicBrainz evidence server-side; confirmation reuses it.
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
+ evidenceHash, hashErr := albumReleaseEvidenceHash(review)
+ if hashErr != nil { http.Error(w,"could not calculate release evidence integrity hash",500); return }
+ review.EvidenceHash = evidenceHash
  evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
- evidenceDigest:=sha256.Sum256(evidence)
- review.EvidenceHash=hex.EncodeToString(evidenceDigest[:])
  evidence,err=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE expires_at<=NOW()");err!=nil{http.Error(w,"could not prepare release review session",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,release_id,evidence_json,expires_at) VALUES (?,?,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence));err!=nil{http.Error(w,"could not store release review evidence",500);return}
