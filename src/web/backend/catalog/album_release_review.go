@@ -133,10 +133,17 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
     WHEN LOWER(JSON_UNQUOTE(JSON_EXTRACT(evidence_json, '$.releaseType'))) LIKE 'album%' THEN 'Album'
     ELSE ''
    END
-   FROM music_album_release_verifications
-   WHERE album_id=? AND decision='verified' AND evidence_json IS NOT NULL AND JSON_VALID(evidence_json)
-   ORDER BY reviewed_at DESC LIMIT 1
-  ), '') WHERE album_id=?`, input.AlbumID, input.AlbumID); err != nil {
+   FROM music_album_release_verifications v
+   WHERE v.album_id=music_albums.album_id AND v.decision='verified'
+     AND v.evidence_json IS NOT NULL AND JSON_VALID(v.evidence_json)
+     AND (SELECT COUNT(DISTINCT v2.release_id) FROM music_album_release_verifications v2
+          WHERE v2.album_id=v.album_id AND v2.decision='verified')=1
+     AND (SELECT COUNT(DISTINCT JSON_UNQUOTE(JSON_EXTRACT(v2.evidence_json, '$.releaseType')))
+          FROM music_album_release_verifications v2
+          WHERE v2.album_id=v.album_id AND v2.decision='verified'
+            AND v2.evidence_json IS NOT NULL AND JSON_VALID(v2.evidence_json))=1
+   ORDER BY v.reviewed_at DESC LIMIT 1
+  ), '') WHERE album_id=?`, input.AlbumID); err != nil {
    http.Error(w, "could not refresh the catalogue release classification", 500); return
   }
  }
