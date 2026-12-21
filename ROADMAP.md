@@ -1735,3 +1735,6 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - Reindex reconciliation now also finds imprinted tracks after Folder Integrity moves or renames them: it prefers the unique MusicBrainz release-track ID, then a unique recording ID, and only then the prior relative path. A moved track is reattached automatically only when the reviewed whole-file hash and identities still match; otherwise it is routed to revalidation.
+
+
+- The ledger-backed repair queue uses the same identity fallback as reindex when old paths have moved: a unique release-track ID, then a recording ID only when it is unique in the current library. Ambiguous identities remain unresolved.
