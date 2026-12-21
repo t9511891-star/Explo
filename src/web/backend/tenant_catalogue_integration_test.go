@@ -177,6 +177,17 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	// The durable ledger intentionally has no FK to catalogue albums; remove
 	// this isolated migration fixture so later catalogue assertions remain scoped.
 	if _, err := db.ExecContext(ctx, "DELETE FROM music_albums WHERE album_id=?", legacyAlbumID); err != nil { t.Fatal(err) }
+	verifiedRepairRecorder := httptest.NewRecorder()
+	manager.HandleVerifiedReleaseRepairCandidates(verifiedRepairRecorder, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/album-repair/verified-ledger", nil), env)
+	if verifiedRepairRecorder.Code != http.StatusOK { t.Fatalf("verified repair queue status = %d: %s", verifiedRepairRecorder.Code, verifiedRepairRecorder.Body.String()) }
+	var verifiedRepairResult struct {
+		Candidates []catalog.AlbumRepairCandidate `json:"candidates"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(verifiedRepairRecorder.Body.Bytes(), &verifiedRepairResult); err != nil { t.Fatal(err) }
+	if verifiedRepairResult.Total != 1 || len(verifiedRepairResult.Candidates) != 1 || verifiedRepairResult.Candidates[0].ReleaseVerification != "unresolved" {
+		t.Fatalf("durable orphaned verification repair candidate = %#v", verifiedRepairResult)
+	}
 
 	trackPathHash := make([]byte, 32)
 	trackPathHash[0] = 2
