@@ -911,6 +911,9 @@ function MusicLibraryManagement({ enabled = true }) {
         <button type="button" className={buttonClass(view === 'albums')} onClick={() => changeView('albums')}>Albums</button>
         <button type="button" className={buttonClass(view === 'artists')} onClick={() => changeView('artists')}>Artists</button>
       </div>
+      <div className="flex h-9 w-[180px] shrink-0 items-center justify-center">
+        {view === 'tracks' && scope === 'non-curated' && <button type="button" onClick={openPurgeReview} className="whitespace-nowrap px-2 py-2 text-xs text-white/40 transition hover:text-white/75">Purge non-curated music</button>}
+      </div>
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center lg:flex-nowrap">
         <div className="flex shrink-0 flex-nowrap items-center gap-1 rounded-xl border border-white/10 bg-black/10 p-1">
           <button type="button" className={buttonClass(scope === 'all')} onClick={() => changeScope('all')}>All music</button>
