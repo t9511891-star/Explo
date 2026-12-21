@@ -62,9 +62,9 @@ func NewDownloader(cfg *cfg.DownloadConfig, httpClient *util.HttpClient, filterL
 }
 
 func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
-	if c.Cfg.ExcludeLocal { // remove locally found tracks, so they can't be added to playlist
-		filterLocalTracks(tracks, true)
-	}
+	// Keep already-present tracks in the run's track list. They must not be
+	// downloaded again, but they still belong in the resulting playlist. The
+	// download loop below already skips Present tracks.
 
 	if c.needsDownloadDir() {
 		if err := os.MkdirAll(c.Cfg.DownloadDir, 0755); err != nil {
