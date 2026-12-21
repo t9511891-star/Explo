@@ -335,8 +335,8 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  writeJSON(w,http.StatusOK,review)
 }
 
-func validateAlbumReleaseReviewSnapshot(ctx context.Context, db *sql.DB, review AlbumReleaseReview) error {
- rows,err:=db.QueryContext(ctx,"SELECT track_id,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY track_id",review.AlbumID)
+func validateAlbumReleaseReviewSnapshot(ctx context.Context, tx *sql.Tx, review AlbumReleaseReview) error {
+ rows,err:=tx.QueryContext(ctx,"SELECT track_id,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY track_id FOR UPDATE",review.AlbumID)
  if err!=nil{return fmt.Errorf("could not recheck the catalogue snapshot: %w",err)}
  defer rows.Close()
  expected:=make(map[int64]string,len(review.Tracks))
@@ -351,20 +351,20 @@ func validateAlbumReleaseReviewSnapshot(ctx context.Context, db *sql.DB, review 
 func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
  if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
+ tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
+ if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
+ defer func() { _ = tx.Rollback() }()
  var review AlbumReleaseReview
  if input.Decision=="verified" {
   if len(input.ReviewToken)!=64 { http.Error(w,"a current server-issued release review token is required; review the release again",http.StatusConflict); return }
   var evidenceJSON string
-  err:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND album_id=? AND release_id=? AND expires_at>NOW()",input.ReviewToken,input.AlbumID,input.ReleaseID).Scan(&evidenceJSON)
+  err:=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND album_id=? AND release_id=? AND expires_at>NOW() FOR UPDATE",input.ReviewToken,input.AlbumID,input.ReleaseID).Scan(&evidenceJSON)
   if err!=nil { http.Error(w,"the release review has expired or is no longer available; review the release again",http.StatusConflict); return }
   if err=json.Unmarshal([]byte(evidenceJSON),&review);err!=nil { http.Error(w,"stored release review evidence is invalid; review the release again",http.StatusConflict); return }
   if review.AlbumID!=input.AlbumID || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible { http.Error(w,"stored release review evidence does not authorize this verification",http.StatusConflict); return }
-  if err=validateAlbumReleaseReviewSnapshot(r.Context(),env.ReadOnlyDB,review);err!=nil { http.Error(w,err.Error(),http.StatusConflict); return }
+  if err=validateAlbumReleaseReviewSnapshot(r.Context(),tx,review);err!=nil { http.Error(w,err.Error(),http.StatusConflict); return }
  } else { review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID} }
  evidence,_:=json.Marshal(review)
- tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
- if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
- defer func() { _ = tx.Rollback() }()
  _,execErr:=tx.ExecContext(r.Context(),"INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,release_date,release_track_count,matched_track_count,evidence_json,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE decision=VALUES(decision),release_title=VALUES(release_title),release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),release_track_count=VALUES(release_track_count),matched_track_count=VALUES(matched_track_count),evidence_json=VALUES(evidence_json),reviewed_at=NOW()",input.AlbumID,input.ReleaseID,input.Decision,review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseTrackCount,review.MatchedTrackCount,string(evidence))
  if execErr!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
