@@ -37,15 +37,15 @@ func (c *Subsonic) GetCoverArt(id string) ([]byte, string, error) {
 	reqURL, err := buildSubsonicRequestURL(c.Cfg.URL, "getCoverArt?id="+url.QueryEscape(id)+"&size=600", authParams)
 	if err != nil { return nil, "", err }
 	body, err := c.HttpClient.MakeRequest(http.MethodGet, reqURL, nil, nil)
-	if err != nil { return nil, "", fmt.Errorf("Navidrome cover-art request failed: %w", err) }
+	if err != nil { return nil, "", fmt.Errorf("navidrome cover-art request failed: %w", err) }
 	if len(body) == 0 || len(body) > 8<<20 {
-		return nil, "", fmt.Errorf("Navidrome cover art is empty or exceeds 8 MiB")
+		return nil, "", fmt.Errorf("navidrome cover art is empty or exceeds 8 MiB")
 	}
 	contentType := http.DetectContentType(body)
 	switch contentType {
 	case "image/jpeg", "image/png", "image/webp", "image/gif":
 		return body, contentType, nil
 	default:
-		return nil, "", fmt.Errorf("Navidrome did not return a supported cover-art image")
+		return nil, "", fmt.Errorf("navidrome did not return a supported cover-art image")
 	}
 }
