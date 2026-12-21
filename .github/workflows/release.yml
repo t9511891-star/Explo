@@ -165,7 +165,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
-            type=raw,value=album-repair-test,enable=${{ github.ref == 'refs/heads/feature/single-album-tag-and-singles-folder' }},enable=${{ github.ref == 'refs/heads/dev' }}
+            type=raw,value=album-repair-test,enable=${{ github.ref == 'refs/heads/feature/single-album-tag-and-singles-folder' }}
             type=raw,value=phase3-test,enable=${{ github.ref == 'refs/heads/release/integrated-phase3-music-management' }}
 
       - name: Set up Docker Buildx
@@ -183,4 +183,4 @@ jobs:
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           build-args: |
             TARGETARCH
-            VERSION=phase3-test
+            VERSION=${{ github.ref_name }}
