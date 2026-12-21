@@ -1716,3 +1716,7 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - Added a ledger-backed Verified Metadata Repair queue endpoint. It reconstructs candidates from saved evidence even when a reindex could not reattach the current verification row. It resolves old relative paths against current tenant tracks and hashes the live files; unchanged snapshots remain verified, changed snapshots require a fresh live MusicBrainz review and explicit reconfirmation, and missing/split paths are shown as unresolved instead of guessed.
+
+
+- Added migration 000010 to distinguish active verified ledger entries from explicitly rejected historical entries. Re-verifying a different release for an album supersedes the prior active decision; rejecting a release updates the durable ledger too, so rejected records are not resurrected by reindex or shown in the repair queue.
+- Verification confirmation now re-hashes the actual on-disk files (not only the last catalogue snapshot) before accepting the decision. After Keep/Restore, the snapshot endpoint updates the current track hash and deliberately invalidates the scanner size fast path so the next scan must re-read the written tags.
