@@ -246,6 +246,7 @@ export default function AlbumRepair() {
         if (!track.matched) messages.push('No unambiguous MusicBrainz track match was found. Recording ID was checked first; original title, artist credit and position were used only as fallback evidence. This track will not receive inferred IDs.')
         else messages.push('MusicBrainz track matched by ' + (track.matchedBy || 'verified evidence') + '.')
         if (track.matched && !track.releaseArtistIds) messages.push('MusicBrainz did not provide a complete valid artist-ID set for this track; existing track artist IDs will be preserved.')
+        if (track.matched && !track.releaseArtistCredit) messages.push('MusicBrainz did not provide a track-specific artist credit; the existing track artist and artist IDs will be preserved.')
         if (track.matched && !track.fileHash) messages.push('No indexed SHA-256 snapshot is available. Run a successful catalogue scan before applying metadata to this file.')
         perTrack[track.trackId] = messages
       }
