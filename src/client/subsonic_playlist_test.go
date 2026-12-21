@@ -357,3 +357,26 @@ func TestAutomaticPlaylistCreationAllowsEmptyPlaylistWhileTracksArePending(t *te
 		t.Fatalf("playlist ID = %q, want empty-pending-playlist", c.Cfg.PlaylistID)
 	}
 }
+
+func TestGetCoverArtUsesAuthenticatedSubsonicEndpoint(t *testing.T) {
+ expected := []byte("\x89PNG\r\n\x1a\n")
+ c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+  if r.URL.Path != "/rest/getCoverArt" { t.Errorf("endpoint = %q", r.URL.Path) }
+  if r.URL.Query().Get("id") != "cover/id:one" { t.Errorf("cover art ID = %q", r.URL.Query().Get("id")) }
+  if r.URL.Query().Get("u") != "test" || r.URL.Query().Get("t") == "" || r.URL.Query().Get("s") == "" {
+   t.Errorf("authenticated Subsonic credentials missing from cover-art request")
+  }
+  _, _ = w.Write(expected)
+ })
+ if err := c.GetAuth(); err != nil { t.Fatal(err) }
+ body, contentType, err := c.GetCoverArt("cover/id:one")
+ if err != nil { t.Fatal(err) }
+ if contentType != "image/png" { t.Fatalf("content type = %q, want image/png", contentType) }
+ if string(body) != string(expected) { t.Fatalf("cover-art bytes = %v, want %v", body, expected) }
+}
+
+func TestGetCoverArtRejectsBlankOrOversizedIDs(t *testing.T) {
+ c := &Subsonic{}
+ if _, _, err := c.GetCoverArt(" "); err == nil { t.Fatal("blank cover-art ID was accepted") }
+ if _, _, err := c.GetCoverArt(strings.Repeat("x", 513)); err == nil { t.Fatal("oversized cover-art ID was accepted") }
+}
