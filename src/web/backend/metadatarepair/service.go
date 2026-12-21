@@ -71,6 +71,7 @@ type Proposal struct {
 	ArtworkAppliedSHA string      `json:"_artwork_applied_sha256,omitempty"`
 	ArtworkHadOriginal bool       `json:"_artwork_had_original,omitempty"`
 	ArtworkOriginalMode uint32    `json:"_artwork_original_mode,omitempty"`
+	OriginalPath string `json:"_original_path,omitempty"`
 }
 
 type probeResult struct {
@@ -962,6 +963,44 @@ func (s Service) applyFolderArtwork(ctx context.Context, p Proposal, trackTarget
 	return p,nil
 }
 
+func safeRomanisedFilename(value string) string {
+	value = strings.TrimSpace(value)
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == ' ' || r == '.' {
+			if r == ' ' { if !lastDash { b.WriteByte('-'); lastDash = true }; continue }
+			b.WriteRune(r); lastDash = r == '-'
+		}
+	}
+	name := strings.Trim(b.String(), " .-_")
+	if len(name) > 180 { name = strings.TrimRight(name[:180], " .-_") }
+	return name
+}
+
+func (s Service) renameAcceptedRomanisedTrack(p *Proposal, target string) error {
+	romanised := strings.TrimSpace(p.Proposed["title_romanized"])
+	if romanised == "" { return nil }
+	artist := strings.TrimSpace(p.Proposed["artist"])
+	if artist == "" { artist = strings.TrimSpace(p.Current["artist"]) }
+	stem := safeRomanisedFilename(romanised)
+	if artist != "" { if a := safeRomanisedFilename(artist); a != "" { stem += "-" + a } }
+	if stem == "" { return errors.New("romanised title cannot produce a safe filename") }
+	newName := stem + filepath.Ext(target)
+	newTarget := filepath.Join(filepath.Dir(target), newName)
+	if filepath.Clean(newTarget) == filepath.Clean(target) { return nil }
+	if _, err := os.Lstat(newTarget); err == nil { return fmt.Errorf("cannot rename track: destination %q already exists", newName) } else if !os.IsNotExist(err) { return err }
+	// Hard-link then unlink is a no-overwrite rename on the same filesystem.
+	// If unlink fails, remove the new link so the original remains authoritative.
+	if err := os.Link(target, newTarget); err != nil { return fmt.Errorf("cannot safely create renamed track: %w", err) }
+	if err := os.Remove(target); err != nil { _ = os.Remove(newTarget); return fmt.Errorf("cannot complete track rename; original retained: %w", err) }
+	root, err := filepath.Abs(s.MusicRoot); if err != nil { _ = os.Link(newTarget, target); _ = os.Remove(newTarget); return err }
+	rel, err := filepath.Rel(root, newTarget); if err != nil { _ = os.Link(newTarget, target); _ = os.Remove(newTarget); return err }
+	p.OriginalPath = p.Path
+	p.Path = filepath.ToSlash(rel)
+	return nil
+}
+
 func (s Service) Accept(id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
@@ -977,10 +1016,19 @@ func (s Service) Accept(id string) (Proposal, error) {
 	backupDir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "backups"))
 	if err != nil { return Proposal{}, err }
 	backup := filepath.Join(backupDir, p.ID+filepath.Ext(target))
+	// Persist acceptance before renaming so a crash cannot leave an untracked
+	// path change. A rename collision leaves the accepted tags intact and the
+	// original filename untouched; the user can correct the collision manually.
 	p.Status = "accepted"
-	if err := s.saveProposal(p); err != nil { return Proposal{}, err }
-	// Once accepted, the rollback copy is no longer needed. A failed cleanup
-	// only leaves a harmless private backup behind.
+	if err := s.renameAcceptedRomanisedTrack(&p, target); err != nil { return Proposal{}, err }
+	if err := s.saveProposal(p); err != nil {
+		if p.OriginalPath != "" {
+			newTarget := filepath.Join(filepath.Dir(target), filepath.Base(p.Path))
+			_ = os.Link(newTarget, target)
+			_ = os.Remove(newTarget)
+		}
+		return Proposal{}, err
+	}
 	if err := os.Remove(backup); err != nil && !os.IsNotExist(err) { return p, fmt.Errorf("repair accepted but backup cleanup failed: %w", err) }
 	return p, nil
 }
