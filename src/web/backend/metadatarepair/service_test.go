@@ -534,6 +534,15 @@ func TestMusicBrainzArtistIDListValidationAndTagMapping(t *testing.T) {
   t.Fatal("invalid MusicBrainz release-track ID was accepted")
  }
  albumArtistID := "123e4567-e89b-12d3-a456-426614174000"
+ albumArtistIDs := albumArtistID + ";223e4567-e89b-12d3-a456-426614174000"
+ if proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_ids": albumArtistIDs}); err != nil {
+  t.Fatalf("valid ordered album-artist ID list rejected: %v", err)
+ } else if proposal.Proposed["musicbrainz_album_artist_ids"] != albumArtistIDs {
+  t.Fatalf("ordered album-artist ID list changed during preview: %q", proposal.Proposed["musicbrainz_album_artist_ids"])
+ }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_ids": albumArtistID + ";not-a-uuid"}); err == nil {
+  t.Fatal("invalid member of album artist ID list was accepted")
+ }
  if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_id": albumArtistID}); err != nil {
   t.Fatalf("valid singular album-artist ID rejected: %v", err)
  }
@@ -551,7 +560,7 @@ func TestVerifiedReleaseMetadataTagMappings(t *testing.T) {
 		"musicbrainz_album_id", "musicbrainz_release_group_id",
 		"musicbrainz_track_id", "musicbrainz_release_track_id",
 		"musicbrainz_artist_id", "musicbrainz_artist_ids",
-		"musicbrainz_album_artist_id", "release_type", "release_status",
+		"musicbrainz_album_artist_id", "musicbrainz_album_artist_ids", "release_type", "release_status",
 		"explo_verified", "explo_verification_version",
 		"explo_verification_method", "explo_verified_at", "explo_evidence_hash",
 	}
