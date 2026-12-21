@@ -997,7 +997,7 @@ export default function MusicSearch() {
       if (includeRomanisedAlbum) {
         const album = String(track.album || '').trim()
         const sourceTitle = String(track.original_title || track.title || '').trim()
-        const normalize = value => value.toLocaleLowerCase().normalize('NFKC').replace(/[\\p{P}\\p{S}\\s]/gu, '')
+        const normalize = value => value.toLocaleLowerCase().normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '')
         if (!album || !sourceTitle || normalize(album) !== normalize(sourceTitle)) throw new Error('This album does not appear to be a track-title fallback. The album tag was not changed.')
         metadata.album = title
       }
@@ -1976,8 +1976,8 @@ export default function MusicSearch() {
                             Also set embedded title to “{track.original_title || track.title || 'original title'} - {romanisationInputByPath[track.path] || 'romanisation'}”
                           </label>
                           {String(track.album || '').trim() && String(track.original_title || track.title || '').trim() &&
-                            String(track.album || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\\p{P}\\p{S}\\s]/gu, '') ===
-                            String(track.original_title || track.title || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\\p{P}\\p{S}\\s]/gu, '') && (
+                            String(track.album || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '') ===
+                            String(track.original_title || track.title || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '') && (
                             <label className="mt-2 flex items-center gap-2 text-[10px] text-[#ccc]">
                               <input type="checkbox" checked={!!romanisedAlbumByPath[track.path]} onChange={event => setRomanisedAlbumByPath(current => ({ ...current, [track.path]: event.target.checked }))} />
                               Also set embedded album name to the romanised title (this album appears to be a track-title fallback)
