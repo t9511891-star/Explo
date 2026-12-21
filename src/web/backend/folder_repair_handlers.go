@@ -18,8 +18,16 @@ import (
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
 	if err!=nil{return folderrepair.Service{},err}
-	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.title,COALESCE(artist.name,'')
+	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.title,
+		COALESCE(album_artist.name,artist.name,''),
+		CASE WHEN a.release_type='Single' OR EXISTS (
+			SELECT 1 FROM music_album_release_verifications v
+			WHERE v.album_id=a.album_id AND v.decision='verified'
+			  AND v.evidence_json IS NOT NULL AND JSON_VALID(v.evidence_json)
+			  AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(v.evidence_json,'$.releaseType'))) LIKE 'single%'
+		) THEN 1 ELSE 0 END
 		FROM music_tracks t JOIN music_albums a ON a.album_id=t.album_id
+		LEFT JOIN music_artists album_artist ON album_artist.artist_id=a.album_artist_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
 		WHERE t.is_missing=0 ORDER BY t.track_id`)
 	if err!=nil{return folderrepair.Service{},err}
@@ -27,9 +35,10 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 	tracks:=make([]folderrepair.TrackLocation,0)
 	for rows.Next(){
 		var trackPath,albumTitle,artistTitle sql.NullString
-		if err:=rows.Scan(&trackPath,&albumTitle,&artistTitle);err!=nil{return folderrepair.Service{},err}
+		var verifiedSingle bool
+		if err:=rows.Scan(&trackPath,&albumTitle,&artistTitle,&verifiedSingle);err!=nil{return folderrepair.Service{},err}
 		if !trackPath.Valid||!albumTitle.Valid{continue}
-		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String})
+		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String,VerifiedSingle:verifiedSingle})
 	}
 	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
 	excluded:=[]string{}
@@ -100,17 +109,19 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter,r *http.Request) 
 		if op.Kind!="move_misplaced_track" { continue }
 		oldPath:=filepath.ToSlash(op.Source)
 		newPath:=filepath.ToSlash(op.Destination)
+		var albumID sql.NullInt64
+		if queryErr:=tx.QueryRowContext(r.Context(),"SELECT album_id FROM music_tracks WHERE relative_path=? AND is_missing=0 FOR UPDATE",oldPath).Scan(&albumID); queryErr!=nil {
+			rollbackCatalogueAndFiles("the moved track no longer has a matching catalogue row"); return
+		}
 		pathHash:=sha256.Sum256([]byte(newPath))
 		update,updateErr:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET relative_path=?, path_hash=? WHERE relative_path=? AND is_missing=0",newPath,pathHash[:],oldPath)
 		if updateErr!=nil { rollbackCatalogueAndFiles("could not update the moved track catalogue path"); return }
 		if affected,_:=update.RowsAffected(); affected!=1 { rollbackCatalogueAndFiles("the moved track no longer matches exactly one catalogue row"); return }
-		oldAlbumDir:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(oldPath)))
 		newAlbumDir:=filepath.ToSlash(filepath.Dir(filepath.FromSlash(newPath)))
-		oldParts:=strings.Split(oldAlbumDir,"/")
 		newParts:=strings.Split(newAlbumDir,"/")
-		if len(oldParts)>=3 && len(newParts)>=3 {
+		if albumID.Valid && len(newParts)>=3 {
 			albumHash:=sha256.Sum256([]byte(newAlbumDir))
-			if _,updateErr=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?, path_hash=? WHERE relative_path=? AND curated=?",newAlbumDir,albumHash[:],oldAlbumDir,strings.EqualFold(oldParts[0],"curated")); updateErr!=nil {
+			if _,updateErr=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?, path_hash=? WHERE album_id=?",newAlbumDir,albumHash[:],albumID.Int64); updateErr!=nil {
 				rollbackCatalogueAndFiles("could not update the moved album catalogue path"); return
 			}
 		}
