@@ -9,7 +9,7 @@ import (
 	"explo/src/models"
 )
 
-func TestStrictMatchRejectsSameTitleArtistDifferentVersion(t *testing.T) {
+func TestStrictMatchAcceptsSameTitleArtistDifferentVersion(t *testing.T) {
 	track := &models.Track{
 		CleanTitle: "Example Song",
 		MainArtist: "Example Artist",
@@ -19,24 +19,24 @@ func TestStrictMatchRejectsSameTitleArtistDifferentVersion(t *testing.T) {
 	}
 	candidate := SearchResult{
 		Title: "Example Song",
-		Artist: "Example Artist",
+		Artist: "example artist",
 		Album: "Live Album",
 		Duration: 265,
 	}
-	if _, ok := BestMatch(track, []SearchResult{candidate}, 60); ok {
-		t.Fatal("different recording should not be treated as already present")
+	if _, ok := BestMatch(track, []SearchResult{candidate}, 60); !ok {
+		t.Fatal("same normalized title and artist should be treated as already present even when album and duration differ")
 	}
 }
 
-func TestStrictMatchRejectsTitleAndArtistWithoutRecordingEvidence(t *testing.T) {
+func TestStrictMatchAcceptsTitleAndArtistWithoutAlbumOrDuration(t *testing.T) {
 	track := &models.Track{
 		CleanTitle: "Example Song",
 		MainArtist: "Example Artist",
 		StrictMatch: true,
 	}
 	candidate := SearchResult{Title: "Example Song", Artist: "Example Artist"}
-	if _, ok := BestMatch(track, []SearchResult{candidate}, 60); ok {
-		t.Fatal("title and artist alone must not establish recording identity")
+	if _, ok := BestMatch(track, []SearchResult{candidate}, 60); !ok {
+		t.Fatal("matching title and artist should suppress a duplicate download without album or duration metadata")
 	}
 }
 
@@ -217,5 +217,22 @@ func TestTenantLibraryMatchesCuratedFilesAndRejectsOtherTenantCuratedFiles(t *te
 		if result.ID == "other" || result.ID == "mapped-other" {
 			t.Fatalf("another tenant's curated file was accepted: %#v", result)
 		}
+	}
+}
+
+
+func TestExactTitleArtistMatchBypassesConfiguredFuzzyThreshold(t *testing.T) {
+	track := &models.Track{CleanTitle: "BLUE MOON", MainArtist: "9Lana", StrictMatch: true}
+	candidate := SearchResult{ID: "existing", Title: "Blue Moon", Artist: "9lana"}
+	if _, ok := BestMatch(track, []SearchResult{candidate}, 1000); !ok {
+		t.Fatal("exact title and artist should match even when the fuzzy threshold is higher than the normal score")
+	}
+}
+
+func TestExactTitleArtistMatchDoesNotIgnoreDifferentArtist(t *testing.T) {
+	track := &models.Track{CleanTitle: "BLUE MOON", MainArtist: "9Lana", StrictMatch: true}
+	candidate := SearchResult{Title: "BLUE MOON", Artist: "Another Artist"}
+	if _, ok := BestMatch(track, []SearchResult{candidate}, 60); ok {
+		t.Fatal("matching title with a different artist must not be treated as a duplicate")
 	}
 }

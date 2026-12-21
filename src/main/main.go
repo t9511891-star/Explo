@@ -294,8 +294,9 @@ func main() {
 	// provider metadata unchanged.
 	if err == nil && cfg.DiscoveryCfg.Discovery == "ytmusic" {
 		// YouTube Music search and recommendation results are user-selected
-		// recordings. Do not mark a same-title/same-artist alternate version as
-		// already present unless the library match has stronger identity evidence.
+		// recordings. Exact normalized title + primary artist is sufficient to
+		// reuse an existing library track; other fuzzy matches still require
+		// stronger recording identity evidence.
 		for _, track := range tracks {
 			if track != nil {
 				track.StrictMatch = true

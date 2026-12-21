@@ -1,16 +1,22 @@
 package backend
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"explo/src/client"
 	"explo/src/config"
 	"explo/src/util"
+	"explo/src/web/backend/playlist"
 	"explo/src/web/backend/settings"
 )
 
@@ -173,4 +179,201 @@ func (s *Server) handleDeleteNavidromePlaylist(w http.ResponseWriter, r *http.Re
 	if !canEditNavidromePlaylist(current, username) { http.Error(w, "only the playlist owner can delete this playlist", http.StatusForbidden); return }
 	if err := sub.DeleteManagedPlaylist(id); err != nil { http.Error(w, "Navidrome could not delete playlist: "+err.Error(), http.StatusBadGateway); return }
 	w.WriteHeader(http.StatusNoContent)
+}
+
+
+// handleSaveJam keeps Explo's local saved-jam snapshot and also creates or
+// updates the corresponding playlist in Navidrome when Subsonic is configured.
+// The Navidrome playlist is created even when no tracks are indexed yet; the
+// next normal run resolves downloaded tracks and fills that same playlist by name.
+func (s *Server) handleSaveJam(p *playlist.Playlist) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, "could not read save request", http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+
+		cfg, err := s.tenantConfig(r)
+		if err != nil {
+			http.Error(w, "account configuration is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		st := s.settings
+		if s.persistentAuth != nil {
+			st = settings.NewSettings(cfg)
+		}
+		envPath, err := st.EnvPath(r)
+		if err != nil {
+			http.Error(w, "account configuration is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		envRaw, err := os.ReadFile(envPath)
+		if err != nil {
+			http.Error(w, "account configuration is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		values := st.ParseEnvText(string(envRaw))
+		if !strings.EqualFold(strings.TrimSpace(values["EXPLO_SYSTEM"]), "subsonic") {
+			p.HandleSaveJam(w, r)
+			return
+		}
+
+		sub, username, err := s.navidromeClient(r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+
+		localResponse := httptest.NewRecorder()
+		p.HandleSaveJam(localResponse, r)
+		if localResponse.Code < http.StatusOK || localResponse.Code >= http.StatusMultipleChoices {
+			for key, headerValues := range localResponse.Header() {
+				w.Header()[key] = headerValues
+			}
+			w.WriteHeader(localResponse.Code)
+			_, _ = w.Write(localResponse.Body.Bytes())
+			return
+		}
+
+		var saved struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(localResponse.Body.Bytes(), &saved); err != nil || saved.ID == "" || saved.Name == "" {
+			http.Error(w, "saved the Explo playlist but could not read its details", http.StatusInternalServerError)
+			return
+		}
+
+		cachePath := filepath.Join(cfg.WebDataDir, "cache", saved.ID+".json")
+		cacheRaw, err := os.ReadFile(cachePath)
+		if err != nil {
+			s.rollbackSavedJam(p, r, saved.ID)
+			http.Error(w, "could not read the saved playlist tracks", http.StatusInternalServerError)
+			return
+		}
+		var cache struct {
+			Tracks []struct {
+				Title  string `json:"title"`
+				Artist string `json:"artist"`
+			} `json:"tracks"`
+		}
+		if err := json.Unmarshal(cacheRaw, &cache); err != nil {
+			s.rollbackSavedJam(p, r, saved.ID)
+			http.Error(w, "saved playlist track data is invalid", http.StatusInternalServerError)
+			return
+		}
+
+		songIDs := make([]string, 0, len(cache.Tracks))
+		seenIDs := make(map[string]bool, len(cache.Tracks))
+		for _, track := range cache.Tracks {
+			if strings.TrimSpace(track.Title) == "" || strings.TrimSpace(track.Artist) == "" {
+				continue
+			}
+			results, searchErr := sub.SearchLibrary(track.Title)
+			if searchErr != nil {
+				s.rollbackSavedJam(p, r, saved.ID)
+				http.Error(w, "could not match saved tracks against Navidrome: "+searchErr.Error(), http.StatusBadGateway)
+				return
+			}
+			if songID := exactNavidromePlaylistSongID(track.Title, track.Artist, results); songID != "" && !seenIDs[songID] {
+				seenIDs[songID] = true
+				songIDs = append(songIDs, songID)
+			}
+		}
+
+		playlists, err := sub.ListPlaylists()
+		if err != nil {
+			s.rollbackSavedJam(p, r, saved.ID)
+			http.Error(w, "could not check existing Navidrome playlists: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		var owned *client.Playlist
+		for i := range playlists {
+			if playlists[i].Name == saved.Name && canEditNavidromePlaylist(playlists[i], username) {
+				owned = &playlists[i]
+				break
+			}
+		}
+		var navidromePlaylist client.Playlist
+		if owned == nil {
+			if len(songIDs) > 0 {
+				if err := sub.ValidateLibrarySongIDs(songIDs); err != nil {
+					s.rollbackSavedJam(p, r, saved.ID)
+					http.Error(w, "Navidrome rejected one or more matched tracks: "+err.Error(), http.StatusBadGateway)
+					return
+				}
+			}
+			navidromePlaylist, err = sub.CreateManagedPlaylist(saved.Name, songIDs)
+		} else {
+			navidromePlaylist, err = sub.GetPlaylist(owned.ID)
+			if err == nil && len(songIDs) > 0 {
+				if validateErr := sub.ValidateLibrarySongIDs(songIDs); validateErr != nil {
+					err = validateErr
+				} else {
+					removeIndexes := make([]int, len(navidromePlaylist.Entry))
+					for i := range navidromePlaylist.Entry {
+						removeIndexes[i] = i
+					}
+					err = sub.UpdateManagedPlaylist(owned.ID, saved.Name, nil, nil, songIDs, removeIndexes)
+					if err == nil {
+						navidromePlaylist, err = sub.GetPlaylist(owned.ID)
+					}
+				}
+			}
+		}
+		if err != nil {
+			s.rollbackSavedJam(p, r, saved.ID)
+			http.Error(w, "could not save the playlist in Navidrome: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": saved.ID, "name": saved.Name, "track_count": len(cache.Tracks),
+			"navidrome_synced": true, "navidrome_playlist_id": navidromePlaylist.ID,
+			"navidrome_tracks_added": len(songIDs), "navidrome_tracks_pending": len(cache.Tracks) - len(songIDs),
+		})
+	}
+}
+
+func exactNavidromePlaylistSongID(title, artist string, results []client.SearchResult) string {
+	normalizedTitle := util.NormalizeTitle(title)
+	normalizedArtist := normalizePlaylistArtist(artist)
+	if normalizedTitle == "" || normalizedArtist == "" {
+		return ""
+	}
+	for _, result := range results {
+		if result.ID == "" || util.NormalizeTitle(result.Title) != normalizedTitle {
+			continue
+		}
+		if normalizePlaylistArtist(result.Artist) == normalizedArtist {
+			return result.ID
+		}
+		for _, credit := range result.Artists {
+			if normalizePlaylistArtist(credit) == normalizedArtist {
+				return result.ID
+			}
+		}
+	}
+	return ""
+}
+
+func normalizePlaylistArtist(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
+}
+
+func (s *Server) rollbackSavedJam(p *playlist.Playlist, r *http.Request, id string) {
+	if id == "" {
+		return
+	}
+	cleanup := r.Clone(r.Context())
+	cleanup.SetPathValue("id", id)
+	cleanup.URL.Path = "/api/ui/custom-playlists/" + id
+	response := httptest.NewRecorder()
+	p.HandleDeleteCustomPlaylist(response, cleanup)
+	if response.Code >= http.StatusMultipleChoices {
+		slog.Warn("saved-jam: failed to roll back local snapshot after Navidrome sync failure", "id", id, "status", response.Code)
+	}
 }

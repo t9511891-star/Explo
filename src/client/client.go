@@ -354,6 +354,26 @@ func (c *Client) DeletePlaylist() error {
 }
 
 func BestMatch(track *models.Track, results []SearchResult, minScore int) (SearchResult, bool) {
+	if track == nil {
+		return SearchResult{}, false
+	}
+	// Preserve an exact MusicBrainz recording match as the strongest identity
+	// signal, then accept an exact normalized title + primary artist pair. The
+	// latter is the cross-run duplicate guard and intentionally ignores album,
+	// duration and the configurable fuzzy-match threshold.
+	for _, result := range results {
+		if track.MusicBrainzTrackID != "" && result.MBID == track.MusicBrainzTrackID {
+			result.Score = definitiveMatchScore
+			return result, true
+		}
+	}
+	for _, result := range results {
+		if sameNormalizedTitleAndArtist(track, result) {
+			result.Score = definitiveMatchScore
+			return result, true
+		}
+	}
+
 	bestScore := -1
 	var best SearchResult
 	nmTrack := NormalisedTrack{
@@ -391,35 +411,39 @@ func strongSameRecordingMatch(track *models.Track, result SearchResult) bool {
 		return track.MusicBrainzTrackID == result.MBID
 	}
 
+	return sameNormalizedTitleAndArtist(track, result)
+}
+
+// sameNormalizedTitleAndArtist is the deliberately permissive duplicate rule
+// shared by every music-server client's automatic-run library check.
+func sameNormalizedTitleAndArtist(track *models.Track, result SearchResult) bool {
+	if track == nil {
+		return false
+	}
 	title := util.NormalizeTitle(track.CleanTitle)
 	if title == "" || title != util.NormalizeTitle(result.Title) {
 		return false
 	}
-	artist := strings.TrimSpace(track.MainArtist)
+	artist := normalizeArtistCredit(track.MainArtist)
 	if artist == "" {
-		artist = strings.TrimSpace(track.Artist)
+		artist = normalizeArtistCredit(track.Artist)
 	}
-	artistMatches := artist != "" && strings.EqualFold(artist, result.Artist)
-	if !artistMatches && len(result.Artists) > 0 {
-		artistMatches = artist != "" && strings.EqualFold(artist, result.Artists[0])
-	}
-	if !artistMatches {
+	if artist == "" {
 		return false
 	}
-
-	durationKnown := track.Duration > 0 && result.Duration > 0
-	durationDelta := 0
-	if durationKnown {
-		durationDelta = util.Abs(track.Duration/1000 - result.Duration)
-		// Different edits or recordings should not be hidden by a title/artist match.
-		if durationDelta > 10 {
-			return false
+	if normalizeArtistCredit(result.Artist) == artist {
+		return true
+	}
+	for _, candidate := range result.Artists {
+		if normalizeArtistCredit(candidate) == artist {
+			return true
 		}
 	}
-	albumMatches := strings.TrimSpace(track.Album) != "" &&
-		strings.TrimSpace(result.Album) != "" &&
-		strings.EqualFold(strings.TrimSpace(track.Album), strings.TrimSpace(result.Album))
-	return albumMatches || (durationKnown && durationDelta <= 3)
+	return false
+}
+
+func normalizeArtistCredit(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
 }
 
 const definitiveMatchScore = 1000
