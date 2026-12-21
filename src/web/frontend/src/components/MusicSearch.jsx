@@ -995,7 +995,7 @@ export default function MusicSearch() {
       const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
       if (proposal.changes?.some(change => !['title', 'title_romanized', 'title_translated', 'album'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
-      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the proposed title variants' + (includeCombinedTitle ? ', combined embedded title' : '') +  + ' below. The original source title remains preserved.' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the proposed title variants' + (includeCombinedTitle ? ', combined embedded title' : '') + ' below. The original source title remains preserved.' }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare romanisation preview.' }))
     } finally {
