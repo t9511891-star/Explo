@@ -45,10 +45,10 @@ func TestMatchAlbumTrackRequiresCompatibleArtistForTextFallback(t *testing.T) {
 }
 
 func TestParseMusicBrainzReleaseIncludesGroupAndTrackCredits(t *testing.T) {
-	payload := []byte("{\"id\":\"123e4567-e89b-12d3-a456-426614174000\",\"title\":\"Example Album\",\"artist-credit\":[{\"name\":\"Artist\",\"artist\":{\"id\":\"artist-id\",\"name\":\"Artist\"}}],\"release-group\":{\"id\":\"group-id\",\"primary-type\":\"Album\",\"secondary-types\":[\"Compilation\"]},\"media\":[{\"position\":1,\"track-count\":1,\"tracks\":[{\"position\":1,\"number\":\"1\",\"title\":\"Track\",\"recording\":{\"id\":\"recording-id\",\"title\":\"Track\",\"artist-credit\":[{\"name\":\"Artist\",\"artist\":{\"id\":\"artist-id\",\"name\":\"Artist\"}}]}}]}]}")
+	payload := []byte("{\"id\":\"123e4567-e89b-12d3-a456-426614174000\",\"title\":\"Example Album\",\"artist-credit\":[{\"name\":\"Artist\",\"artist\":{\"id\":\"artist-id\",\"name\":\"Artist\"}}],\"release-group\":{\"id\":\"group-id\",\"primary-type\":\"Album\",\"secondary-types\":[\"Compilation\"],\"first-release-date\":\"2001-02-03\"},\"media\":[{\"position\":1,\"track-count\":1,\"tracks\":[{\"position\":1,\"number\":\"1\",\"title\":\"Track\",\"recording\":{\"id\":\"recording-id\",\"title\":\"Track\",\"artist-credit\":[{\"name\":\"Artist\",\"artist\":{\"id\":\"artist-id\",\"name\":\"Artist\"}}]}}]}]}")
 	var release mbRelease
 	if err := json.Unmarshal(payload, &release); err != nil { t.Fatalf("unmarshal release: %v", err) }
-	if release.ReleaseGroup.ID != "group-id" || release.ReleaseGroup.PrimaryType != "Album" { t.Fatalf("release group was not parsed: %#v", release.ReleaseGroup) }
+	if release.ReleaseGroup.ID != "group-id" || release.ReleaseGroup.PrimaryType != "Album" || release.ReleaseGroup.FirstReleaseDate != "2001-02-03" { t.Fatalf("release group was not parsed: %#v", release.ReleaseGroup) }
 	if len(release.Media) != 1 || len(release.Media[0].Tracks) != 1 { t.Fatalf("release track listing was not parsed: %#v", release.Media) }
 	track := release.Media[0].Tracks[0]
 	if track.Recording.ID != "recording-id" || creditText(track.Recording.Credit) != "Artist" { t.Fatalf("recording identity/credit was not parsed: %#v", track.Recording) }
