@@ -203,6 +203,47 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 // the newly indexed catalogue. It never guesses from album names or stale IDs:
 // every local track must match its prior relative path and SHA-256 snapshot,
 // and all tracks in one review must resolve to one rebuilt album.
+// upsertVerifiedArtistTx resolves the MusicBrainz ID first, then claims a
+// single unambiguous legacy name-only row. Conflicting or ambiguous names are
+// never merged by guesswork.
+func upsertVerifiedArtistTx(ctx context.Context, tx *sql.Tx, name, musicBrainzID string) (int64, error) {
+	name = strings.TrimSpace(name)
+	musicBrainzID = strings.TrimSpace(musicBrainzID)
+	if name == "" || !releaseIDPattern.MatchString(musicBrainzID) {
+		return 0, errors.New("verified artist name and MusicBrainz UUID are required")
+	}
+	var artistID int64
+	err := tx.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id=? LIMIT 1 FOR UPDATE", musicBrainzID).Scan(&artistID)
+	if err == nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE music_artists SET name=?,normalized_name=? WHERE artist_id=?", name, normalizeName(name), artistID); err != nil { return 0, err }
+		return artistID, nil
+	}
+	if err != sql.ErrNoRows { return 0, err }
+
+	rows, err := tx.QueryContext(ctx, "SELECT artist_id FROM music_artists WHERE normalized_name=? AND musicbrainz_artist_id IS NULL ORDER BY artist_id LIMIT 2 FOR UPDATE", normalizeName(name))
+	if err != nil { return 0, err }
+	var candidates []int64
+	for rows.Next() {
+		var candidate int64
+		if err := rows.Scan(&candidate); err != nil { _ = rows.Close(); return 0, err }
+		candidates = append(candidates, candidate)
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return 0, err }
+	if err := rows.Close(); err != nil { return 0, err }
+	if len(candidates) == 1 {
+		result, err := tx.ExecContext(ctx, "UPDATE music_artists SET name=?,normalized_name=?,musicbrainz_artist_id=? WHERE artist_id=? AND musicbrainz_artist_id IS NULL", name, normalizeName(name), musicBrainzID, candidates[0])
+		if err != nil { return 0, err }
+		if affected, err := result.RowsAffected(); err != nil { return 0, err } else if affected == 1 { return candidates[0], nil }
+		if err := tx.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id=? LIMIT 1 FOR UPDATE", musicBrainzID).Scan(&artistID); err == nil { return artistID, nil }
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO music_artists (name,normalized_name,musicbrainz_artist_id) VALUES (?,?,?)", name, normalizeName(name), musicBrainzID)
+	if err != nil {
+		if lookupErr := tx.QueryRowContext(ctx, "SELECT artist_id FROM music_artists WHERE musicbrainz_artist_id=? LIMIT 1 FOR UPDATE", musicBrainzID).Scan(&artistID); lookupErr == nil { return artistID, nil }
+		return 0, err
+	}
+	return result.LastInsertId()
+}
+
 // restoreVerifiedArtistCredits rebuilds ordered artist relationships only when
 // the stored MusicBrainz credit contains a complete, valid ID for every artist.
 // Incomplete credits are left to the ordinary file-metadata scanner; no names
@@ -228,16 +269,9 @@ func restoreVerifiedArtistCredits(ctx context.Context, tx *sql.Tx, ownerTable, o
 	ids := make([]string, 0, len(credits))
 	for index, credit := range credits {
 		artistID := strings.TrimSpace(credit.ID)
-		result, err := tx.ExecContext(ctx, `INSERT INTO music_artists (name, normalized_name, musicbrainz_artist_id)
-			VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE artist_id=LAST_INSERT_ID(artist_id),
-			name=VALUES(name), normalized_name=VALUES(normalized_name)`,
-			strings.TrimSpace(credit.Name), normalizeName(credit.Name), artistID)
+		id, err := upsertVerifiedArtistTx(ctx, tx, credit.Name, artistID)
 		if err != nil { return fmt.Errorf("restore verified artist %q: %w", credit.Name, err) }
-		id, err := result.LastInsertId()
-		if err != nil || id <= 0 {
-			if err != nil { return fmt.Errorf("read restored verified artist ID: %w", err) }
-			return fmt.Errorf("restored verified artist %q has no catalogue ID", credit.Name)
-		}
+		if id <= 0 { return fmt.Errorf("restored verified artist %q has no catalogue ID", credit.Name) }
 		role := "contributor"
 		if index == 0 { role = "primary" }
 		if index > 0 && strings.Contains(strings.ToLower(credits[index-1].JoinPhrase), "feat") { role = "featured" }
