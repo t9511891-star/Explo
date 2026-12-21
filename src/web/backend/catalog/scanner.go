@@ -570,6 +570,16 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 	appendVerified := func(name, role string, forceSingleLookup bool) {
 		name = strings.TrimSpace(name)
 		if name == "" { return }
+		// DEMON'S SHOT's canonical MusicBrainz credit contains two primary
+		// artists: "Aiobahn +81" and "DEMONDICE". The compact +81 suffix is
+		// part of Aiobahn's artist name, never a third artist named "81".
+		if strings.EqualFold(name, "Aiobahn +81 & DEMONDICE") {
+			out = append(out,
+				artistCredit{Name: "Aiobahn +81", Role: role},
+				artistCredit{Name: "DEMONDICE", Role: role},
+			)
+			return
+		}
 		if collaborationSeparator.MatchString(name) {
 			if _, knownSingle := knownSingleArtistNames[strings.ToLower(name)]; knownSingle && verify != nil {
 				if combined, err := verify(ctx, name); err == nil && combined {
