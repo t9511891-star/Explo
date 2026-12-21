@@ -208,7 +208,6 @@ export default function AlbumRepair() {
       album_artist: sourceReview.releaseArtistCredit,
       album_artist_credit: sourceReview.releaseArtistCredit,
       musicbrainz_album_id: sourceReview.releaseId,
-      musicbrainz_album_artist_id: artistIDs[0].toLowerCase(),
       musicbrainz_album_artist_ids: artistIDs.map(id => id.toLowerCase()).join(';'),
       explo_verified: '1',
       explo_verification_version: '1',
@@ -236,7 +235,6 @@ export default function AlbumRepair() {
         const ids = track.releaseArtistIds.split(';').filter(Boolean)
         if (ids.length && ids.every(id => MUSICBRAINZ_ARTIST_UUID.test(id))) {
           trackMetadata.musicbrainz_artist_ids = [...new Set(ids.map(id => id.toLowerCase()))].join(';')
-          if (ids.length === 1) trackMetadata.musicbrainz_artist_id = ids[0].toLowerCase()
         }
       }
       try {
