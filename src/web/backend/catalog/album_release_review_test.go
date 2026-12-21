@@ -132,6 +132,27 @@ func TestFindReleaseTrackPrefersRecordingIDThenUsesOriginalTitleAndPosition(t *t
  }
 }
 
+func TestReleaseTitleMatchCandidatesRecognizesOriginalScriptAndRomanisedSuffix(t *testing.T) {
+ got := releaseTitleMatchCandidates("九尾 - KYUBI")
+ if len(got) != 2 || got[0] != "九尾 - KYUBI" || got[1] != "九尾" {
+  t.Fatalf("release title candidates = %#v, want full title and original-script prefix", got)
+ }
+ if got := releaseTitleMatchCandidates("Song - Another Song"); len(got) != 1 {
+  t.Fatalf("Latin-only hyphenated title must remain intact, got %#v", got)
+ }
+ if got := releaseTitleMatchCandidates("九尾 - 別の漢字"); len(got) != 1 {
+  t.Fatalf("non-Latin suffix must not be stripped, got %#v", got)
+ }
+}
+
+func TestFindReleaseTrackMatchesOriginalScriptBeforeRomanisedSuffix(t *testing.T) {
+ tracks := []releaseTrackCandidate{{title:"九尾", artist:"9Lana", recordingID:"recording-kyubi", discNumber:1, trackNumber:1}}
+ index, evidence := findReleaseTrack("九尾 - KYUBI", "9Lana", "", 1, 1, tracks, []bool{false}, "9Lana")
+ if index != 0 || evidence != "original-script-title-artist-and-position" {
+  t.Fatalf("original-script + romanisation match = (%d, %q), want (0, original-script-title-artist-and-position)", index, evidence)
+ }
+}
+
 func TestFindReleaseTrackLeavesAmbiguousTitleArtistMatchesUnresolved(t *testing.T) {
  tracks := []releaseTrackCandidate{
   {title:"Same", artist:"Artist", recordingID:"a", discNumber:1, trackNumber:1},
