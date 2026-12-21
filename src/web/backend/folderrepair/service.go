@@ -36,6 +36,7 @@ type TrackLocation struct {
 	RelativePath string
 	ArtistTitle  string
 	AlbumTitle   string
+	VerifiedSingle bool
 }
 
 type Service struct {
@@ -105,6 +106,34 @@ func (s Service) resolveNoSymlink(root,relative string)(string,error){
 		if info.Mode()&os.ModeSymlink!=0{return "",errors.New("folder repair paths must not traverse symlinks")}
 	}
 	return target,nil
+}
+
+func (s Service) uniqueSingleDestination(base string, planned map[string][]string) (string, bool, error) {
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for suffix := 1; suffix <= 10000; suffix++ {
+		candidate := base
+		if suffix > 1 {
+			candidate = fmt.Sprintf("%s (%d)%s", stem, suffix, ext)
+		}
+		key := strings.ToLower(filepath.Clean(candidate))
+		if len(planned[key]) > 0 {
+			continue
+		}
+		target, err := s.resolveNoSymlink(s.MusicRoot, candidate)
+		if err != nil {
+			return "", false, err
+		}
+		_, err = os.Lstat(target)
+		if err == nil {
+			continue
+		}
+		if !os.IsNotExist(err) {
+			return "", false, err
+		}
+		return candidate, suffix > 1, nil
+	}
+	return "", false, errors.New("could not find a collision-free filename for verified single")
 }
 
 func (s Service) isExcluded(relative string) bool {
@@ -311,16 +340,33 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		currentAlbum:=filepath.Base(filepath.FromSlash(currentAlbumDir))
 		artistMatches:=strings.EqualFold(strings.Join(strings.Fields(currentArtist)," "),strings.Join(strings.Fields(artistTitle)," "))
 		albumMatches:=strings.EqualFold(strings.Join(strings.Fields(currentAlbum)," "),strings.Join(strings.Fields(albumTitle)," "))
-		if artistMatches&&albumMatches { continue }
-		destinationRel:=filepath.ToSlash(filepath.Join(sourceParts[0],artistTitle,albumTitle))
-		if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),discDir)) }
-		destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
-		destination,destErr:=s.resolveNoSymlink(s.MusicRoot,destinationRel)
-		if destErr!=nil || s.isExcluded(destinationRel) { continue }
-		if _,destStatErr:=os.Lstat(destination);destStatErr==nil {
-			addPathConflict(sourceRel,destinationRel,"The expected destination already exists. No file will be overwritten; review the two files and resolve the collision manually.")
-			continue
-		} else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
+		destinationRel := ""
+		collisionRenamed := false
+		if track.VerifiedSingle {
+			singlesDir := filepath.ToSlash(filepath.Join(sourceParts[0], artistTitle, "Singles"))
+			if strings.EqualFold(currentDir, singlesDir) {
+				continue
+			}
+			base := filepath.ToSlash(filepath.Join(singlesDir, filepath.Base(filepath.FromSlash(sourceRel))))
+			destinationRel, collisionRenamed, err = s.uniqueSingleDestination(base, plannedDestinations)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) { continue }
+				return Plan{}, fmt.Errorf("choose verified-single destination for %s: %w", sourceRel, err)
+			}
+		} else {
+			if artistMatches&&albumMatches { continue }
+			destinationRel=filepath.ToSlash(filepath.Join(sourceParts[0],artistTitle,albumTitle))
+			if discDir!="" { destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),discDir)) }
+			destinationRel=filepath.ToSlash(filepath.Join(filepath.FromSlash(destinationRel),filepath.Base(filepath.FromSlash(sourceRel))))
+			destination,destErr:=s.resolveNoSymlink(s.MusicRoot,destinationRel)
+			if destErr!=nil || s.isExcluded(destinationRel) { continue }
+			if _,destStatErr:=os.Lstat(destination);destStatErr==nil {
+				addPathConflict(sourceRel,destinationRel,"The expected destination already exists. No file will be overwritten; review the two files and resolve the collision manually.")
+				continue
+			} else if !os.IsNotExist(destStatErr) { return Plan{},destStatErr }
+		}
+		if s.isExcluded(destinationRel) { continue }
+		if sourceRel == destinationRel { continue }
 		destinationKey:=filepath.Clean(destinationRel)
 		if previousSources,exists:=plannedDestinations[destinationKey];exists {
 			conflictedDestinations[destinationKey]=true
@@ -333,6 +379,10 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		plannedDestinations[destinationKey]=[]string{sourceRel}
 		hash,hashErr:=hashFile(source);if hashErr!=nil{return Plan{},hashErr}
 		reason:="The containing folder does not match the indexed artist and/or album title. The original filename and disc subfolder are preserved, and the curated/non-curated partition is unchanged."
+		if track.VerifiedSingle {
+			reason = "This track belongs to a MusicBrainz release verified as a Single. Move it directly into the artist-level Singles folder; embedded track metadata and artwork remain untouched."
+			if collisionRenamed { reason += " The filename was made unique with a numeric suffix because the original name already exists in the destination." }
+		}
 		op:=Operation{Kind:"move_misplaced_track",Source:sourceRel,Destination:destinationRel,SourceSHA:hash,Reason:reason}
 		op.ID=operationID(op)
 		plan.Operations=append(plan.Operations,op)
