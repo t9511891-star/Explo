@@ -301,7 +301,8 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
   }
   review.Tracks = append(review.Tracks, item)
  }
- review.Eligible = review.TitleMatches && review.ArtistMatches && review.MatchedTrackCount == review.LocalTrackCount
+ // Album title/artist differences are repair proposals, not blockers. Every local track must still match uniquely.
+ review.Eligible = review.LocalTrackCount > 0 && review.MatchedTrackCount == review.LocalTrackCount
  return review, nil
 }
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
@@ -314,7 +315,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
  if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
  var review AlbumReleaseReview
- if input.Decision=="verified"{var err error;review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,input.AlbumID,input.ReleaseID);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return};if !review.Eligible{http.Error(w,"release does not match the album title, album-artist credit, and every indexed local track; it cannot be marked verified",http.StatusConflict);return}}else{review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}}
+ if input.Decision=="verified"{var err error;review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,input.AlbumID,input.ReleaseID);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return};if !review.Eligible{http.Error(w,"not every indexed local track has a unique MusicBrainz match; ambiguous or unmatched tracks cannot be verified",http.StatusConflict);return}}else{review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}}
  evidence,_:=json.Marshal(review)
  tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
  if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
