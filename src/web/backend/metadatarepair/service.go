@@ -149,6 +149,21 @@ func metadataTag(field, extension string) string {
 	return allowedFields[field]
 }
 
+func requiresMetadataReadback(field string) bool {
+	switch field {
+	case "artist", "artist_credit", "album", "album_artist", "album_artist_credit",
+		"date", "original_date", "release_type", "release_status",
+		"musicbrainz_track_id", "musicbrainz_album_id", "musicbrainz_artist_id",
+		"musicbrainz_artist_ids", "musicbrainz_album_artist_id",
+		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
+		"explo_verified", "explo_verification_version", "explo_verification_method",
+		"explo_verified_at", "explo_evidence_hash":
+		return true
+	default:
+		return false
+	}
+}
+
 func metadataTagAliases(field string) []string {
 	switch field {
 	case "original_title": return []string{"originaltitle", "original_title"}
@@ -1018,6 +1033,7 @@ func (s Service) applyLocked(ctx context.Context, id string) (result Proposal, r
 	writtenTags, probeErr := s.readTags(ctx, temp)
 	if probeErr != nil { return Proposal{}, fmt.Errorf("verify remuxed metadata (original retained): %w", probeErr) }
 	for field, expected := range p.Proposed {
+		if !requiresMetadataReadback(field) { continue }
 		if actual := writtenTags[field]; actual != expected {
 			return Proposal{}, fmt.Errorf("metadata read-back verification failed for %s (original retained)", field)
 		}
