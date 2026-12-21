@@ -41,4 +41,5 @@ END;
 ALTER TABLE music_albums
     DROP INDEX uq_music_albums_path_hash,
     ADD UNIQUE KEY uq_music_albums_catalogue_identity (catalogue_identity_hash),
+    ADD KEY idx_music_albums_path_hash (path_hash),
     ADD KEY idx_music_albums_release_type (release_type);
