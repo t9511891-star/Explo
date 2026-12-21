@@ -590,7 +590,13 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   }
   if err=validateAlbumReleaseReviewSnapshot(r.Context(),tx,review);err!=nil { http.Error(w,err.Error(),http.StatusConflict); return }
  } else { review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID} }
- evidence,_:=json.Marshal(review)
+ if input.Decision=="verified" {
+  digest, hashErr := albumReleaseEvidenceHash(review)
+  if hashErr != nil { http.Error(w,"could not calculate verified release evidence hash",500); return }
+  review.EvidenceHash = digest
+ }
+ evidence, marshalErr := json.Marshal(review)
+ if marshalErr != nil { http.Error(w,"could not serialize verified release evidence",500); return }
  _,execErr:=tx.ExecContext(r.Context(),"INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,release_date,release_track_count,matched_track_count,evidence_json,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE decision=VALUES(decision),release_title=VALUES(release_title),release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),release_track_count=VALUES(release_track_count),matched_track_count=VALUES(matched_track_count),evidence_json=VALUES(evidence_json),reviewed_at=NOW()",input.AlbumID,input.ReleaseID,input.Decision,review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseTrackCount,review.MatchedTrackCount,string(evidence))
  if execErr!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
@@ -665,4 +671,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  if err := tx.Commit(); err != nil {
   http.Error(w, "could not commit tenant release verification decision", 500); return
  }
+ response := map[string]any{"ok":true}
+ if input.Decision=="verified" { response["evidenceHash"] = review.EvidenceHash }
+ writeJSON(w,http.StatusOK,response)
 }
