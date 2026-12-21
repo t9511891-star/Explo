@@ -174,6 +174,9 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if importedProvenance != "legacy_database" || importedGroup != "223e4567-e89b-12d3-a456-426614174000" || importedType != "Single" {
 		t.Fatalf("legacy verified release import = (%q,%q,%q)", importedProvenance, importedGroup, importedType)
 	}
+	// The durable ledger intentionally has no FK to catalogue albums; remove
+	// this isolated migration fixture so later catalogue assertions remain scoped.
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_albums WHERE album_id=?", legacyAlbumID); err != nil { t.Fatal(err) }
 
 	trackPathHash := make([]byte, 32)
 	trackPathHash[0] = 2
