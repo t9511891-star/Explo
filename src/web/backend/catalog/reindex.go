@@ -43,6 +43,17 @@ var reindexRestoreOrder = []string{
 	"music_deleted_tracks", "music_album_release_verifications", "music_catalog_scans",
 }
 
+// The durable verification ledger is not cleared during reindex, but the
+// reconciliation pass updates its evidence snapshots. Keep a recovery copy so
+// a later reindex failure cannot leave the ledger pointing at a rolled-back
+// catalogue.
+var reindexPreservedTables = []string{"music_verified_album_releases"}
+
+func reindexSnapshotTables() []string {
+	tables := append([]string{}, reindexPreservedTables...)
+	return append(tables, reindexTables...)
+}
+
 func backupTableName(table string) string { return "music_reindex_backup_" + table }
 
 func (m *Manager) StartReindex(env tenant.Environment) error {
@@ -108,9 +119,10 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 	if len(traversalErrors) > 0 { return fmt.Errorf("refusing reindex because the music root could not be fully traversed: %s", formatScanFailureDetails(traversalErrors, len(traversalErrors))) }
 	if len(files) == 0 { return fmt.Errorf("refusing reindex because no supported audio files were found; the existing catalogue was left untouched") }
 	m.setReindexStatus(env.UserID, "backing-up", "", nil)
-	created := make([]string, 0, len(reindexTables))
+	snapshotTables := reindexSnapshotTables()
+	created := make([]string, 0, len(snapshotTables))
 	cleanup := func() { for _, table := range created { _, _ = env.WriteDB.ExecContext(context.Background(), "DROP TABLE IF EXISTS "+table) } }
-	for _, table := range reindexTables {
+	for _, table := range snapshotTables {
 		backup := backupTableName(table)
 		var exists int
 		if err := env.WriteDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", backup).Scan(&exists); err != nil { cleanup(); return fmt.Errorf("check reindex backup table %s: %w", backup, err) }
@@ -138,6 +150,10 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 		}
 		for _, table := range reindexRestoreOrder {
 			if _, err := restoreTx.Exec("INSERT INTO "+table+" SELECT * FROM "+backupTableName(table)); err != nil { _ = restoreTx.Rollback(); return fmt.Errorf("%v; additionally could not restore %s: %w; database backup tables were retained", cause, table, err) }
+		}
+		for _, table := range reindexPreservedTables {
+			if _, err := restoreTx.Exec("DELETE FROM "+table); err != nil { _ = restoreTx.Rollback(); return fmt.Errorf("%v; additionally could not clear preserved table %s: %w; database backup tables were retained", cause, table, err) }
+			if _, err := restoreTx.Exec("INSERT INTO "+table+" SELECT * FROM "+backupTableName(table)); err != nil { _ = restoreTx.Rollback(); return fmt.Errorf("%v; additionally could not restore preserved table %s: %w; database backup tables were retained", cause, table, err) }
 		}
 		if err := restoreTx.Commit(); err != nil { return fmt.Errorf("%v; additionally catalogue recovery commit failed: %w; database backup tables were retained", cause, err) }
 		for _, table := range created { if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+table); err != nil { slog.Error("could not remove restored reindex backup", "table", table, "err", err) } }
@@ -497,27 +513,34 @@ func (m *Manager) RecoverInterruptedReindex(env tenant.Environment) (result erro
 	}()
 
 	present := 0
-	for _, table := range reindexTables {
+	preservedBackupPresent := make(map[string]bool,len(reindexPreservedTables))
+	for _, table := range reindexSnapshotTables() {
 		var exists int
 		if err := env.WriteDB.QueryRow("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", backupTableName(table)).Scan(&exists); err != nil {
 			return fmt.Errorf("inspect interrupted reindex snapshot: %w", err)
 		}
-		if exists > 0 { present++ }
+		if exists > 0 {
+			present++
+			for _, preserved := range reindexPreservedTables { if table == preserved { preservedBackupPresent[preserved] = true } }
+		}
 	}
 	if present == 0 { return nil }
 
-	// A partial set can only be left by snapshot creation, which happens before
-	// any catalogue rows are cleared. The live catalogue is still authoritative.
-	if present < len(reindexTables) {
-		for _, table := range reindexTables { _, _ = env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)) }
+	// A complete old-format snapshot may exist from a pre-ledger-backup build.
+	// It is still sufficient to restore the catalogue; the durable ledger was
+	// not modified by that older reindex implementation.
+	legacyCompleteSnapshot := present == len(reindexTables)
+	for _, table := range reindexPreservedTables { if preservedBackupPresent[table] { legacyCompleteSnapshot = false } }
+	if present < len(reindexSnapshotTables()) && !legacyCompleteSnapshot {
+		for _, table := range reindexSnapshotTables() { _, _ = env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)) }
 		slog.Warn("removed incomplete pre-reindex snapshots; live catalogue was not reset", "user_id", env.UserID)
 		return nil
 	}
 
 	latest, err := LatestScan(context.Background(), env.ReadOnlyDB)
 	if err != nil { return fmt.Errorf("inspect catalogue state after interrupted reindex: %w", err) }
-	if latest != nil && (latest.Status == "completed" || latest.Status == "failed") {
-		for _, table := range reindexTables { if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)); err != nil { return fmt.Errorf("remove completed reindex snapshot %s: %w", table, err) } }
+	if latest != nil && latest.Status == "completed" {
+		for _, table := range reindexSnapshotTables() { if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+backupTableName(table)); err != nil { return fmt.Errorf("remove completed reindex snapshot %s: %w", table, err) } }
 		return nil
 	}
 
@@ -528,6 +551,12 @@ func (m *Manager) RecoverInterruptedReindex(env tenant.Environment) (result erro
 	}
 	for _, table := range reindexRestoreOrder {
 		if _, err := tx.Exec("INSERT INTO "+table+" SELECT * FROM "+backupTableName(table)); err != nil { _ = tx.Rollback(); return fmt.Errorf("restore interrupted catalogue table %s: %w", table, err) }
+	}
+	for _, table := range reindexPreservedTables {
+		if preservedBackupPresent[table] {
+			if _, err := tx.Exec("DELETE FROM "+table); err != nil { _ = tx.Rollback(); return fmt.Errorf("clear preserved table %s during interrupted recovery: %w", table, err) }
+			if _, err := tx.Exec("INSERT INTO "+table+" SELECT * FROM "+backupTableName(table)); err != nil { _ = tx.Rollback(); return fmt.Errorf("restore preserved table %s during interrupted recovery: %w", table, err) }
+		}
 	}
 	if err := tx.Commit(); err != nil { return fmt.Errorf("commit interrupted catalogue recovery: %w", err) }
 	for _, table := range reindexTables {
