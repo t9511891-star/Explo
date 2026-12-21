@@ -20,6 +20,7 @@ type Manager struct {
 	running map[string]context.CancelFunc
 	done    map[string]chan struct{}
 	reindexStatus map[string]*ReindexStatus
+	recoveryChecked map[string]bool
 }
 
 func (m *Manager) IsRunning(userID string) bool {
@@ -30,7 +31,7 @@ func (m *Manager) IsRunning(userID string) bool {
 }
 
 func NewManager() *Manager {
-	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{}), reindexStatus: make(map[string]*ReindexStatus)}
+	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{}), reindexStatus: make(map[string]*ReindexStatus), recoveryChecked: make(map[string]bool)}
 }
 
 // StartScan schedules a scan for the authenticated tenant. The scan uses the
