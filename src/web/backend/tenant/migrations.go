@@ -34,6 +34,7 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 		{version: 2, name: "migrations/000002_complete_track_metadata.sql"},
 		{version: 3, name: "migrations/000003_music_curation_history.sql"},
 		{version: 4, name: "migrations/000004_album_release_verification.sql"},
+		{version: 5, name: "migrations/000005_stable_album_identity_and_release_type.sql"},
 	}
 	for _, migration := range migrations {
 		var applied int
