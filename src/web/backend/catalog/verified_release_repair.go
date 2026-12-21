@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -71,17 +72,20 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		snapshotsMatch := true
 		for _, oldTrack := range review.Tracks {
 			var candidate AlbumRepairCandidate
-			var hash string
+			var hash, storedHash string
+			var storedSize uint64
+			var storedModified sql.NullTime
 			err := env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT t.track_id,COALESCE(a.album_id,0),t.title,
 				t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),
-				t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,'')
+				t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),
+				COALESCE(t.file_size,0),t.file_modified_at,COALESCE(LOWER(HEX(t.file_hash)),'')
 				FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
 				WHERE t.relative_path=? AND t.is_missing=0 LIMIT 1`,oldTrack.RelativePath).Scan(
 				&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,
 				&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,
 				&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
-				&candidate.AlbumMusicBrainzReleaseID)
+				&candidate.AlbumMusicBrainzReleaseID,&storedSize,&storedModified,&storedHash)
 			if err != nil || candidate.AlbumID==0 {
 				validPaths=false
 				break
@@ -90,9 +94,13 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			if pathErr != nil { validPaths=false; break }
 			info, statErr := os.Lstat(target)
 			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { validPaths=false; break }
-			digest, hashErr := hashFile(r.Context(), target)
-			if hashErr != nil { validPaths=false; break }
-			hash = hex.EncodeToString(digest[:])
+			if storedHash != "" && storedModified.Valid && storedSize == uint64(info.Size()) && storedModified.Time.UnixMicro() == info.ModTime().UnixMicro() {
+				hash = storedHash
+			} else {
+				digest, hashErr := hashFile(r.Context(), target)
+				if hashErr != nil { validPaths=false; break }
+				hash = hex.EncodeToString(digest[:])
+			}
 			if currentAlbumID==0 { currentAlbumID=candidate.AlbumID } else if currentAlbumID!=candidate.AlbumID {
 				validPaths=false
 				break
