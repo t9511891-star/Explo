@@ -268,3 +268,34 @@ func TestSubsonicSearchSongsUsesAuthenticatedAccountLibraryOutsideTenantRoot(t *
 		t.Fatalf("account-visible shared-library match was rejected: Present=%v ID=%q", track.Present, track.ID)
 	}
 }
+
+
+func TestSubsonicSearchContinuesAfterOneTrackLookupFailsAndClearsAllStaleIDs(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/search3":
+			if r.URL.Query().Get("query") == "Broken Track" {
+				_, _ = w.Write([]byte(`{"subsonic-response":{"status":"failed","error":{"code":0,"message":"temporary search failure"}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"navidrome-good","title":"Good Track","artist":"Good Artist","album":"Good Album","duration":180}]}}}`))
+		default:
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	tracks := []*models.Track{
+		{ID: "provider-id-broken", CleanTitle: "Broken Track", MainArtist: "Broken Artist"},
+		{ID: "provider-id-good", CleanTitle: "Good Track", MainArtist: "Good Artist"},
+	}
+	if err := c.SearchSongs(tracks); err == nil {
+		t.Fatal("expected the first track lookup failure to be reported")
+	}
+	if tracks[0].ID != "" || tracks[0].Present {
+		t.Fatalf("failed lookup retained a stale ID: %#v", tracks[0])
+	}
+	if tracks[1].ID != "navidrome-good" || !tracks[1].Present {
+		t.Fatalf("later successful lookup was not retained: %#v", tracks[1])
+	}
+}
