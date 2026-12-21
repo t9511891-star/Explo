@@ -271,6 +271,31 @@ func (s *Server) handleMetadataRepairGet(w http.ResponseWriter, r *http.Request)
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
 
+func (s *Server) handleMetadataRepairApplyBatch(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { ProposalIDs []string `json:"proposal_ids"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid metadata batch request", http.StatusBadRequest); return }
+	if len(input.ProposalIDs) == 0 || len(input.ProposalIDs) > 500 { http.Error(w, "select between 1 and 500 metadata proposals", http.StatusBadRequest); return }
+	applied, err := service.ApplyBatch(r.Context(), input.ProposalIDs)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	// Embedded tags are the durable source of truth. Refresh the tenant
+	// catalogue after the complete metadata-only batch; folder movement remains
+	// a separate, explicit Folder Integrity operation.
+	if s.catalogManager != nil {
+		env, envErr := tenant.FromContext(r.Context())
+		if envErr == nil {
+			if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil && !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
+				slog.Warn("metadata batch applied but catalogue refresh could not start", "err", scanErr)
+			}
+		}
+	}
+	response := make([]metadataRepairResponse, 0, len(applied))
+	for _, proposal := range applied { response = append(response, publicMetadataRepair(proposal)) }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"applied": response, "count": len(response), "folder_moves_required": true})
+}
+
 func (s *Server) handleMetadataRepairApply(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -374,6 +399,7 @@ func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/album-preview", s.auth(s.handleMetadataRepairAlbumArtworkPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/artist-preview", s.auth(s.handleMetadataRepairArtistArtworkPreview))
 	s.mux.Handle("GET /api/ui/metadata/repair/{id}", s.auth(s.handleMetadataRepairGet))
+	s.mux.Handle("POST /api/ui/metadata/repair/apply-batch", s.auth(s.handleMetadataRepairApplyBatch))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/apply", s.auth(s.handleMetadataRepairApply))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/accept", s.auth(s.handleMetadataRepairAccept))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/restore", s.auth(s.handleMetadataRepairRestore))
