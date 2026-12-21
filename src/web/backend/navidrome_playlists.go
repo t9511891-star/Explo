@@ -108,9 +108,10 @@ func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Re
 		Artist string `json:"artist"`
 		Album string `json:"album"`
 		Duration int `json:"duration"`
+		Path string `json:"path,omitempty"`
 	}
 	out := make([]item, 0, len(results))
-	for _, result := range results { out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration}) }
+	for _, result := range results { out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, result.Path}) }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 }
