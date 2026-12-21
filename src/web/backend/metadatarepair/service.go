@@ -79,6 +79,9 @@ type probeResult struct {
 		Tags map[string]string `json:"tags"`
 		Duration string `json:"duration"`
 	} `json:"format"`
+	Streams []struct {
+		Tags map[string]string `json:"tags"`
+	} `json:"streams"`
 }
 
 var operationLocks sync.Map
@@ -1363,13 +1366,22 @@ func equalPacketHashes(left, right []string) bool {
 }
 
 func (s Service) readTags(ctx context.Context, target string) (map[string]string, error) {
-	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format_tags", "-of", "json", target)
+	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_format", "-show_streams", "-show_entries", "format_tags:stream_tags", "-of", "json", target)
 	output, err := cmd.Output()
 	if err != nil { return nil, fmt.Errorf("read existing audio tags: %w", err) }
 	var result probeResult
 	if err := json.Unmarshal(output, &result); err != nil { return nil, fmt.Errorf("parse audio tags: %w", err) }
 	tags := make(map[string]string, len(result.Format.Tags))
 	for key, value := range result.Format.Tags { tags[strings.ToLower(key)] = value }
+	// Ogg/Vorbis and Opus commonly expose metadata under stream.tags rather
+	// than format.tags. Merge those tags without overriding container-level
+	// values when both are present.
+	for _, stream := range result.Streams {
+		for key, value := range stream.Tags {
+			normalized := strings.ToLower(key)
+			if _, exists := tags[normalized]; !exists { tags[normalized] = value }
+		}
+	}
 	current := make(map[string]string, len(allowedFields))
 	for field := range allowedFields {
 		for _, alias := range metadataTagAliases(field) {
