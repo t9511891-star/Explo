@@ -1,3 +1,33 @@
+## 2026-12-22 — Verified-release reviewed-track path safety regression and review artwork
+
+### High priority — reviewed track paths are repeatedly rejected as unsafe
+
+**Observed runtime regression; root cause not yet identified; investigation and fix required.**
+
+- The application reports: `a reviewed track path is no longer safe; scan and review the album again`.
+- This is not an isolated legacy-data case: it has been observed with every preverified track and with every track the user attempts to verify in the current workflow.
+- Treat this as a blocking defect in the verified-release review / confirmation path-safety checks. Do not dismiss it as expected stale-path protection or ask the user to repeatedly rescan and review without first identifying why valid reviewed paths are being rejected.
+- Trace the complete path lifecycle from candidate enumeration and release review through confirmation, metadata preview/imprint, Keep/Restore snapshot refresh, ordinary catalogue scans, and Folder Integrity moves. Compare the reviewed path, tenant music root, normalized/resolved path, symlink/containment checks, current catalogue path, and the stored evidence path at each boundary.
+- Determine whether the common failure is caused by path normalization or case handling, root-relative versus absolute path confusion, stale catalogue/evidence paths, a scan/move race, symlink resolution, or a mismatch introduced when metadata imprinting refreshes evidence. These are investigation hypotheses, not established causes.
+- Add regression tests covering both historical preverified tracks and newly reviewed tracks, including repeated scan/review cycles and paths under the actual tenant music root. Tests must prove valid unchanged paths are accepted, while traversal, symlink escape, wrong-tenant paths, missing files, and genuinely changed/moved files remain safely rejected or routed to revalidation.
+- Fix the underlying cause without weakening tenant-root containment, symlink protections, file identity/hash checks, or stale-file safeguards. A valid reviewed path must remain usable through the intended workflow; genuinely changed or unsafe paths must still require revalidation.
+- **Acceptance criteria:** a previously verified track and a newly reviewed track can both complete release confirmation and metadata imprint without the unsafe-path error; the result survives Keep/Restore and a subsequent catalogue scan/reindex; unsafe and changed paths remain blocked with an actionable diagnostic.
+- This issue takes priority over all cosmetic Album Repair work and must be resolved before treating verified-release workflows as runtime-ready.
+
+### Low priority — missing embedded cover in MusicBrainz release review
+
+- After a release has been found, the embedded-cover preview inside **MusicBrainz release review** displays “No cover”.
+- Investigate why the local embedded artwork lookup/preview is not resolving for the reviewed release and correct the preview when practical.
+- This is a low-priority presentation issue. It must not delay investigation or resolution of the reviewed-track path safety regression.
+
+### Runtime confirmation — Folder Integrity Singles routing
+
+- User has confirmed that **Folder Structure Check / Folder Integrity correctly moves verified singles into the artist-level `Singles` folder**.
+- Record this as a successful runtime observation for verified-Single routing. Do not continue listing the basic verified-Single move into `Singles` as unverified.
+- Continue to retain regression coverage for collision handling, idempotency, curated/non-curated partition preservation, embedded metadata integrity, and catalogue identity after a subsequent scan.
+
+---
+
 ## 2026-12-21 — Album Repair original-script matching with romanised suffixes
 
 - The release-track matcher now retains the complete local title as its first candidate and may additionally compare the original-script prefix of a narrowly defined title form such as `九尾 - KYUBI`.
