@@ -121,7 +121,7 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 			return fmt.Errorf("clear %s for reindex: %w", table, err)
 		}
 	}
-	if err := tx.Commit(); err != nil { cleanup(); return fmt.Errorf("commit catalogue reset: %w", err) }
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit catalogue reset: %w; the recovery snapshot was retained in the tenant database", err) }
 
 	rollback := func(cause error) error {
 		restoreTx, beginErr := env.WriteDB.BeginTx(context.Background(), nil)
@@ -166,5 +166,11 @@ func (m *Manager) HandleStartReindex(w http.ResponseWriter, r *http.Request, env
 func (m *Manager) HandleReindexStatus(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
 	status := m.ReindexStatus(env.UserID)
 	if status == nil { writeJSON(w, http.StatusOK, map[string]any{"reindex":nil}); return }
+	if status.Status == "rebuilding" {
+		if scan, err := LatestScan(r.Context(), env.ReadOnlyDB); err == nil && scan != nil {
+			status.TotalFiles = scan.TotalFiles
+			status.ProcessedFiles = scan.ProcessedFiles
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"reindex":status})
 }
