@@ -512,31 +512,14 @@ func TestParseArtistCreditVerifiedKeepsAiobahnPlus81AndDEMONDICEAsTwoPrimaryArti
 
 
 func TestAlbumCatalogueIdentitySurvivesSharedSinglesFolder(t *testing.T) {
-	firstPathHash := [32]byte{1}
-	secondPathHash := [32]byte{2}
-	releaseA := "12345678-1234-4234-8234-123456789abc"
-	releaseB := "aaaaaaaa-1234-4234-8234-123456789abc"
-
-	first := albumCatalogueIdentityHash(firstPathHash, releaseA, nil)
-	sameReleaseAfterMove := albumCatalogueIdentityHash(secondPathHash, releaseA, nil)
-	if first != sameReleaseAfterMove {
-		t.Fatal("MusicBrainz-linked album identity changed when its physical folder changed")
+	first := albumCatalogueIdentityHash(42)
+	afterMove := albumCatalogueIdentityHash(42)
+	if first != afterMove {
+		t.Fatal("catalogue album identity changed when its physical folder changed")
 	}
-	differentRelease := albumCatalogueIdentityHash(secondPathHash, releaseB, nil)
-	if first == differentRelease {
-		t.Fatal("two distinct MusicBrainz releases received the same catalogue identity")
+	secondRelease := albumCatalogueIdentityHash(43)
+	if first == secondRelease {
+		t.Fatal("distinct catalogue album rows received the same stable identity")
 	}
 }
 
-func TestAlbumCatalogueIdentityRetainsExistingTrackAlbumWhenTagsLackReleaseID(t *testing.T) {
-	original := [32]byte{9, 8, 7}
-	newPhysicalPath := [32]byte{1, 2, 3}
-	got := albumCatalogueIdentityHash(newPhysicalPath, "", original[:])
-	if got != original {
-		t.Fatalf("re-probed track lost its existing album identity: got %x want %x", got, original)
-	}
-	fallback := albumCatalogueIdentityHash(newPhysicalPath, "", nil)
-	if fallback != newPhysicalPath {
-		t.Fatalf("unlinked new album should use path identity: got %x want %x", fallback, newPhysicalPath)
-	}
-}
