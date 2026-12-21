@@ -81,13 +81,14 @@ export default function AlbumRepair() {
     setError('')
     setMessage('Preparing metadata-only previews for the explicitly selected tracks…')
     setProposals([])
+    setTrackDiagnostics(current => { const next = { ...current }; for (const row of selectedRows) delete next[row.trackId]; return next })
     setProposalMode('singles')
     setAppliedIds([])
     const prepared = []
     const failures = []
     for (const row of selectedRows) {
       if (!row.mainArtist) {
-        failures.push(row.title + ': no primary artist is available; review the artist credit first.')
+        failures.push({ trackId: row.trackId, message: row.title + ': no primary artist is available; review the artist credit first.' })
         continue
       }
       try {
@@ -101,13 +102,13 @@ export default function AlbumRepair() {
         })
         prepared.push({ trackId: row.trackId, title: row.title, path: row.relativePath, proposal })
       } catch (err) {
-        failures.push(row.title + ' (' + row.relativePath + '): ' + (err.message || 'preview failed'))
+        failures.push({ trackId: row.trackId, message: row.title + ' (' + row.relativePath + '): ' + (err.message || 'preview failed') })
       }
     }
     setProposals(prepared)
     if (failures.length) {
-      setError(failures.join('\n'))
-      setMessage('Preview incomplete. Nothing has been applied. Correct the listed issues and preview the complete selection again.')
+      setTrackDiagnostics(current => { const next = { ...current }; for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]; return next })
+      setMessage('Preview incomplete. Nothing has been applied. Correct the issues under the affected tracks and preview the complete selection again.')
     } else {
       setMessage('Preview ready for ' + prepared.length + ' selected track(s). Review the exact changes before applying.')
     }
@@ -140,11 +141,11 @@ export default function AlbumRepair() {
       try {
         if (keep) await acceptTrackMetadataRepair(id)
         else await restoreTrackMetadataRepair(id)
-      } catch (err) { failures.push(id + ': ' + (err.message || 'operation failed')) }
+      } catch (err) { const item = proposals.find(proposal => proposal.proposal.id === id); failures.push({ trackId: item?.trackId, message: (item?.title || id) + ': ' + (err.message || 'operation failed') }) }
     }
     if (failures.length) {
-      setError(failures.join('\n'))
-      setMessage('Some proposal backups remain unresolved. Do not start another repair until these statuses are reconciled.')
+      setTrackDiagnostics(current => { const next = { ...current }; for (const failure of failures) if (failure.trackId) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]; return next })
+      setMessage('Some proposal backups remain unresolved. The affected tracks show their recovery errors below; do not start another repair until these statuses are reconciled.')
     } else {
       setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       setAppliedIds([])
@@ -316,7 +317,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Select</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
         <tbody>{rows.map(row => <Fragment key={row.trackId}><tr className="border-t border-white/[0.07] align-top">
           <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
-          <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div></div></div></td>
+          <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div>{(trackDiagnostics[row.trackId] || []).length > 0 && <details className="mt-2 rounded border border-amber-300/20 bg-amber-300/[0.04] p-2"><summary className="cursor-pointer text-[10px] text-amber-100">Track diagnostics ({trackDiagnostics[row.trackId].length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-amber-100/85">{trackDiagnostics[row.trackId].map((diagnostic, index) => <li key={index} className="break-words">{diagnostic}</li>)}</ul></details>}</div></div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
           <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div><input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={reviewBusy || !row.albumId} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div></td>
