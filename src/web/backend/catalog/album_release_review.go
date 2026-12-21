@@ -128,6 +128,23 @@ func equivalentArtistCreditText(left, right string) bool {
 	return normalizedArtistCreditParts(left) == normalizedArtistCreditParts(right)
 }
 
+// originalTitleForReleaseMatch prefers the explicit ORIGINALTITLE tag. If it
+// is absent, it removes a romanised suffix only when that suffix exactly equals
+// the separately stored TITLE_ROMANIZED value. It never guesses at hyphens.
+func originalTitleForReleaseMatch(title, explicitOriginal, romanized string) string {
+ if value := strings.TrimSpace(explicitOriginal); value != "" { return value }
+ title = strings.TrimSpace(title)
+ romanized = strings.TrimSpace(romanized)
+ if title == "" || romanized == "" { return title }
+ for _, separator := range []string{" - ", " — ", " – "} {
+  suffix := separator + romanized
+  if len(title) > len(suffix) && strings.EqualFold(title[len(title)-len(suffix):], suffix) {
+   return strings.TrimSpace(title[:len(title)-len(suffix)])
+  }
+ }
+ return title
+}
+
 func matchAlbumTrack(localTitle, localArtist, localRecordingID, releaseTitle, releaseArtist, releaseRecordingID, albumArtist string) (bool, string) {
 	if localRecordingID != "" && strings.EqualFold(localRecordingID, releaseRecordingID) {
 		return true, "recording-id"
@@ -208,14 +225,15 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
   if err == sql.ErrNoRows { return AlbumReleaseReview{}, fmt.Errorf("album was not found in this tenant catalogue") }
   return AlbumReleaseReview{}, err
  }
- rows, err := db.QueryContext(ctx, "SELECT track_id,title,artist_credit,relative_path,COALESCE(musicbrainz_recording_id,''),COALESCE(disc_number,0),COALESCE(track_number,0) FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id", albumID)
+ rows, err := db.QueryContext(ctx, "SELECT track_id,title,COALESCE(title_original,''),COALESCE(title_romanized,''),artist_credit,relative_path,COALESCE(musicbrainz_recording_id,''),COALESCE(disc_number,0),COALESCE(track_number,0) FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id", albumID)
  if err != nil { return AlbumReleaseReview{}, err }
  defer func() { _ = rows.Close() }()
- type localTrack struct { id int64; title, artist, path, recordingID string; discNumber, trackNumber int }
+ type localTrack struct { id int64; title, explicitOriginalTitle, romanizedTitle, artist, path, recordingID string; discNumber, trackNumber int }
  locals := []localTrack{}
  for rows.Next() {
   var item localTrack
-  if err := rows.Scan(&item.id, &item.title, &item.artist, &item.path, &item.recordingID, &item.discNumber, &item.trackNumber); err != nil { return AlbumReleaseReview{}, err }
+  if err := rows.Scan(&item.id, &item.title, &item.explicitOriginalTitle, &item.romanizedTitle, &item.artist, &item.path, &item.recordingID, &item.discNumber, &item.trackNumber); err != nil { return AlbumReleaseReview{}, err }
+  item.title = originalTitleForReleaseMatch(item.title, item.explicitOriginalTitle, item.romanizedTitle)
   locals = append(locals, item)
  }
  if err := rows.Err(); err != nil { return AlbumReleaseReview{}, err }
