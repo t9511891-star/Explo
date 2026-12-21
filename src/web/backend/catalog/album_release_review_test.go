@@ -141,3 +141,13 @@ func TestFindReleaseTrackLeavesAmbiguousTitleArtistMatchesUnresolved(t *testing.
   t.Fatalf("ambiguous title/artist fallback = (%d, %q), want unresolved", got, by)
  }
 }
+
+func TestFindReleaseTrackRejectsUniqueTitleMatchAtConflictingKnownPosition(t *testing.T) {
+ tracks := []releaseTrackCandidate{{title:"Same", artist:"Artist", recordingID:"recording", discNumber:1, trackNumber:3}}
+ if got, by := findReleaseTrack("Same", "Artist", "", 1, 1, tracks, []bool{false}, "Artist"); got != -1 || by != "" {
+  t.Fatalf("position-conflicting title fallback = (%d, %q), want unresolved", got, by)
+ }
+ if got, by := findReleaseTrack("Same", "Artist", "", 1, 3, tracks, []bool{false}, "Artist"); got != 0 || by != "original-title-artist-and-position" {
+  t.Fatalf("corroborated title fallback = (%d, %q)", got, by)
+ }
+}
