@@ -598,6 +598,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err:=copyNoFollow(destination,backup,op.DestinationSHA);err!=nil { rollback(); return ApplyResult{}, err }
 			if err:=replaceNoFollow(source,destination,op.SourceSHA,op.DestinationSHA);err!=nil { rollback(); return ApplyResult{}, err }
 			result.Applied=append(result.Applied,op.ID)
+			result.Operations=append(result.Operations,op)
 			continue
 		}
 		if op.Kind == "move_misplaced_track" {
@@ -619,6 +620,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err:=syncDirectory(filepath.Dir(source));err!=nil{rollback();return ApplyResult{},err}
 			if err:=syncDirectory(filepath.Dir(destination));err!=nil{rollback();return ApplyResult{},err}
 			result.Applied=append(result.Applied,op.ID)
+			result.Operations=append(result.Operations,op)
 			continue
 		}
 		if op.Kind == "copy_artist_artwork" {
@@ -630,6 +632,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if hashErr != nil || hash != op.SourceSHA { rollback(); return ApplyResult{}, ErrStalePlan }
 			if err := copyNoFollow(source,destination,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
 			result.Applied=append(result.Applied,op.ID)
+			result.Operations=append(result.Operations,op)
 			continue
 		}
 		if op.Kind != "create_artist_mirror" { rollback(); return ApplyResult{}, errors.New("unsupported folder repair operation") }
@@ -651,6 +654,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err := copyNoFollow(source,artworkTarget,op.SourceSHA); err != nil { rollback(); return ApplyResult{}, err }
 		}
 		result.Applied=append(result.Applied,op.ID)
+			result.Operations=append(result.Operations,op)
 	}
 	if err:=os.Remove(journalPath);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal could not be cleared: %w",err)}
 	if err:=syncDirectory(journalDirectory);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal removal could not be persisted: %w",err)}
