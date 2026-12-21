@@ -87,6 +87,7 @@ type Plan struct {
 
 type ApplyResult struct {
 	Applied []string `json:"applied"`
+	Operations []Operation `json:"operations,omitempty"`
 	Failed  string   `json:"failed,omitempty"`
 }
 
@@ -576,6 +577,7 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 			if err := os.Remove(destination); err != nil { rollback(); return ApplyResult{}, err }
 			if err:=syncDirectory(filepath.Dir(destination));err!=nil{rollback();return ApplyResult{},err}
 			result.Applied=append(result.Applied,op.ID)
+			result.Operations=append(result.Operations,op)
 			continue
 		}
 		if op.Kind == "replace_artist_artwork" {
@@ -653,6 +655,14 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	if err:=os.Remove(journalPath);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal could not be cleared: %w",err)}
 	if err:=syncDirectory(journalDirectory);err!=nil{return ApplyResult{},fmt.Errorf("repairs applied but recovery journal removal could not be persisted: %w",err)}
 	return result,nil
+}
+
+// RollbackApplied restores only the filesystem moves from a just-completed
+// apply. It is used when the caller cannot commit the matching catalogue paths.
+func (s Service) RollbackApplied(operations []Operation) error {
+	unlock := s.lock()
+	defer unlock()
+	return s.rollbackOperations(operations)
 }
 
 func isDiscFolder(name string) bool {
