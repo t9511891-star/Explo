@@ -2,6 +2,7 @@ package metadatarepair
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -458,12 +459,13 @@ func TestSuggestYTMusicArtworkRequiresConfiguredAuthPath(t *testing.T) {
 func TestApplyBatchAppliesOnlyExplicitProposalsAndCompletesJournal(t *testing.T) {
 	s := testService(t)
 	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "third.mp3"), []byte("third original"), 0600); err != nil { t.Fatal(err) }
 	first, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"First"})
 	if err != nil { t.Fatal(err) }
 	second, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Second"})
 	if err != nil { t.Fatal(err) }
-	untouched, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title_romanized":"Untouched"})
-	if err == nil { t.Fatal("a second pending proposal against the same source should still be independently creatable only if source unchanged") }
+	untouched, err := s.CreateProposal(context.Background(), "third.mp3", map[string]string{"title_romanized":"Untouched"})
+	if err != nil { t.Fatal(err) }
 	results, err := s.ApplyBatch(context.Background(), []string{first.ID, second.ID})
 	if err != nil { t.Fatal(err) }
 	if len(results) != 2 || results[0].Status != "applied" || results[1].Status != "applied" { t.Fatalf("unexpected batch results: %#v", results) }
@@ -478,7 +480,11 @@ func TestApplyBatchAppliesOnlyExplicitProposalsAndCompletesJournal(t *testing.T)
 		if journal.Status != "completed" { t.Fatalf("batch journal status = %q", journal.Status) }
 		_ = result
 	}
-	if untouched.ID != "" { t.Fatal("unexpected proposal was created") }
+	untouchedAfter, err := s.GetProposal(untouched.ID)
+	if err != nil { t.Fatal(err) }
+	if untouchedAfter.Status != "pending" { t.Fatalf("unselected proposal was changed: %q", untouchedAfter.Status) }
+	thirdBytes, err := os.ReadFile(filepath.Join(s.MusicRoot, "third.mp3"))
+	if err != nil || string(thirdBytes) != "third original" { t.Fatal("unselected track was modified") }
 }
 
 func TestApplyBatchRollsBackEarlierTracksWhenLaterRemuxFails(t *testing.T) {
