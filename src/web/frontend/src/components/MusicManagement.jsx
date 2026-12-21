@@ -1199,7 +1199,7 @@ function MusicLibraryManagement({ enabled = true }) {
         </div>
         {purgeError && <p role="alert" className="mt-2 rounded-lg border border-red-300/20 bg-red-300/10 px-3 py-2 text-xs text-red-100">{purgeError}</p>}
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-lg border border-white/10 bg-black/20">
-          {purgeLoading ? <p className="p-5 text-sm text-white/45">Loading every non-curated song…</p> : purgeTracks.length ? purgeTracks.map(track => <div key={track.id} className="border-b border-white/[0.06] px-3 py-2 last:border-0"><div className="text-sm text-white/85">{track.title}</div><div className="mt-0.5 text-xs text-white/45">{track.artist || 'Unknown artist'}</div></div>) : <p className="p-5 text-sm text-white/45">There are no non-curated songs to purge.</p>}
+          {purgeLoading ? <p className="p-5 text-sm text-white/45">Loading every non-curated song…</p> : purgeTracks.length ? purgeTracks.map(track => <div key={track.id} className="flex items-center gap-3 border-b border-white/[0.06] px-3 py-2 last:border-0"><ArtworkThumb kind="track" id={track.id} size="h-10 w-10" /><span className="min-w-0"><span className="block text-sm text-white/85">{track.title}</span><span className="mt-0.5 block text-xs text-white/45">{track.artist || 'Unknown artist'}</span></span></div>) : <p className="p-5 text-sm text-white/45">There are no non-curated songs to purge.</p>}
         </div>
         <div className="mt-4 flex flex-wrap justify-between gap-2">
           <button type="button" onClick={openDeletedHistory} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/65 hover:bg-white/10">View deletion history</button>
