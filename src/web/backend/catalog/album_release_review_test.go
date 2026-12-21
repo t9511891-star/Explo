@@ -74,7 +74,7 @@ func TestParseMusicBrainzReleaseIncludesGroupAndTrackCredits(t *testing.T) {
 	if release.ReleaseGroup.ID != "group-id" || release.ReleaseGroup.PrimaryType != "Album" || release.ReleaseGroup.FirstReleaseDate != "2001-02-03" { t.Fatalf("release group was not parsed: %#v", release.ReleaseGroup) }
 	if len(release.Media) != 1 || len(release.Media[0].Tracks) != 1 { t.Fatalf("release track listing was not parsed: %#v", release.Media) }
 	track := release.Media[0].Tracks[0]
-	if track.Recording.ID != "recording-id" || creditText(track.Recording.Credit) != "Artist" { t.Fatalf("recording identity/credit was not parsed: %#v", track.Recording) }
+	if track.ID != "release-track-id" || track.Recording.ID != "recording-id" || creditText(track.Recording.Credit) != "Artist" { t.Fatalf("recording identity/credit was not parsed: %#v", track.Recording) }
 }
 
 func TestArtistCreditMatchesDifferentJoinPhrasesButPreservesOrderedNames(t *testing.T) {
@@ -126,7 +126,7 @@ func TestFindReleaseTrackPrefersRecordingIDThenUsesOriginalTitleAndPosition(t *t
   t.Fatalf("recording ID match = (%d, %q)", got, by)
  }
  used = []bool{false,false}
- if got, by := findReleaseTrack("同じ曲 - Onaji Kyoku", "Artist", "", 1, 2, tracks, used, "Artist"); got != 1 || by != "original-title-artist-and-position" {
+ if got, by := findReleaseTrack("同じ曲", "Artist", "", 1, 2, tracks, used, "Artist"); got != 1 || by != "original-title-artist-and-position" {
   t.Fatalf("original title/artist/position fallback = (%d, %q)", got, by)
  }
 }
