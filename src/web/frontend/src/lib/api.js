@@ -550,6 +550,16 @@ export async function inspectTrackArtistCredits(path) {
   return res.json()
 }
 
+export async function autoRomaniseTitle(title) {
+  const res = await apiFetch('/api/ui/metadata/repair/auto-romanise', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not automatically romanise title')
+  return res.json()
+}
+
 export async function suggestTrackRomanisation(path) {
   const res = await apiFetch('/api/ui/metadata/repair/romanisation-suggest', {
     method: 'POST',
@@ -725,6 +735,22 @@ export async function reconcileDuplicateArtistIdentity(sourceArtistId, canonical
     body: JSON.stringify({ sourceArtistId, canonicalArtistId, confirm: true }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not reconcile artist identity')
+  return res.json()
+}
+
+export async function fetchDuplicateAlbumIdentities() {
+  const res = await apiFetch('/api/ui/music/catalog/album-duplicates')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load duplicate album identities')
+  return res.json()
+}
+
+export async function reconcileDuplicateAlbumIdentity(sourceAlbumId, canonicalAlbumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-duplicates/reconcile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sourceAlbumId, canonicalAlbumId, confirm: true }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile album identity')
   return res.json()
 }
 

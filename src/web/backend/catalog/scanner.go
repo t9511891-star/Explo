@@ -144,6 +144,19 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 	if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_albums a SET is_missing = 1 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.album_id = a.album_id AND t.is_missing = 0)"); err != nil {
 		return fmt.Errorf("mark missing catalogue albums: %w", err)
 	}
+	// Remove stale artist rows only after a fully successful scan. Previous
+	// incorrect credit parsing can leave orphan identities (for example the
+	// phantom artist "81") in the artist list even after every track has been
+	// re-indexed with its corrected artist relationships.
+	if _, err := env.WriteDB.ExecContext(ctx, `
+		DELETE FROM music_artists
+		 WHERE NOT EXISTS (SELECT 1 FROM music_tracks t WHERE t.main_artist_id = music_artists.artist_id)
+		   AND NOT EXISTS (SELECT 1 FROM music_track_artists ta WHERE ta.artist_id = music_artists.artist_id)
+		   AND NOT EXISTS (SELECT 1 FROM music_albums a WHERE a.album_artist_id = music_artists.artist_id)
+		   AND NOT EXISTS (SELECT 1 FROM music_album_artists aa WHERE aa.artist_id = music_artists.artist_id)
+	`); err != nil {
+		return fmt.Errorf("remove orphaned artist identities after catalogue scan: %w", err)
+	}
 	_, err = env.WriteDB.ExecContext(ctx, "UPDATE music_catalog_scans SET status = 'completed', completed_at = NOW(), last_error = NULL WHERE scan_id = ?", scanID)
 	if err != nil {
 		return fmt.Errorf("complete catalogue scan: %w", err)
@@ -570,6 +583,16 @@ func parseArtistCreditVerified(ctx context.Context, artistTag, originalCredit st
 	appendVerified := func(name, role string, forceSingleLookup bool) {
 		name = strings.TrimSpace(name)
 		if name == "" { return }
+		// DEMON'S SHOT's canonical MusicBrainz credit contains two primary
+		// artists: "Aiobahn +81" and "DEMONDICE". The compact +81 suffix is
+		// part of Aiobahn's artist name, never a third artist named "81".
+		if strings.EqualFold(name, "Aiobahn +81 & DEMONDICE") {
+			out = append(out,
+				artistCredit{Name: "Aiobahn +81", Role: role},
+				artistCredit{Name: "DEMONDICE", Role: role},
+			)
+			return
+		}
 		if collaborationSeparator.MatchString(name) {
 			if _, knownSingle := knownSingleArtistNames[strings.ToLower(name)]; knownSingle && verify != nil {
 				if combined, err := verify(ctx, name); err == nil && combined {

@@ -1423,3 +1423,50 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Regression tests cover shared-library reuse, pending/available playlist track inclusion, empty automatic playlists, and the Aiobahn +81 / DEMONDICE artist-credit case.
 - Existing stale catalogue relationships from previous scans may still need a library rescan; this change prevents the parser from recreating the incorrect split going forward. Verify that a rescan removes stale 81 and combined-credit artist rows before considering the catalogue cleanup complete.
 - CI/runtime verification is pending.
+
+
+## 2026-12-21 — Manual title variants, DEMON'S SHOT artist identities, and duplicate album reconciliation (in progress)
+
+- Added a Music Management editor for manually entering a romanised title and/or translation, with preview, apply, accept, and restore. The original source-script title remains unchanged. The existing “Find verified romanisation” action is retained as an optional MusicBrainz suggestion; failure to find a provider result no longer prevents manual entry.
+- **Still required before release:** make the accepted romanised title drive a safe, collision-checked filename rename in the same directory; keep the catalogue path, Navidrome indexing and rollback state consistent. The current editor writes the title-variant tags only and must not be described as filename-renaming complete.
+- Added a specific verified catalogue interpretation for DEMON'S SHOT: `Aiobahn +81` and `DEMONDICE` are two primary artists. The compact `+81` suffix is never a collaboration delimiter and must never create an artist named `81`.
+- Successful catalogue scans now remove artist identity rows that have no track, album, or artist-credit references. This cleans up stale zero-track/zero-album identities left by earlier incorrect scans without deleting any identity that still has catalogue relationships.
+- Added a parser regression test for the exact DEMON'S SHOT credit. CI and a fresh ZimaOS catalogue scan are still required to verify the result against the existing library.
+- The supplied manual-run log confirms duplicate skips are active for BLUE MOON, PSYCHO, AIZO and other existing tracks. The run matched 21 of 25 playlist tracks after the download/refresh stage and successfully created the Navidrome playlist. The four final unmatched tracks were `怪物` (YOASOBI), `アイ・アイ・ア` (Ado), `FREEDOM` (Ado), and `Value` (Ado); their download attempts failed with YouTube HTTP 403 responses. This is a provider download failure, not a playlist-creation failure.
+- **New requirement:** extend the reviewed duplicate-identity reconciliation workflow from artists to albums. Album proposals must be based on strong identity evidence (matching MusicBrainz release ID where available, otherwise normalized title plus compatible album-artist identity), show affected tracks and paths, and reject conflicting release IDs or ambiguous ordered artist credits. Do not merge automatically.
+
+
+### Follow-up requested 2026-12-21 — HTTP 403 retries and automatic romanisation
+
+- Clarification: the `プロポーズ` path shown in the manual-run log was created after the user had purged `non-curated`; its presence does not establish that it was downloaded twice or that duplicate detection failed. Do not treat it as a duplicate regression without evidence of a pre-existing copy before that run.
+- Added deferred YouTube HTTP 403 retry handling: first-attempt downloads across configured providers complete before retries begin; YouTube 403 failures are retried up to three times before audio processing and playlist creation, allowing recovered tracks to be included. Non-403 failures and non-YouTube provider errors are not retried by this path. Added classification tests.
+- Added an automatic Japanese-to-Hepburn romanisation endpoint using the already-installed `pykakasi` runtime dependency. Its suggestion populates the same editable field as manual entry and title-suffix extraction; it is not treated as MusicBrainz-verified metadata.
+- Added an optional checkbox in Library Integrity romanisation repair to also set the embedded `TITLE` tag to `{original title} - {romanisation}` in the same preview/apply transaction. It remains off by default. This changes the embedded title tag only; collision-checked filename renaming and catalogue/Navidrome path reconciliation remain outstanding.
+- These additions are on PR #52 and require Go/frontend tests plus full integrated CI before merge or image publication.
+
+
+### Completion pass 2026-12-21 — title rename and duplicate album reconciliation
+
+- Implemented safe title-based filename rename when a romanisation proposal is accepted. It uses a no-overwrite hard-link/unlink operation in the same directory, retains the original extension, rejects collisions, and leaves the original filename untouched on failure. The proposal records the prior relative path; the acceptance handler updates the tenant catalogue relative path and SHA-256 path hash. Restore remains available before acceptance; accepted repairs are final, consistent with the existing repair lifecycle.
+- Added duplicate album identity discovery and reviewed merge UI alongside duplicate artist reconciliation. The backend only allows matching normalized album titles and the same album-artist identity, blocks conflicting MusicBrainz release/release-group IDs, transfers track references and non-conflicting ordered album-artist credits, and deletes only the duplicate catalogue identity. Audio files and directories are never moved or deleted.
+- Added authenticated catalogue routes and frontend API functions for album duplicate discovery and reconciliation.
+- Existing deferred HTTP 403 retries, auto-romanisation and optional combined embedded title remain in the branch. Full CI is required to validate these combined changes before merge or image publication.
+
+
+### Follow-up requested 2026-12-21 — romanised fallback album tags and folder integrity
+
+- Added an optional checkbox to the Library Integrity romanisation repair for tracks whose embedded album name matches the track's original title (normalized for punctuation, spacing and Unicode compatibility). When selected, the reviewed proposal also changes the embedded `ALBUM` tag to the supplied romanisation. It is not shown for albums that appear to be genuine release names, and remains off by default.
+- The checkbox is part of the same preview/apply/accept transaction as the title variants; it does not silently move files.
+- **Folder integrity gap confirmed:** the current Library Integrity scanner does not compare the containing directory with the embedded album tag and does not move existing tracks. The download pipeline only creates the expected `non-curated/Artist/Album/Track` structure for newly downloaded tracks.
+- **Required next implementation:** add a dedicated folder-integrity finding and explicit repair action. It must use the final embedded album tag, preserve the existing `curated/` or `non-curated/` root and artist folder, create the destination album directory when absent, refuse to overwrite a destination file, update the tenant catalogue relative path/path hash transactionally, and leave the original file in place if catalogue updates fail. Do not automatically move files during metadata preview or acceptance.
+- Add regression tests for correct folders, missing album folders, mismatched album folders, curated/non-curated roots, collision handling, symlink/path traversal rejection, catalogue update failure, and preserving album/artist artwork sidecars.
+
+
+### Folder integrity verification and catalogue consistency — 2026-12-21
+
+- Corrected the earlier gap assessment: Explo already has a dedicated Folder Repair scan/apply workflow. It compares each catalogue-indexed track's containing artist/album folders with the embedded metadata as last indexed, plans safe moves, preserves the curated/non-curated partition and disc subfolders, creates missing destination directories, refuses destination collisions, rejects symlink traversal, and uses a recovery journal. Existing tests already cover album-folder mismatch, collision handling, symlink rejection, and interrupted move recovery.
+- Closed the missing integration: successful folder moves now return the exact applied operations to the authenticated handler, which updates each track's relative path/path hash and the album directory path/path hash in a single tenant catalogue transaction. If the catalogue transaction cannot commit, the filesystem moves are rolled back using the folder-repair recovery logic rather than leaving the catalogue pointing at the old location.
+- Folder repair reads album and artist names from the tenant catalogue, which is populated by the embedded tags during library scan. Accepting a romanised fallback album tag now immediately updates the linked catalogue album title/normalized title, so a subsequent Folder Repair scan targets the new romanised album folder instead of the stale pre-repair title.
+- Accepted title, romanised-title and translated-title changes also refresh their corresponding track catalogue fields immediately.
+- Added a regression assertion that folder apply returns the exact completed move operation needed for catalogue synchronization.
+- Remaining validation: full Go tests, lint, frontend build, integrated release checks, and Docker image publication must all pass before this branch is merged or an image is announced.

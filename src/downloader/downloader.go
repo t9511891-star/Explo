@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	cfg "explo/src/config"
@@ -73,6 +74,10 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 		}
 	}
 
+	type retryCandidate struct { downloader Downloader; track *models.Track }
+	var retry403 []retryCandidate
+	var retryMu sync.Mutex
+
 	for _, d := range c.Downloaders {
 		var g errgroup.Group
 		g.SetLimit(3)
@@ -112,6 +117,13 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 						slog.Info("track download skipped", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "reason", "already in library; managed file already exists")
 						return nil
 					}
+					if _, isYouTube := d.(*Youtube); isYouTube && isHTTP403DownloadError(err) {
+						retryMu.Lock()
+						retry403 = append(retry403, retryCandidate{downloader: d, track: track})
+						retryMu.Unlock()
+						slog.Warn("track download received HTTP 403; queued for deferred retry", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "err", err)
+						return nil
+					}
 					slog.Warn("track download failed", "title", track.Title, "artist", track.Artist, "video_id", track.YoutubeID, "stage", "download", "err", err)
 					return nil
 				}
@@ -133,11 +145,38 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 		}
 	}
 
+	// Retry transient YouTube HTTP 403 failures only after every normal
+	// downloader has had its first chance for every track. This keeps retries
+	// from delaying successful first-attempt downloads and runs before playlist
+	// creation, so a recovered track can still be included.
+	for _, candidate := range retry403 {
+		for attempt := 1; attempt <= 3; attempt++ {
+			if candidate.track.Present { break }
+			slog.Info("retrying transient HTTP 403 track download", "title", candidate.track.Title, "artist", candidate.track.Artist, "attempt", attempt, "max_attempts", 3)
+			if err := candidate.downloader.GetTrack(candidate.track); err == nil {
+				slog.Info("track download completed after HTTP 403 retry", "title", candidate.track.Title, "artist", candidate.track.Artist, "attempt", attempt)
+				break
+			} else if errors.Is(err, ErrTrackAlreadyExists) {
+				candidate.track.Present = true
+				break
+			} else {
+				slog.Warn("HTTP 403 retry failed", "title", candidate.track.Title, "artist", candidate.track.Artist, "attempt", attempt, "err", err)
+				if attempt < 3 { time.Sleep(time.Duration(attempt) * 2 * time.Second) }
+			}
+		}
+	}
+
 	c.processDownloadedAudio(*tracks)
 	// Do not filter the run's track list down to only local/downloaded files.
 	// Playlist creation performs a fresh library lookup and includes every
 	// account-visible match while naturally omitting tracks that are still absent.
 }
+func isHTTP403DownloadError(err error) bool {
+	if err == nil { return false }
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "403") || strings.Contains(message, "forbidden")
+}
+
 func (c *DownloadClient) processDownloadedAudio(tracks []*models.Track) {
 	albumDirs := make(map[string]struct{})
 	singleFiles := make([]string, 0)

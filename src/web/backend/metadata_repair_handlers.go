@@ -1,13 +1,17 @@
 package backend
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"explo/src/web/backend/catalog"
 	"explo/src/web/backend/metadatarepair"
@@ -100,6 +104,23 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 
 // handleMetadataRepairRomanisationSuggest exposes only the verified romanised title
 // candidate. It deliberately does not create a multi-field metadata proposal.
+// handleMetadataRepairAutoRomanise converts Japanese titles to Hepburn romaji.
+// This is a suggestion only; the user edits and previews it before writing tags.
+func (s *Server) handleMetadataRepairAutoRomanise(w http.ResponseWriter, r *http.Request) {
+	if _, err := tenant.FromContext(r.Context()); err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { Title string }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid auto-romanisation request", http.StatusBadRequest); return }
+	title := strings.TrimSpace(input.Title)
+	if title == "" || len(title) > 500 { http.Error(w, "enter a title of 1–500 characters", http.StatusBadRequest); return }
+	script := "import sys, pykakasi; k=pykakasi.kakasi(); print(''.join(x['hepburn'] for x in k.convert(sys.argv[1])).strip())"
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second); defer cancel()
+	output, err := exec.CommandContext(ctx, "python3", "-c", script, title).Output()
+	if err != nil { http.Error(w, "automatic romanisation is unavailable", http.StatusBadGateway); return }
+	romanised := strings.TrimSpace(string(output))
+	if romanised == "" { http.Error(w, "could not produce a romanised title", http.StatusNotFound); return }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"title_romanized": romanised})
+}
 func (s *Server) handleMetadataRepairRomanisationSuggest(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -265,6 +286,18 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 	proposal, err := service.Accept(r.PathValue("id"))
 	if err != nil { writeMetadataRepairError(w, err); return }
 
+	// If accepting a romanised title renamed the file, update the catalogue
+	// path and path hash in the same request. Navidrome will discover the new
+	// path on its next library scan.
+	if proposal.OriginalPath != "" && proposal.Path != proposal.OriginalPath {
+		env, envErr := tenant.FromContext(r.Context())
+		if envErr != nil { http.Error(w, "repair accepted but catalogue context is unavailable", http.StatusInternalServerError); return }
+		pathHash := sha256.Sum256([]byte(proposal.Path))
+		if _, dbErr := env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=? WHERE relative_path=? AND is_missing=0", proposal.Path, pathHash[:], proposal.OriginalPath); dbErr != nil {
+			http.Error(w, "repair accepted and file renamed, but catalogue path could not be updated; run a catalogue scan to reconcile it", http.StatusInternalServerError); return
+		}
+	}
+
 	// The audio file tags are the durable source of truth. Keep the tenant
 	// catalogue's searchable MBID columns in sync immediately on acceptance,
 	// without requiring a full-library rescan.
@@ -284,6 +317,28 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 				UPDATE music_tracks SET musicbrainz_artist_id = NULLIF(?, '')
 				WHERE relative_path = ? AND is_missing = 0`, artistID, proposal.Path)
 			if err != nil { http.Error(w, "repair accepted but catalogue artist identifier could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if albumTitle, ok := proposal.Proposed["album"]; ok {
+			normalized := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(albumTitle)), " "))
+			_, err = env.WriteDB.ExecContext(r.Context(), `
+				UPDATE music_albums a
+				JOIN music_tracks t ON t.album_id = a.album_id
+				SET a.title = ?, a.normalized_title = ?
+				WHERE t.relative_path = ? AND t.is_missing = 0`, albumTitle, normalized, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue album name could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if title, ok := proposal.Proposed["title"]; ok {
+			normalized := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(title)), " "))
+			_, err = env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET title=?, normalized_title=? WHERE relative_path=? AND is_missing=0", title, normalized, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue track title could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if romanized, ok := proposal.Proposed["title_romanized"]; ok {
+			_, err = env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET title_romanized=? WHERE relative_path=? AND is_missing=0", romanized, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue romanised title could not be refreshed", http.StatusInternalServerError); return }
+		}
+		if translated, ok := proposal.Proposed["title_translated"]; ok {
+			_, err = env.WriteDB.ExecContext(r.Context(), "UPDATE music_tracks SET title_translated=? WHERE relative_path=? AND is_missing=0", translated, proposal.Path)
+			if err != nil { http.Error(w, "repair accepted but catalogue translated title could not be refreshed", http.StatusInternalServerError); return }
 		}
 	}
 	_, artistCreditChanged := proposal.Proposed["artist"]
@@ -309,6 +364,7 @@ func (s *Server) handleMetadataRepairRestore(w http.ResponseWriter, r *http.Requ
 func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/suggest", s.auth(s.handleMetadataRepairSuggest))
 	s.mux.Handle("POST /api/ui/metadata/repair/romanisation-suggest", s.auth(s.handleMetadataRepairRomanisationSuggest))
+	s.mux.Handle("POST /api/ui/metadata/repair/auto-romanise", s.auth(s.handleMetadataRepairAutoRomanise))
 	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/inspect", s.auth(s.handleMetadataRepairArtistCreditsInspect))
 	s.mux.Handle("POST /api/ui/metadata/repair/artist-credits/research", s.auth(s.handleMetadataRepairArtistCreditsResearch))
 	s.mux.Handle("POST /api/ui/metadata/repair/preview", s.auth(s.handleMetadataRepairPreview))

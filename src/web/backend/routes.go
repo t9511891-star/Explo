@@ -78,6 +78,8 @@ func (s *Server) registerRoutes() {
 		})))
 		s.mux.Handle("GET /api/ui/music/catalog/artist-duplicates", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistDuplicateList(w, r, env) } })))
 		s.mux.Handle("POST /api/ui/music/catalog/artist-duplicates/reconcile", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistDuplicateReconcile(w, r, env) } })))
+		s.mux.Handle("GET /api/ui/music/catalog/album-duplicates", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumDuplicateList(w, r, env) } })))
+		s.mux.Handle("POST /api/ui/music/catalog/album-duplicates/reconcile", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumDuplicateReconcile(w, r, env) } })))
 		s.mux.Handle("POST /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleStartScan(w, r, env) }
 		})))

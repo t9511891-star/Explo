@@ -191,13 +191,20 @@ func (c *Youtube) GetTrack(track *models.Track) error {
 		return fmt.Errorf("could not inspect managed destination %s: %w", outputPath, statErr)
 	}
 
-	track.Present = fetchAndSaveVideo(ctx, *c, track)
-	if track.Present {
-		track.Downloaded = true
-		slog.Info("download finished", "service", "youtube", "track", track.File)
-		return nil
+	stream, err := getVideo(ctx, *c, track.ID)
+	if err != nil {
+		return fmt.Errorf("failed to download track %s - %s (video %s): %w", track.Title, track.Artist, track.ID, err)
 	}
-	return fmt.Errorf("failed to download track: %s - %s", track.Title, track.Artist)
+	if stream == nil {
+		return fmt.Errorf("failed to download track %s - %s: YouTube returned an empty stream", track.Title, track.Artist)
+	}
+	if !saveVideo(*c, track, stream) {
+		return fmt.Errorf("failed to save downloaded track: %s - %s", track.Title, track.Artist)
+	}
+	track.Present = true
+	track.Downloaded = true
+	slog.Info("download finished", "service", "youtube", "track", track.File)
+	return nil
 }
 
 func (c *Youtube) MonitorDownloads(track []*models.Track) error { // No need to monitor yt-dlp downloads, there is no queue for them
@@ -381,20 +388,6 @@ func reserveOutputFile(path string) (func(bool), error) {
 	}, nil
 }
 
-func fetchAndSaveVideo(ctx context.Context, cfg Youtube, track *models.Track) bool {
-	stream, err := getVideo(ctx, cfg, track.ID)
-	if err != nil {
-		slog.Error("failed getting stream for video", "trackID", track.ID, "err", err)
-		return false
-	}
-
-	if stream != nil {
-		return saveVideo(cfg, track, stream)
-	}
-
-	slog.Error("stream was empty for video", "trackID", track.ID)
-	return false
-}
 
 func (c *Youtube) GetDownloadStatus(tracks []*models.Track) (map[string]FileStatus, error) {
 	return nil, fmt.Errorf("no monitoring required")

@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -169,4 +170,19 @@ func TestBuildDownloadFilenameUsesManualBasenameAndKeepsExtension(t *testing.T) 
 	got, err = buildDownloadFilename(track, "opus")
 	if err != nil { t.Fatal(err) }
 	if got != "Original_title-Artist.opus" { t.Fatalf("default filename = %q", got) }
+}
+
+
+func TestIsHTTP403DownloadError(t *testing.T) {
+	for _, tc := range []struct { name string; err error; want bool }{
+		{name: "yt-dlp HTTP 403", err: errors.New("HTTP Error 403: Forbidden"), want: true},
+		{name: "wrapped HTTP 403", err: fmt.Errorf("download failed: %w", errors.New("status code 403")), want: true},
+		{name: "other HTTP status", err: errors.New("HTTP Error 500: Internal Server Error"), want: false},
+		{name: "unrelated error", err: errors.New("no video found"), want: false},
+		{name: "nil", err: nil, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isHTTP403DownloadError(tc.err); got != tc.want { t.Fatalf("isHTTP403DownloadError(%v) = %v, want %v", tc.err, got, tc.want) }
+		})
+	}
 }

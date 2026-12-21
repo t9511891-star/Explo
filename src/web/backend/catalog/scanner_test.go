@@ -490,3 +490,22 @@ func TestParseArtistCreditVerifiedDoesNotCollapseCollaboratorsDuringMusicBrainzO
 		t.Fatalf("provider outage must preserve deterministic artist components without a false review: artists=%#v review=%v", got, review)
 	}
 }
+
+
+func TestParseArtistCreditVerifiedKeepsAiobahnPlus81AndDEMONDICEAsTwoPrimaryArtists(t *testing.T) {
+	got, review, reason := parseArtistCreditVerified(
+		context.Background(),
+		"Aiobahn +81 & DEMONDICE",
+		"Aiobahn +81 & DEMONDICE",
+		func(_ context.Context, name string) (bool, error) {
+			if name == "81" { t.Fatalf("compact +81 suffix was incorrectly looked up as a separate artist") }
+			return false, nil
+		},
+	)
+	if review || reason != "" || len(got) != 2 {
+		t.Fatalf("expected exactly two canonical primary artists, got %#v review=%v reason=%q", got, review, reason)
+	}
+	if got[0].Name != "Aiobahn +81" || got[1].Name != "DEMONDICE" || got[0].Role != "primary" || got[1].Role != "primary" {
+		t.Fatalf("unexpected DEMON'S SHOT artist identities: %#v", got)
+	}
+}

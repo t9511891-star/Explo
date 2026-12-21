@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, autoRomaniseTitle, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity, fetchDuplicateAlbumIdentities, reconcileDuplicateAlbumIdentity } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -177,6 +177,13 @@ export default function MusicSearch() {
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
   const [duplicateArtistGroups, setDuplicateArtistGroups] = useState([])
+  const [duplicateAlbumGroups, setDuplicateAlbumGroups] = useState([])
+  const [duplicateAlbumCanonical, setDuplicateAlbumCanonical] = useState({})
+  const [duplicateAlbumLoading, setDuplicateAlbumLoading] = useState(false)
+  const [duplicateAlbumBusy, setDuplicateAlbumBusy] = useState({})
+  const [duplicateAlbumError, setDuplicateAlbumError] = useState('')
+  const [duplicateAlbumMessage, setDuplicateAlbumMessage] = useState('')
+  const [duplicateAlbumPending, setDuplicateAlbumPending] = useState(null)
   const [duplicateArtistCanonical, setDuplicateArtistCanonical] = useState({})
   const [duplicateArtistLoading, setDuplicateArtistLoading] = useState(false)
   const [duplicateArtistBusy, setDuplicateArtistBusy] = useState({})
@@ -186,6 +193,9 @@ export default function MusicSearch() {
   const [integrityFilter, setIntegrityFilter] = useState('')
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
+  const [translationInputByPath, setTranslationInputByPath] = useState({})
+  const [combinedTitleByPath, setCombinedTitleByPath] = useState({})
+  const [romanisedAlbumByPath, setRomanisedAlbumByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityVisible, setIntegrityVisible] = useState({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
   const [integrityError, setIntegrityError] = useState('')
@@ -839,6 +849,48 @@ export default function MusicSearch() {
     finally { setDuplicateArtistLoading(false) }
   }
 
+  async function handleLoadDuplicateAlbums() {
+    setDuplicateAlbumLoading(true)
+    setDuplicateAlbumError('')
+    setDuplicateAlbumMessage('')
+    try {
+      const result = await fetchDuplicateAlbumIdentities()
+      const groups = result.groups || []
+      setDuplicateAlbumGroups(groups)
+      setDuplicateAlbumCanonical(current => {
+        const next = { ...current }
+        for (const group of groups) {
+          if (!group.albums.some(album => String(album.id) === String(next[group.normalizedTitle]))) next[group.normalizedTitle] = String(group.albums[0]?.id || '')
+        }
+        return next
+      })
+    } catch (err) { setDuplicateAlbumError(err.message || 'Could not load duplicate album identities.') }
+    finally { setDuplicateAlbumLoading(false) }
+  }
+
+  async function handleReconcileDuplicateAlbum(group, sourceAlbum) {
+    const canonicalId = Number(duplicateAlbumCanonical[group.normalizedTitle])
+    if (!canonicalId || canonicalId === Number(sourceAlbum.id)) return
+    const canonical = group.albums.find(album => Number(album.id) === canonicalId)
+    if (!canonical) return
+    setDuplicateAlbumPending({ group, sourceAlbum, canonical })
+  }
+
+  async function confirmDuplicateAlbumMerge() {
+    if (!duplicateAlbumPending) return
+    const { group, sourceAlbum, canonical } = duplicateAlbumPending
+    setDuplicateAlbumBusy(current => ({ ...current, [group.normalizedTitle]: true }))
+    setDuplicateAlbumError('')
+    setDuplicateAlbumMessage('')
+    try {
+      const result = await reconcileDuplicateAlbumIdentity(Number(sourceAlbum.id), Number(canonical.id))
+      setDuplicateAlbumPending(null)
+      await handleLoadDuplicateAlbums()
+      setDuplicateAlbumMessage(result.message || 'Album identity reconciled. Files and folders were not moved.')
+    } catch (err) { setDuplicateAlbumError(err.message || 'Album reconciliation failed.') }
+    finally { setDuplicateAlbumBusy(current => ({ ...current, [group.normalizedTitle]: false })) }
+  }
+
   async function handleRetryCatalogueAfterArtistMerge() {
     setDuplicateArtistScanBusy(true)
     setDuplicateArtistError('')
@@ -894,6 +946,21 @@ export default function MusicSearch() {
     }
   }
 
+  async function handleAutoRomaniseTitle(track) {
+    setRepairLoading(current => ({ ...current, [track.path]: true }))
+    setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
+    try {
+      const sourceTitle = String(track.original_title || track.title || '').trim()
+      const result = await autoRomaniseTitle(sourceTitle)
+      setRomanisationInputByPath(current => ({ ...current, [track.path]: result.title_romanized || '' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Automatic romanisation generated. Review and edit it before previewing; it is not a verified MusicBrainz credit.' }))
+    } catch (err) {
+      setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not automatically romanise this title.' }))
+    } finally {
+      setRepairLoading(current => ({ ...current, [track.path]: false }))
+    }
+  }
+
   function handleExtractRomanisationFromTitle(track) {
     // Prefer whichever displayed title actually contains a suffix; ORIGINALTITLE
     // may contain only the source-script title while TITLE includes both forms.
@@ -917,10 +984,27 @@ export default function MusicSearch() {
     setRepairLoading(current => ({ ...current, [track.path]: true }))
     setRepairMessageByPath(current => ({ ...current, [track.path]: '' }))
     try {
-      const proposal = await previewManualTrackMetadataRepair(track.path, { title_romanized: title })
-      if (proposal.changes?.some(change => change.field !== 'title_romanized')) throw new Error('The server returned changes outside TITLEROMANIZED; no proposal was accepted.')
+      const metadata = { title_romanized: title }
+      const translation = String(translationInputByPath[track.path] || '').trim()
+      if (translation) metadata.title_translated = translation
+      const includeCombinedTitle = !!combinedTitleByPath[track.path]
+      if (includeCombinedTitle) {
+        const original = String(track.original_title || track.title || '').trim()
+        if (!original) throw new Error('The original title is unavailable; cannot safely build the combined embedded title.')
+        metadata.title = original + ' - ' + title
+      }
+      const includeRomanisedAlbum = !!romanisedAlbumByPath[track.path]
+      if (includeRomanisedAlbum) {
+        const album = String(track.album || '').trim()
+        const sourceTitle = String(track.original_title || track.title || '').trim()
+        const normalize = value => value.toLocaleLowerCase().normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '')
+        if (!album || !sourceTitle || normalize(album) !== normalize(sourceTitle)) throw new Error('This album does not appear to be a track-title fallback. The album tag was not changed.')
+        metadata.album = title
+      }
+      const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
+      if (proposal.changes?.some(change => !['title', 'title_romanized', 'title_translated', 'album'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
-      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the TITLEROMANIZED-only change below.' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the proposed title variants' + (includeCombinedTitle ? ', combined embedded title' : '') + (includeRomanisedAlbum ? ', and fallback album-name update' : '') + ' below. The original source title remains preserved.' }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare romanisation preview.' }))
     } finally {
@@ -1534,6 +1618,44 @@ export default function MusicSearch() {
         <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-semibold text-[#ddd]">Duplicate album identities</div>
+              <p className="mt-1 text-[10px] text-[#888]">Review albums with the same normalized title and album artist. Merging redirects catalogue track references only; it never moves or deletes music files. Conflicting MusicBrainz release identities are blocked.</p>
+            </div>
+            <button type="button" onClick={handleLoadDuplicateAlbums} disabled={duplicateAlbumLoading} className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent disabled:opacity-40">{duplicateAlbumLoading ? "Checking…" : "Find duplicate albums"}</button>
+          </div>
+          {duplicateAlbumError && <p role="alert" className="mt-2 text-[10px] text-[#ef8585]">{duplicateAlbumError}</p>}
+          {duplicateAlbumMessage && <p role="status" className="mt-2 text-[10px] text-[#b8c99e]">{duplicateAlbumMessage}</p>}
+          {duplicateAlbumGroups.map(group => {
+            const canonicalId = String(duplicateAlbumCanonical[group.normalizedTitle] || "")
+            return <div key={group.normalizedTitle} className="mt-3 rounded-lg border border-[#333] p-3">
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-white">
+                <strong>{group.albums[0]?.title || group.normalizedTitle}</strong>
+                <span className="text-[#777]">· {group.albums.length} catalogue identities</span>
+                <label className="ml-auto flex items-center gap-2 text-[10px] text-[#aaa]">Canonical
+                  <select value={canonicalId} onChange={event => setDuplicateAlbumCanonical(current => ({ ...current, [group.normalizedTitle]: event.target.value }))} className="max-w-[220px] rounded border border-[#555] bg-[#202020] px-2 py-1 text-white">
+                    {group.albums.map(album => <option key={album.id} value={String(album.id)}>{album.title} · #{album.id} · {album.artist || "Unknown artist"}</option>)}
+                  </select>
+                </label>
+              </div>
+              {group.albums.map(album => <div key={album.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#292929] py-2 text-[10px] text-[#aaa]">
+                <span>{album.title} · {album.artist || "Unknown artist"} · {album.trackCount} tracks · {album.musicBrainzReleaseId || "No release ID"} · {album.path}</span>
+                {String(album.id) === canonicalId ? <span className="text-[#b8c99e]">Canonical</span> : <button type="button" onClick={() => handleReconcileDuplicateAlbum(group, album)} disabled={!!duplicateAlbumBusy[group.normalizedTitle]} className="rounded-full border border-[#555] px-3 py-1 text-[10px] text-[#ddd] disabled:opacity-40">Review merge</button>}
+              </div>)}
+            </div>
+          })}
+          {duplicateAlbumPending && <div role="dialog" aria-modal="true" className="mt-3 rounded-lg border border-accent/50 bg-[#202020] p-3">
+            <div className="text-[11px] font-semibold text-white">Confirm album identity merge</div>
+            <p className="mt-2 text-[10px] text-[#bbb]">Merge “{duplicateAlbumPending.sourceAlbum.title}” into “{duplicateAlbumPending.canonical.title}”? {duplicateAlbumPending.sourceAlbum.trackCount} tracks will be reassigned in the catalogue. Audio files and folders will remain untouched. The operation is blocked if the album artist or MusicBrainz release identities conflict.</p>
+            <div className="mt-3 flex justify-end gap-2">
+              <button type="button" onClick={() => setDuplicateAlbumPending(null)} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ddd]">Cancel</button>
+              <button type="button" onClick={confirmDuplicateAlbumMerge} disabled={!!duplicateAlbumBusy[duplicateAlbumPending.group.normalizedTitle]} className="rounded-full border border-accent px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Confirm merge</button>
+            </div>
+          </div>}
+        </section>
+
+        <section className="mb-5 rounded-xl border border-[#292929] bg-[#171717] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold text-[#ddd]">Duplicate artist identities</div>
               <p className="mt-1 text-[10px] text-[#888]">Review catalogue artists with the same normalized name. Choose the canonical identity, then merge one duplicate at a time. Conflicting MusicBrainz IDs and ordered-credit collisions are blocked.</p>
             </div>
@@ -1841,18 +1963,34 @@ export default function MusicSearch() {
                         <div className="mt-1 break-all text-[10px] text-[#888]">{track.path}</div>
                         <div className="mt-1 text-[10px] text-[#c5a77a]">TITLEROMANIZED tag missing</div>
                         {repairMessageByPath[track.path] && <p role="status" className="mt-2 text-[10px] text-[#aaa]">{repairMessageByPath[track.path]}</p>}
-                        {!repairByPath[track.path] && <button type="button" onClick={() => handleFindRomanisation(track)} disabled={!!repairLoading[track.path]} className="mt-2 rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{repairLoading[track.path] ? 'Searching…' : 'Find romanisation'}</button>}
+                        {!repairByPath[track.path] && <div className="mt-2 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => handleFindRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#555] px-3 py-1.5 text-[10px] text-[#ccc] disabled:opacity-40">{repairLoading[track.path] ? 'Searching…' : 'Find verified romanisation'}</button>
+                          <button type="button" onClick={() => handleAutoRomaniseTitle(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">{repairLoading[track.path] ? 'Romanising…' : 'Auto romanise'}</button>
+                        </div>}
                         {!repairByPath[track.path] && <>
                           <div className="mt-2">
                             <button type="button" onClick={() => handleExtractRomanisationFromTitle(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">Extract romanisation from title</button>
                           </div>
+                          <label className="mt-2 flex items-center gap-2 text-[10px] text-[#ccc]">
+                            <input type="checkbox" checked={!!combinedTitleByPath[track.path]} onChange={event => setCombinedTitleByPath(current => ({ ...current, [track.path]: event.target.checked }))} />
+                            Also set embedded title to “{track.original_title || track.title || 'original title'} - {romanisationInputByPath[track.path] || 'romanisation'}”
+                          </label>
+                          {String(track.album || '').trim() && String(track.original_title || track.title || '').trim() &&
+                            String(track.album || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '') ===
+                            String(track.original_title || track.title || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\p{P}\p{S}\s]/gu, '') && (
+                            <label className="mt-2 flex items-center gap-2 text-[10px] text-[#ccc]">
+                              <input type="checkbox" checked={!!romanisedAlbumByPath[track.path]} onChange={event => setRomanisedAlbumByPath(current => ({ ...current, [track.path]: event.target.checked }))} />
+                              Also set embedded album name to the romanised title (this album appears to be a track-title fallback)
+                            </label>
+                          )}
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
-                            <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag change</button>
+                            <input type="text" value={translationInputByPath[track.path] || ''} onChange={event => setTranslationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Translation (optional)" aria-label="Translated title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
+                            <button type="button" onClick={() => handlePreviewRomanisation(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-accent/60 px-3 py-1.5 text-[10px] text-white disabled:opacity-40">Preview tag changes</button>
                           </div>
                         </>}
                         {repairByPath[track.path] && <div className="mt-3 rounded-md border border-[#444] bg-[#181818] p-2">
-                          <div className="text-[10px] font-semibold text-[#ddd]">TITLEROMANIZED proposal</div>
+                          <div className="text-[10px] font-semibold text-[#ddd]">Title variant proposal</div>
                           <div className="mt-1 text-[10px] text-[#aaa]">Current: {repairByPath[track.path].current?.title_romanized || '(empty)'}</div>
                           <div className="mt-1 text-[10px] text-white">Proposed: {repairByPath[track.path].proposed?.title_romanized || '(empty)'}</div>
                           <div className="mt-2 text-[10px] text-[#aaa]">Status: {repairByPath[track.path].status}</div>
