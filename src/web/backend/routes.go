@@ -64,6 +64,9 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("POST /api/ui/music/catalog/album-repair/verification", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumReleaseVerification(w, r, env) }
 		})))
+		s.mux.Handle("POST /api/ui/music/catalog/album-repair/verified-metadata-imprinted", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleVerifiedMetadataImprint(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/detail", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDetail(w, r, env) }
 		})))
