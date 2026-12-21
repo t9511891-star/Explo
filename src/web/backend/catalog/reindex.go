@@ -331,7 +331,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 		var rebuiltAlbumID int64
 		pathsValid, snapshotsMatch, identitiesMatch := true, true, true
 		for _, oldTrack := range review.Tracks {
-			if !oldTrack.Matched || oldTrack.RelativePath == "" {
+			if !oldTrack.Matched || (oldTrack.RelativePath == "" && oldTrack.RecordingID == "" && oldTrack.MusicBrainzReleaseTrackID == "") {
 				pathsValid = false
 				break
 			}
