@@ -60,7 +60,7 @@ func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *t
 	relativePath := filepath.Join("non-curated","Example Artist","Example Album","01 - Example Track.wav")
 	absolutePath := filepath.Join(root,relativePath)
 	if err := os.MkdirAll(filepath.Dir(absolutePath),0755); err != nil { t.Fatal(err) }
-	writeIntegrationTestWAV(t,absolutePath)
+	writeTaggedIntegrationTestWAV(t,absolutePath,"Example Track","Example Artist","Example Album")
 	env := tenant.Environment{UserID:"reindex-verified-user",Username:"reindex-verified",DatabaseName:"reindex_verified",MusicRoot:root,DataRoot:filepath.Join(root,"data"),WriteDB:db,ReadOnlyDB:db}
 	manager := catalog.NewManager()
 	if err := manager.StartReindex(env); err != nil { t.Fatalf("initial catalogue scan: %v",err) }
@@ -183,6 +183,36 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	if ledgerCount != 1 || restoredEvidence != ledgerEvidence {
 		t.Fatalf("failed reindex did not restore the durable verification ledger: count=%d evidence=%q",ledgerCount,restoredEvidence)
 	}
+}
+
+
+func writeTaggedIntegrationTestWAV(t *testing.T, path, title, artist, album string) {
+	t.Helper()
+	writeIntegrationTestWAV(t,path)
+	wav,err:=os.ReadFile(path)
+	if err!=nil { t.Fatal(err) }
+	var info []byte
+	info=append(info,[]byte("INFO")...)
+	appendInfo:=func(id,value string) {
+		payload:=append([]byte(value),0)
+		info=append(info,[]byte(id)...)
+		size:=make([]byte,4)
+		binary.LittleEndian.PutUint32(size,uint32(len(payload)))
+		info=append(info,size...)
+		info=append(info,payload...)
+		if len(payload)%2!=0 { info=append(info,0) }
+	}
+	appendInfo("INAM",title)
+	appendInfo("IART",artist)
+	appendInfo("IPRD",album)
+	list:=[]byte("LIST")
+	size:=make([]byte,4)
+	binary.LittleEndian.PutUint32(size,uint32(len(info)))
+	list=append(list,size...)
+	list=append(list,info...)
+	wav=append(wav,list...)
+	binary.LittleEndian.PutUint32(wav[4:8],uint32(len(wav)-8))
+	if err:=os.WriteFile(path,wav,0600);err!=nil { t.Fatal(err) }
 }
 
 func waitForReindexStatus(t *testing.T, manager *catalog.Manager, userID, expected string) *catalog.ReindexStatus {
