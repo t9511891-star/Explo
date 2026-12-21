@@ -99,7 +99,7 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatalf("migration version 7 recorded %d times; want 1", reviewSessionMigrationCount)
 	}
 
-	for _, version := range []uint{8, 9} {
+	for _, version := range []uint{8, 9, 10} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = ?", version).Scan(&count); err != nil {
 			t.Fatal(err)
