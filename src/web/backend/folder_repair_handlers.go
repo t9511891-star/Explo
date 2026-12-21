@@ -121,7 +121,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter,r *http.Request) 
 		newParts:=strings.Split(newAlbumDir,"/")
 		if albumID.Valid && len(newParts)>=3 {
 			albumHash:=sha256.Sum256([]byte(newAlbumDir))
-			if _,updateErr=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?, path_hash=? WHERE album_id=?",newAlbumDir,albumHash[:],albumID.Int64); updateErr!=nil {
+			if _,updateErr=tx.ExecContext(r.Context(),"UPDATE music_albums SET relative_path=?, path_hash=?, catalogue_identity_hash=CASE WHEN musicbrainz_release_id IS NOT NULL AND musicbrainz_release_id<>'' THEN catalogue_identity_hash ELSE ? END WHERE album_id=?",newAlbumDir,albumHash[:],albumHash[:],albumID.Int64); updateErr!=nil {
 				rollbackCatalogueAndFiles("could not update the moved album catalogue path"); return
 			}
 		}
