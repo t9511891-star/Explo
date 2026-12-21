@@ -297,7 +297,7 @@ export default function AlbumRepair() {
       if (decision === 'verified' && reviewData?.eligible) {
         const approvedReview = { ...reviewData, decision: 'verified' }
         setReviewData(approvedReview)
-        setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing a metadata imprint preview from the exact approved MusicBrainz evidence; no file is changed until you apply it.'] }))
+        setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing and safely applying the metadata imprint from the exact approved MusicBrainz evidence.'] }))
         setReviewBusy(false)
         const prepared = await previewAlbumMetadata(approvedReview, true)
         if (Array.isArray(prepared) && prepared.length > 0) {
@@ -312,7 +312,7 @@ export default function AlbumRepair() {
               for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Verified metadata was imprinted with rollback backups after your explicit release confirmation. Review the changes and choose Keep or Restore.']
               return next
             })
-            setMessage('The verified release metadata has been imprinted automatically. Original files are backed up; review the exact changes below, then choose Keep changes or Restore changes.')
+            setMessage('The verified release metadata has been imprinted automatically. Original files are backed up; review the exact changes below, then choose Keep changes or Restore changes. Do not run a catalogue reindex until this choice is completed.')
           } catch (err) {
             setMessage('The verified metadata preview was created, but automatic imprinting did not complete. The repair service attempted rollback; inspect each affected track before retrying. ' + (err.message || ''))
           } finally { setBusy(false) }
