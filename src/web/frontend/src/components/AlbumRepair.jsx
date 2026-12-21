@@ -110,6 +110,7 @@ export default function AlbumRepair() {
       setTrackDiagnostics(current => { const next = { ...current }; for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]; return next })
       setMessage('Preview incomplete. Nothing has been applied. Correct the issues under the affected tracks and preview the complete selection again.')
     } else {
+      setTrackDiagnostics(current => { const next = { ...current }; for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Single classification preview is ready. No file has been changed yet.']; return next })
       setMessage('Preview ready for ' + prepared.length + ' selected track(s). Review the exact changes before applying.')
     }
     setBusy(false)
@@ -124,11 +125,13 @@ export default function AlbumRepair() {
       const ids = (result.applied || []).map(item => item.id)
       if (ids.length !== proposals.length) throw new Error('The server did not confirm every selected proposal. Keep the repair state open and inspect the proposal statuses before proceeding.')
       setAppliedIds(ids)
+      setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Metadata-only changes were applied with a rollback backup. Awaiting your Keep changes or Restore changes decision.']; return next })
       setMessage('All reviewed metadata changes were applied with backups. No files or folders were moved. Choose Keep changes or Restore changes.')
       if (queueView === 'albums') await loadGroups(); else await load()
     } catch (err) {
-      setError(err.message || 'Could not apply the selected single classifications')
-      setMessage('The batch did not complete successfully. Check the recovery state before retrying.')
+      const detail = err.message || 'Could not apply the selected single classifications'
+      setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Batch apply failed; the repair service attempted rollback. Inspect this track\'s proposal and backup status before retrying. ' + detail]; return next })
+      setMessage('The batch did not complete successfully. Track-specific recovery details are shown under each affected song.')
     } finally { setBusy(false) }
   }
 
@@ -147,6 +150,7 @@ export default function AlbumRepair() {
       setTrackDiagnostics(current => { const next = { ...current }; for (const failure of failures) if (failure.trackId) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]; return next })
       setMessage('Some proposal backups remain unresolved. The affected tracks show their recovery errors below; do not start another repair until these statuses are reconciled.')
     } else {
+      setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), keep ? 'Metadata changes were kept after review; the rollback backup was finalized.' : 'Original metadata was restored from the rollback backup.']; return next })
       setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       setAppliedIds([])
       setProposals([])
@@ -223,6 +227,7 @@ export default function AlbumRepair() {
       setMessage('All reviewed album and track metadata already matches the verified MusicBrainz release. No changes are needed.')
     } else {
       setProposals(prepared)
+      setTrackDiagnostics(current => { const next = { ...current }; for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Verified release metadata preview is ready. No audio tags have been changed yet.']; return next })
       setMessage('Preview ready for ' + prepared.length + ' track(s), including recording IDs and verified artist credits where supplied. Review the exact tag changes before applying.')
     }
     setBusy(false)
