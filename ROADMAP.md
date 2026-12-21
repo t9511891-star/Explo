@@ -1,3 +1,11 @@
+## 2026-12-21 — Album Repair original-script matching with romanised suffixes
+
+- The release-track matcher now retains the complete local title as its first candidate and may additionally compare the original-script prefix of a narrowly defined title form such as `九尾 - KYUBI`.
+- The additional candidate is only generated when the prefix contains non-Latin letters and the suffix is Latin-script; Latin-only hyphenated titles and non-Latin suffixes remain intact.
+- This is matching-only logic. It does not rewrite tags, title fields, album names, filenames, or folder paths.
+- The existing ordered artist-credit compatibility, unique release-track assignment, known disc/track-position corroboration, and stable SHA-256 requirements still apply. Ambiguous or conflicting matches remain unresolved.
+- Added tests for the KYUBI-style original-script/romanisation form and negative cases. CI validation pending.
+
 # Explo Development Roadmap
 
 > **Last reviewed:** 2026-12-21
