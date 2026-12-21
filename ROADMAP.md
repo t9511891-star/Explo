@@ -1732,3 +1732,6 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - Metadata read-back now checks both container-level and stream-level tags. This is required for Ogg/Vorbis and Opus, where FFprobe exposes tags under `streams[].tags` rather than `format.tags`; a dedicated stream-tag test was added.
+
+
+- Reindex reconciliation now also finds imprinted tracks after Folder Integrity moves or renames them: it prefers the unique MusicBrainz release-track ID, then a unique recording ID, and only then the prior relative path. A moved track is reattached automatically only when the reviewed whole-file hash and identities still match; otherwise it is routed to revalidation.
