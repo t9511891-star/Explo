@@ -441,7 +441,14 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 		_, copyErr := io.Copy(hash, file)
 		closeErr := file.Close()
 		if copyErr != nil || closeErr != nil { http.Error(w, "could not calculate an imprinted track snapshot", http.StatusInternalServerError); return }
-		review.Tracks[index].FileHash = hex.EncodeToString(hash.Sum(nil))
+		rawHash := hash.Sum(nil)
+		review.Tracks[index].FileHash = hex.EncodeToString(rawHash)
+		// Refresh the catalogue hash but force the next scan to re-probe metadata.
+		// Setting file_size=0 prevents the scanner's size/mtime fast path from
+		// skipping the newly imprinted or restored tags.
+		if _, err := tx.ExecContext(r.Context(), "UPDATE music_tracks SET file_hash=?,file_size=0 WHERE relative_path=? AND album_id=? AND is_missing=0", rawHash, relative, input.AlbumID); err != nil {
+			http.Error(w, "could not refresh the catalogue file snapshot", http.StatusInternalServerError); return
+		}
 	}
 	review.SafeFileHashCount = len(review.Tracks)
 	evidence, err := json.Marshal(review)
@@ -499,6 +506,16 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   if err!=nil { http.Error(w,"the release review has expired or is no longer available; review the release again",http.StatusConflict); return }
   if err=json.Unmarshal([]byte(evidenceJSON),&review);err!=nil { http.Error(w,"stored release review evidence is invalid; review the release again",http.StatusConflict); return }
   if review.AlbumID!=input.AlbumID || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible { http.Error(w,"stored release review evidence does not authorize this verification",http.StatusConflict); return }
+  // The catalogue snapshot alone is insufficient if a file changed after the
+  // last scan. Re-hash every reviewed path on disk before accepting approval.
+  for _, track := range review.Tracks {
+   target, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, track.RelativePath)
+   if pathErr != nil { http.Error(w,"a reviewed track path is no longer safe; scan and review the album again",http.StatusConflict); return }
+   info, statErr := os.Lstat(target)
+   if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { http.Error(w,"a reviewed track is missing or is no longer a regular file; scan and review again",http.StatusConflict); return }
+   digest, hashErr := hashFile(r.Context(), target)
+   if hashErr != nil || !strings.EqualFold(hex.EncodeToString(digest[:]), track.FileHash) { http.Error(w,"a reviewed audio file changed after review; run a catalogue scan and review the release again",http.StatusConflict); return }
+  }
   if err=validateAlbumReleaseReviewSnapshot(r.Context(),tx,review);err!=nil { http.Error(w,err.Error(),http.StatusConflict); return }
  } else { review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID} }
  evidence,_:=json.Marshal(review)
