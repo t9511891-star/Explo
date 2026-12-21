@@ -113,17 +113,20 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  var review AlbumReleaseReview
  if input.Decision=="verified"{var err error;review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,input.AlbumID,input.ReleaseID);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return};if !review.Eligible{http.Error(w,"release does not match the album title, album-artist credit, and every indexed local track; it cannot be marked verified",http.StatusConflict);return}}else{review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}}
  evidence,_:=json.Marshal(review)
- _,err:=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,release_date,release_track_count,matched_track_count,evidence_json,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE decision=VALUES(decision),release_title=VALUES(release_title),release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),release_track_count=VALUES(release_track_count),matched_track_count=VALUES(matched_track_count),evidence_json=VALUES(evidence_json),reviewed_at=NOW()",input.AlbumID,input.ReleaseID,input.Decision,review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseTrackCount,review.MatchedTrackCount,string(evidence))
+ tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
+ if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
+ defer func() { _ = tx.Rollback() }()
+ _,err=tx.ExecContext(r.Context(),"INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,release_date,release_track_count,matched_track_count,evidence_json,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE decision=VALUES(decision),release_title=VALUES(release_title),release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),release_track_count=VALUES(release_track_count),matched_track_count=VALUES(matched_track_count),evidence_json=VALUES(evidence_json),reviewed_at=NOW()",input.AlbumID,input.ReleaseID,input.Decision,review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseTrackCount,review.MatchedTrackCount,string(evidence))
  if err!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
-  if _, err := env.WriteDB.ExecContext(r.Context(), "UPDATE music_albums SET musicbrainz_release_id=?, musicbrainz_release_group_id=?, release_type=?, catalogue_identity_hash=UNHEX(SHA2(CONCAT('musicbrainz-release:', LOWER(?)), 256)) WHERE album_id=?", input.ReleaseID, nullableString(review.ReleaseGroupID), primaryType, input.ReleaseID, input.AlbumID); err != nil {
-   http.Error(w, "release verification was saved but catalogue release type could not be updated", 500); return
+  if _, err := tx.ExecContext(r.Context(), "UPDATE music_albums SET musicbrainz_release_id=?, musicbrainz_release_group_id=?, release_type=?, catalogue_identity_hash=UNHEX(SHA2(CONCAT('musicbrainz-release:', LOWER(?)), 256)) WHERE album_id=?", input.ReleaseID, nullableString(review.ReleaseGroupID), primaryType, input.ReleaseID, input.AlbumID); err != nil {
+   http.Error(w, "could not persist the verified release identity in the catalogue", 500); return
   }
  } else {
   // Recompute from any remaining verified decision; rejecting one candidate
   // must not erase a different verified release decision for the same album.
-  if _, err := env.WriteDB.ExecContext(r.Context(), `UPDATE music_albums SET release_type=COALESCE((
+  if _, err := tx.ExecContext(r.Context(), `UPDATE music_albums SET release_type=COALESCE((
    SELECT CASE
     WHEN LOWER(JSON_UNQUOTE(JSON_EXTRACT(evidence_json, '$.releaseType'))) LIKE 'single%' THEN 'Single'
     WHEN LOWER(JSON_UNQUOTE(JSON_EXTRACT(evidence_json, '$.releaseType'))) LIKE 'ep%' THEN 'EP'
@@ -134,8 +137,10 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
    WHERE album_id=? AND decision='verified' AND evidence_json IS NOT NULL AND JSON_VALID(evidence_json)
    ORDER BY reviewed_at DESC LIMIT 1
   ), '') WHERE album_id=?`, input.AlbumID, input.AlbumID); err != nil {
-   http.Error(w, "release rejection was saved but catalogue release type could not be refreshed", 500); return
+   http.Error(w, "could not refresh the catalogue release classification", 500); return
   }
  }
- writeJSON(w,200,map[string]any{"saved":true,"albumId":input.AlbumID,"releaseId":input.ReleaseID,"decision":input.Decision})
+ if err := tx.Commit(); err != nil {
+  http.Error(w, "could not commit tenant release verification decision", 500); return
+ }
 }
