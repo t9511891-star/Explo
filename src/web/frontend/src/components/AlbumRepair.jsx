@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
 
 const PAGE_SIZE = 100
+const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function EmbeddedArtwork({ path, size = 'h-12 w-12' }) {
   const [failed, setFailed] = useState(!path)
@@ -28,6 +29,7 @@ export default function AlbumRepair() {
   const [releaseIds, setReleaseIds] = useState({})
   const [reviewRow, setReviewRow] = useState(null)
   const [reviewData, setReviewData] = useState(null)
+  const [manualAlbumArtistIDs, setManualAlbumArtistIDs] = useState('')
   const [reviewBusy, setReviewBusy] = useState(false)
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
@@ -155,6 +157,17 @@ export default function AlbumRepair() {
 
   const previewAlbumMetadata = async () => {
     if (!reviewData?.eligible || busy || reviewBusy) return
+    const artistIDSource = manualAlbumArtistIDs.trim() || reviewData.albumArtistMusicBrainzId || ''
+    const artistIDs = artistIDSource.split(/[;,]/).map(value => value.trim()).filter(Boolean)
+    if (!artistIDs.length) {
+      setError('MusicBrainz did not provide a complete artist ID set for this release. Enter the correct MusicBrainz artist ID(s) manually before applying album metadata.')
+      return
+    }
+    if (artistIDs.some(id => !MUSICBRAINZ_ARTIST_UUID.test(id))) {
+      setError('Every MusicBrainz artist ID must be a valid UUID. Separate multiple IDs with semicolons or commas.')
+      return
+    }
+    const resolvedArtistIDs = [...new Set(artistIDs.map(id => id.toLowerCase()))].join(';')
     setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified album…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
@@ -165,7 +178,7 @@ export default function AlbumRepair() {
       musicbrainz_album_id: reviewData.releaseId,
     }
     if (reviewData.releaseGroupId) metadata.musicbrainz_release_group_id = reviewData.releaseGroupId
-    if (reviewData.albumArtistMusicBrainzId) metadata.musicbrainz_album_artist_id = reviewData.albumArtistMusicBrainzId
+    metadata.musicbrainz_album_artist_id = resolvedArtistIDs
     if (reviewData.releaseDate) metadata.date = reviewData.releaseDate
     if (reviewData.originalDate) metadata.original_date = reviewData.originalDate
     for (const track of reviewData.tracks || []) {
@@ -192,7 +205,7 @@ export default function AlbumRepair() {
   const reviewRelease = async row => {
     const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
-    setReviewRow(row); setReviewData(null); setError('')
+    setReviewRow(row); setReviewData(null); setManualAlbumArtistIDs(''); setError('')
     if (!releaseId) { setError('Enter a MusicBrainz release UUID to look it up. No release ID is inferred or assigned automatically.'); return }
     setReviewBusy(true)
     try { const result = await fetchAlbumReleaseReview(row.albumId, releaseId); setReviewData(result); setReleaseIds(current => ({ ...current, [row.trackId]: releaseId })) }
@@ -219,6 +232,8 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       {reviewData && <div className="space-y-2 text-xs text-white/75">
         <div className="text-sm font-medium text-white">{reviewData.releaseTitle}</div>
         <div>{reviewData.releaseArtistCredit} · Release date: {reviewData.releaseDate || 'Unavailable'} · Original date: {reviewData.originalDate || 'Unavailable'} · {reviewData.releaseStatus || 'Status unavailable'}</div><div>Release type: {reviewData.releaseType || 'Not specified by MusicBrainz'}</div>
+        <div className="space-y-1 rounded bg-black/20 p-2"><div className="font-semibold text-white/80">Verified release artist IDs</div>{(reviewData.releaseArtistCredits || []).map((credit, index) => <div key={index} className="flex flex-wrap gap-x-2"><span>{credit.name || 'Unnamed artist'}:</span><span className="font-mono text-white/65">{credit.id || 'No MusicBrainz artist ID supplied'}</span></div>)}<p className="text-white/45">Automatic assignment uses the complete ordered artist-credit ID set. If MusicBrainz omits any ID, enter the complete correct set manually below.</p></div>
+        <label className="block space-y-1"><span className="font-semibold text-white/80">Manual MusicBrainz artist ID(s) — optional override</span><input value={manualAlbumArtistIDs} onChange={event => setManualAlbumArtistIDs(event.target.value)} placeholder={reviewData.albumArtistMusicBrainzId || 'Enter artist UUID; separate multiple IDs with semicolons'} className="w-full rounded border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white placeholder:text-white/30" /><span className="text-white/45">Leave blank to use the verified release IDs automatically. Manual IDs are applied to every track in this album preview.</span></label>
         <div>Album title: {reviewData.titleMatches ? 'match' : 'does not match'} · Album artist: {reviewData.artistMatches ? 'match' : 'does not match'}</div>
         <div>Local tracks matched: {reviewData.matchedTrackCount}/{reviewData.localTrackCount} · MusicBrainz release tracks: {reviewData.releaseTrackCount}</div>
         <div className="max-h-48 space-y-1 overflow-auto rounded bg-black/20 p-2">{(reviewData.tracks || []).map((track, index) => <div key={index} className="flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><EmbeddedArtwork path={track.relativePath} size="h-9 w-9" /><span>{track.localTitle} — {track.localArtist}</span></div><span className={track.matched ? 'shrink-0 text-emerald-200' : 'shrink-0 text-amber-200'}>{track.matched ? 'Matched (' + (track.matchedBy || 'text') + ')' : 'No match'}</span></div>)}</div>
