@@ -3,6 +3,8 @@ package backend
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,6 +43,111 @@ func TestCatalogueReindexRebuildsFromFiles(t *testing.T) {
 	if count != 0 { t.Fatal("reindex retained stale artist identity") }
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_playlists").Scan(&count); err != nil { t.Fatal(err) }
 	if count != 0 { t.Fatal("reindex retained playlist data that cannot be reconstructed from audio tags") }
+}
+
+func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *testing.T) {
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" { t.Skip("TEST_MARIADB_DSN is not configured") }
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_reindex_verified_release")
+	db, err := sql.Open("mysql", dsn)
+	if err != nil { t.Fatal(err) }
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close test database: %v", err) } }()
+	ctx := context.Background()
+	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatal(err) }
+
+	root := t.TempDir()
+	relativePath := filepath.Join("non-curated","Example Artist","Example Album","01 - Example Track.wav")
+	absolutePath := filepath.Join(root,relativePath)
+	if err := os.MkdirAll(filepath.Dir(absolutePath),0755); err != nil { t.Fatal(err) }
+	writeIntegrationTestWAV(t,absolutePath)
+	env := tenant.Environment{UserID:"reindex-verified-user",Username:"reindex-verified",DatabaseName:"reindex_verified",MusicRoot:root,DataRoot:filepath.Join(root,"data"),WriteDB:db,ReadOnlyDB:db}
+	manager := catalog.NewManager()
+	if err := manager.StartReindex(env); err != nil { t.Fatalf("initial catalogue scan: %v",err) }
+	waitForReindexStatus(t,manager,env.UserID,"completed")
+
+	var albumID,trackID int64
+	var fileHash []byte
+	if err := db.QueryRowContext(ctx,`SELECT a.album_id,t.track_id,t.file_hash
+		FROM music_albums a JOIN music_tracks t ON t.album_id=a.album_id
+		WHERE t.relative_path=? AND t.is_missing=0`,filepath.ToSlash(relativePath)).Scan(&albumID,&trackID,&fileHash); err != nil {
+		t.Fatalf("load initially indexed album and track: %v",err)
+	}
+	if len(fileHash)!=32 { t.Fatalf("initial file hash has %d bytes; want SHA-256",len(fileHash)) }
+
+	artistID := "123e4567-e89b-12d3-a456-426614174000"
+	guestID := "223e4567-e89b-12d3-a456-426614174000"
+	recordingID := "323e4567-e89b-12d3-a456-426614174000"
+	releaseTrackID := "423e4567-e89b-12d3-a456-426614174000"
+	releaseID := "523e4567-e89b-12d3-a456-426614174000"
+	groupID := "623e4567-e89b-12d3-a456-426614174000"
+	review := catalog.AlbumReleaseReview{
+		AlbumID:albumID,ReleaseID:releaseID,ReleaseTitle:"Example Album",
+		ReleaseArtistCredit:"Example Artist & Guest Artist",
+		ReleaseArtistCredits:[]catalog.MusicBrainzArtistCredit{
+			{Name:"Example Artist",ID:artistID,JoinPhrase:" & "},
+			{Name:"Guest Artist",ID:guestID},
+		},
+		ReleaseDate:"2025-01-02",ReleaseStatus:"Official",ReleaseType:"Single",
+		ReleaseGroupID:groupID,AlbumArtistMusicBrainzID:artistID+";"+guestID,
+		ReleaseTrackCount:1,LocalTrackCount:1,MatchedTrackCount:1,SafeFileHashCount:1,
+		Eligible:true,
+		Tracks:[]catalog.AlbumReleaseTrackReview{{
+			TrackID:trackID,RelativePath:filepath.ToSlash(relativePath),LocalTitle:"Example Track",
+			LocalArtist:"Example Artist & Guest Artist",Matched:true,MatchedBy:"recording-id",
+			ReleaseTrackTitle:"Example Track",RecordingID:recordingID,
+			MusicBrainzReleaseTrackID:releaseTrackID,
+			ReleaseArtistCredit:"Example Artist & Guest Artist",
+			ReleaseArtistCredits:[]catalog.MusicBrainzArtistCredit{
+				{Name:"Example Artist",ID:artistID,JoinPhrase:" & "},
+				{Name:"Guest Artist",ID:guestID},
+			},
+			ReleaseArtistIDs:artistID+";"+guestID,DiscNumber:1,TrackNumber:"1",
+			FileHash:hex.EncodeToString(fileHash),
+		}},
+	}
+	evidence,err:=json.Marshal(review)
+	if err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_album_release_verifications
+		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
+		 release_track_count,matched_track_count,evidence_json,reviewed_at)
+		VALUES (?,?,'verified',?,?,?,?,?,?,NOW())`,albumID,releaseID,review.ReleaseTitle,
+		review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseTrackCount,review.MatchedTrackCount,string(evidence));err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_verified_album_releases
+		(source_album_id,release_id,release_group_id,release_title,release_artist_credit,
+		 release_date,release_status,release_type,evidence_json,provenance,metadata_version,verified_at)
+		VALUES (?,?,?,?,?,?,?,?,?,'explicit_review',1,NOW())`,albumID,releaseID,groupID,
+		review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseStatus,
+		"Single",string(evidence));err!=nil { t.Fatal(err) }
+
+	// The second reindex deletes/rebuilds the ordinary catalogue tables. The
+	// independent ledger must restore the exact verified relationship and ordered
+	// artist-credit IDs without needing the release IDs to have been in the file.
+	if err := manager.StartReindex(env); err != nil { t.Fatalf("verified-release reindex: %v",err) }
+	waitForReindexStatus(t,manager,env.UserID,"completed")
+
+	var rebuiltAlbumID int64
+	var storedReleaseID,storedGroupID,storedType string
+	if err:=db.QueryRowContext(ctx,`SELECT album_id,musicbrainz_release_id,musicbrainz_release_group_id,release_type
+		FROM music_albums WHERE title='Example Album'`).Scan(&rebuiltAlbumID,&storedReleaseID,&storedGroupID,&storedType);err!=nil { t.Fatalf("verified album relationship was not restored: %v",err) }
+	if storedReleaseID!=releaseID || storedGroupID!=groupID || storedType!="Single" { t.Fatalf("restored album identity=(%q,%q,%q)",storedReleaseID,storedGroupID,storedType) }
+	var rebuiltTrackID int64
+	var storedRecordingID,storedReleaseTrackID string
+	if err:=db.QueryRowContext(ctx,`SELECT track_id,musicbrainz_recording_id,musicbrainz_release_track_id
+		FROM music_tracks WHERE relative_path=?`,filepath.ToSlash(relativePath)).Scan(&rebuiltTrackID,&storedRecordingID,&storedReleaseTrackID);err!=nil { t.Fatal(err) }
+	if storedRecordingID!=recordingID || storedReleaseTrackID!=releaseTrackID { t.Fatalf("restored track identities=(%q,%q)",storedRecordingID,storedReleaseTrackID) }
+	var verificationCount int
+	if err:=db.QueryRowContext(ctx,`SELECT COUNT(*) FROM music_album_release_verifications
+		WHERE album_id=? AND release_id=? AND decision='verified'`,rebuiltAlbumID,releaseID).Scan(&verificationCount);err!=nil { t.Fatal(err) }
+	if verificationCount!=1 { t.Fatalf("restored verification count=%d; want 1",verificationCount) }
+	var artistRelations int
+	if err:=db.QueryRowContext(ctx,`SELECT COUNT(*) FROM music_track_artists ta
+		JOIN music_artists a ON a.artist_id=ta.artist_id WHERE ta.track_id=? AND
+		a.musicbrainz_artist_id IN (?,?)`,rebuiltTrackID,artistID,guestID).Scan(&artistRelations);err!=nil { t.Fatal(err) }
+	if artistRelations!=2 { t.Fatalf("restored ordered track artist relations=%d; want both verified artist IDs",artistRelations) }
+	var durableCount int
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_verified_album_releases WHERE release_id=? AND decision='verified'",releaseID).Scan(&durableCount);err!=nil { t.Fatal(err) }
+	if durableCount!=1 { t.Fatalf("durable verified ledger count=%d; want 1",durableCount) }
 }
 
 func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
