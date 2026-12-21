@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PlaylistManagement from './PlaylistManagement'
-import AlbumRepair from './AlbumRepair'
 import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets, suggestTrackRomanisation } from '../lib/api'
 
 const PAGE_SIZE = 50
@@ -1269,11 +1268,9 @@ export default function MusicManagement({ enabled = true }) {
     <nav aria-label='Music Management sections' className='flex items-center gap-5 border-b border-[#292929]'>
       <button type='button' onClick={() => setSection('library')} aria-current={section === 'library' ? 'page' : undefined}
         className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'library' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Music Management</button>
-      <button type='button' onClick={() => setSection('album-repair')} aria-current={section === 'album-repair' ? 'page' : undefined}
-        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'album-repair' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Album Repair</button>
       <button type='button' onClick={() => setSection('playlists')} aria-current={section === 'playlists' ? 'page' : undefined}
         className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'playlists' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Playlist Management</button>
     </nav>
-    {section === 'library' ? <MusicLibraryManagement enabled={enabled} /> : section === 'album-repair' ? enabled ? <AlbumRepair /> : <p className='rounded-lg border border-white/10 p-4 text-sm text-white/50'>Album Repair requires an authenticated personal workspace.</p> : enabled ? <PlaylistManagement /> : <p className='rounded-lg border border-white/10 p-4 text-sm text-white/50'>Playlist Management requires an authenticated personal workspace.</p>}
+    {section === 'library' ? <MusicLibraryManagement enabled={enabled} /> : enabled ? <PlaylistManagement /> : <p className='rounded-lg border border-white/10 p-4 text-sm text-white/50'>Playlist Management requires an authenticated personal workspace.</p>}
   </div>
 }
