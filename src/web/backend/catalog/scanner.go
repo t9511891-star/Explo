@@ -798,11 +798,14 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 		albumArtistID = artistIDs[0]
 	}
 	coverPath := findCoverPath(env.MusicRoot, relativeDir)
-	identity := "path:" + pathIdentity
-	if releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID); releaseIDPattern.MatchString(releaseID) {
-		identity = "musicbrainz-release:" + strings.ToLower(releaseID)
+	// For unlinked albums, the physical directory hash remains the stable
+	// identity and is updated transactionally when Folder Integrity moves it.
+	// Verified MusicBrainz releases use a location-independent identity so
+	// multiple releases can share the artist-level Singles directory.
+	identityHash := pathHash
+	if releaseID := strings.TrimSpace(indexed.MusicBrainzAlbumID); releaseID != "" {
+		identityHash = sha256.Sum256([]byte("musicbrainz-release:" + strings.ToLower(releaseID)))
 	}
-	identityHash := sha256.Sum256([]byte(identity))
 	result, err := env.WriteDB.ExecContext(ctx, upsertAlbumSQL,
 		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], identityHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
 	if err != nil {
