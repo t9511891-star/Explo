@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint } from '../lib/api'
 
 const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -44,8 +44,9 @@ export default function AlbumRepair() {
     setLoading(true)
     setError('')
     try {
-      const includeVerified = displayVerifiedReleases || queueView === 'verified'
-      const result = await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified, verifiedOnly: queueView === 'verified' })
+      const result = queueView === 'verified'
+        ? await fetchVerifiedReleaseRepairCandidates({ limit: PAGE_SIZE, offset, search })
+        : await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedReleases })
       setRows(result.candidates || [])
       setTotal(Number(result.total) || 0)
       setSelected({})
@@ -301,7 +302,7 @@ export default function AlbumRepair() {
         perTrack[track.trackId] = messages
       }
       setTrackDiagnostics(current => ({ ...current, ...perTrack }))
-      if (queueView === 'verified' && result.decision === 'verified' && result.eligible) {
+      if (queueView === 'verified' && row.releaseVerification === 'verified' && result.decision === 'verified' && result.eligible) {
         await imprintVerifiedMetadata(result, true, '')
       }
     } catch (err) {
@@ -385,7 +386,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
           <td className="p-3">{queueView === 'singles' && <input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} />}{queueView === 'verified' && <span className="text-emerald-200">Verified</span>}</td>
           <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div>{(trackDiagnostics[row.trackId] || []).length > 0 && <details className="mt-2 rounded border border-amber-300/20 bg-amber-300/[0.04] p-2"><summary className="cursor-pointer text-[10px] text-amber-100">Track diagnostics ({trackDiagnostics[row.trackId].length})</summary><div className="mt-2 flex justify-end"><button type="button" onClick={() => clearTrackDiagnostics(row.trackId)} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/65 hover:text-white" title="Clear the displayed diagnostics for this track only">Clear this track</button></div><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-amber-100/85">{trackDiagnostics[row.trackId].map((diagnostic, index) => <li key={index} className="break-words">{diagnostic}</li>)}</ul></details>}</div></div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
-          <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div><input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={reviewBusy || !row.albumId} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></td>
+          <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'needs-revalidation' || row.releaseVerification === 'unresolved' || row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'needs-revalidation' ? 'Needs revalidation' : row.releaseVerification === 'unresolved' ? 'Manual reconciliation required' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div>{row.repairReason && <div className="mt-2 text-[10px] leading-relaxed text-amber-100/70">{row.repairReason}</div>}<input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={reviewBusy || !row.albumId} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div></td>
         </tr>{reviewRow?.trackId === row.trackId && <tr><td colSpan={5} className="px-3 pb-3">{releaseReviewPanel}</td></tr>}</Fragment>)}</tbody>
       </table>
@@ -399,7 +400,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     </div>
     </>}
     {queueView === 'albums' && releaseReviewPanel}
-    {queueView === 'verified' && <p className="text-xs text-white/50">Each verified release is checked against MusicBrainz again when you open its review. After a successful match, the approved evidence is used to prepare a metadata imprint preview. Existing non-empty conflicting IDs are never silently overwritten; resolve conflicts before applying.</p>}
+    {queueView === 'verified' && <p className="text-xs text-white/50">This queue is reconstructed from the durable verification ledger, including records that could not be reattached during reindex. Open a release to fetch current MusicBrainz evidence again. Records with changed snapshots require a fresh confirmation before metadata is imprinted; missing or split track paths are shown for manual reconciliation.</p>}
     {imprintSyncPending && reviewData?.albumId && reviewData?.releaseId && <button type="button" onClick={async () => { setBusy(true); try { await recordVerifiedMetadataImprint(reviewData.albumId, reviewData.releaseId); setImprintSyncPending(false); setMessage('Durable verified file snapshots were refreshed successfully. A database reindex is safe to proceed after a successful catalogue scan.') } catch (err) { setError(err.message || 'Could not refresh durable verification snapshots') } finally { setBusy(false) } }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
