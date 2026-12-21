@@ -71,6 +71,20 @@ func canEditNavidromePlaylist(p client.Playlist, username string) bool {
 	return username != "" && p.Owner == username && !p.ReadOnly
 }
 
+func tenantRelativeArtworkPath(musicRoot, rawPath string) string {
+	rawPath = strings.TrimSpace(rawPath)
+	if rawPath == "" || strings.ContainsRune(rawPath, 0) { return "" }
+	clean := filepath.Clean(filepath.FromSlash(rawPath))
+	if filepath.IsAbs(clean) {
+		relative, err := filepath.Rel(musicRoot, clean)
+		if err != nil { return "" }
+		clean = relative
+	}
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) { return "" }
+	if _, err := tenant.ResolveWithinRoot(musicRoot, filepath.ToSlash(clean)); err != nil { return "" }
+	return filepath.ToSlash(clean)
+}
+
 func (s *Server) handleNavidromePlaylists(w http.ResponseWriter, r *http.Request) {
 	sub, username, err := s.navidromeClient(r)
 	if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
@@ -90,6 +104,9 @@ func (s *Server) handleNavidromePlaylistDetail(w http.ResponseWriter, r *http.Re
 	if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
 	p, err := sub.GetPlaylist(r.PathValue("id"))
 	if err != nil { http.Error(w, "Navidrome could not load playlist: "+err.Error(), http.StatusBadGateway); return }
+	if env, envErr := tenant.FromContext(r.Context()); envErr == nil {
+		for i := range p.Entry { p.Entry[i].Path = tenantRelativeArtworkPath(env.MusicRoot, p.Entry[i].Path) }
+	}
 	canEdit := canEditNavidromePlaylist(p, username)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(navidromePlaylistItem{Playlist: p, CanEdit: canEdit, ReadOnly: !canEdit})
@@ -102,6 +119,8 @@ func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Re
 	if err != nil { http.Error(w, err.Error(), http.StatusServiceUnavailable); return }
 	results, err := sub.SearchLibrary(query)
 	if err != nil { http.Error(w, "Navidrome search failed: "+err.Error(), http.StatusBadGateway); return }
+	env, envErr := tenant.FromContext(r.Context())
+	if envErr != nil { http.Error(w, "tenant music library unavailable", http.StatusServiceUnavailable); return }
 	type item struct {
 		ID string `json:"id"`
 		Title string `json:"title"`
@@ -111,7 +130,7 @@ func (s *Server) handleNavidromePlaylistSearch(w http.ResponseWriter, r *http.Re
 		Path string `json:"path,omitempty"`
 	}
 	out := make([]item, 0, len(results))
-	for _, result := range results { out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, result.Path}) }
+	for _, result := range results { out = append(out, item{result.ID, result.Title, result.Artist, result.Album, result.Duration, tenantRelativeArtworkPath(env.MusicRoot, result.Path)}) }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 }
