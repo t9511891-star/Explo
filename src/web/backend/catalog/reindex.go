@@ -138,11 +138,19 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_catalog_scans (status,started_at,total_files) VALUES ('running',NOW(),?)", len(files))
 	if err != nil { cleanup(); return fmt.Errorf("create reindex scan record: %w", err) }
 	scanID, err := result.LastInsertId()
-	if err != nil { cleanup(); return fmt.Errorf("read reindex scan ID: %w", err) }
+	if err != nil {
+		_, _ = env.WriteDB.ExecContext(context.Background(), "UPDATE music_catalog_scans SET status='failed',last_error=?,completed_at=NOW() WHERE status='running' AND total_files=?", "could not read reindex scan ID: "+err.Error(), len(files))
+		cleanup()
+		return fmt.Errorf("read reindex scan ID: %w", err)
+	}
 
 	m.setReindexStatus(env.UserID, "rebuilding", "", nil)
 	tx, err := env.WriteDB.BeginTx(ctx, nil)
-	if err != nil { cleanup(); return fmt.Errorf("begin catalogue reset: %w", err) }
+	if err != nil {
+		_, _ = env.WriteDB.ExecContext(context.Background(), "UPDATE music_catalog_scans SET status='failed',last_error=?,completed_at=NOW() WHERE scan_id=?", "could not begin catalogue reset: "+err.Error(), scanID)
+		cleanup()
+		return fmt.Errorf("begin catalogue reset: %w", err)
+	}
 	for _, table := range reindexTables {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
 			_ = tx.Rollback()
