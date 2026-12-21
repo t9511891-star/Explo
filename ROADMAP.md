@@ -1451,3 +1451,12 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Added duplicate album identity discovery and reviewed merge UI alongside duplicate artist reconciliation. The backend only allows matching normalized album titles and the same album-artist identity, blocks conflicting MusicBrainz release/release-group IDs, transfers track references and non-conflicting ordered album-artist credits, and deletes only the duplicate catalogue identity. Audio files and directories are never moved or deleted.
 - Added authenticated catalogue routes and frontend API functions for album duplicate discovery and reconciliation.
 - Existing deferred HTTP 403 retries, auto-romanisation and optional combined embedded title remain in the branch. Full CI is required to validate these combined changes before merge or image publication.
+
+
+### Follow-up requested 2026-12-21 — romanised fallback album tags and folder integrity
+
+- Added an optional checkbox to the Library Integrity romanisation repair for tracks whose embedded album name matches the track's original title (normalized for punctuation, spacing and Unicode compatibility). When selected, the reviewed proposal also changes the embedded `ALBUM` tag to the supplied romanisation. It is not shown for albums that appear to be genuine release names, and remains off by default.
+- The checkbox is part of the same preview/apply/accept transaction as the title variants; it does not silently move files.
+- **Folder integrity gap confirmed:** the current Library Integrity scanner does not compare the containing directory with the embedded album tag and does not move existing tracks. The download pipeline only creates the expected `non-curated/Artist/Album/Track` structure for newly downloaded tracks.
+- **Required next implementation:** add a dedicated folder-integrity finding and explicit repair action. It must use the final embedded album tag, preserve the existing `curated/` or `non-curated/` root and artist folder, create the destination album directory when absent, refuse to overwrite a destination file, update the tenant catalogue relative path/path hash transactionally, and leave the original file in place if catalogue updates fail. Do not automatically move files during metadata preview or acceptance.
+- Add regression tests for correct folders, missing album folders, mismatched album folders, curated/non-curated roots, collision handling, symlink/path traversal rejection, catalogue update failure, and preserving album/artist artwork sidecars.
