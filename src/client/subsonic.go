@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -149,20 +150,26 @@ func (c *Subsonic) AddLibrary() error {
 
 func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 	processed, matched, fallbackSearches := 0, 0, 0
+	lookupErrors := make([]error, 0)
+	// Clear every incoming ID before making any request. If one search fails,
+	// no provider-side or stale ID can leak into the best-effort playlist.
+	for _, track := range tracks {
+		if track != nil {
+			track.ID = ""
+			track.Present = false
+		}
+	}
 	for _, track := range tracks {
 		if track == nil {
 			continue
 		}
 		processed++
 
-		// Provider IDs are not Navidrome song IDs. Clear them before each library lookup.
-		track.ID = ""
-		track.Present = false
-
 		searchQuery := util.CleanSearchTitle(track.CleanTitle)
 		searchData, rawTitleCandidates, err := c.searchSongsByQuery(searchQuery)
 		if err != nil {
-			return err
+			lookupErrors = append(lookupErrors, fmt.Errorf("%s by %s: %w", track.CleanTitle, track.MainArtist, err))
+			continue
 		}
 		eligibleTitleCandidates := len(searchData)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
@@ -178,7 +185,8 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 				"query", searchQuery, "mbid", track.MusicBrainzTrackID)
 			searchData, rawFallbackCandidates, err = c.searchSongsByQuery(track.MusicBrainzTrackID)
 			if err != nil {
-				return err
+				lookupErrors = append(lookupErrors, fmt.Errorf("%s by %s (MusicBrainz recording lookup): %w", track.CleanTitle, track.MainArtist, err))
+				continue
 			}
 			// An MBID lookup is an identity fallback, not another fuzzy title
 			// search. Only an exact recording-ID result may establish presence.
@@ -204,7 +212,7 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 	slog.Info("[subsonic] Navidrome library matching completed",
 		"tracks", processed, "matched", matched, "unmatched", processed-matched,
 		"mbidFallbackSearches", fallbackSearches)
-	return nil
+	return errors.Join(lookupErrors...)
 }
 
 // searchSongsByQuery returns tenant-eligible results and the raw result count.
