@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchAlbumRepairCandidates, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
+import { fetchAlbumRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
 
 const PAGE_SIZE = 100
 
 export default function AlbumRepair() {
   const [rows, setRows] = useState([])
+  const [albumGroups, setAlbumGroups] = useState([])
+  const [queueView, setQueueView] = useState('singles')
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
@@ -37,6 +39,16 @@ export default function AlbumRepair() {
   }, [offset, search])
 
   useEffect(() => { load() }, [load])
+
+
+  const loadGroups = useCallback(async () => {
+    setLoading(true); setError('')
+    try { const result = await fetchAlbumRepairGroups(); setAlbumGroups(result.groups || []) }
+    catch (err) { setError(err.message || 'Could not load album metadata consistency queue'); setAlbumGroups([]) }
+    finally { setLoading(false) }
+  }, [])
+
+  useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
 
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
@@ -125,7 +137,7 @@ export default function AlbumRepair() {
 
 
   const reviewRelease = async row => {
-    const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || ''
+    const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
     setReviewRow(row); setReviewData(null); setError('')
     if (!releaseId) { setError('Enter a MusicBrainz release UUID to look it up. No release ID is inferred or assigned automatically.'); return }
@@ -150,6 +162,11 @@ export default function AlbumRepair() {
       <h2 className="text-lg font-semibold text-white">Album Repair</h2>
       <p className="mt-1 text-sm text-white/55">Review tracks individually before classifying selected tracks as singles. Tracks carrying a MusicBrainz release ID can be reviewed against the live MusicBrainz release and track listing. Confirmed releases are protected; explicitly rejected IDs can proceed to Single review. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
     </div>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" onClick={() => setQueueView('singles')} className={queueView === 'singles' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Single classification</button>
+      <button type="button" onClick={() => setQueueView('albums')} className={queueView === 'albums' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Album metadata review</button>
+    </div>
+    {queueView === 'singles' && <>
     <div className="flex flex-wrap items-center gap-2">
       <input value={search} onChange={event => { setOffset(0); setSearch(event.target.value) }} placeholder="Filter title, artist, album or path" className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white" />
       <button type="button" onClick={load} disabled={loading || busy} className="rounded-lg border border-white/15 px-3 py-2 text-sm text-white disabled:opacity-40">Refresh</button>
@@ -201,6 +218,17 @@ export default function AlbumRepair() {
     {appliedIds.length > 0 && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
       <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
       <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
+    </div>}
+    </>}
+    {queueView === 'albums' && <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.length} album identity group(s) need metadata review</span><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div>
+      {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No incomplete album metadata groups found.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
+        <div className="text-sm font-semibold text-white">{group.albums[0]?.title || group.normalizedTitle}</div><div className="text-xs text-white/50">Album artist: {group.albumArtistCredit || 'Not set'} · {group.albums.length} catalogue album identity/identities</div>
+        {group.albums.map(album => <div key={album.albumId} className="grid gap-2 border-t border-white/[0.07] pt-2 md:grid-cols-[1fr_auto] md:items-center">
+          <div className="min-w-0"><div className="text-xs text-white/80">{album.title} · {album.trackCount} track(s)</div><div className="mt-1 break-all text-[11px] text-white/40">{album.relativePath}</div><div className="mt-1 break-all text-[11px] text-white/50">Release: {album.verifiedReleaseId || album.releaseId || 'Missing'} · Release group: {album.releaseGroupId || 'Missing'} · Album artist ID: {album.albumArtistMusicBrainzId || 'Missing'}</div></div>
+          <div className="flex flex-wrap items-center gap-2"><span className={album.verification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{album.verification}</span><input value={releaseIds[album.albumId] ?? (album.verifiedReleaseId || album.releaseId || '')} onChange={event => setReleaseIds(current => ({ ...current, [album.albumId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="w-56 rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease({ ...album, trackId: album.albumId, album: album.title, albumMusicBrainzReleaseId: album.releaseId })} disabled={reviewBusy} className="rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></div>
+        </div>)}
+      </div>)}
     </div>}
   </section>
 }
