@@ -103,6 +103,11 @@ var allowedFields = map[string]string{
 	"musicbrainz_album_artist_id": "musicbrainz_album_artist_id",
 	"musicbrainz_release_group_id": "musicbrainz_release_group_id",
 	"musicbrainz_release_track_id": "musicbrainz_release_track_id",
+	"explo_verified": "EXPLO_VERIFIED",
+	"explo_verification_version": "EXPLO_VERIFICATION_VERSION",
+	"explo_verification_method": "EXPLO_VERIFICATION_METHOD",
+	"explo_verified_at": "EXPLO_VERIFIED_AT",
+	"explo_evidence_hash": "EXPLO_EVIDENCE_HASH",
 	"composer": "composer", "performer": "performer", "conductor": "conductor", "lyricist": "lyricist", "arranger": "arranger", "remixer": "remixer", "producer": "producer", "engineer": "engineer", "writer": "writer", "orchestra": "orchestra", "ensemble": "ensemble", "soloist": "soloist", "comment": "comment",
 }
 
@@ -174,6 +179,11 @@ func metadataTagAliases(field string) []string {
 	case "musicbrainz_album_artist_id": return []string{"musicbrainz album artist id", "musicbrainz_albumartistid"}
 	case "musicbrainz_release_group_id": return []string{"musicbrainz release group id", "musicbrainz_releasegroupid"}
 	case "musicbrainz_release_track_id": return []string{"musicbrainz release track id", "musicbrainz_releasetrackid"}
+	case "explo_verified": return []string{"explo_verified"}
+	case "explo_verification_version": return []string{"explo_verification_version"}
+	case "explo_verification_method": return []string{"explo_verification_method"}
+	case "explo_verified_at": return []string{"explo_verified_at"}
+	case "explo_evidence_hash": return []string{"explo_evidence_hash"}
 	default: return []string{allowedFields[field]}
 	}
 }
