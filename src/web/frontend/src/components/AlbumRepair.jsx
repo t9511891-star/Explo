@@ -328,7 +328,16 @@ export default function AlbumRepair() {
     try {
       const savedDecision = await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision, reviewData?.reviewToken, decision === 'verified' ? manualAlbumArtistIDs : '')
       if (decision === 'verified' && reviewData?.eligible) {
-        const approvedReview = { ...reviewData, decision: 'verified', evidenceHash: savedDecision?.evidenceHash || reviewData.evidenceHash }
+        const approvedArtistIDs = manualAlbumArtistIDs.split(/[;,]/).map(id => id.trim().toLowerCase()).filter(Boolean)
+        const approvedReview = {
+          ...reviewData,
+          decision: 'verified',
+          evidenceHash: savedDecision?.evidenceHash || reviewData.evidenceHash,
+          ...(approvedArtistIDs.length ? {
+            albumArtistMusicBrainzId: approvedArtistIDs.join(';'),
+            releaseArtistCredits: (reviewData.releaseArtistCredits || []).map((credit, index) => ({ ...credit, id: approvedArtistIDs[index] || credit.id })),
+          } : {}),
+        }
         setReviewData(approvedReview)
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'Release verification was saved. Preparing and safely applying the metadata imprint from the exact approved MusicBrainz evidence.'] }))
         setReviewBusy(false)
