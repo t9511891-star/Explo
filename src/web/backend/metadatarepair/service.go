@@ -815,7 +815,7 @@ func (s Service) saveBatchJournal(j metadataBatchJournal) error {
 	file, err := os.CreateTemp(dir, ".batch-*.tmp")
 	if err != nil { return err }
 	name := file.Name()
-	defer os.Remove(name)
+	defer func() { _ = os.Remove(name) }()
 	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
 	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
 	if err := file.Sync(); err != nil { _ = file.Close(); return err }
