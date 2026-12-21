@@ -318,6 +318,13 @@ export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0, sear
   return res.json()
 }
 
+export async function fetchVerifiedReleaseRepairCandidates({ limit = 100, offset = 0, search = '' } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset), search })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/verified-ledger?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load verified release metadata repair candidates')
+  return res.json()
+}
+
 export async function fetchAlbumRepairGroups() {
   const res = await apiFetch('/api/ui/music/catalog/album-repair/groups')
   if (!res.ok) throw new Error(await res.text() || 'Could not load album metadata consistency queue')
