@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PlaylistManagement from './PlaylistManagement'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets, suggestTrackRomanisation } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, metadataRepairArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets, suggestTrackRomanisation } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -26,6 +26,11 @@ function DetailField({ label, value }) {
 }
 function ArtworkThumb({ kind, id, size = 'h-12 w-12' }) {
   return <img src={musicCatalogArtworkURL(kind, id)} alt="" loading="lazy" onError={event => { event.currentTarget.style.visibility = 'hidden' }} className={`${size} shrink-0 rounded-lg bg-white/[0.06] object-cover`} />
+}
+function EmbeddedArtwork({ path, size = 'h-10 w-10' }) {
+  const [failed, setFailed] = useState(!path)
+  if (failed) return <span aria-label="Embedded artwork unavailable" className={`${size} flex shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[8px] text-white/40`}>No cover</span>
+  return <img src={metadataRepairArtworkURL(path)} alt="Embedded cover artwork" loading="lazy" onError={() => setFailed(true)} className={`${size} shrink-0 rounded-lg bg-white/[0.06] object-cover`} />
 }
 function TrackRow({ track, onOpen, nested = false }) {
   return <button type="button" onClick={onOpen} className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.05] ${nested ? 'bg-black/10' : ''}`}>
@@ -1163,7 +1168,7 @@ function MusicLibraryManagement({ enabled = true }) {
               <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-black/15 p-2">
                 {albumMetadataTargets.map(target => <label key={target.track_id} className="flex cursor-pointer items-start gap-2 rounded-md px-2 py-2 hover:bg-white/[0.04]">
                   <input type="checkbox" checked={albumMetadataSelected.includes(target.track_id)} disabled={albumMetadataBusy || albumMetadataProposals.length > 0} onChange={event => setAlbumMetadataSelected(current => event.target.checked ? [...current, target.track_id] : current.filter(id => id !== target.track_id))} className="mt-1" />
-                  <span className="min-w-0 flex-1"><span className="block truncate text-xs text-white/85">{target.title} · {target.artist || 'Unknown artist'}</span><span className="mt-0.5 block break-all text-[10px] text-white/40">{target.album_title} · {target.curated ? 'Curated' : 'Non-curated'} · {target.relative_path}</span></span>
+                  <EmbeddedArtwork path={target.relative_path} /><span className="min-w-0 flex-1"><span className="block truncate text-xs text-white/85">{target.title} · {target.artist || 'Unknown artist'}</span><span className="mt-0.5 block break-all text-[10px] text-white/40">{target.album_title} · {target.curated ? 'Curated' : 'Non-curated'} · {target.relative_path}</span></span>
                 </label>)}
               </div>
               {albumMetadataProposals.length > 0 && <div className="space-y-1 rounded-lg border border-white/10 bg-black/15 p-2">
