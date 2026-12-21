@@ -1713,3 +1713,6 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - Follow-up UI behavior: release confirmation automatically applies the reviewed metadata proposals with backups, then requires Keep or Restore. The durable file snapshots are refreshed after either choice, so an intentional restore also leaves the verification evidence aligned with the restored originals.
+
+
+- Added a ledger-backed Verified Metadata Repair queue endpoint. It reconstructs candidates from saved evidence even when a reindex could not reattach the current verification row. It resolves old relative paths against current tenant tracks and hashes the live files; unchanged snapshots remain verified, changed snapshots require a fresh live MusicBrainz review and explicit reconfirmation, and missing/split paths are shown as unresolved instead of guessed.
