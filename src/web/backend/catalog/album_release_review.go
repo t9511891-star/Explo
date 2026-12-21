@@ -117,7 +117,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  if err!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
-  if _, err := env.WriteDB.ExecContext(r.Context(), "UPDATE music_albums SET release_type=? WHERE album_id=?", primaryType, input.AlbumID); err != nil {
+  if _, err := env.WriteDB.ExecContext(r.Context(), "UPDATE music_albums SET musicbrainz_release_id=?, musicbrainz_release_group_id=?, release_type=? WHERE album_id=?", input.ReleaseID, nullableString(review.ReleaseGroupID), primaryType, input.AlbumID); err != nil {
    http.Error(w, "release verification was saved but catalogue release type could not be updated", 500); return
   }
  } else {
