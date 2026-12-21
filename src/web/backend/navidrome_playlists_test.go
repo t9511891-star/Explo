@@ -1,7 +1,10 @@
 package backend
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+
 	"explo/src/client"
 )
 
@@ -33,5 +36,26 @@ func TestExactNavidromePlaylistSongIDRejectsSimilarButDifferentTitleOrArtist(t *
 	}
 	if got := exactNavidromePlaylistSongID("BLUE MOON", "9Lana", results); got != "" {
 		t.Fatalf("matched song ID = %q, want no match", got)
+	}
+}
+
+
+func TestTenantRelativeArtworkPathValidatesTenantBoundary(t *testing.T) {
+	root := t.TempDir()
+	track := filepath.Join(root, "Artist", "Album", "track.flac")
+	if err := os.MkdirAll(filepath.Dir(track), 0o755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(track, []byte("test"), 0o600); err != nil { t.Fatal(err) }
+
+	if got := tenantRelativeArtworkPath(root, "Artist/Album/track.flac"); got != "Artist/Album/track.flac" {
+		t.Fatalf("relative artwork path = %q", got)
+	}
+	if got := tenantRelativeArtworkPath(root, track); got != "Artist/Album/track.flac" {
+		t.Fatalf("absolute artwork path = %q", got)
+	}
+	if got := tenantRelativeArtworkPath(root, "../outside.flac"); got != "" {
+		t.Fatalf("path traversal returned %q", got)
+	}
+	if got := tenantRelativeArtworkPath(root, filepath.Join(root, "..", "outside.flac")); got != "" {
+		t.Fatalf("outside absolute path returned %q", got)
 	}
 }
