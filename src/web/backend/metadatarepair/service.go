@@ -243,12 +243,12 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 		if _, ok := allowedFields[field]; !ok { return Proposal{}, fmt.Errorf("unsupported metadata field: %s", field) }
 		value = strings.TrimSpace(value)
 		if strings.ContainsRune(value, 0) || len(value) > 4096 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s", field) }
-		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
+		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_release_track_id" || field == "musicbrainz_album_id" || field == "musicbrainz_release_group_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
 		}
-		if value != "" && field == "musicbrainz_artist_ids" {
-			ids := strings.Split(value, ";")
-			if len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: too many artist UUIDs", field) }
+		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id") {
+			ids := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' })
+			if len(ids) == 0 || len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected 1 to 100 artist UUIDs", field) }
 			for _, id := range ids { if !validMusicBrainzID(strings.TrimSpace(id)) { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: every artist must have a MusicBrainz UUID", field) } }
 		}
 		cleaned[field] = value
