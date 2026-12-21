@@ -5,20 +5,16 @@ import (
  "database/sql"
  "encoding/json"
  "fmt"
- "io"
- "net/http"
  "regexp"
  "strconv"
  "strings"
- "sync"
- "time"
  "unicode"
+ "explo/src/discovery"
+ "explo/src/util"
  "explo/src/web/backend/tenant"
 )
 
 var releaseIDPattern=regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-var mbReleaseMu sync.Mutex
-var mbReleaseLast time.Time
 type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist struct{ID string `json:"id"`; Name string `json:"name"`} `json:"artist"` }
 type mbRecording struct { ID string `json:"id"`; Title string `json:"title"`; Credit []mbCredit `json:"artist-credit"` }
 type mbTrack struct { Title string `json:"title"`; Position int `json:"position"`; Number string `json:"number"`; Recording mbRecording `json:"recording"` }
@@ -51,23 +47,12 @@ func matchAlbumTrack(localTitle, localArtist, localRecordingID, releaseTitle, re
 	return false, ""
 }
 func fetchMBRelease(ctx context.Context,id string)(mbRelease,error){
- mbReleaseMu.Lock();defer mbReleaseMu.Unlock()
- if !mbReleaseLast.IsZero(){if d:=1100*time.Millisecond-time.Since(mbReleaseLast);d>0{timer:=time.NewTimer(d);select{case<-ctx.Done():timer.Stop();return mbRelease{},ctx.Err();case<-timer.C:}}}
- client:=&http.Client{Timeout:20*time.Second};var last error
- for attempt:=0;attempt<4;attempt++{
-  mbReleaseLast=time.Now()
-  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,"https://musicbrainz.org/ws/2/release/"+id+"?inc=artists+recordings+artist-credits&fmt=json",nil);if err!=nil{return mbRelease{},err}
-  req.Header.Set("Accept","application/json");req.Header.Set("User-Agent","Explo/AlbumRepair ( https://github.com/t9511891-star/Explo )")
-  resp,err:=client.Do(req)
-  if err!=nil{last=fmt.Errorf("MusicBrainz release lookup failed: %w",err)}else{
-   body,readErr:=io.ReadAll(io.LimitReader(resp.Body,4*1024*1024));_ = resp.Body.Close();if readErr!=nil{return mbRelease{},readErr}
-   if resp.StatusCode>=200&&resp.StatusCode<300{var release mbRelease;if err:=json.Unmarshal(body,&release);err!=nil{return mbRelease{},err};if !strings.EqualFold(release.ID,id)||release.Title==""{return mbRelease{},fmt.Errorf("MusicBrainz response did not match the requested release ID")};return release,nil}
-   last=fmt.Errorf("MusicBrainz returned HTTP %d for the release lookup",resp.StatusCode)
-   if resp.StatusCode!=429&&resp.StatusCode!=502&&resp.StatusCode!=503&&resp.StatusCode!=504{return mbRelease{},last}
-  }
-  if attempt<3{timer:=time.NewTimer(time.Duration(1<<uint(attempt+1))*time.Second);select{case<-ctx.Done():timer.Stop();return mbRelease{},ctx.Err();case<-timer.C:}}
- }
- return mbRelease{},last
+ body,err:=discovery.FetchMusicBrainzRelease(ctx,util.NewHttp(util.HttpClientConfig{Timeout:20}),id)
+ if err!=nil{return mbRelease{},err}
+ var release mbRelease
+ if err:=json.Unmarshal(body,&release);err!=nil{return mbRelease{},fmt.Errorf("MusicBrainz returned invalid release data: %w",err)}
+ if !strings.EqualFold(release.ID,id)||strings.TrimSpace(release.Title)==""{return mbRelease{},fmt.Errorf("MusicBrainz response did not match the requested release ID")}
+ return release,nil
 }
 func (m *Manager) buildAlbumReleaseReview(ctx context.Context,db *sql.DB,albumID int64,releaseID string)(AlbumReleaseReview,error){
  if albumID<=0||!releaseIDPattern.MatchString(releaseID){return AlbumReleaseReview{},fmt.Errorf("a valid album ID and MusicBrainz release UUID are required")}
