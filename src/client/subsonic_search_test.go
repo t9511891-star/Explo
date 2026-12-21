@@ -251,7 +251,7 @@ func TestSubsonicSearchSongsUsesAuthenticatedAccountLibraryOutsideTenantRoot(t *
 	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/rest/search3" {
 			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
-			http.NotFound(w)
+			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
