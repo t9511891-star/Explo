@@ -187,6 +187,7 @@ export default function MusicSearch() {
   const [artistRepairByPath, setArtistRepairByPath] = useState({})
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
   const [translationInputByPath, setTranslationInputByPath] = useState({})
+  const [combinedTitleByPath, setCombinedTitleByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityVisible, setIntegrityVisible] = useState({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
   const [integrityError, setIntegrityError] = useState('')
@@ -921,10 +922,16 @@ export default function MusicSearch() {
       const metadata = { title_romanized: title }
       const translation = String(translationInputByPath[track.path] || '').trim()
       if (translation) metadata.title_translated = translation
+      const includeCombinedTitle = !!combinedTitleByPath[track.path]
+      if (includeCombinedTitle) {
+        const original = String(track.original_title || track.title || '').trim()
+        if (!original) throw new Error('The original title is unavailable; cannot safely build the combined embedded title.')
+        metadata.title = original + ' - ' + title
+      }
       const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
-      if (proposal.changes?.some(change => !['title_romanized', 'title_translated'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
+      if (proposal.changes?.some(change => !['title', 'title_romanized', 'title_translated'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
-      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the romanised title and translation tag changes below. The original title remains unchanged.' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: includeCombinedTitle ? 'Review the romanised tag, translation and combined embedded title changes below.' : 'Review the romanised title and translation tag changes below. The original title remains unchanged.' }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare romanisation preview.' }))
     } finally {
@@ -1850,6 +1857,10 @@ export default function MusicSearch() {
                           <div className="mt-2">
                             <button type="button" onClick={() => handleExtractRomanisationFromTitle(track)} disabled={!!repairLoading[track.path]} className="rounded-full border border-[#777] px-3 py-1.5 text-[10px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">Extract romanisation from title</button>
                           </div>
+                          <label className="mt-2 flex items-center gap-2 text-[10px] text-[#ccc]">
+                            <input type="checkbox" checked={!!combinedTitleByPath[track.path]} onChange={event => setCombinedTitleByPath(current => ({ ...current, [track.path]: event.target.checked }))} />
+                            Also set embedded title to “{track.original_title || track.title || 'original title'} - {romanisationInputByPath[track.path] || 'romanisation'}”
+                          </label>
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
                             <input type="text" value={translationInputByPath[track.path] || ''} onChange={event => setTranslationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Translation (optional)" aria-label="Translated title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
