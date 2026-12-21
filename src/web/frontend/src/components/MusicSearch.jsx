@@ -195,6 +195,7 @@ export default function MusicSearch() {
   const [romanisationInputByPath, setRomanisationInputByPath] = useState({})
   const [translationInputByPath, setTranslationInputByPath] = useState({})
   const [combinedTitleByPath, setCombinedTitleByPath] = useState({})
+  const [romanisedAlbumByPath, setRomanisedAlbumByPath] = useState({})
   const [integrityLoading, setIntegrityLoading] = useState(false)
   const [integrityVisible, setIntegrityVisible] = useState({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
   const [integrityError, setIntegrityError] = useState('')
@@ -992,10 +993,18 @@ export default function MusicSearch() {
         if (!original) throw new Error('The original title is unavailable; cannot safely build the combined embedded title.')
         metadata.title = original + ' - ' + title
       }
+      const includeRomanisedAlbum = !!romanisedAlbumByPath[track.path]
+      if (includeRomanisedAlbum) {
+        const album = String(track.album || '').trim()
+        const sourceTitle = String(track.original_title || track.title || '').trim()
+        const normalize = value => value.toLocaleLowerCase().normalize('NFKC').replace(/[\\p{P}\\p{S}\\s]/gu, '')
+        if (!album || !sourceTitle || normalize(album) !== normalize(sourceTitle)) throw new Error('This album does not appear to be a track-title fallback. The album tag was not changed.')
+        metadata.album = title
+      }
       const proposal = await previewManualTrackMetadataRepair(track.path, metadata)
-      if (proposal.changes?.some(change => !['title', 'title_romanized', 'title_translated'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
+      if (proposal.changes?.some(change => !['title', 'title_romanized', 'title_translated', 'album'].includes(change.field))) throw new Error('The server returned unexpected metadata changes; no proposal was accepted.')
       setRepairByPath(current => ({ ...current, [track.path]: proposal }))
-      setRepairMessageByPath(current => ({ ...current, [track.path]: includeCombinedTitle ? 'Review the romanised tag, translation and combined embedded title changes below.' : 'Review the romanised title and translation tag changes below. The original title remains unchanged.' }))
+      setRepairMessageByPath(current => ({ ...current, [track.path]: 'Review the proposed title variants' + (includeCombinedTitle ? ', combined embedded title' : '') + (includeRomanisedAlbum ? ', and fallback album-name update' : '') + ' below. The original source title remains preserved.' }))
     } catch (err) {
       setRepairMessageByPath(current => ({ ...current, [track.path]: err.message || 'Could not prepare romanisation preview.' }))
     } finally {
@@ -1966,6 +1975,14 @@ export default function MusicSearch() {
                             <input type="checkbox" checked={!!combinedTitleByPath[track.path]} onChange={event => setCombinedTitleByPath(current => ({ ...current, [track.path]: event.target.checked }))} />
                             Also set embedded title to “{track.original_title || track.title || 'original title'} - {romanisationInputByPath[track.path] || 'romanisation'}”
                           </label>
+                          {String(track.album || '').trim() && String(track.original_title || track.title || '').trim() &&
+                            String(track.album || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\\p{P}\\p{S}\\s]/gu, '') ===
+                            String(track.original_title || track.title || '').trim().toLocaleLowerCase().normalize('NFKC').replace(/[\\p{P}\\p{S}\\s]/gu, '') && (
+                            <label className="mt-2 flex items-center gap-2 text-[10px] text-[#ccc]">
+                              <input type="checkbox" checked={!!romanisedAlbumByPath[track.path]} onChange={event => setRomanisedAlbumByPath(current => ({ ...current, [track.path]: event.target.checked }))} />
+                              Also set embedded album name to the romanised title (this album appears to be a track-title fallback)
+                            </label>
+                          )}
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input type="text" value={romanisationInputByPath[track.path] || ''} onChange={event => setRomanisationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Romanised title (manual or suggested)" aria-label="Romanised title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
                             <input type="text" value={translationInputByPath[track.path] || ''} onChange={event => setTranslationInputByPath(current => ({ ...current, [track.path]: event.target.value }))} placeholder="Translation (optional)" aria-label="Translated title" className="min-w-[220px] flex-1 rounded-md border border-[#444] bg-[#181818] px-2 py-1.5 text-[10px] text-white" />
