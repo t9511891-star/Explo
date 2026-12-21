@@ -331,6 +331,16 @@ export async function fetchAlbumReleaseReview(albumId, releaseId) {
   return res.json()
 }
 
+export async function recordVerifiedMetadataImprint(albumId, releaseId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/verified-metadata-imprinted', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ albumId, releaseId }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile verified metadata file snapshots')
+  return res.json()
+}
+
 export async function saveAlbumReleaseVerification(albumId, releaseId, decision, reviewToken = "") {
   const res = await apiFetch('/api/ui/music/catalog/album-repair/verification', {
     method: 'POST',
