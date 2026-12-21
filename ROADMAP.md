@@ -1567,3 +1567,13 @@ The implementation is deliberately split into two independently reviewable workf
 - Music Management retains its library/catalogue and Playlist Management sections.
 - Kept the existing repair workflows and their API/state handling intact; this change reorganises navigation and presentation only.
 - Validation/build status: pending frontend lint/tests and a new image build.
+
+## 2026-12-21 — Album Repair diagnostics and full catalogue reindex (implementation; CI/runtime validation pending)
+
+- Album Repair's album-consistency and single-candidate handlers now write the underlying SQL query, row-scan and iteration errors to structured server logs with tenant/database context. The browser continues to receive a generic error, while operators can inspect the precise database failure without exposing SQL details to the client.
+- Added MariaDB integration coverage that seeds a migrated tenant catalogue and verifies both Album Repair queues return the inserted album and track.
+- Added a Settings → Database maintenance action for a complete per-tenant music catalogue rebuild. The action requires typing `REINDEX`, checks that the tenant music root is fully traversable and contains supported audio files, snapshots catalogue tables inside the tenant database, clears catalogue and catalogue-only data, and runs a fresh metadata scan against the audio files.
+- On scan failure, the implementation attempts to restore the previous catalogue from the in-database snapshot and records the failed reindex. Backup tables are retained if recovery itself fails. Successful rebuilds remove the snapshots.
+- The rebuild intentionally discards catalogue-only data that cannot be derived from embedded tags: Explo playlists/memberships, deleted-track history, MusicBrainz release verification decisions and manually maintained catalogue relationships. Curated state is recalculated from existing folder partition paths. Audio files, embedded tags, folders, personal configuration, user accounts and other tenants are not modified.
+- Added MariaDB integration tests for a successful rebuild and restoration after an unreadable audio file.
+- **Not yet release-ready:** the GitHub Actions run must pass Go lint, Go/MariaDB integration tests, frontend build, Docker build and ZimaOS Compose validation. The new integration tests require the CI MariaDB service; no runtime test against the user's library has been performed. The exact original Album Repair read failure is not yet known until the new structured error is captured from the affected deployment.
