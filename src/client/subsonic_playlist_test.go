@@ -264,3 +264,29 @@ func TestValidateLibrarySongIDsRejectsTracksHiddenFromNavidromeAccount(t *testin
 		t.Fatal("song ID hidden from the authenticated Navidrome account was accepted")
 	}
 }
+
+
+func TestCreateManagedPlaylistAllowsEmptyPlaylistForPendingDownloads(t *testing.T) {
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/createPlaylist" {
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.URL.Query().Get("name"); got != "Saved Jam" {
+			t.Errorf("playlist name = %q, want Saved Jam", got)
+		}
+		if got := r.URL.Query()["songId"]; len(got) != 0 {
+			t.Errorf("empty playlist unexpectedly included song IDs: %#v", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","playlist":{"id":"navidrome-playlist-1","name":"Saved Jam","owner":"alice"}}}`))
+	})
+	created, err := c.CreateManagedPlaylist("Saved Jam", nil)
+	if err != nil {
+		t.Fatalf("create empty playlist: %v", err)
+	}
+	if created.ID != "navidrome-playlist-1" {
+		t.Fatalf("created playlist ID = %q, want navidrome-playlist-1", created.ID)
+	}
+}
