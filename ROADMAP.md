@@ -63,8 +63,9 @@ Added MariaDB integration coverage for both indexing orders (name-only first, th
 
 ## 2026-12-21 — Dedicated Album Repair workflow (implementation in progress)
 
-- Added a tenant-scoped, read-only candidate inventory endpoint and frontend API client for the upcoming Single classification review queue. It returns track/catalogue IDs, title, primary artist and full artist credit, current album and album-artist credit, path, curation partition, and any MusicBrainz release IDs already present in tags/catalogue.
-- **Important:** a MusicBrainz ID read from a file tag is not treated as verified. The inventory deliberately does not silently exclude tracks merely because an ID is present. Release verification, persistent verification state, the selectable review UI, safeguarded metadata-only bulk apply, and album-group verification remain outstanding.
+- Added a tenant-scoped, read-only candidate inventory endpoint and frontend API client. It returns track/catalogue IDs, title, primary artist and full artist credit, current album and album-artist credit, path, curation partition, and any MusicBrainz release IDs already present in tags/catalogue.
+- Added a dedicated Album Repair screen with independent per-track selection, pagination/filtering, per-track metadata previews, and a batch apply path that reuses the tenant-locked, backup-backed metadata repair batch service. It writes canonical `ALBUM=Single`, aligns album artist and album-artist credit to the primary track artist, clears the album/release identity tags, and preserves track artist credits. The screen offers explicit keep/restore after application. No physical file or folder moves are performed here.
+- **Important:** a MusicBrainz ID read from a file tag is not treated as verified. Until live MusicBrainz release validation and persistent verification state are implemented, all non-Single catalogue tracks are shown as unverified candidates; the queue must not be treated as a final single-vs-album classifier. Album-group verification, release lookup/manual ID validation, and automated coverage of the new endpoint/UI/apply flow remain outstanding.
 
 ## 2026-12-21 — Dedicated Album Repair workflow (scope agreed; implementation pending)
 
