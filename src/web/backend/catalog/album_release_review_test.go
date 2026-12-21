@@ -103,3 +103,40 @@ func TestMatchAlbumTrackAcceptsEquivalentJoinPhrasesWithoutRecordingID(t *testin
 		t.Fatalf("equivalent artist-credit join phrase = (%v, %q), want (true, title-and-artist)", matched, evidence)
 	}
 }
+
+func TestOriginalTitleForReleaseMatchUsesExplicitOriginalAndExactRomanisationSuffix(t *testing.T) {
+ if got := originalTitleForReleaseMatch("原題 - Saitei Kaiwai", "別の原題", "Saitei Kaiwai"); got != "別の原題" {
+  t.Fatalf("explicit original title = %q", got)
+ }
+ if got := originalTitleForReleaseMatch("原題 - Saitei Kaiwai", "", "Saitei Kaiwai"); got != "原題" {
+  t.Fatalf("romanised suffix was not removed = %q", got)
+ }
+ if got := originalTitleForReleaseMatch("A - B", "", "Different Romanisation"); got != "A - B" {
+  t.Fatalf("unrelated hyphenated title was modified = %q", got)
+ }
+}
+
+func TestFindReleaseTrackPrefersRecordingIDThenUsesOriginalTitleAndPosition(t *testing.T) {
+ tracks := []releaseTrackCandidate{
+  {title:"同じ曲", artist:"Artist", recordingID:"recording-a", discNumber:1, trackNumber:1},
+  {title:"同じ曲", artist:"Artist", recordingID:"recording-b", discNumber:1, trackNumber:2},
+ }
+ used := []bool{false,false}
+ if got, by := findReleaseTrack("different local title", "different artist", "recording-b", 1, 2, tracks, used, "Artist"); got != 1 || by != "recording-id" {
+  t.Fatalf("recording ID match = (%d, %q)", got, by)
+ }
+ used = []bool{false,false}
+ if got, by := findReleaseTrack("同じ曲 - Onaji Kyoku", "Artist", "", 1, 2, tracks, used, "Artist"); got != 1 || by != "original-title-artist-and-position" {
+  t.Fatalf("original title/artist/position fallback = (%d, %q)", got, by)
+ }
+}
+
+func TestFindReleaseTrackLeavesAmbiguousTitleArtistMatchesUnresolved(t *testing.T) {
+ tracks := []releaseTrackCandidate{
+  {title:"Same", artist:"Artist", recordingID:"a", discNumber:1, trackNumber:1},
+  {title:"Same", artist:"Artist", recordingID:"b", discNumber:1, trackNumber:2},
+ }
+ if got, by := findReleaseTrack("Same", "Artist", "", 0, 0, tracks, []bool{false,false}, "Artist"); got != -1 || by != "" {
+  t.Fatalf("ambiguous title/artist fallback = (%d, %q), want unresolved", got, by)
+ }
+}
