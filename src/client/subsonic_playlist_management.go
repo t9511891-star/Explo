@@ -59,7 +59,7 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 		result := SearchResult{
 			ID: song.ID, Title: song.Title, Album: song.Album,
 			Artist: song.Artist, Path: song.Path, Duration: song.Duration,
-			MBID: song.MusicBrainzID,
+			MBID: song.MusicBrainzID, CoverArt: song.CoverArt,
 		}
 		if strings.TrimSpace(result.ID) == "" {
 			missingSongIDs++
@@ -94,6 +94,7 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 			if result.Duration == 0 {
 				result.Duration = detail.SubsonicResponse.Song.Duration
 			}
+			if result.CoverArt == "" { result.CoverArt = detail.SubsonicResponse.Song.CoverArt }
 		}
 		results = append(results, result)
 	}
