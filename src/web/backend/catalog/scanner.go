@@ -70,6 +70,7 @@ type indexedAudio struct {
 	MusicBrainzGroupID   string
 	MusicBrainzArtistID  string
 	MusicBrainzAlbumArtistID string
+	MusicBrainzAlbumArtistIDs string
 	TitleTranslated string
 	TitleRomanized string
 	ArtistTranslated string
@@ -280,9 +281,12 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 
 	albumArtistIDs := make([]int64, 0, len(indexed.AlbumArtists))
+	albumArtistMBIDs := strings.FieldsFunc(indexed.MusicBrainzAlbumArtistIDs, func(r rune) bool { return r == ';' || r == ',' })
 	for index, artist := range indexed.AlbumArtists {
 		mbid := ""
-		if index == 0 {
+		if len(albumArtistMBIDs) == len(indexed.AlbumArtists) && index < len(albumArtistMBIDs) {
+			mbid = strings.TrimSpace(albumArtistMBIDs[index])
+		} else if index == 0 {
 			mbid = indexed.MusicBrainzAlbumArtistID
 		}
 		id, err := upsertArtist(ctx, env.WriteDB, artist.Name, mbid)
@@ -486,7 +490,8 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		MusicBrainzAlbumID: tagValue(tags, "musicbrainz_albumid", "musicbrainz_album_id", "musicbrainz_releaseid"),
 		MusicBrainzGroupID: tagValue(tags, "musicbrainz_releasegroupid", "musicbrainz_release_group_id"),
 		MusicBrainzArtistID: firstMusicBrainzArtistID(tagValue(tags, "musicbrainz_artistid", "musicbrainz_artist_id", "musicbrainz_artist_ids")),
-		MusicBrainzAlbumArtistID: tagValue(tags, "musicbrainz_albumartistid", "musicbrainz_album_artist_id"),
+		MusicBrainzAlbumArtistID: firstMusicBrainzArtistID(tagValue(tags, "musicbrainz_albumartistid", "musicbrainz_album_artist_id", "musicbrainz_album_artist_ids")),
+		MusicBrainzAlbumArtistIDs: tagValue(tags, "musicbrainz_albumartistid", "musicbrainz_album_artist_ids", "musicbrainz_album_artist_id"),
 	}
 }
 
