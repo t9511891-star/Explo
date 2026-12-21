@@ -1013,6 +1013,15 @@ func (s Service) applyLocked(ctx context.Context, id string) (result Proposal, r
 	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size() == 0 {
 		return Proposal{}, errors.New("metadata remux did not produce a valid output file")
 	}
+	// Verify every requested field through ffprobe before replacing the original.
+	// This catches format-specific tag loss or unsupported custom verification tags.
+	writtenTags, probeErr := s.readTags(ctx, temp)
+	if probeErr != nil { return Proposal{}, fmt.Errorf("verify remuxed metadata (original retained): %w", probeErr) }
+	for field, expected := range p.Proposed {
+		if actual := writtenTags[field]; actual != expected {
+			return Proposal{}, fmt.Errorf("metadata read-back verification failed for %s (original retained)", field)
+		}
+	}
 	out, err := os.OpenFile(temp, os.O_RDWR, 0)
 	if err != nil { return Proposal{}, err }
 	syncErr := out.Sync()
