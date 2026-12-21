@@ -95,6 +95,12 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("POST /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleStartScan(w, r, env) }
 		})))
+		s.mux.Handle("POST /api/ui/music/catalog/reindex", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleStartReindex(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/reindex", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleReindexStatus(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleScanStatus(w, r, env) }
 		})))
