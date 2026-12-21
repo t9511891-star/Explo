@@ -546,6 +546,30 @@ func TestMusicBrainzArtistIDListValidationAndTagMapping(t *testing.T) {
  }
 }
 
+func TestVerifiedReleaseMetadataTagMappings(t *testing.T) {
+	fields := []string{
+		"musicbrainz_album_id", "musicbrainz_release_group_id",
+		"musicbrainz_track_id", "musicbrainz_release_track_id",
+		"musicbrainz_artist_id", "musicbrainz_artist_ids",
+		"musicbrainz_album_artist_id", "release_type", "release_status",
+		"explo_verified", "explo_verification_version",
+		"explo_verification_method", "explo_verified_at", "explo_evidence_hash",
+	}
+	extensions := []string{".mp3", ".flac", ".opus", ".ogg", ".ape"}
+	for _, extension := range extensions {
+		for _, field := range fields {
+			if got := metadataTag(field, extension); strings.TrimSpace(got) == "" {
+				t.Errorf("verified-release field %q has no tag mapping for %s", field, extension)
+			}
+		}
+	}
+	for _, field := range fields {
+		if !requiresMetadataReadback(field) {
+			t.Errorf("verified-release field %q is not included in metadata read-back validation", field)
+		}
+	}
+}
+
 func TestCreateProposalWithExpectedHashRejectsChangedCatalogueSnapshot(t *testing.T) {
  s := testService(t)
  expected, err := fileSHA256(filepath.Join(s.MusicRoot, "song.mp3"))
