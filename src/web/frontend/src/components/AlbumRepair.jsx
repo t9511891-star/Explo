@@ -151,8 +151,9 @@ export default function AlbumRepair() {
       musicbrainz_album_id: reviewData.releaseId,
       musicbrainz_release_group_id: reviewData.releaseGroupId || '',
       musicbrainz_album_artist_id: reviewData.albumArtistMusicBrainzId || '',
-      original_date: reviewData.releaseDate || '',
     }
+    if (reviewData.releaseDate) metadata.date = reviewData.releaseDate
+    if (reviewData.originalDate) metadata.original_date = reviewData.originalDate
     for (const track of reviewData.tracks || []) {
       try {
         const proposal = await previewManualTrackMetadataRepair(track.relativePath, metadata)
@@ -241,7 +242,7 @@ export default function AlbumRepair() {
       {!reviewData && !reviewBusy && <div className="space-y-2 text-xs text-white/60"><p>The release could not be loaded or has not been looked up yet. A provider error is not proof that the ID is incorrect; it remains pending unless you explicitly reject it.</p><button type="button" onClick={() => saveReleaseDecision('rejected')} disabled={reviewBusy || !(releaseIds[reviewRow.trackId] || reviewRow.verifiedReleaseId || reviewRow.albumMusicBrainzReleaseId || reviewRow.trackMusicBrainzAlbumId || reviewRow.releaseId)} className="rounded border border-amber-300/30 px-3 py-2 text-amber-100 disabled:opacity-35">Mark this ID rejected manually</button></div>}
       {reviewData && <div className="space-y-2 text-xs text-white/75">
         <div className="text-sm font-medium text-white">{reviewData.releaseTitle}</div>
-        <div>{reviewData.releaseArtistCredit} · {reviewData.releaseDate || 'Date unavailable'} · {reviewData.releaseStatus || 'Status unavailable'}</div><div>Release type: {reviewData.releaseType || 'Not specified by MusicBrainz'}</div>
+        <div>{reviewData.releaseArtistCredit} · Release date: {reviewData.releaseDate || 'Unavailable'} · Original date: {reviewData.originalDate || 'Unavailable'} · {reviewData.releaseStatus || 'Status unavailable'}</div><div>Release type: {reviewData.releaseType || 'Not specified by MusicBrainz'}</div>
         <div>Album title: {reviewData.titleMatches ? 'match' : 'does not match'} · Album artist: {reviewData.artistMatches ? 'match' : 'does not match'}</div>
         <div>Local tracks matched: {reviewData.matchedTrackCount}/{reviewData.localTrackCount} · MusicBrainz release tracks: {reviewData.releaseTrackCount}</div>
         <div className="max-h-48 space-y-1 overflow-auto rounded bg-black/20 p-2">{(reviewData.tracks || []).map((track, index) => <div key={index} className="flex justify-between gap-2"><span>{track.localTitle} — {track.localArtist}</span><span className={track.matched ? 'text-emerald-200' : 'text-amber-200'}>{track.matched ? 'Matched (' + (track.matchedBy || 'text') + ')' : 'No match'}</span></div>)}</div>
