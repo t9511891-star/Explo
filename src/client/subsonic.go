@@ -82,8 +82,22 @@ type PlaylistSong struct {
 	Artist string `json:"artist"`
 	Album string `json:"album"`
 	Duration int `json:"duration"`
-	Path string `json:"-"`
+	Path string `json:"path,omitempty"`
 }
+
+// MarshalJSON intentionally omits the Navidrome filesystem path from API
+// responses while retaining it internally for tenant-validated artwork URLs.
+func (song PlaylistSong) MarshalJSON() ([]byte, error) {
+	type safePlaylistSong struct {
+		ID string `json:"id"`
+		Title string `json:"title"`
+		Artist string `json:"artist"`
+		Album string `json:"album"`
+		Duration int `json:"duration"`
+	}
+	return json.Marshal(safePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration})
+}
+
 
 type ScanState struct {
 	SubsonicResponse struct {
