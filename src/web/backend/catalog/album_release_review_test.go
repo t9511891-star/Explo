@@ -199,3 +199,25 @@ func TestAlbumReleaseEvidenceHashIgnoresLocalFileSnapshotChanges(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if first == third { t.Fatal("evidence hash did not change when the MusicBrainz recording identity changed") }
 }
+
+func TestSameVerifiedTrackPathSetRequiresExactAlbumTrackSet(t *testing.T) {
+	left := AlbumReleaseReview{Tracks: []AlbumReleaseTrackReview{
+		{RelativePath:"Artist/Album/01.flac"},
+		{RelativePath:"Artist/Album/02.flac"},
+	}}
+	sameOrderChanged := AlbumReleaseReview{Tracks: []AlbumReleaseTrackReview{
+		{RelativePath:"Artist/Album/02.flac"},
+		{RelativePath:"Artist/Album/01.flac"},
+	}}
+	if !sameVerifiedTrackPathSet(left,sameOrderChanged) { t.Fatal("same track path set should match regardless of order") }
+	different := AlbumReleaseReview{Tracks: []AlbumReleaseTrackReview{
+		{RelativePath:"Artist/Album/01.flac"},
+		{RelativePath:"Artist/Album/03.flac"},
+	}}
+	if sameVerifiedTrackPathSet(left,different) { t.Fatal("different track set must not supersede a prior verification") }
+	duplicate := AlbumReleaseReview{Tracks: []AlbumReleaseTrackReview{
+		{RelativePath:"Artist/Album/01.flac"},
+		{RelativePath:"Artist/Album/01.flac"},
+	}}
+	if sameVerifiedTrackPathSet(duplicate,duplicate) { t.Fatal("duplicate paths must not be treated as an exact verified track set") }
+}
