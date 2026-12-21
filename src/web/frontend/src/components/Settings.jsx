@@ -2,7 +2,7 @@
  * Settings.jsx
  *
  * Main app view after initial setup. Top-level sections:
- * Music Management, Explo, Find Tracks, Settings, and Logs.
+ * Music Management, Explo, Find Tracks, Repair, Settings, and Logs.
  * Each section fetches its own data directly from the API — no prop-drilling.
  *
  * Sections:
@@ -31,6 +31,7 @@ import { UpdateNotification } from './ui/UpdateNotification'
 import AdminUsers from './AdminUsers'
 import MusicSearch from './MusicSearch'
 import MusicManagement from './MusicManagement'
+import AlbumRepair from './AlbumRepair'
 import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
 
 class FindTracksErrorBoundary extends Component {
@@ -1037,6 +1038,23 @@ function LogsSection() {
   )
 }
 
+function RepairPage({ enabled = true }) {
+  const [section, setSection] = useState('metadata')
+  return <div className="space-y-4 text-white">
+    <nav aria-label="Repair sections" className="flex items-center gap-5 border-b border-[#292929]">
+      <button type="button" onClick={() => setSection('metadata')} aria-current={section === 'metadata' ? 'page' : undefined}
+        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'metadata' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Metadata Repair</button>
+      <button type="button" onClick={() => setSection('albums')} aria-current={section === 'albums' ? 'page' : undefined}
+        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'albums' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Album Repair</button>
+    </nav>
+    {section === 'metadata'
+      ? <FindTracksErrorBoundary key="metadata-repair"><MusicSearch initialPage="repair" /></FindTracksErrorBoundary>
+      : enabled
+        ? <AlbumRepair />
+        : <p className="rounded-lg border border-white/10 p-4 text-sm text-white/50">Album Repair requires an authenticated personal workspace.</p>}
+  </div>
+}
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
@@ -1092,6 +1110,7 @@ export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, 
               <button className={tabBtnCls(activeTab === 'music-management')} onClick={() => setActiveTab('music-management')}>Music Management</button>
               <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Explo</button>
               <button className={tabBtnCls(activeTab === 'search')} onClick={() => setActiveTab('search')}>Find Tracks</button>
+              <button className={tabBtnCls(activeTab === 'repair')} onClick={() => setActiveTab('repair')}>Repair</button>
               <button className={tabBtnCls(activeTab === 'config')} onClick={() => setActiveTab('config')}>Settings</button>
               <button className={tabBtnCls(activeTab === 'logs')} onClick={() => setActiveTab('logs')}>Logs</button>
               {isAdmin && <button className={tabBtnCls(activeTab === 'admin')} onClick={() => setActiveTab('admin')}>Users</button>}
@@ -1115,7 +1134,8 @@ export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, 
 
           {activeTab === 'music-management' && <MusicManagement enabled={!!tenantMode} />}
           {activeTab === 'run' && <HomeSection />}
-          {activeTab === 'search' && <FindTracksErrorBoundary key={activeTab}><MusicSearch /></FindTracksErrorBoundary>}
+          {activeTab === 'search' && <FindTracksErrorBoundary key={activeTab}><MusicSearch initialPage="find" /></FindTracksErrorBoundary>}
+          {activeTab === 'repair' && <RepairPage enabled={!!tenantMode} />}
           {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
           {activeTab === 'logs' && <LogsSection />}
           {activeTab === 'admin' && isAdmin && <AdminUsers />}
