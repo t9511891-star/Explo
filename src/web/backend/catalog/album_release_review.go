@@ -415,6 +415,20 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
  if execErr!=nil{http.Error(w,"could not save tenant release verification decision",500);return}
  if input.Decision == "verified" {
   primaryType := strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0])
+  // Persist the complete, explicitly approved evidence independently of the
+  // rebuildable catalogue album row. This ledger intentionally survives a
+  // full reindex and is the source for later catalogue reconciliation.
+  if _, err := tx.ExecContext(r.Context(), `INSERT INTO music_verified_album_releases
+   (source_album_id,release_id,release_group_id,release_title,release_artist_credit,release_date,release_status,release_type,evidence_json,provenance,metadata_version,verified_at)
+   VALUES (?,?,?,?,?,?,?,?,?,'explicit_review',1,NOW())
+   ON DUPLICATE KEY UPDATE release_group_id=VALUES(release_group_id),release_title=VALUES(release_title),
+    release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),
+    release_status=VALUES(release_status),release_type=VALUES(release_type),
+    evidence_json=VALUES(evidence_json),provenance='explicit_review',metadata_version=1,verified_at=NOW()`,
+   input.AlbumID,input.ReleaseID,review.ReleaseGroupID,review.ReleaseTitle,review.ReleaseArtistCredit,
+   review.ReleaseDate,review.ReleaseStatus,primaryType,string(evidence)); err != nil {
+   http.Error(w, "could not persist durable verified release evidence", 500); return
+  }
   if _, err := tx.ExecContext(r.Context(), "UPDATE music_albums SET musicbrainz_release_id=?, musicbrainz_release_group_id=?, release_type=?, catalogue_identity_hash=UNHEX(SHA2(CONCAT('catalogue-album:', album_id), 256)) WHERE album_id=?", input.ReleaseID, nullableString(review.ReleaseGroupID), primaryType, input.AlbumID); err != nil {
    http.Error(w, "could not persist the verified release identity in the catalogue", 500); return
   }
