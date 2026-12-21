@@ -207,3 +207,39 @@ func TestPlaylistAddTracksSearchValidateUpdateAndReload(t *testing.T) {
 	}
 	if len(requests) != 5 { t.Fatalf("Subsonic requests = %#v, want search, detail, validation, update and reload", requests) }
 }
+
+
+// TestPlaylistSearchUsesNavidromeAccountPermissionsForSharedLibraryTracks verifies
+// that an account-visible track outside the tenant's private download root can
+// still be selected for a Navidrome playlist.
+func TestPlaylistSearchUsesNavidromeAccountPermissionsForSharedLibraryTracks(t *testing.T) {
+	musicRoot := t.TempDir()
+	c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/rest/search3":
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"shared-song","title":"Shared Track","artist":"Shared Artist","album":"Shared Album","duration":180,"path":"/navidrome/shared/Shared Track.flac"}]}}}`))
+		case "/rest/getSong":
+			if got := r.URL.Query().Get("id"); got != "shared-song" {
+				t.Errorf("getSong ID = %q, want shared-song", got)
+			}
+			_, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"shared-song","title":"Shared Track","artist":"Shared Artist","album":"Shared Album","duration":180,"path":"/navidrome/shared/Shared Track.flac"}}}`))
+		default:
+			t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	c.Cfg.TenantMode = true
+	c.Cfg.MusicRoot = musicRoot
+
+	results, err := c.SearchLibrary("Shared Track")
+	if err != nil {
+		t.Fatalf("account-authorized shared-library search was rejected: %v", err)
+	}
+	if len(results) != 1 || results[0].ID != "shared-song" {
+		t.Fatalf("shared-library results = %#v, want shared-song", results)
+	}
+	if err := c.ValidateLibrarySongIDs([]string{"shared-song"}); err != nil {
+		t.Fatalf("account-authorized shared-library song failed validation: %v", err)
+	}
+}
