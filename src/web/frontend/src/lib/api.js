@@ -355,9 +355,8 @@ export async function saveAlbumReleaseVerification(albumId, releaseId, decision,
     body: JSON.stringify({ albumId, releaseId, decision, ...(reviewToken ? { reviewToken } : {}), ...(decision === "verified" && albumArtistIDs ? { albumArtistIds: albumArtistIDs } : {}) }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not save release review decision')
-  // The verification endpoint commits the decision and intentionally returns
-  // HTTP 200 with an empty body. Do not parse that empty success response as
-  // JSON: doing so reports a false failure after the database commit succeeded.
+  // Newer servers return the evidence digest; tolerate older empty-success
+  // responses so a committed decision is never reported as a parse failure.
   const body = await res.text()
   return body.trim() ? JSON.parse(body) : { ok: true }
 }
