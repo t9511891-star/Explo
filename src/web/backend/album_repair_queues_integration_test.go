@@ -24,7 +24,7 @@ func TestAlbumRepairQueuesReadMigratedCatalogue(t *testing.T) {
 	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_album_repair_queues")
 	db, err := sql.Open("mysql", dsn)
 	if err != nil { t.Fatal(err) }
-	defer db.Close()
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close test database: %v", err) } }()
 	ctx := context.Background()
 	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
 	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("apply tenant migrations: %v", err) }
