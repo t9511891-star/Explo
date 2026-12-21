@@ -1530,3 +1530,13 @@ The implementation is deliberately split into two independently reviewable workf
 - The previous inferred romanisation checkbox that rewrote an album tag when it resembled a track title has been removed. Album romanisation remains a separate reviewed album-level operation.
 
 **Current implementation status:** responsibility boundary agreed and the unsafe inferred romanisation-to-album-tag action removed from the track romanisation UI. The dedicated Album Repair queues, guarded metadata-only batch transaction, MusicBrainz release validation, and Folder Integrity hand-off remain in progress. No claim of end-to-end completion or runtime safety is made until automated tests and failure/recovery cases pass.
+
+
+### Release review implementation — 2026-12-21 (in progress)
+
+- Added tenant-local persistence for MusicBrainz release decisions (verified / rejected) through tenant schema migration 4. Decisions are keyed to the catalogue album and release UUID, so one user's review cannot affect another tenant.
+- Added a release review endpoint that fetches the actual MusicBrainz release, including artist credits and recording track listings. The comparison checks the release title, album-artist credit, and every indexed local track title/artist credit before the server will accept a verified decision.
+- Added a manual release UUID field and review panel in Album Repair. The panel displays release title, artist credit, date/status, release track count, per-track match results, and allows explicit confirmation or rejection. A rejected ID can be reconsidered for Single classification; a verified release remains protected.
+- MusicBrainz lookup failures remain pending and are reported as inconclusive; they are not saved as rejections. A verification decision is rechecked server-side at save time.
+- The release review is now wired into the existing Album Repair candidate queue. No audio files or folders are moved by this work.
+- Still outstanding: add a grouped album metadata-consistency queue (normalized album title plus compatible album-artist identity), allow reviewing alternate releases for each group, and apply verified release metadata through the existing backup/recovery-backed metadata-only transaction. Add focused unit/integration tests for MusicBrainz response parsing, exact and conflicting track/artist matches, tenant persistence/isolation, rejected/verified state transitions, and provider outages. Full CI is currently running; this feature is not complete and PR #53 remains draft.
