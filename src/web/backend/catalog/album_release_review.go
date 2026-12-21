@@ -16,7 +16,8 @@ import (
 )
 
 var releaseIDPattern=regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist struct{ID string `json:"id"`; Name string `json:"name"`} `json:"artist"` }
+type mbArtist struct { ID string `json:"id"`; Name string `json:"name"` }
+type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist mbArtist `json:"artist"` }
 type mbRecording struct { ID string `json:"id"`; Title string `json:"title"`; Credit []mbCredit `json:"artist-credit"` }
 type mbTrack struct { Title string `json:"title"`; Position int `json:"position"`; Number string `json:"number"`; Recording mbRecording `json:"recording"` }
 type mbMedium struct { Position int `json:"position"`; Count int `json:"track-count"`; Format string `json:"format"`; Tracks []mbTrack `json:"tracks"` }
