@@ -20,12 +20,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 	if err!=nil{return folderrepair.Service{},err}
 	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.title,
 		COALESCE(album_artist.name,artist.name,''),
-		CASE WHEN a.release_type='Single' OR EXISTS (
-			SELECT 1 FROM music_album_release_verifications v
-			WHERE v.album_id=a.album_id AND v.decision='verified'
-			  AND v.evidence_json IS NOT NULL AND JSON_VALID(v.evidence_json)
-			  AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(v.evidence_json,'$.releaseType'))) LIKE 'single%'
-		) THEN 1 ELSE 0 END
+		CASE WHEN a.release_type='Single' THEN 1 ELSE 0 END
 		FROM music_tracks t JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists album_artist ON album_artist.artist_id=a.album_artist_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
