@@ -1,0 +1,170 @@
+package catalog
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"explo/src/audioformats"
+	"explo/src/web/backend/tenant"
+)
+
+type ReindexStatus struct {
+	Status string `json:"status"`
+	TotalFiles int `json:"totalFiles"`
+	ProcessedFiles int `json:"processedFiles"`
+	Error string `json:"error,omitempty"`
+	StartedAt time.Time `json:"startedAt"`
+	CompletedAt *time.Time `json:"completedAt,omitempty"`
+}
+
+var reindexTables = []string{
+	"music_album_release_verifications",
+	"music_playlist_tracks",
+	"music_track_artists",
+	"music_album_artists",
+	"music_tracks",
+	"music_albums",
+	"music_artists",
+	"music_playlists",
+	"music_deleted_tracks",
+	"music_catalog_scans",
+}
+
+var reindexRestoreOrder = []string{
+	"music_artists", "music_albums", "music_tracks", "music_track_artists",
+	"music_album_artists", "music_playlists", "music_playlist_tracks",
+	"music_deleted_tracks", "music_album_release_verifications", "music_catalog_scans",
+}
+
+func backupTableName(table string) string { return "music_reindex_backup_" + table }
+
+func (m *Manager) StartReindex(env tenant.Environment) error {
+	if err := env.Validate(); err != nil { return err }
+	m.mu.Lock()
+	if _, exists := m.running[env.UserID]; exists {
+		m.mu.Unlock()
+		return ErrScanAlreadyRunning
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	m.running[env.UserID] = cancel
+	m.done[env.UserID] = done
+	if m.reindexStatus == nil { m.reindexStatus = make(map[string]*ReindexStatus) }
+	m.reindexStatus[env.UserID] = &ReindexStatus{Status:"preparing", StartedAt:time.Now().UTC()}
+	m.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			m.mu.Lock()
+			delete(m.running, env.UserID)
+			delete(m.done, env.UserID)
+			m.mu.Unlock()
+			close(done)
+		}()
+		if err := m.runReindex(ctx, env); err != nil {
+			slog.Error("tenant music catalogue reindex failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err)
+			m.setReindexStatus(env.UserID, "failed", err.Error(), nil)
+		} else {
+			now := time.Now().UTC()
+			m.setReindexStatus(env.UserID, "completed", "", &now)
+		}
+	}()
+	return nil
+}
+
+func (m *Manager) setReindexStatus(userID, status, message string, completed *time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if current := m.reindexStatus[userID]; current != nil {
+		current.Status = status
+		current.Error = message
+		current.CompletedAt = completed
+	}
+}
+
+func (m *Manager) ReindexStatus(userID string) *ReindexStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current := m.reindexStatus[userID]
+	if current == nil { return nil }
+	copy := *current
+	return &copy
+}
+
+func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error {
+	files, _, traversalErrors, err := audioformats.WalkAudioFiles(ctx, env.MusicRoot)
+	if err != nil { return fmt.Errorf("inspect music root before reindex: %w", err) }
+	if len(traversalErrors) > 0 { return fmt.Errorf("refusing reindex because the music root could not be fully traversed: %s", formatScanFailureDetails(traversalErrors, len(traversalErrors))) }
+	if len(files) == 0 { return fmt.Errorf("refusing reindex because no supported audio files were found; the existing catalogue was left untouched") }
+	m.setReindexStatus(env.UserID, "backing-up", "", nil)
+	created := make([]string, 0, len(reindexTables))
+	cleanup := func() { for _, table := range created { _, _ = env.WriteDB.ExecContext(context.Background(), "DROP TABLE IF EXISTS "+table) } }
+	for _, table := range reindexTables {
+		backup := backupTableName(table)
+		var exists int
+		if err := env.WriteDB.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", backup).Scan(&exists); err != nil { cleanup(); return fmt.Errorf("check reindex backup table %s: %w", backup, err) }
+		if exists != 0 { cleanup(); return fmt.Errorf("a previous reindex backup table %s exists; refusing to overwrite it", backup) }
+		if _, err := env.WriteDB.ExecContext(ctx, "CREATE TABLE "+backup+" LIKE "+table); err != nil { cleanup(); return fmt.Errorf("create reindex backup for %s: %w", table, err) }
+		created = append(created, backup)
+		if _, err := env.WriteDB.ExecContext(ctx, "INSERT INTO "+backup+" SELECT * FROM "+table); err != nil { cleanup(); return fmt.Errorf("snapshot %s before reindex: %w", table, err) }
+	}
+	m.setReindexStatus(env.UserID, "rebuilding", "", nil)
+	tx, err := env.WriteDB.BeginTx(ctx, nil)
+	if err != nil { cleanup(); return fmt.Errorf("begin catalogue reset: %w", err) }
+	for _, table := range reindexTables {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
+			_ = tx.Rollback(); cleanup()
+			return fmt.Errorf("clear %s for reindex: %w", table, err)
+		}
+	}
+	if err := tx.Commit(); err != nil { cleanup(); return fmt.Errorf("commit catalogue reset: %w", err) }
+
+	rollback := func(cause error) error {
+		restoreTx, beginErr := env.WriteDB.BeginTx(context.Background(), nil)
+		if beginErr != nil { return fmt.Errorf("%v; additionally could not begin catalogue recovery: %w; database backup tables were retained", cause, beginErr) }
+		for _, table := range reindexTables {
+			if _, err := restoreTx.Exec("DELETE FROM "+table); err != nil { _ = restoreTx.Rollback(); return fmt.Errorf("%v; additionally could not clear partial table %s: %w; database backup tables were retained", cause, table, err) }
+		}
+		for _, table := range reindexRestoreOrder {
+			if _, err := restoreTx.Exec("INSERT INTO "+table+" SELECT * FROM "+backupTableName(table)); err != nil { _ = restoreTx.Rollback(); return fmt.Errorf("%v; additionally could not restore %s: %w; database backup tables were retained", cause, table, err) }
+		}
+		if err := restoreTx.Commit(); err != nil { return fmt.Errorf("%v; additionally catalogue recovery commit failed: %w; database backup tables were retained", cause, err) }
+		for _, table := range created { if _, err := env.WriteDB.Exec("DROP TABLE IF EXISTS "+table); err != nil { slog.Error("could not remove restored reindex backup", "table", table, "err", err) } }
+		_, _ = env.WriteDB.Exec("INSERT INTO music_catalog_scans (status,last_error,completed_at) VALUES ('failed',?,NOW())", cause.Error())
+		return cause
+	}
+
+	result, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_catalog_scans (status,started_at,total_files) VALUES ('running',NOW(),?)", len(files))
+	if err != nil { return rollback(fmt.Errorf("create reindex scan record: %w", err)) }
+	scanID, err := result.LastInsertId()
+	if err != nil { return rollback(fmt.Errorf("read reindex scan ID: %w", err)) }
+	m.mu.Lock()
+	if current := m.reindexStatus[env.UserID]; current != nil { current.TotalFiles = len(files) }
+	m.mu.Unlock()
+	if err := m.runScan(ctx, env, scanID); err != nil { return rollback(fmt.Errorf("reindex scan failed; previous catalogue restored: %w", err)) }
+	for _, table := range created {
+		if _, err := env.WriteDB.ExecContext(context.Background(), "DROP TABLE IF EXISTS "+table); err != nil {
+			slog.Error("completed reindex but could not remove backup table", "table", table, "user_id", env.UserID, "err", err)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) HandleStartReindex(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+	if r.Method != http.MethodPost { http.Error(w, "method not allowed", http.StatusMethodNotAllowed); return }
+	if err := m.StartReindex(env); err != nil {
+		if err == ErrScanAlreadyRunning { http.Error(w, err.Error(), http.StatusConflict); return }
+		http.Error(w, "could not start catalogue reindex", http.StatusInternalServerError); return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status":"preparing"})
+}
+
+func (m *Manager) HandleReindexStatus(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+	status := m.ReindexStatus(env.UserID)
+	if status == nil { writeJSON(w, http.StatusOK, map[string]any{"reindex":nil}); return }
+	writeJSON(w, http.StatusOK, map[string]any{"reindex":status})
+}
