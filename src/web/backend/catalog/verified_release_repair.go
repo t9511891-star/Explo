@@ -75,22 +75,34 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			var hash, storedHash string
 			var storedSize uint64
 			var storedModified sql.NullTime
-			err := env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT t.track_id,COALESCE(a.album_id,0),t.title,
+			const selectCurrentTrack = `SELECT t.track_id,COALESCE(a.album_id,0),t.title,
 				t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),
 				t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),
 				COALESCE(t.file_size,0),t.file_modified_at,COALESCE(LOWER(HEX(t.file_hash)),'')
 				FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
-				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
-				WHERE t.relative_path=? AND t.is_missing=0 LIMIT 1`,oldTrack.RelativePath).Scan(
-				&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,
-				&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,
-				&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
-				&candidate.AlbumMusicBrainzReleaseID,&storedSize,&storedModified,&storedHash)
+				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE `
+			loadCurrentTrack := func(condition, value string) error {
+				return env.ReadOnlyDB.QueryRowContext(r.Context(), selectCurrentTrack+condition+" AND t.is_missing=0 LIMIT 1", value).Scan(
+					&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,
+					&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,
+					&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
+					&candidate.AlbumMusicBrainzReleaseID,&storedSize,&storedModified,&storedHash)
+			}
+			err := loadCurrentTrack("t.relative_path=?",oldTrack.RelativePath)
+			if err != nil && oldTrack.MusicBrainzReleaseTrackID!="" {
+				err = loadCurrentTrack("t.musicbrainz_release_track_id=?",oldTrack.MusicBrainzReleaseTrackID)
+			}
+			if err != nil && oldTrack.RecordingID!="" {
+				var matches int
+				if countErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_recording_id=? AND is_missing=0",oldTrack.RecordingID).Scan(&matches);countErr==nil && matches==1 {
+					err = loadCurrentTrack("t.musicbrainz_recording_id=?",oldTrack.RecordingID)
+				}
+			}
 			if err != nil || candidate.AlbumID==0 {
 				validPaths=false
 				break
 			}
-			target, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, oldTrack.RelativePath)
+			target, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, candidate.RelativePath)
 			if pathErr != nil { validPaths=false; break }
 			info, statErr := os.Lstat(target)
 			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { validPaths=false; break }
