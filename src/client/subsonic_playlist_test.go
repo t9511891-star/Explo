@@ -380,3 +380,23 @@ func TestGetCoverArtRejectsBlankOrOversizedIDs(t *testing.T) {
  if _, _, err := c.GetCoverArt(" "); err == nil { t.Fatal("blank cover-art ID was accepted") }
  if _, _, err := c.GetCoverArt(strings.Repeat("x", 513)); err == nil { t.Fatal("oversized cover-art ID was accepted") }
 }
+
+func TestSearchLibraryResolvesCoverArtIDWhenSearchResultAlreadyHasPath(t *testing.T) {
+ c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+  w.Header().Set("Content-Type", "application/json")
+  switch r.URL.Path {
+  case "/rest/search3":
+   _, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"song-cover","title":"Track","artist":"Artist","album":"Album","duration":180,"path":"Artist/Album/Track.flac"}]}}}`))
+  case "/rest/getSong":
+   _, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"song-cover","title":"Track","artist":"Artist","album":"Album","duration":180,"path":"Artist/Album/Track.flac","coverArt":"cover-42"}}}`))
+  default:
+   t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+   http.NotFound(w, r)
+  }
+ })
+ results, err := c.SearchLibrary("Track")
+ if err != nil { t.Fatal(err) }
+ if len(results) != 1 || results[0].CoverArt != "cover-42" {
+  t.Fatalf("search result cover art = %#v, want cover-42", results)
+ }
+}
