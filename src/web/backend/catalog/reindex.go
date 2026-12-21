@@ -157,10 +157,21 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 // RecoverInterruptedReindex restores the snapshot if the process stopped after
 // clearing the catalogue but before a successful scan completed. It is called
 // before tenant catalogue requests when no in-process maintenance job is active.
-func (m *Manager) RecoverInterruptedReindex(env tenant.Environment) error {
+func (m *Manager) RecoverInterruptedReindex(env tenant.Environment) (result error) {
+	m.mu.Lock()
+	checked := m.recoveryChecked[env.UserID]
+	m.mu.Unlock()
+	if checked || m.IsRunning(env.UserID) { return nil }
 	m.recoveryMu.Lock()
 	defer m.recoveryMu.Unlock()
 	if m.IsRunning(env.UserID) { return nil }
+	defer func() {
+		if result == nil {
+			m.mu.Lock()
+			m.recoveryChecked[env.UserID] = true
+			m.mu.Unlock()
+		}
+	}()
 
 	present := 0
 	for _, table := range reindexTables {
