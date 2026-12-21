@@ -32,7 +32,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 	}
 	search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT verification_id,release_id,release_title,
-		release_artist_credit,evidence_json FROM music_verified_album_releases
+		release_artist_credit,evidence_json FROM music_verified_album_releases WHERE decision='verified'
 		ORDER BY verified_at DESC,verification_id DESC`)
 	if err != nil { http.Error(w, "could not load durable verified release evidence", http.StatusInternalServerError); return }
 	type ledgerRow struct {
