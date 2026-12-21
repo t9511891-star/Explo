@@ -274,7 +274,7 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision)
+      await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision, reviewData?.reviewToken)
       setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), decision === 'verified' ? 'Release verification was saved for this tenant. Track metadata remains unchanged until its separate preview is explicitly applied.' : 'This release ID was explicitly rejected for this tenant.'] }))
       setReviewData(null); setReviewRow(null)
       if (queueView === 'albums') await loadGroups(); else await load()
