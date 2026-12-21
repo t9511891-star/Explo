@@ -76,6 +76,7 @@ func TestNavidromePlaylistResponsePrefersTenantPathThenFallsBackToCoverArtID(t *
  if got := response.Entry[0].ArtworkURL; got != "/api/ui/metadata/repair/artwork?path=Artist%2FAlbum%2Flocal.flac" {
   t.Fatalf("tenant-local artwork URL = %q", got)
  }
+ if got := response.Entry[0].FallbackArtworkURL; got != "/api/ui/navidrome/cover-art?id=local-cover" { t.Fatalf("local-track fallback artwork URL = %q", got) }
  if got := response.Entry[1].ArtworkURL; got != "/api/ui/navidrome/cover-art?id=shared-cover" {
   t.Fatalf("shared-library cover-art fallback = %q", got)
  }
