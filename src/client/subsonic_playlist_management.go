@@ -27,10 +27,14 @@ func (c *Subsonic) GetPlaylist(id string) (Playlist, error) {
 	return resp.SubsonicResponse.Playlist, nil
 }
 
-// SearchLibrary returns only songs accepted by the existing tenant-root filter.
-// Some Subsonic servers omit the filesystem path from searchResult3 song objects.
-// The tenant filter needs that path to enforce account isolation, so resolve a
-// missing path through getSong before deciding whether a result is eligible.
+// SearchLibrary returns songs visible to the authenticated Subsonic account.
+// Navidrome's search3 endpoint is already scoped by that account's library
+// permissions. In tenant mode this account permission is the authorization
+// boundary for playlist tracks: a permitted shared-library song need not live
+// beneath Explo's private download root. Explo tenant data and playlist ownership
+// remain isolated separately by the tenant configuration and Subsonic account.
+// Some servers omit paths from search3, so resolve them through getSong and
+// require an exact song ID and a non-empty path before exposing the result.
 func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -94,17 +98,17 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 		results = append(results, result)
 	}
 
-	// Keep the tenant boundary fail-closed: a result with no resolvable path or
-	// a path outside the authenticated user's allocated music root is excluded.
-	eligible := filterSearchResultsForClient(results, c.Cfg)
-	rejectedByTenantRoot := len(results) - len(eligible)
-	if len(eligible) == 0 && len(resp.SubsonicResponse.SearchResult3.Song) > 0 {
+	// Every result in this slice came from the authenticated account's search
+	// response and has a verified Navidrome song ID plus a resolvable path. Do
+	// not additionally require the file to sit beneath the tenant download root:
+	// Navidrome account permissions intentionally define playlist-library access.
+	if len(results) == 0 && len(resp.SubsonicResponse.SearchResult3.Song) > 0 {
 		return nil, fmt.Errorf(
-			"navidrome found %d song(s) for %q, but Explo could not verify any inside this account's music folder (path lookups failed: %d; paths rejected by tenant-root verification: %d; results without song IDs: %d). Check the Navidrome-to-Explo mount mapping and confirm the configured Navidrome account has access to this tenant's files",
-			len(resp.SubsonicResponse.SearchResult3.Song), query, pathLookupFailures, rejectedByTenantRoot, missingSongIDs,
+			"navidrome found %d song(s) for %q, but Explo could not verify any through this account (path lookups failed: %d; results without song IDs: %d). Check that this Navidrome account is allowed to access the tracks and that each result has a valid song ID",
+			len(resp.SubsonicResponse.SearchResult3.Song), query, pathLookupFailures, missingSongIDs,
 		)
 	}
-	return eligible, nil
+	return results, nil
 }
 
 // CreateManagedPlaylist creates a playlist using actual Navidrome song IDs.
@@ -165,8 +169,9 @@ func (c *Subsonic) DeleteManagedPlaylist(id string) error {
 	return err
 }
 
-// ValidateLibrarySongIDs rejects song IDs that do not resolve to real files inside this tenant's library.
-// This is checked server-side as well as in the UI so callers cannot submit another user's IDs directly.
+// ValidateLibrarySongIDs rejects IDs that the authenticated Navidrome account cannot resolve.
+// Navidrome account permissions scope shared-library access; Explo still scopes tenant
+// configuration and playlist ownership independently.
 func (c *Subsonic) ValidateLibrarySongIDs(ids []string) error {
 	if len(ids) > 100 {
 		return fmt.Errorf("at most 100 new tracks can be added per request")
@@ -184,8 +189,12 @@ func (c *Subsonic) ValidateLibrarySongIDs(ids []string) error {
 		var resp SubResponse
 		if err := util.ParseResp(body, &resp); err != nil { return fmt.Errorf("could not validate Navidrome song %q", id) }
 		if resp.SubsonicResponse.Song.ID != id { return fmt.Errorf("navidrome returned an unexpected song for ID %q", id) }
-		eligible := filterSearchResultsForClient([]SearchResult{{ID: resp.SubsonicResponse.Song.ID, Path: resp.SubsonicResponse.Song.Path}}, c.Cfg)
-		if len(eligible) != 1 { return fmt.Errorf("song %q is outside this account's music library", id) }
+		// getSong is authenticated with the configured Navidrome account. A
+		// successful response for this exact ID is the account-permission check;
+		// the song may intentionally be in a shared library outside MusicRoot.
+		if strings.TrimSpace(resp.SubsonicResponse.Song.Path) == "" {
+			return fmt.Errorf("song %q is accessible but Navidrome did not provide a verifiable file path", id)
+		}
 	}
 	return nil
 }
