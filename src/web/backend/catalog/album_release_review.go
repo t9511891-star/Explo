@@ -59,7 +59,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context,db *sql.DB,albumID
  if albumID<=0||!releaseIDPattern.MatchString(releaseID){return AlbumReleaseReview{},fmt.Errorf("a valid album ID and MusicBrainz release UUID are required")}
  var title,artist string
  if err:=db.QueryRowContext(ctx,"SELECT title,COALESCE(album_artist_credit,'') FROM music_albums WHERE album_id=? AND is_missing=0",albumID).Scan(&title,&artist);err!=nil{if err==sql.ErrNoRows{return AlbumReleaseReview{},fmt.Errorf("album was not found in this tenant catalogue")};return AlbumReleaseReview{},err}
- rows,err:=db.QueryContext(ctx,"SELECT title,artist_credit FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id",albumID);if err!=nil{return AlbumReleaseReview{},err};defer rows.Close()
+ rows,err:=db.QueryContext(ctx,"SELECT title,artist_credit FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY disc_number,track_number,track_id",albumID);if err!=nil{return AlbumReleaseReview{},err};defer func() { _ = rows.Close() }()
  type local struct{title,artist string};locals:=[]local{}
  for rows.Next(){var t local;if err:=rows.Scan(&t.title,&t.artist);err!=nil{return AlbumReleaseReview{},err};locals=append(locals,t)}
  if err:=rows.Err();err!=nil{return AlbumReleaseReview{},err};if len(locals)==0{return AlbumReleaseReview{},fmt.Errorf("album has no indexed tracks to verify")}
