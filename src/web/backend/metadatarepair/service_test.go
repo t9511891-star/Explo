@@ -554,3 +554,13 @@ func TestCreateProposalWithExpectedHashRejectsChangedCatalogueSnapshot(t *testin
   t.Fatalf("stale catalogue hash error = %v, want ErrConflict", err)
  }
 }
+
+func TestAlbumArtistMusicBrainzFieldAcceptsOnlyOneUUID(t *testing.T) {
+	s := testService(t)
+	_, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"musicbrainz_album_artist_id": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
+	})
+	if err == nil || !strings.Contains(err.Error(), "exactly one MusicBrainz artist UUID") {
+		t.Fatalf("multi-value album artist ID should be rejected, got %v", err)
+	}
+}
