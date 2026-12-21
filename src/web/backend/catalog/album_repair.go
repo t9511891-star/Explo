@@ -48,7 +48,7 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 	if err := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE "+where, args...).Scan(&total); err != nil {
 		http.Error(w, "could not count Album Repair candidates", http.StatusInternalServerError); return
 	}
-	query := "SELECT t.track_id,COALESCE(a.album_id,0),t.title,t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,'') FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE "+where+" ORDER BY COALESCE(ma.name,''),t.title,t.track_id LIMIT ? OFFSET ?"
+	query := "SELECT t.track_id,COALESCE(a.album_id,0),t.title,t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),CASE WHEN COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,''))='' THEN 'no-release-id' ELSE COALESCE(v.decision,'unverified') END FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id LEFT JOIN music_album_release_verifications v ON v.album_id=a.album_id AND v.release_id=COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,'')) WHERE "+where+" ORDER BY COALESCE(ma.name,''),t.title,t.track_id LIMIT ? OFFSET ?"
 	queryArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, queryArgs...)
 	if err != nil { http.Error(w, "could not load Album Repair candidates", http.StatusInternalServerError); return }
@@ -56,10 +56,9 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 	candidates := make([]AlbumRepairCandidate, 0)
 	for rows.Next() {
 		var candidate AlbumRepairCandidate
-		if err := rows.Scan(&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,&candidate.AlbumMusicBrainzReleaseID); err != nil {
+		if err := rows.Scan(&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,&candidate.AlbumMusicBrainzReleaseID,&candidate.ReleaseVerification); err != nil {
 			http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return
 		}
-		candidate.ReleaseVerification = "unverified"
 		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil { http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return }
