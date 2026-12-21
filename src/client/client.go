@@ -24,6 +24,7 @@ type SearchResult struct {
 	Path string
 	Duration int // seconds
 	MBID string
+	CoverArt string
 	Score int
 }
 
