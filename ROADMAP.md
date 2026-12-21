@@ -1726,3 +1726,6 @@ The implementation is deliberately split into two independently reviewable workf
 
 
 - Manual album-artist UUID overrides entered during release verification are now included in the durable evidence in MusicBrainz credit order. The repair flow requires one unique valid UUID per album-artist credit, preventing a manually resolved multi-artist relationship from being lost during later reindex.
+
+
+- Added migration 000011 to backfill every older verified database decision, including records with missing or malformed review JSON. These are retained as unresolved repair-queue entries rather than being silently lost when the old verification table is later rebuilt.
