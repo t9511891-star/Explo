@@ -16,6 +16,7 @@ export default function AlbumRepair() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [proposals, setProposals] = useState([])
+  const [proposalMode, setProposalMode] = useState('singles')
   const [appliedIds, setAppliedIds] = useState([])
   const [releaseIds, setReleaseIds] = useState({})
   const [reviewRow, setReviewRow] = useState(null)
@@ -63,6 +64,7 @@ export default function AlbumRepair() {
     setError('')
     setMessage('Preparing metadata-only previews for the explicitly selected tracks…')
     setProposals([])
+    setProposalMode('singles')
     setAppliedIds([])
     const prepared = []
     const failures = []
@@ -96,7 +98,7 @@ export default function AlbumRepair() {
   }
 
   const applySelected = async () => {
-    if (busy || !proposals.length || proposals.length !== selectedRows.length) return
+    if (busy || !proposals.length) return
     setBusy(true)
     setError('')
     try {
@@ -104,8 +106,8 @@ export default function AlbumRepair() {
       const ids = (result.applied || []).map(item => item.id)
       if (ids.length !== proposals.length) throw new Error('The server did not confirm every selected proposal. Keep the repair state open and inspect the proposal statuses before proceeding.')
       setAppliedIds(ids)
-      setMessage('All selected single tags were applied with backups. No files or folders were moved. Choose Keep changes or Restore changes.')
-      await load()
+      setMessage('All reviewed metadata changes were applied with backups. No files or folders were moved. Choose Keep changes or Restore changes.')
+      if (queueView === 'albums') await loadGroups(); else await load()
     } catch (err) {
       setError(err.message || 'Could not apply the selected single classifications')
       setMessage('The batch did not complete successfully. Check the recovery state before retrying.')
@@ -127,14 +129,50 @@ export default function AlbumRepair() {
       setError(failures.join('\n'))
       setMessage('Some proposal backups remain unresolved. Do not start another repair until these statuses are reconciled.')
     } else {
-      setMessage(keep ? 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.' : 'The selected single classifications were restored.')
+      setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       setAppliedIds([])
       setProposals([])
-      await load()
+      if (queueView === 'albums') await loadGroups(); else await load()
+      setProposalMode('singles')
     }
     setBusy(false)
   }
 
+
+  const previewAlbumMetadata = async () => {
+    if (!reviewData?.eligible || busy || reviewBusy) return
+    setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified album…')
+    setProposals([]); setProposalMode('albums'); setAppliedIds([])
+    const prepared = []; const failures = []
+    const metadata = {
+      album: reviewData.releaseTitle,
+      album_artist: reviewData.releaseArtistCredit,
+      album_artist_credit: reviewData.releaseArtistCredit,
+      musicbrainz_album_id: reviewData.releaseId,
+      musicbrainz_release_group_id: reviewData.releaseGroupId || '',
+      musicbrainz_album_artist_id: reviewData.albumArtistMusicBrainzID || '',
+      original_date: reviewData.releaseDate || '',
+    }
+    for (const track of reviewData.tracks || []) {
+      try {
+        const proposal = await previewManualTrackMetadataRepair(track.relativePath, metadata)
+        prepared.push({ trackId: track.trackId, title: track.localTitle, path: track.relativePath, proposal })
+      } catch (err) {
+        if ((err.message || '').includes('does not change the existing tags')) continue
+        failures.push(track.localTitle + ' (' + track.relativePath + '): ' + (err.message || 'preview failed'))
+      }
+    }
+    if (failures.length) {
+      setError(failures.join('\n'))
+      setMessage('Album metadata preview incomplete. Nothing has been applied. Resolve the listed track issues and preview the complete album again.')
+    } else if (!prepared.length) {
+      setMessage('All album-level metadata tags already match the verified MusicBrainz release. No changes are needed.')
+    } else {
+      setProposals(prepared)
+      setMessage('Preview ready for ' + prepared.length + ' track(s). Review the exact tag changes before applying.')
+    }
+    setBusy(false)
+  }
 
   const reviewRelease = async row => {
     const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
@@ -199,7 +237,7 @@ export default function AlbumRepair() {
     {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
       <h3 className="text-sm font-semibold text-white">Preview · {proposals.length} selected track(s)</h3>
       {proposals.map(item => <div key={item.trackId} className="border-b border-white/[0.07] pb-2 last:border-0"><div className="text-sm text-white">{item.title}</div><div className="mt-1 text-xs text-white/45">{item.path}</div><div className="mt-1 text-xs text-white/65">{(item.proposal.changes || []).map(change => change.field + ': ' + (change.current || '(empty)') + ' → ' + (change.proposed || '(empty)')).join(' · ')}</div></div>)}
-      <button type="button" onClick={applySelected} disabled={busy || proposals.length !== selectedRows.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>
+      <button type="button" onClick={applySelected} disabled={busy || !proposals.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>
     </div>}
     {appliedIds.length > 0 && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
       <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
@@ -218,6 +256,7 @@ export default function AlbumRepair() {
         {reviewData.decision && <p>Previously saved decision: {reviewData.decision}</p>}
         <div className="flex flex-wrap gap-2"><button type="button" onClick={() => saveReleaseDecision('verified')} disabled={reviewBusy || !reviewData.eligible} className="rounded bg-emerald-500 px-3 py-2 font-semibold text-black disabled:opacity-35">Confirm correct release</button><button type="button" onClick={() => saveReleaseDecision('rejected')} disabled={reviewBusy} className="rounded border border-amber-300/30 px-3 py-2 text-amber-100 disabled:opacity-35">Reject this ID</button></div>
         {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified: all album and track checks must match. You can reject this ID or enter another release UUID and review it.</p>}
+        {reviewData.eligible && <button type="button" onClick={previewAlbumMetadata} disabled={busy || reviewBusy} className="rounded bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-40">Preview verified album metadata for all tracks</button>}
       </div>}
     </div>}
     {queueView === 'albums' && <div className="space-y-3">
