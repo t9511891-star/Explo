@@ -82,7 +82,7 @@ type PlaylistSong struct {
 	Artist string `json:"artist"`
 	Album string `json:"album"`
 	Duration int `json:"duration"`
-	Path string `json:"path,omitempty"`
+	Path string `json:"-"`
 }
 
 type ScanState struct {
