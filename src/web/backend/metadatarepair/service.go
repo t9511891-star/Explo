@@ -1347,7 +1347,10 @@ func (s Service) audioPacketHashes(ctx context.Context, path string) ([]string, 
 	hashes := make([]string, 0, len(lines))
 	for _, line := range lines {
 		value := strings.TrimSpace(line)
-		if value != "" { hashes = append(hashes, value) }
+		if value != "" {
+			value = strings.TrimSpace(strings.SplitN(value, ",", 2)[0])
+			if strings.HasPrefix(value, "SHA256:") { hashes = append(hashes, value) }
+		}
 	}
 	if len(hashes) == 0 { return nil, errors.New("ffprobe found no audio packet hashes") }
 	return hashes, nil
