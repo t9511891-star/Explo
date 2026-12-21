@@ -169,6 +169,7 @@ func fetchMBRelease(ctx context.Context,id string)(mbRelease,error){
 type releaseTrackCandidate struct {
  title string
  artist string
+ trackArtistCredit string
  recordingID string
  releaseTrackID string
  discNumber int
@@ -259,9 +260,9 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
   if disc == 0 { disc = mediumIndex + 1 }
   for trackIndex, track := range medium.Tracks {
    trackArtistCredits := track.Recording.Credit
-   if len(trackArtistCredits) == 0 { trackArtistCredits = release.Credit }
-   trackArtist := creditText(trackArtistCredits)
-   if trackArtist == "" { trackArtist = releaseArtist }
+   trackArtistCredit := creditText(trackArtistCredits)
+   trackArtistForMatching := trackArtistCredit
+   if trackArtistForMatching == "" { trackArtistForMatching = releaseArtist }
    originalTitle := strings.TrimSpace(track.Recording.Title)
    if originalTitle == "" { originalTitle = strings.TrimSpace(track.Title) }
    position := track.Position
@@ -269,12 +270,12 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
    number := strings.TrimSpace(track.Number)
    if number == "" || number == "0" { number = fmt.Sprint(position) }
    candidate := releaseTrackCandidate{
-    title: originalTitle, artist: trackArtist, recordingID: strings.TrimSpace(track.Recording.ID),
+    title: originalTitle, artist: trackArtistForMatching, trackArtistCredit: trackArtistCredit, recordingID: strings.TrimSpace(track.Recording.ID),
     releaseTrackID: strings.TrimSpace(track.ID), discNumber: disc, trackNumber: position,
     artistCredits: releaseArtistCredits(trackArtistCredits), artistIDs: releaseArtistIDs(trackArtistCredits),
    }
    candidates = append(candidates, candidate)
-   releaseTracks = append(releaseTracks, MusicBrainzReleaseTrack{DiscNumber: disc, TrackNumber: number, Title: originalTitle, ArtistCredit: trackArtist, RecordingID: candidate.recordingID})
+   releaseTracks = append(releaseTracks, MusicBrainzReleaseTrack{DiscNumber: disc, TrackNumber: number, Title: originalTitle, ArtistCredit: trackArtistForMatching, RecordingID: candidate.recordingID})
   }
  }
  review := AlbumReleaseReview{
@@ -300,7 +301,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
    item.ReleaseTrackTitle = candidate.title
    item.RecordingID = candidate.recordingID
    item.MusicBrainzReleaseTrackID = candidate.releaseTrackID
-   item.ReleaseArtistCredit = candidate.artist
+   item.ReleaseArtistCredit = candidate.trackArtistCredit
    item.ReleaseArtistCredits = candidate.artistCredits
    item.ReleaseArtistIDs = candidate.artistIDs
    item.DiscNumber = candidate.discNumber
