@@ -35,7 +35,6 @@ type navidromePlaylistSong struct {
 	Artist string `json:"artist"`
 	Album string `json:"album"`
 	Duration int `json:"duration"`
-	CoverArt string `json:"cover_art,omitempty"`
 	ArtworkURL string `json:"artwork_url,omitempty"`
 }
 
@@ -45,7 +44,7 @@ func navidromePlaylistResponse(p client.Playlist, canEdit bool, musicRoot string
 		relative := tenantRelativeArtworkPath(musicRoot, song.Path)
 		artworkURL := ""
 		if relative != "" { artworkURL = "/api/ui/metadata/repair/artwork?path=" + url.QueryEscape(relative) } else if strings.TrimSpace(song.CoverArt) != "" { artworkURL = "/api/ui/navidrome/cover-art?id=" + url.QueryEscape(song.CoverArt) }
-		entry = append(entry, navidromePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration, CoverArt: song.CoverArt, ArtworkURL: artworkURL})
+		entry = append(entry, navidromePlaylistSong{ID: song.ID, Title: song.Title, Artist: song.Artist, Album: song.Album, Duration: song.Duration, ArtworkURL: artworkURL})
 	}
 	return navidromePlaylistItem{Playlist: p, Entry: entry, CanEdit: canEdit, ReadOnly: !canEdit}
 }
