@@ -265,12 +265,12 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
   index := textMatches[0]
   if discNumber > 0 || trackNumber > 0 {
    if uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber) < 0 { return -1, "" }
-   if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; return index, "original-title-artist-and-position"
+   if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; return index, "original-title-artist-and-position"
   }
   if matchedByOriginalScriptSuffix { return index, "original-script-title-and-artist" }; return index, "original-title-and-artist"
  }
  if len(textMatches) > 1 {
-  if index := uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber); index >= 0 { return index, "original-title-artist-and-position" }
+  if index := uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber); index >= 0 { if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; return index, "original-title-artist-and-position" }
  }
  return -1, ""
 }
