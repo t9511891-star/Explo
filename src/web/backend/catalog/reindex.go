@@ -265,7 +265,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 		}
 		var activeForAlbum int
 		if err := env.ReadOnlyDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM music_verified_album_releases
-			WHERE decision='verified' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=?`, review.AlbumID).Scan(&activeForAlbum); err != nil {
+			WHERE decision='verified' AND (source_album_id=? OR CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=?)`, record.sourceAlbumID, review.AlbumID).Scan(&activeForAlbum); err != nil {
 			return fmt.Errorf("check for conflicting verified release evidence: %w", err)
 		}
 		if activeForAlbum > 1 {
