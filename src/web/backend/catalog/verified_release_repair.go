@@ -64,7 +64,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			})
 			continue
 		}
-		type currentTrack struct { candidate AlbumRepairCandidate; hash string }
+		type currentTrack struct { candidate AlbumRepairCandidate }
 		current := make([]currentTrack,0,len(review.Tracks))
 		var currentAlbumID int64
 		validPaths := true
@@ -98,7 +98,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 				break
 			}
 			if oldTrack.FileHash=="" || !strings.EqualFold(hash,oldTrack.FileHash) { snapshotsMatch=false }
-			current=append(current,currentTrack{candidate:candidate,hash:hash})
+			current=append(current,currentTrack{candidate:candidate})
 		}
 		if !validPaths || len(current)!=len(review.Tracks) {
 			candidates=append(candidates,AlbumRepairCandidate{
