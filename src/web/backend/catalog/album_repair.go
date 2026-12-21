@@ -45,7 +45,9 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 	search := strings.TrimSpace(r.URL.Query().Get("search"))
 	pattern := "%" + search + "%"
 	where := "t.is_missing=0 AND LOWER(TRIM(COALESCE(a.title,''))) <> 'single' AND (?='' OR t.title LIKE ? OR t.artist_credit LIKE ? OR COALESCE(ma.name,'') LIKE ? OR COALESCE(a.title,'') LIKE ? OR t.relative_path LIKE ?)"
-	if r.URL.Query().Get("includeVerified") != "true" {
+	if r.URL.Query().Get("verifiedOnly") == "true" {
+		where += " AND EXISTS (SELECT 1 FROM music_album_release_verifications verified WHERE verified.album_id=a.album_id AND verified.decision='verified')"
+	} else if r.URL.Query().Get("includeVerified") != "true" {
 		where += " AND NOT EXISTS (SELECT 1 FROM music_album_release_verifications verified WHERE verified.album_id=a.album_id AND verified.decision='verified')"
 	}
 	args := []any{search, pattern, pattern, pattern, pattern, pattern}
