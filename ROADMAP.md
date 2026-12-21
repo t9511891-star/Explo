@@ -1559,3 +1559,11 @@ The implementation is deliberately split into two independently reviewable workf
 - Verified album metadata preview now writes the release's date to the date tag and the release group's first-release date to originaldate when MusicBrainz supplies it. Missing optional MusicBrainz identifiers are omitted from the proposal instead of clearing existing values.
 - The grouped queue flags missing catalogue release year and shows release year/original date separately.
 - The latest full validation run for the code before this roadmap-only update is run #1838; the roadmap-only commit will trigger another run. No merge or image publication has been performed.
+
+
+## Repair navigation reorganisation (2026-12-21)
+- Added a dedicated top-level **Repair** navigation page immediately after **Find Tracks** and before **Settings**.
+- Moved **Metadata Repair** out of the Find Tracks page and **Album Repair** out of Music Management; both are now sibling options within Repair.
+- Music Management retains its library/catalogue and Playlist Management sections.
+- Kept the existing repair workflows and their API/state handling intact; this change reorganises navigation and presentation only.
+- Validation/build status: pending frontend lint/tests and a new image build.
