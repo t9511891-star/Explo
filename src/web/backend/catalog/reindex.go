@@ -55,6 +55,7 @@ func (m *Manager) StartReindex(env tenant.Environment) error {
 	m.running[env.UserID] = cancel
 	m.done[env.UserID] = done
 	if m.reindexStatus == nil { m.reindexStatus = make(map[string]*ReindexStatus) }
+	delete(m.recoveryChecked, env.UserID)
 	m.reindexStatus[env.UserID] = &ReindexStatus{Status:"preparing", StartedAt:time.Now().UTC()}
 	m.mu.Unlock()
 
