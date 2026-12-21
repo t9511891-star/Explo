@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -149,10 +150,146 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 	if current := m.reindexStatus[env.UserID]; current != nil { current.TotalFiles = len(files) }
 	m.mu.Unlock()
 	if err := m.runScan(ctx, env, scanID); err != nil { return rollback(fmt.Errorf("reindex scan failed; previous catalogue restored: %w", err)) }
+	// Reattach durable, explicitly verified release decisions only when every
+	// reviewed file is still present with the exact reviewed path and SHA-256.
+	// Unmatched evidence remains in the independent ledger for manual repair.
+	if err := restoreVerifiedReleasesAfterReindex(ctx, env); err != nil {
+		return rollback(fmt.Errorf("restore verified release relationships after reindex: %w", err))
+	}
 	for _, table := range created {
 		if _, err := env.WriteDB.ExecContext(context.Background(), "DROP TABLE IF EXISTS "+table); err != nil {
 			slog.Error("completed reindex but could not remove backup table", "table", table, "user_id", env.UserID, "err", err)
 		}
+	}
+	return nil
+}
+
+
+// restoreVerifiedReleasesAfterReindex reconciles durable review evidence with
+// the newly indexed catalogue. It never guesses from album names or stale IDs:
+// every local track must match its prior relative path and SHA-256 snapshot,
+// and all tracks in one review must resolve to one rebuilt album.
+func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environment) error {
+	rows, err := env.ReadOnlyDB.QueryContext(ctx, `SELECT verification_id, source_album_id, release_id,
+		release_group_id, release_title, release_artist_credit, release_date,
+		release_status, release_type, evidence_json, provenance, metadata_version, verified_at
+		FROM music_verified_album_releases ORDER BY verification_id`)
+	if err != nil { return fmt.Errorf("load durable verified release ledger: %w", err) }
+	type durableRecord struct {
+		id, sourceAlbumID int64
+		releaseID, releaseGroupID, title, artist, date, status, releaseType, evidence, provenance string
+		metadataVersion int
+		verifiedAt time.Time
+	}
+	var records []durableRecord
+	for rows.Next() {
+		var item durableRecord
+		if err := rows.Scan(&item.id, &item.sourceAlbumID, &item.releaseID, &item.releaseGroupID,
+			&item.title, &item.artist, &item.date, &item.status, &item.releaseType,
+			&item.evidence, &item.provenance, &item.metadataVersion, &item.verifiedAt); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read durable verified release ledger: %w", err)
+		}
+		records = append(records, item)
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return err }
+	if err := rows.Close(); err != nil { return err }
+
+	for _, record := range records {
+		var review AlbumReleaseReview
+		if err := json.Unmarshal([]byte(record.evidence), &review); err != nil {
+			slog.Warn("retaining verified release evidence that cannot be parsed; manual reconciliation required", "verification_id", record.id, "release_id", record.releaseID, "err", err)
+			continue
+		}
+		if len(review.Tracks) == 0 || review.LocalTrackCount != len(review.Tracks) {
+			slog.Warn("retaining incomplete verified release evidence; manual reconciliation required", "verification_id", record.id, "release_id", record.releaseID)
+			continue
+		}
+		newTrackIDs := make([]int64, 0, len(review.Tracks))
+		var rebuiltAlbumID int64
+		valid := true
+		for _, oldTrack := range review.Tracks {
+			if !oldTrack.Matched || oldTrack.FileHash == "" || oldTrack.RelativePath == "" {
+				valid = false
+				break
+			}
+			var trackID, albumID int64
+			var currentHash, currentRecordingID string
+			err := env.ReadOnlyDB.QueryRowContext(ctx, `SELECT track_id, COALESCE(album_id,0),
+				COALESCE(LOWER(HEX(file_hash)),''), COALESCE(musicbrainz_recording_id,'')
+				FROM music_tracks WHERE relative_path=? AND is_missing=0 LIMIT 2`,
+				oldTrack.RelativePath).Scan(&trackID, &albumID, &currentHash, &currentRecordingID)
+			if err != nil || albumID == 0 || !strings.EqualFold(currentHash, oldTrack.FileHash) {
+				valid = false
+				break
+			}
+			if oldTrack.RecordingID != "" && currentRecordingID != "" && !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) {
+				valid = false
+				break
+			}
+			if rebuiltAlbumID == 0 { rebuiltAlbumID = albumID } else if rebuiltAlbumID != albumID { valid = false; break }
+			newTrackIDs = append(newTrackIDs, trackID)
+		}
+		if !valid || rebuiltAlbumID == 0 || len(newTrackIDs) != len(review.Tracks) {
+			slog.Warn("verified release could not be safely reattached after reindex; durable evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID)
+			continue
+		}
+
+		tx, err := env.WriteDB.BeginTx(ctx, nil)
+		if err != nil { return fmt.Errorf("begin verified release reconciliation: %w", err) }
+		primaryType := strings.TrimSpace(strings.SplitN(record.releaseType, " (", 2)[0])
+		if _, err = tx.ExecContext(ctx, `UPDATE music_albums SET musicbrainz_release_id=?,
+			musicbrainz_release_group_id=NULLIF(?,''), release_type=? WHERE album_id=?`,
+			record.releaseID, record.releaseGroupID, primaryType, rebuiltAlbumID); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("restore verified release identity on rebuilt album %d: %w", rebuiltAlbumID, err)
+		}
+		for index, oldTrack := range review.Tracks {
+			if oldTrack.RecordingID == "" { continue }
+			if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_recording_id=?,
+				musicbrainz_track_id=? WHERE track_id=? AND (musicbrainz_recording_id IS NULL OR musicbrainz_recording_id=?)
+				AND (musicbrainz_track_id IS NULL OR musicbrainz_track_id=?)`,
+				oldTrack.RecordingID, oldTrack.RecordingID, newTrackIDs[index], oldTrack.RecordingID, oldTrack.RecordingID); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("restore verified recording identity for rebuilt track %d: %w", newTrackIDs[index], err)
+			}
+			var currentRecordingID, currentTrackID string
+			if err = tx.QueryRowContext(ctx, "SELECT COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_track_id,'') FROM music_tracks WHERE track_id=?", newTrackIDs[index]).Scan(&currentRecordingID, &currentTrackID); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("validate restored recording identity: %w", err)
+			}
+			if !strings.EqualFold(currentRecordingID, oldTrack.RecordingID) || !strings.EqualFold(currentTrackID, oldTrack.RecordingID) {
+				_ = tx.Rollback()
+				valid = false
+				break
+			}
+			review.Tracks[index].TrackID = newTrackIDs[index]
+		}
+		if !valid {
+			slog.Warn("verified release recording identity conflicts with rebuilt metadata; evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID)
+			continue
+		}
+		review.AlbumID = rebuiltAlbumID
+		evidence, marshalErr := json.Marshal(review)
+		if marshalErr != nil { _ = tx.Rollback(); return marshalErr }
+		if _, err = tx.ExecContext(ctx, `INSERT INTO music_album_release_verifications
+			(album_id,release_id,decision,release_title,release_artist_credit,release_date,
+			 release_track_count,matched_track_count,evidence_json,reviewed_at)
+			VALUES (?,?,'verified',?,?,?,?,?,?,?)
+			ON DUPLICATE KEY UPDATE decision='verified',release_title=VALUES(release_title),
+			 release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),
+			 release_track_count=VALUES(release_track_count),matched_track_count=VALUES(matched_track_count),
+			 evidence_json=VALUES(evidence_json),reviewed_at=VALUES(reviewed_at)`,
+			rebuiltAlbumID, record.releaseID, record.title, record.artist, record.date,
+			review.ReleaseTrackCount, review.MatchedTrackCount, string(evidence), record.verifiedAt); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("restore verified release decision on rebuilt album: %w", err)
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET source_album_id=?, evidence_json=? WHERE verification_id=?", rebuiltAlbumID, string(evidence), record.id); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("refresh durable verified release snapshot: %w", err)
+		}
+		if err := tx.Commit(); err != nil { return fmt.Errorf("commit verified release reconciliation: %w", err) }
 	}
 	return nil
 }
