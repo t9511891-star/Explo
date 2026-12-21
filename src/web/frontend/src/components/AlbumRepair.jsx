@@ -149,9 +149,9 @@ export default function AlbumRepair() {
       album_artist: reviewData.releaseArtistCredit,
       album_artist_credit: reviewData.releaseArtistCredit,
       musicbrainz_album_id: reviewData.releaseId,
-      musicbrainz_release_group_id: reviewData.releaseGroupId || '',
-      musicbrainz_album_artist_id: reviewData.albumArtistMusicBrainzId || '',
     }
+    if (reviewData.releaseGroupId) metadata.musicbrainz_release_group_id = reviewData.releaseGroupId
+    if (reviewData.albumArtistMusicBrainzId) metadata.musicbrainz_album_artist_id = reviewData.albumArtistMusicBrainzId
     if (reviewData.releaseDate) metadata.date = reviewData.releaseDate
     if (reviewData.originalDate) metadata.original_date = reviewData.originalDate
     for (const track of reviewData.tracks || []) {
