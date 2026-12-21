@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-20
+> **Last reviewed:** 2026-12-21
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `6a7ae867f8c67c4b723cc6cc24603ebad668d370`  
@@ -60,6 +60,32 @@ Added MariaDB integration coverage for both indexing orders (name-only first, th
 - Added a Metadata Repair review-and-confirm panel for selecting a canonical identity and merging one source identity at a time.
 - Added MariaDB integration tests for successful reference transfer/MBID carry-over, conflicting MBIDs and ordered-credit collisions. They require CI's TEST_MARIADB_DSN; no successful run is recorded yet.
 - **Still required:** run Go/frontend/lint/Docker CI; expand preview to show affected track and album records (not only counts); exercise the workflow against existing duplicate catalogue data; verify the subsequent scan retries failed files such as BALALAIKA. The implementation is not yet release-ready.
+
+## 2026-12-21 — Dedicated Album Repair workflow (scope agreed; implementation pending)
+
+Album Repair is a distinct workflow within Music Management → Metadata Repair. It must not be hidden among per-track metadata repair proposals or run automatically during scans.
+
+The workflow has two independent review areas:
+
+1. **Single classification queue**
+   - List tracks that are not already explicitly marked with canonical embedded `ALBUM=Single` and are not associated with a verified MusicBrainz album release.
+   - Show each track separately with title, artist/artist credits, current album tag, path and relevant identifiers.
+   - Each row has an independent selection control. Bulk apply changes only the exact selected track IDs; unchecked rows are ignored, including tags, album identity, album-artist credits, paths and catalogue relationships.
+   - Applying single classification writes `ALBUM=Single`, sets album artist and album-artist credit to the track's primary artist, clears incompatible album/release identity fields where safe, and targets `Singles` directly beneath that primary artist in the existing curated/non-curated partition.
+   - Multi-artist track credits remain intact; album artist remains the primary track artist. Selection/application must be tenant-scoped, stale-state checked, collision-safe and recoverable.
+
+2. **Album verification and metadata consistency queue**
+   - Group tracks by apparent album identity, including normalized album title and relevant artist/credit context, and identify groups whose album metadata is not verified.
+   - Offer MusicBrainz release lookup and manual MusicBrainz Release ID entry. Validate the ID against MusicBrainz and check plausible title, artist-credit and track-list compatibility; a syntactically valid UUID alone is not verification.
+   - Verification applies the chosen release identity and album-level metadata consistently to every track in the reviewed album group, not just the initiating track. Preserve track-specific metadata and unrelated artist credits.
+   - Flag tracks sharing the apparent album/group but with missing, inconsistent or incomplete album metadata, including missing/mismatched release IDs and album-artist credits. Show discrepancies before group-wide corrections.
+   - Preview and apply album-level changes transactionally/recoverably across embedded tags, catalogue identity/relationships and folder paths. Ambiguous artist-credit mappings remain flagged rather than guessed.
+
+The queues are mutually exclusive in intent: single classification must not verify or attach a track to an ordinary album; album verification must not mark tracks as singles. Existing verified albums should not appear in the unverified single-candidate queue solely because an individual track lacks a tag. Existing `ALBUM=Single` tracks are excluded from ordinary album verification unless the user explicitly chooses a separate correction action.
+
+The earlier inferred “album tag matches track title” checkbox is superseded and must be removed. Real-album romanisation remains a separate reviewed album-level operation that preserves the source-script title in a dedicated original-title field and applies the chosen display/folder title consistently to the whole verified album.
+
+Required automated coverage: exact selected-ID application (unchecked rows unchanged); single and multi-primary/credited artist cases; curated/non-curated paths; existing Singles directory reuse; path collisions and rollback; verified release ID validation; group membership and incomplete-metadata detection; group-wide tag/catalogue/path consistency; conflicting MusicBrainz credits; stale review rejection; tenant isolation; Folder Repair idempotence; and regression coverage proving ordinary album romanisation is unaffected. Runtime verification against the user's ZimaOS/Navidrome library remains required.
 
 ## 2026-12-21 — Explicit single album identity and artist-level Singles folders (implementation planned)
 
