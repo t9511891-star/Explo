@@ -567,3 +567,13 @@ func TestAlbumArtistMusicBrainzFieldAcceptsOnlyOneUUID(t *testing.T) {
 		t.Fatalf("multi-value album artist ID should be rejected, got %v", err)
 	}
 }
+
+func TestEqualPacketHashesRequiresIdenticalAudioPayloads(t *testing.T) {
+	if !equalPacketHashes([]string{"SHA256:one","SHA256:two"}, []string{"SHA256:one","SHA256:two"}) {
+		t.Fatal("identical audio packet hashes should match")
+	}
+	if equalPacketHashes([]string{"SHA256:one","SHA256:two"}, []string{"SHA256:one","SHA256:changed"}) {
+		t.Fatal("changed audio packet payload must be rejected")
+	}
+	if equalPacketHashes(nil,nil) { t.Fatal("empty audio packet streams must not be accepted") }
+}
