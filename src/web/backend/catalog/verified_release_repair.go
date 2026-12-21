@@ -116,6 +116,11 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			})
 			continue
 		}
+		var currentAlbumTrackCount int
+		if err := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND is_missing=0", currentAlbumID).Scan(&currentAlbumTrackCount); err != nil {
+			http.Error(w, "could not validate current verified album track count", http.StatusInternalServerError); return
+		}
+		if currentAlbumTrackCount != len(review.Tracks) { snapshotsMatch = false }
 		var currentDecision int
 		decisionErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT 1 FROM music_album_release_verifications
 			WHERE album_id=? AND release_id=? AND decision='verified' LIMIT 1`,currentAlbumID,item.releaseID).Scan(&currentDecision)
