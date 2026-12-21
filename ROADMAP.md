@@ -106,6 +106,15 @@ Replace album-name/fallback inference with an explicit embedded album tag conven
 
 Required coverage: single conversion with one and multiple primary/credited artists; curated and non-curated paths; existing `Singles` directory reuse; collision and rollback handling; Folder Repair stability; Navidrome scan/grouping; ordinary album romanisation unaffected. Runtime verification against the user's ZimaOS/Navidrome library remains required.
 
+## 2026-12-21 — Album Repair empty CSRF response handling (implementation committed; CI pending)
+
+The Album Repair release lookup was returning a valid per-track match, but subsequent metadata-preview requests could surface a raw browser JSON parse error when the CSRF bootstrap response body was empty or malformed. The frontend previously called `res.json()` unconditionally for `/api/ui/csrf`, so the preview request was never sent and no metadata proposal was created.
+
+- Updated the CSRF bootstrap to read the response body safely and use the existing session-bound `explo_csrf` cookie as a fallback when the JSON body is unavailable. The server still validates the token; this does not bypass CSRF protection.
+- If neither response nor cookie provides a token, the UI now reports a clear authentication/bootstrap error and explicitly states that no metadata request was sent.
+- This change does not alter matching logic, audio tags, catalogue metadata, or files.
+- **Still required:** frontend build and CI; verify in the affected deployment that Album Repair can create metadata previews and that no raw JSON parse errors remain. If the cookie fallback is unavailable, inspect the actual `/api/ui/csrf` network response and deployment authentication mode before further changes.
+
 ## Current repository and release baseline
 
 - **2026-12-18 — Music Management purge control layout correction (in progress).** The non-curated purge action must not become a third flex-column item between the Tracks/Albums/Artists selector and the scope/search controls. Keep the existing flat, single-row toolbar arrangement; place the text-style purge action alongside the scope controls only while Tracks + Non-curated is selected. At desktop widths the view selector, scope controls, purge action and filter should remain aligned without forcing either segmented selector into an unintended second row. Preserve the existing review-first purge flow and its visibility conditions. Add responsive/layout regression coverage where the frontend test setup permits; verify the toolbar at desktop and narrow viewport widths.
