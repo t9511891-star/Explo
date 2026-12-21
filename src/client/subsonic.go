@@ -174,8 +174,7 @@ func (c *Subsonic) SearchSongs(tracks []*models.Track) error {
 		eligibleTitleCandidates := len(searchData)
 		trackMatch, ok := BestMatch(track, searchData, c.Cfg.MatchScore)
 		fallbackAttempted, rawFallbackCandidates, eligibleFallbackCandidates := false, 0, 0
-		// A title search can return unrelated results (including results that are
-		// later rejected by tenant-path filtering). Try the recording ID whenever
+		// A title search can return unrelated results. Try the recording ID whenever
 		// the title candidates do not produce an accepted match, not only when the
 		// server returns an empty result list.
 		if !ok && strings.TrimSpace(track.MusicBrainzTrackID) != "" {
