@@ -28,7 +28,7 @@ type AlbumRepairAlbumGroup struct {
 }
 
 func (m *Manager) HandleAlbumRepairGroups(w http.ResponseWriter,r *http.Request,env tenant.Environment) {
- rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),\`
+ rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`
  SELECT a.normalized_title,COALESCE(a.album_artist_id,0),a.album_artist_credit,a.album_id,a.title,a.relative_path,
         COALESCE(a.musicbrainz_release_id,''),COALESCE(a.musicbrainz_release_group_id,''),COALESCE(a.musicbrainz_album_artist_id,''),
         (SELECT COUNT(*) FROM music_tracks t WHERE t.album_id=a.album_id AND t.is_missing=0),
@@ -40,7 +40,7 @@ func (m *Manager) HandleAlbumRepairGroups(w http.ResponseWriter,r *http.Request,
   WHERE a.is_missing=0 AND LOWER(TRIM(a.title))<>'single'
     AND EXISTS(SELECT 1 FROM music_tracks t WHERE t.album_id=a.album_id AND t.is_missing=0)
     AND (COALESCE(a.musicbrainz_release_id,'')='' OR COALESCE(a.musicbrainz_release_group_id,'')='' OR COALESCE(a.musicbrainz_album_artist_id,'')='' OR NOT EXISTS(SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.release_id=a.musicbrainz_release_id AND v.decision='verified'))
-  ORDER BY a.normalized_title,a.album_artist_id,a.album_artist_credit,a.title,a.album_id\`)
+  ORDER BY a.normalized_title,a.album_artist_id,a.album_artist_credit,a.title,a.album_id`)
  if err!=nil{http.Error(w,"could not load album metadata consistency queue",http.StatusInternalServerError);return}
  defer func(){_ = rows.Close()}()
  groups:=[]AlbumRepairAlbumGroup{};index:=map[string]int{}
