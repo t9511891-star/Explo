@@ -99,7 +99,7 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatalf("migration version 7 recorded %d times; want 1", reviewSessionMigrationCount)
 	}
 
-	for _, version := range []uint{8, 9, 10} {
+	for _, version := range []uint{8, 9, 10, 11} {
 		var count int
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = ?", version).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -173,6 +173,20 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		legacyAlbumID, "123e4567-e89b-12d3-a456-426614174000").Scan(&importedProvenance,&importedGroup,&importedType); err != nil { t.Fatalf("legacy verified decision was not imported: %v", err) }
 	if importedProvenance != "legacy_database" || importedGroup != "223e4567-e89b-12d3-a456-426614174000" || importedType != "Single" {
 		t.Fatalf("legacy verified release import = (%q,%q,%q)", importedProvenance, importedGroup, importedType)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO music_album_release_verifications
+		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
+		 release_track_count,matched_track_count,evidence_json,reviewed_at)
+		VALUES (?,?,'verified','Legacy Without Evidence','aiobahn 81','2026-01-01',1,1,'not-json',NOW())`,
+		legacyAlbumID, "323e4567-e89b-12d3-a456-426614174000"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_schema_migrations WHERE version=11"); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("reapply legacy fallback import migration: %v", err) }
+	var fallbackEvidence, fallbackProvenance string
+	if err := db.QueryRowContext(ctx, "SELECT evidence_json,provenance FROM music_verified_album_releases WHERE source_album_id=? AND release_id=?", legacyAlbumID, "323e4567-e89b-12d3-a456-426614174000").Scan(&fallbackEvidence,&fallbackProvenance); err != nil { t.Fatalf("malformed legacy verification was not retained: %v", err) }
+	var fallbackReview map[string]any
+	if err := json.Unmarshal([]byte(fallbackEvidence), &fallbackReview); err != nil { t.Fatal(err) }
+	if fallbackProvenance != "legacy_database" || fallbackReview["albumId"] == nil || len(fallbackReview["tracks"].([]any)) != 0 {
+		t.Fatalf("malformed legacy evidence fallback = (%q,%#v)", fallbackProvenance, fallbackReview)
 	}
 	// The durable ledger intentionally has no FK to catalogue albums; remove
 	// this isolated migration fixture so later catalogue assertions remain scoped.
