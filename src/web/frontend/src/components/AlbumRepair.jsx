@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchAlbumRepairCandidates, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
+import { fetchAlbumRepairCandidates, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair } from '../lib/api'
 
 const PAGE_SIZE = 100
 
@@ -15,6 +15,10 @@ export default function AlbumRepair() {
   const [message, setMessage] = useState('')
   const [proposals, setProposals] = useState([])
   const [appliedIds, setAppliedIds] = useState([])
+  const [releaseIds, setReleaseIds] = useState({})
+  const [reviewRow, setReviewRow] = useState(null)
+  const [reviewData, setReviewData] = useState(null)
+  const [reviewBusy, setReviewBusy] = useState(false)
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
 
   const load = useCallback(async () => {
@@ -37,7 +41,7 @@ export default function AlbumRepair() {
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
     const next = {}
-    if (checked) rows.forEach(row => { if (!row.albumMusicBrainzReleaseId && !row.trackMusicBrainzAlbumId) next[row.trackId] = true })
+    if (checked) rows.forEach(row => { const hasID = !!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId); if (!hasID || row.releaseVerification === 'rejected') next[row.trackId] = true })
     setSelected(next)
   }
 
@@ -119,10 +123,32 @@ export default function AlbumRepair() {
     setBusy(false)
   }
 
+
+  const reviewRelease = async row => {
+    const currentID = row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || ''
+    const releaseId = (releaseIds[row.trackId] || currentID).trim()
+    setReviewRow(row); setReviewData(null); setError('')
+    if (!releaseId) { setError('Enter a MusicBrainz release UUID to look it up. No release ID is inferred or assigned automatically.'); return }
+    setReviewBusy(true)
+    try { const result = await fetchAlbumReleaseReview(row.albumId, releaseId); setReviewData(result); setReleaseIds(current => ({ ...current, [row.trackId]: releaseId })) }
+    catch (err) { setError((err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; this is not evidence that the ID is invalid.') }
+    finally { setReviewBusy(false) }
+  }
+  const saveReleaseDecision = async decision => {
+    if (!reviewRow || !reviewData || reviewBusy) return
+    setReviewBusy(true); setError('')
+    try {
+      await saveAlbumReleaseVerification(reviewRow.albumId, reviewData.releaseId, decision)
+      setMessage(decision === 'verified' ? 'Release verified and saved for this tenant. Its tracks are protected from Single classification.' : 'Release ID marked rejected for this tenant. The associated tracks can now be reviewed for Single classification.')
+      setReviewData(null); setReviewRow(null); await load()
+    } catch (err) { setError(err.message || 'Could not save release review decision') }
+    finally { setReviewBusy(false) }
+  }
+
   return <section className="space-y-4 rounded-xl border border-white/10 bg-[#111] p-4">
     <div>
       <h2 className="text-lg font-semibold text-white">Album Repair</h2>
-      <p className="mt-1 text-sm text-white/55">Review tracks individually before classifying selected tracks as singles. Tracks carrying a MusicBrainz release ID are held back until release verification is implemented. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
+      <p className="mt-1 text-sm text-white/55">Review tracks individually before classifying selected tracks as singles. Tracks carrying a MusicBrainz release ID can be reviewed against the live MusicBrainz release and track listing. Confirmed releases are protected; explicitly rejected IDs can proceed to Single review. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <input value={search} onChange={event => { setOffset(0); setSearch(event.target.value) }} placeholder="Filter title, artist, album or path" className="min-w-[220px] flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white" />
@@ -136,10 +162,10 @@ export default function AlbumRepair() {
       <table className="w-full min-w-[760px] text-left text-xs">
         <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Select</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.trackId} className="border-t border-white/[0.07] align-top">
-          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
+          <td className="p-3"><input type="checkbox" checked={!!selected[row.trackId]} disabled={!!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) && row.releaseVerification !== 'rejected'} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} /></td>
           <td className="p-3"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
-          <td className="p-3">{row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId ? <div className="text-amber-200">Release ID needs verification first</div> : <div className="text-white/60">No release ID present</div>}<div className="mt-1 break-all text-white/40">{row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div></td>
+          <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div><input value={releaseIds[row.trackId] ?? (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={reviewBusy || !row.albumId} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div></td>
         </tr>)}</tbody>
       </table>
@@ -151,6 +177,20 @@ export default function AlbumRepair() {
       </div>
       <button type="button" onClick={previewSelected} disabled={!selectedRows.length || busy || appliedIds.length > 0} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-35">{busy ? 'Working…' : 'Preview selected as Singles'}</button>
     </div>
+    {reviewRow && <div className="space-y-3 rounded-lg border border-white/15 bg-white/[0.03] p-3">
+      <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">MusicBrainz release review · {reviewRow.album}</h3><button type="button" onClick={() => { setReviewRow(null); setReviewData(null) }} className="text-xs text-white/50">Close</button></div>
+      {reviewBusy && <p className="text-xs text-white/60">Looking up the release and its complete track listing…</p>}
+      {reviewData && <div className="space-y-2 text-xs text-white/75">
+        <div className="text-sm font-medium text-white">{reviewData.releaseTitle}</div>
+        <div>{reviewData.releaseArtistCredit} · {reviewData.releaseDate || 'Date unavailable'} · {reviewData.releaseStatus || 'Status unavailable'}</div>
+        <div>Album title: {reviewData.titleMatches ? 'match' : 'does not match'} · Album artist: {reviewData.artistMatches ? 'match' : 'does not match'}</div>
+        <div>Local tracks matched: {reviewData.matchedTrackCount}/{reviewData.localTrackCount} · MusicBrainz release tracks: {reviewData.releaseTrackCount}</div>
+        <div className="max-h-48 space-y-1 overflow-auto rounded bg-black/20 p-2">{(reviewData.tracks || []).map((track, index) => <div key={index} className="flex justify-between gap-2"><span>{track.localTitle} — {track.localArtist}</span><span className={track.matched ? 'text-emerald-200' : 'text-amber-200'}>{track.matched ? 'Matched' : 'No match'}</span></div>)}</div>
+        {reviewData.decision && <p>Previously saved decision: {reviewData.decision}</p>}
+        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => saveReleaseDecision('verified')} disabled={reviewBusy || !reviewData.eligible} className="rounded bg-emerald-500 px-3 py-2 font-semibold text-black disabled:opacity-35">Confirm correct release</button><button type="button" onClick={() => saveReleaseDecision('rejected')} disabled={reviewBusy} className="rounded border border-amber-300/30 px-3 py-2 text-amber-100 disabled:opacity-35">Reject this ID</button></div>
+        {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified: all album and track checks must match. You can reject this ID or enter another release UUID and review it.</p>}
+      </div>}
+    </div>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
     {proposals.length > 0 && appliedIds.length === 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
