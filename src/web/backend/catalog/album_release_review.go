@@ -2,6 +2,8 @@ package catalog
 
 import (
  "context"
+ "crypto/rand"
+ "encoding/hex"
  "database/sql"
  "encoding/json"
  "fmt"
@@ -32,7 +34,7 @@ type AlbumReleaseReview struct {
  ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseArtistCredits []MusicBrainzArtistCredit `json:"releaseArtistCredits"`; ReleaseDate string `json:"releaseDate,omitempty"`; OriginalDate string `json:"originalDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseType string `json:"releaseType,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
  ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`; SafeFileHashCount int `json:"safeFileHashCount"`
  TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`
- Tracks []AlbumReleaseTrackReview `json:"tracks"`; ReleaseTracks []MusicBrainzReleaseTrack `json:"releaseTracks"`; Decision string `json:"decision,omitempty"`
+ Tracks []AlbumReleaseTrackReview `json:"tracks"`; ReleaseTracks []MusicBrainzReleaseTrack `json:"releaseTracks"`; Decision string `json:"decision,omitempty"`; ReviewToken string `json:"reviewToken,omitempty"`
 }
 type MusicBrainzReleaseTrack struct { DiscNumber int `json:"discNumber"`; TrackNumber string `json:"trackNumber"`; Title string `json:"title"`; ArtistCredit string `json:"artistCredit"`; RecordingID string `json:"recordingId,omitempty"` }
 type AlbumReleaseTrackReview struct {
@@ -52,7 +54,7 @@ type AlbumReleaseTrackReview struct {
  TrackNumber string `json:"trackNumber,omitempty"`
  FileHash string `json:"fileHash,omitempty"`
 }
-type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"` }
+type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"`; ReviewToken string `json:"reviewToken,omitempty"` }
 
 func creditText(items []mbCredit) string { var b strings.Builder; for _,x:=range items { if x.Name!="" {b.WriteString(x.Name)} else {b.WriteString(x.Artist.Name)}; b.WriteString(x.Join) }; return strings.TrimSpace(b.String()) }
 func releaseArtistCredits(items []mbCredit) []MusicBrainzArtistCredit {
@@ -315,17 +317,50 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
  review.Eligible = review.LocalTrackCount > 0 && review.MatchedTrackCount == review.LocalTrackCount && review.SafeFileHashCount == review.LocalTrackCount
  return review, nil
 }
+func newAlbumReleaseReviewToken() (string, error) {
+ raw := make([]byte, 32)
+ if _, err := rand.Read(raw); err != nil { return "", fmt.Errorf("generate release review token: %w", err) }
+ return hex.EncodeToString(raw), nil
+}
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  albumID,err:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64);if err!=nil||albumID<=0{http.Error(w,"valid albumId is required",400);return}
  id:=strings.TrimSpace(r.URL.Query().Get("releaseId"));review,err:=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,albumID,id);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return}
  _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
+ // Store authoritative MusicBrainz evidence server-side; confirmation reuses it.
+ token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
+ evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
+ if _,err=env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE expires_at<=NOW()");err!=nil{http.Error(w,"could not prepare release review session",500);return}
+ if _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,release_id,evidence_json,expires_at) VALUES (?,?,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence));err!=nil{http.Error(w,"could not store release review evidence",500);return}
+ review.ReviewToken=token
  writeJSON(w,http.StatusOK,review)
 }
+
+func validateAlbumReleaseReviewSnapshot(ctx context.Context, db *sql.DB, review AlbumReleaseReview) error {
+ rows,err:=db.QueryContext(ctx,"SELECT track_id,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE album_id=? AND is_missing=0 ORDER BY track_id",review.AlbumID)
+ if err!=nil{return fmt.Errorf("could not recheck the catalogue snapshot: %w",err)}
+ defer rows.Close()
+ expected:=make(map[int64]string,len(review.Tracks))
+ for _,track:=range review.Tracks { if track.TrackID<=0 || track.FileHash=="" { return fmt.Errorf("release review is missing a stable file hash; review the release again") }; expected[track.TrackID]=strings.ToLower(track.FileHash) }
+ seen:=0
+ for rows.Next(){var id int64;var hash string;if err:=rows.Scan(&id,&hash);err!=nil{return fmt.Errorf("could not read the current catalogue snapshot: %w",err)};want,ok:=expected[id];if !ok||want!=strings.ToLower(hash){return fmt.Errorf("the album catalogue or a file changed after release review; review the release again")};seen++}
+ if err:=rows.Err();err!=nil{return fmt.Errorf("could not finish checking the catalogue snapshot: %w",err)}
+ if seen!=len(expected)||seen!=review.LocalTrackCount{return fmt.Errorf("the album track list changed after release review; review the release again")}
+ return nil
+}
+
 func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
  if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
  var review AlbumReleaseReview
- if input.Decision=="verified"{var err error;review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,input.AlbumID,input.ReleaseID);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return};if !review.Eligible{http.Error(w,"not every indexed local track must have a unique MusicBrainz match and a stable catalogue SHA-256 snapshot before verification",http.StatusConflict);return}}else{review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID}}
+ if input.Decision=="verified" {
+  if len(input.ReviewToken)!=64 { http.Error(w,"a current server-issued release review token is required; review the release again",http.StatusConflict); return }
+  var evidenceJSON string
+  err:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND album_id=? AND release_id=? AND expires_at>NOW()",input.ReviewToken,input.AlbumID,input.ReleaseID).Scan(&evidenceJSON)
+  if err!=nil { http.Error(w,"the release review has expired or is no longer available; review the release again",http.StatusConflict); return }
+  if err=json.Unmarshal([]byte(evidenceJSON),&review);err!=nil { http.Error(w,"stored release review evidence is invalid; review the release again",http.StatusConflict); return }
+  if review.AlbumID!=input.AlbumID || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible { http.Error(w,"stored release review evidence does not authorize this verification",http.StatusConflict); return }
+  if err=validateAlbumReleaseReviewSnapshot(r.Context(),env.ReadOnlyDB,review);err!=nil { http.Error(w,err.Error(),http.StatusConflict); return }
+ } else { review=AlbumReleaseReview{AlbumID:input.AlbumID,ReleaseID:input.ReleaseID} }
  evidence,_:=json.Marshal(review)
  tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
  if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
@@ -360,6 +395,9 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   ), '') WHERE album_id=?`, input.AlbumID); err != nil {
    http.Error(w, "could not refresh the catalogue release classification", 500); return
   }
+ }
+ if input.Decision=="verified" {
+  if _,err:=tx.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE review_token=?",input.ReviewToken);err!=nil { http.Error(w,"could not consume release review session",500); return }
  }
  if err := tx.Commit(); err != nil {
   http.Error(w, "could not commit tenant release verification decision", 500); return
