@@ -378,10 +378,13 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 				break
 			}
 			if oldTrack.FileHash == "" || !strings.EqualFold(current.fileHash, oldTrack.FileHash) { snapshotsMatch = false }
-			if oldTrack.RecordingID != "" && !strings.EqualFold(current.recordingID, oldTrack.RecordingID) {
+			// A missing tag is not an identity conflict: the durable review
+			// evidence is specifically allowed to restore IDs that older Explo
+			// versions did not imprint. A different non-empty ID is a conflict.
+			if oldTrack.RecordingID != "" && current.recordingID != "" && !strings.EqualFold(current.recordingID, oldTrack.RecordingID) {
 				identitiesMatch = false
 			}
-			if oldTrack.MusicBrainzReleaseTrackID != "" && !strings.EqualFold(current.releaseTrackID, oldTrack.MusicBrainzReleaseTrackID) {
+			if oldTrack.MusicBrainzReleaseTrackID != "" && current.releaseTrackID != "" && !strings.EqualFold(current.releaseTrackID, oldTrack.MusicBrainzReleaseTrackID) {
 				identitiesMatch = false
 			}
 			if rebuiltAlbumID == 0 { rebuiltAlbumID = current.albumID } else if rebuiltAlbumID != current.albumID { pathsValid = false; break }
