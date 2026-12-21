@@ -170,6 +170,67 @@ func (m *Manager) runReindex(ctx context.Context, env tenant.Environment) error 
 // the newly indexed catalogue. It never guesses from album names or stale IDs:
 // every local track must match its prior relative path and SHA-256 snapshot,
 // and all tracks in one review must resolve to one rebuilt album.
+// restoreVerifiedArtistCredits rebuilds ordered artist relationships only when
+// the stored MusicBrainz credit contains a complete, valid ID for every artist.
+// Incomplete credits are left to the ordinary file-metadata scanner; no names
+// are split or guessed here.
+func restoreVerifiedArtistCredits(ctx context.Context, tx *sql.Tx, ownerTable, ownerColumn string, ownerID int64, credits []MusicBrainzArtistCredit, creditText string) error {
+	if len(credits) == 0 { return nil }
+	for _, credit := range credits {
+		if strings.TrimSpace(credit.Name) == "" || !releaseIDPattern.MatchString(strings.TrimSpace(credit.ID)) { return nil }
+	}
+	relationTable := ""
+	switch ownerTable {
+	case "music_tracks":
+		if ownerColumn != "track_id" { return errors.New("invalid verified track artist relation target") }
+		relationTable = "music_track_artists"
+	case "music_albums":
+		if ownerColumn != "album_id" { return errors.New("invalid verified album artist relation target") }
+		relationTable = "music_album_artists"
+	default:
+		return errors.New("invalid verified artist relation owner")
+	}
+	type artistRelation struct { id int64; role string }
+	relations := make([]artistRelation, 0, len(credits))
+	ids := make([]string, 0, len(credits))
+	for index, credit := range credits {
+		artistID := strings.TrimSpace(credit.ID)
+		result, err := tx.ExecContext(ctx, `INSERT INTO music_artists (name, normalized_name, musicbrainz_artist_id)
+			VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE artist_id=LAST_INSERT_ID(artist_id),
+			name=VALUES(name), normalized_name=VALUES(normalized_name)`,
+			strings.TrimSpace(credit.Name), normalizeName(credit.Name), artistID)
+		if err != nil { return fmt.Errorf("restore verified artist %q: %w", credit.Name, err) }
+		id, err := result.LastInsertId()
+		if err != nil || id <= 0 {
+			if err != nil { return fmt.Errorf("read restored verified artist ID: %w", err) }
+			return fmt.Errorf("restored verified artist %q has no catalogue ID", credit.Name)
+		}
+		role := "contributor"
+		if index == 0 { role = "primary" }
+		if index > 0 && strings.Contains(strings.ToLower(credits[index-1].JoinPhrase), "feat") { role = "featured" }
+		relations = append(relations, artistRelation{id:id, role:role})
+		ids = append(ids, strings.ToLower(artistID))
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM "+relationTable+" WHERE "+ownerColumn+"=?", ownerID); err != nil {
+		return fmt.Errorf("replace verified artist relationships: %w", err)
+	}
+	for position, relation := range relations {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO "+relationTable+" ("+ownerColumn+",artist_id,artist_role,position) VALUES (?,?,?,?)", ownerID, relation.id, relation.role, position); err != nil {
+			return fmt.Errorf("save verified artist relationship at position %d: %w", position, err)
+		}
+	}
+	if ownerTable == "music_tracks" {
+		if _, err := tx.ExecContext(ctx, "UPDATE music_tracks SET main_artist_id=?,artist_credit=?,musicbrainz_artist_id=?,musicbrainz_artist_ids=? WHERE track_id=?", relations[0].id, creditText, ids[0], strings.Join(ids, ";"), ownerID); err != nil {
+			return fmt.Errorf("restore verified track artist credit: %w", err)
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, "UPDATE music_albums SET album_artist_id=?,album_artist_credit=? WHERE album_id=?", relations[0].id, creditText, ownerID); err != nil {
+			return fmt.Errorf("restore verified album artist credit: %w", err)
+		}
+	}
+	return nil
+}
+
 func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environment) error {
 	rows, err := env.ReadOnlyDB.QueryContext(ctx, `SELECT verification_id, source_album_id, release_id,
 		release_group_id, release_title, release_artist_credit, release_date,
@@ -245,7 +306,17 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			_ = tx.Rollback()
 			return fmt.Errorf("restore verified release identity on rebuilt album %d: %w", rebuiltAlbumID, err)
 		}
+		if err = restoreVerifiedArtistCredits(ctx, tx, "music_albums", "album_id", rebuiltAlbumID, review.ReleaseArtistCredits, record.artist); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("restore verified album artist credit: %w", err)
+		}
 		for index, oldTrack := range review.Tracks {
+			if len(oldTrack.ReleaseArtistCredits) > 0 {
+				if err = restoreVerifiedArtistCredits(ctx, tx, "music_tracks", "track_id", newTrackIDs[index], oldTrack.ReleaseArtistCredits, oldTrack.ReleaseArtistCredit); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("restore verified artist credit for track %d: %w", newTrackIDs[index], err)
+				}
+			}
 			if oldTrack.RecordingID == "" { continue }
 			if _, err = tx.ExecContext(ctx, `UPDATE music_tracks SET musicbrainz_recording_id=?,
 				musicbrainz_track_id=? WHERE track_id=? AND (musicbrainz_recording_id IS NULL OR musicbrainz_recording_id=?)
