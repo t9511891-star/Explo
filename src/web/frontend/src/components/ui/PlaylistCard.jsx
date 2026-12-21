@@ -266,7 +266,7 @@ export function TracklistDropdown({ playlist, lbUser, onRun, onRunStarted, onSav
       const result = await saveJamPlaylist(playlist, savedName)
       addActivity(`Playlist saved as permanent jam: ${result.name}.`)
       setSavedName('')
-      setSaveStatus(`Saved as “${result.name}”`)
+      setSaveStatus(result.navidrome_synced ? `Saved as “${result.name}” in Explo and Navidrome (${result.navidrome_tracks_added} tracks added${result.navidrome_tracks_pending ? `, ${result.navidrome_tracks_pending} will be added after download` : ''})` : `Saved as “${result.name}”`)
       await onSaved?.(result)
     } catch (e) {
       addActivity(`Could not save playlist: ${e.message}`, 'ERROR')
