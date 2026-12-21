@@ -58,4 +58,15 @@ func TestAlbumRepairQueuesReadMigratedCatalogue(t *testing.T) {
 	manager.HandleAlbumRepairCandidates(candidates, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/album-repair/candidates", nil), env)
 	if candidates.Code != http.StatusOK { t.Fatalf("single candidate queue returned %d: %s", candidates.Code, candidates.Body.String()) }
 	if !strings.Contains(candidates.Body.String(), "Queue Track") { t.Fatalf("single candidate queue omitted inserted track: %s", candidates.Body.String()) }
+
+	_, err = db.ExecContext(ctx, "INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit) VALUES (?,?,'verified','Queue Album','Queue Artist')", albumID, "00000000-0000-4000-8000-000000000001")
+	if err != nil { t.Fatal(err) }
+	hiddenVerified := httptest.NewRecorder()
+	manager.HandleAlbumRepairCandidates(hiddenVerified, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/album-repair/candidates", nil), env)
+	if hiddenVerified.Code != http.StatusOK { t.Fatalf("default candidate queue returned %d: %s", hiddenVerified.Code, hiddenVerified.Body.String()) }
+	if strings.Contains(hiddenVerified.Body.String(), "Queue Track") { t.Fatalf("default candidate queue unexpectedly displayed a verified release: %s", hiddenVerified.Body.String()) }
+	shownVerified := httptest.NewRecorder()
+	manager.HandleAlbumRepairCandidates(shownVerified, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/album-repair/candidates?includeVerified=true", nil), env)
+	if shownVerified.Code != http.StatusOK { t.Fatalf("verified candidate queue returned %d: %s", shownVerified.Code, shownVerified.Body.String()) }
+	if !strings.Contains(shownVerified.Body.String(), "Queue Track") { t.Fatalf("Display Verified Releases omitted verified track: %s", shownVerified.Body.String()) }
 }
