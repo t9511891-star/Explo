@@ -138,8 +138,8 @@ function ArtistCreditComposer({ value, onChange, label, secondary = true }) {
   </div>
 }
 
-export default function MusicSearch() {
-  const [page, setPage] = useState('find')
+export default function MusicSearch({ initialPage = 'find' }) {
+  const [page] = useState(initialPage)
   const [mode, setMode] = useState('single')
   const [repairMessageByPath, setRepairMessageByPath] = useState({})
   const [replayGainConfirm, setReplayGainConfirm] = useState(false)
@@ -1581,15 +1581,7 @@ export default function MusicSearch() {
     <div className="text-white">
       <div className="w-full">
         <div className="mb-6">
-          <div className="text-[11px] uppercase tracking-[3px] text-[#888]">Explo · music acquisition</div>
-          <nav aria-label="Find Tracks sections" className="mt-3 flex items-center gap-5 border-b border-[#292929]">
-            <button type="button" onClick={() => { setPage('find'); setReplayGainConfirm(false) }}
-              aria-current={page === 'find' ? 'page' : undefined}
-              className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (page === 'find' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Find Tracks</button>
-            <button type="button" onClick={() => { setPage('repair'); setReplayGainConfirm(false) }}
-              aria-current={page === 'repair' ? 'page' : undefined}
-              className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (page === 'repair' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Metadata Repair</button>
-          </nav>
+          <div className="text-[11px] uppercase tracking-[3px] text-[#888]">{page === 'repair' ? 'Explo · library repair' : 'Explo · music acquisition'}</div>
         </div>
 
         {page === 'repair' && <div className="space-y-5">
