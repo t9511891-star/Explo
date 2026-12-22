@@ -1897,3 +1897,13 @@ The three requested parts are being implemented as one workflow:
 - Regression coverage now asserts that calculating the evidence hash does not mutate the caller's track ID or relative path, while the existing hash-stability checks remain.
 - Commits: fix `1462e6d`; regression test `00ed121`.
 - **Runtime status:** code fix is committed; CI and a new diagnostic image must pass before asking the user to update the test container. After deployment, retry one review/confirmation. The expected result is that diagnostics no longer show empty paths or zero track IDs; all existing path containment, file hash, and catalogue snapshot safeguards remain enabled.
+
+
+## 2026-12-22 — Single-release imprint and Album Repair review UX
+
+- Verified MusicBrainz releases whose primary type is `Single` now propose an empty `ALBUM` tag instead of copying the release title (often the song title) into the album field. MusicBrainz release, release-group, recording and release-track IDs remain intact; `ALBUMARTIST` and the explicit single classification are still imprinted.
+- Verified-release metadata previews and Keep/Restore controls now render inside the expanded MusicBrainz release-review panel rather than in a detached section at the bottom of Album Repair.
+- A unique original-title + compatible artist-credit match is now sufficient even when the local disc/track number is stale. Position remains required to disambiguate multiple same-title/same-artist release candidates. This addresses false negatives caused by stale local numbering without relaxing ambiguous-match safeguards.
+- Local disc/track position is now visible in the review row to make remaining unmatched cases diagnosable.
+- Avoided refreshing the verified-repair queue immediately after metadata files are changed but before the user chooses Keep/Restore. That refresh compared new file bytes with the old durable snapshot and temporarily mislabeled the pending imprint as needing revalidation. The queue is refreshed after finalization and durable snapshot sync; no-op imprints refresh after their immediate sync.
+- Regression tests updated for unique title/artist matching with stale local position. CI must pass before publishing the next test image.
