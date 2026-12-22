@@ -280,6 +280,7 @@ export default function AlbumRepair() {
         await recordVerifiedMetadataImprint(sourceReview.albumId, sourceReview.releaseId)
         setImprintSyncPending(false)
         setMessage('All verified metadata tags already match. Durable file snapshots were refreshed; run a catalogue scan before reindexing.')
+        if (queueView === 'albums') await loadGroups(); else await load()
       } catch (err) {
         setImprintSyncPending(true)
         setMessage('The metadata already matches, but the durable file snapshots could not be refreshed. Do not run a database reindex until you retry the evidence sync. ' + (err.message || ''))
@@ -364,7 +365,13 @@ export default function AlbumRepair() {
         setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), 'This release ID was explicitly rejected for this tenant.'] }))
         setReviewData(null); setReviewRow(null)
       }
-      if (queueView === 'albums') await loadGroups(); else await load()
+      // A verified metadata imprint changes the file bytes before the user
+      // chooses Keep or Restore. Do not reload the repair queue against the
+      // pre-imprint ledger snapshot during that pending window; finalize()
+      // refreshes the durable snapshot and then reloads the queue.
+      if (decision !== 'verified') {
+        if (queueView === 'albums') await loadGroups(); else await load()
+      }
     } catch (err) {
       setTrackDiagnostics(current => ({ ...current, [reviewRow.trackId]: [...(current[reviewRow.trackId] || []), err.message || 'Could not save release review decision'] }))
     } finally { setReviewBusy(false) }
@@ -381,7 +388,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         <label className="block space-y-1"><span className="font-semibold text-white/80">Manual MusicBrainz artist ID(s) — optional override</span><input value={manualAlbumArtistIDs} onChange={event => setManualAlbumArtistIDs(event.target.value)} placeholder={reviewData.albumArtistMusicBrainzId || 'Enter artist UUID; separate multiple IDs with semicolons'} className="w-full rounded border border-white/15 bg-black/30 px-3 py-2 font-mono text-xs text-white placeholder:text-white/30" /><span className="text-white/45">Leave blank to use the verified release IDs automatically. Manual IDs are applied to every track in this album preview.</span></label>
         <div>Album title: {reviewData.titleMatches ? 'match' : 'does not match'} · Album artist: {reviewData.artistMatches ? 'match' : 'does not match'}</div>{(!reviewData.titleMatches || !reviewData.artistMatches) && <p className="text-amber-200">The album-level title/artist differs from this release. These fields will be corrected only in the separate metadata preview after you confirm the release.</p>}
         <div>Local tracks matched: {reviewData.matchedTrackCount}/{reviewData.localTrackCount} · Stable file snapshots: {reviewData.safeFileHashCount}/{reviewData.localTrackCount} · MusicBrainz release tracks: {reviewData.releaseTrackCount}</div>
-        <div className="max-h-48 space-y-2 overflow-auto rounded bg-black/20 p-2">{(reviewData.tracks || []).map((track, index) => <div key={index} className="border-b border-white/[0.06] pb-2 last:border-0"><div className="flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><EmbeddedArtwork path={track.relativePath} size="h-9 w-9" /><span>{track.localTitle} — {track.localArtist}</span></div><span className={track.matched ? 'shrink-0 text-emerald-200' : 'shrink-0 text-amber-200'}>{track.matched ? 'Matched (' + (track.matchedBy || 'text') + ')' : 'No match'}</span></div>{track.matched && <div className="ml-11 mt-1 space-y-0.5 break-all text-[10px] text-white/45"><div>MusicBrainz: {track.releaseTrackTitle || '—'} — {track.releaseArtistCredit || 'No track artist credit'}</div><div>Recording ID: {track.recordingId || 'Not supplied'} · Release track ID: {track.releaseTrackId || 'Not supplied'}</div><div>Track artist IDs: {track.releaseArtistIds || 'Incomplete / unavailable'}</div></div>}</div>)}</div>
+        <div className="max-h-48 space-y-2 overflow-auto rounded bg-black/20 p-2">{(reviewData.tracks || []).map((track, index) => <div key={index} className="border-b border-white/[0.06] pb-2 last:border-0"><div className="flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><EmbeddedArtwork path={track.relativePath} size="h-9 w-9" /><span>{track.localTitle} — {track.localArtist}<span className="ml-2 text-[10px] text-white/35">local position {track.discNumber || '—'}.{track.trackNumber || '—'}</span></span></div><span className={track.matched ? 'shrink-0 text-emerald-200' : 'shrink-0 text-amber-200'}>{track.matched ? 'Matched (' + (track.matchedBy || 'text') + ')' : 'No match'}</span></div>{track.matched && <div className="ml-11 mt-1 space-y-0.5 break-all text-[10px] text-white/45"><div>MusicBrainz: {track.releaseTrackTitle || '—'} — {track.releaseArtistCredit || 'No track artist credit'}</div><div>Recording ID: {track.recordingId || 'Not supplied'} · Release track ID: {track.releaseTrackId || 'Not supplied'}</div><div>Track artist IDs: {track.releaseArtistIds || 'Incomplete / unavailable'}</div></div>}</div>)}</div>
         <div className="space-y-1 rounded bg-black/20 p-2"><div className="font-semibold text-white/80">MusicBrainz release track listing</div><div className="max-h-48 space-y-1 overflow-auto">{(reviewData.releaseTracks || []).map((track, index) => <div key={index} className="flex justify-between gap-2"><span>{track.discNumber}.{track.trackNumber} · {track.title} — {track.artistCredit}</span><span className="text-white/35">{track.recordingId ? 'Recording ID' : ''}</span></div>)}</div></div>
         {queueView === 'verified' && reviewRow.releaseVerification === 'needs-revalidation' && <p className="text-amber-200">This older verification could not be safely reattached to the current file snapshots. Review the current MusicBrainz match and confirm the release again before any metadata is imprinted.</p>}
         {reviewData.decision && <p>Previously saved decision: {reviewData.decision}</p>}
