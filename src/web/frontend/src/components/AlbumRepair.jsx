@@ -203,8 +203,11 @@ export default function AlbumRepair() {
     setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified album…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
+    const isSingleRelease = String(sourceReview.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single'
     const metadata = {
-      album: sourceReview.releaseTitle,
+      // A single release has no album title. Do not copy the single/track name
+      // into ALBUM; keep its MusicBrainz release identity in the dedicated IDs.
+      album: isSingleRelease ? '' : sourceReview.releaseTitle,
       album_artist: sourceReview.releaseArtistCredit,
       album_artist_credit: sourceReview.releaseArtistCredit,
       musicbrainz_album_id: sourceReview.releaseId,
@@ -386,6 +389,16 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         {!reviewData.eligible && <p className="text-amber-200">This release cannot be marked verified until every local track has a unique match and a stable indexed file hash. Album title or artist differences are allowed and will be included in the reviewed metadata preview.</p>}
         {reviewData.eligible && reviewData.decision !== 'verified' && <p className="text-white/55">Confirm the release first; metadata application is enabled only after the verified decision is saved.</p>}
         {reviewData.eligible && reviewData.decision === 'verified' && <button type="button" onClick={previewAlbumMetadata} disabled={busy || reviewBusy} className="rounded bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-40">Preview verified album metadata for all tracks</button>}
+        {proposals.length > 0 && proposalMode === 'albums' && <div className="mt-3 space-y-3 rounded-lg border border-white/10 bg-black/20 p-3">
+          <h4 className="text-sm font-semibold text-white">Metadata preview · {proposals.length} track(s)</h4>
+          {proposals.map(item => <div key={item.trackId} className="flex items-start gap-3 border-b border-white/[0.07] pb-2 last:border-0"><EmbeddedArtwork path={item.path} /><div className="min-w-0"><div className="text-sm text-white">{item.title}</div><div className="mt-1 break-all text-xs text-white/45">{item.path}</div><div className="mt-1 text-xs text-white/65">{(item.proposal.changes || []).map(change => change.field + ': ' + (change.current || '(empty)') + ' → ' + (change.proposed || '(empty)')).join(' · ')}</div></div></div>)}
+          {appliedIds.length === 0 && <button type="button" onClick={applySelected} disabled={busy || !proposals.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply reviewed metadata changes</button>}
+          {appliedIds.length > 0 && <p className="text-xs text-amber-100/80">Changes are applied but not finalized. Keep changes preserves the imprint; Restore changes returns the original files.</p>}
+        </div>}
+        {appliedIds.length > 0 && proposalMode === 'albums' && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
+          <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
+          <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
+        </div>}
       </div>}
     </div>
 
@@ -437,13 +450,13 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     {imprintSyncPending && reviewData?.albumId && reviewData?.releaseId && <button type="button" onClick={async () => { setBusy(true); try { await recordVerifiedMetadataImprint(reviewData.albumId, reviewData.releaseId); setImprintSyncPending(false); setMessage('Durable verified file snapshots were refreshed successfully. A database reindex is safe to proceed after a successful catalogue scan.') } catch (err) { setError(err.message || 'Could not refresh durable verification snapshots') } finally { setBusy(false) } }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
-    {proposals.length > 0 && <div className="space-y-3 rounded-lg border border-white/10 p-3">
+    {proposals.length > 0 && proposalMode !== 'albums' && <div className="space-y-3 rounded-lg border border-white/10 p-3">
       <h3 className="text-sm font-semibold text-white">Preview · {proposals.length} selected track(s)</h3>
       {proposals.map(item => <div key={item.trackId} className="flex items-start gap-3 border-b border-white/[0.07] pb-2 last:border-0"><EmbeddedArtwork path={item.path} /><div className="min-w-0"><div className="text-sm text-white">{item.title}</div><div className="mt-1 text-xs text-white/45">{item.path}</div><div className="mt-1 text-xs text-white/65">{(item.proposal.changes || []).map(change => change.field + ': ' + (change.current || '(empty)') + ' → ' + (change.proposed || '(empty)')).join(' · ')}</div></div></div>)}
       {appliedIds.length === 0 && <button type="button" onClick={applySelected} disabled={busy || !proposals.length} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Apply all reviewed metadata changes</button>}
       {appliedIds.length > 0 && <p className="text-xs text-amber-100/80">Changes are applied but not finalized. Keep changes preserves the imprint; Restore changes returns the original files.</p>}
     </div>}
-    {appliedIds.length > 0 && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
+    {appliedIds.length > 0 && proposalMode !== 'albums' && <div className="flex flex-wrap gap-2 rounded-lg border border-amber-300/20 bg-amber-300/[0.04] p-3">
       <button type="button" onClick={() => finalize(true)} disabled={busy} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-black disabled:opacity-40">Keep changes</button>
       <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
     </div>}
