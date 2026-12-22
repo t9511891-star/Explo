@@ -1,3 +1,38 @@
+## 2026-12-23 — Critical: verified release review snapshot mismatch for partial local albums
+
+**Observed runtime failure; patch required.** The two locally owned tracks from the MusicBrainz release *Let me battle* by 9Lana both match their release recordings, but confirming the reviewed release fails with repeated diagnostics: `a reviewed audio file changed after review; run a catalogue scan and review the release again`.
+
+### Reproduction evidence
+
+- The local catalogue contains two tracks from the 11-track MusicBrainz release: `Let me battle` (local position 1.1, MusicBrainz 1.1) and `プロポーズ` (local position 1.7, MusicBrainz 1.7).
+- Both tracks match by recording ID. The review reports **2/2 local tracks matched** and **2/2 stable file snapshots**. The release's other nine tracks are simply not present locally.
+- The user sees the failure repeated against the reviewed audio files when confirming the release. This is a snapshot-validation failure, not evidence that a partial local copy is unsupported or that the two recording matches are wrong.
+- The review builder currently derives `FileHash` and the displayed stable-snapshot count from `music_tracks.file_hash`; confirmation independently hashes each file on disk and compares it with the review evidence. Therefore the displayed 2/2 catalogue snapshot count does not, by itself, prove that the review-time hashes match the live files.
+
+### Required patch
+
+- Trace the full file-snapshot lifecycle for both tracks: catalogue scan/hash creation, review-session evidence creation, file hashing at confirmation, metadata proposal preview/apply, Keep/Restore, post-imprint snapshot refresh, and the next ordinary scan/reindex. Identify the exact transition where the stored catalogue hash, review evidence hash, and actual file hash diverge.
+- Make the review's **stable file snapshots** indicator truthful: it must reflect a fresh, safe comparison with the actual file snapshots used by confirmation, not merely the presence of non-empty hashes in catalogue rows. Surface a clear per-track stale/missing snapshot diagnostic before the user attempts confirmation.
+- Ensure confirmation validates the same immutable review evidence and file identity that the user saw. If any file genuinely changes after review, reject it and require a fresh review; do not silently replace the reviewed hash or refresh it during confirmation.
+- Check whether metadata proposal preview or any pre-confirmation action is modifying audio bytes/tags after the review snapshot is taken. If so, sequence the operations correctly or issue a new review snapshot only after an explicitly confirmed metadata operation, while retaining the existing Keep/Restore safeguards.
+- Support a partial local copy of a MusicBrainz release: every local track must match uniquely and safely, but the local track count need not equal the full MusicBrainz release track count. Do not require the other nine tracks to be downloaded, and do not weaken unique matching or ambiguity checks.
+- Add a focused regression fixture matching this case: an 11-track MusicBrainz release with only local tracks 1.1 and 1.7, each matched by recording ID. Cover successful review and confirmation when live snapshots are unchanged; rejection when either file changes after review; stale catalogue hashes detected before confirmation; and repeated review/confirm cycles.
+- Add a separate regression for the already observed Single/Keep workflow: after a user explicitly Keeps verified metadata and the intended `ALBUM` tag is empty, the release must remain marked verified through the post-Keep snapshot refresh and subsequent ordinary catalogue scan. Do not restore a synthetic album name just to preserve verification status. Reconcile durable verification to the current catalogue only when the complete reviewed path set maps uniquely and all saved file snapshots still match; missing, changed, ambiguous, or conflicting tracks must remain unresolved and require review.
+- Keep tenant-root containment, symlink rejection, file regularity checks, unique path mapping, SHA-256 checks, and rollback behaviour intact. Never auto-approve a different file or refresh a stale snapshot without an explicit user action.
+
+### Acceptance criteria
+
+- The two-track *Let me battle* subset can be reviewed and verified against the 11-track release when both reviewed files are unchanged.
+- The UI's stable-snapshot count agrees with live file validation; stale snapshots are identified per track before confirmation.
+- A file changed after review remains blocked with an actionable diagnostic and cannot be silently re-authorized.
+- After Keep, an intentionally empty Single `ALBUM` tag remains empty and the durable verified-release status survives an ordinary scan when the exact reviewed files and snapshots still match.
+- Changed, missing, moved, duplicated, unsafe, or ambiguously mapped files never inherit verification automatically.
+- Automated Go and MariaDB integration tests cover the above cases; CI must pass before publishing or relying on a replacement test image.
+
+**Priority:** blocking for verified-release runtime readiness; address before cosmetic Album Repair work.
+
+---
+
 ## 2026-12-23 — Login blocked by pre-session CSRF bootstrap
 
 - Root cause: the frontend's shared `apiFetch` wrapper demanded `/api/ui/csrf` before sending `POST /api/ui/login` (and first-admin bootstrap). In persistent multi-user auth, the CSRF endpoint intentionally returns an empty token when no authenticated session cookie exists, while the backend explicitly exempts these public bootstrap endpoints from CSRF validation.
