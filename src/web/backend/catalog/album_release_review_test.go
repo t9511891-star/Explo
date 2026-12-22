@@ -188,6 +188,9 @@ func TestAlbumReleaseEvidenceHashIgnoresLocalFileSnapshotChanges(t *testing.T) {
 	}
 	first, err := albumReleaseEvidenceHash(review)
 	if err != nil { t.Fatal(err) }
+	if review.Tracks[0].TrackID != 10 || review.Tracks[0].RelativePath != "Artist/Album/Track.flac" {
+		t.Fatalf("evidence hashing mutated authoritative track identity: %#v", review.Tracks[0])
+	}
 	review.Tracks[0].TrackID = 99
 	review.Tracks[0].RelativePath = "Artist/Album/Track-renamed.flac"
 	review.Tracks[0].FileHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
