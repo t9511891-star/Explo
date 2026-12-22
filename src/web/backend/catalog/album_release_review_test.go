@@ -128,7 +128,7 @@ func TestFindReleaseTrackPrefersRecordingIDThenUsesOriginalTitleAndPosition(t *t
  used = []bool{false,false}
  originalTitle := originalTitleForReleaseMatch("同じ曲 - Onaji Kyoku", "", "Onaji Kyoku")
  if got, by := findReleaseTrack(originalTitle, "Artist", "", 1, 2, tracks, used, "Artist"); got != 1 || by != "original-title-and-artist" {
-  t.Fatalf("original title/artist/position fallback = (%d, %q)", got, by)
+  t.Fatalf("original title/artist fallback = (%d, %q)", got, by)
  }
 }
 
@@ -148,8 +148,8 @@ func TestReleaseTitleMatchCandidatesRecognizesOriginalScriptAndRomanisedSuffix(t
 func TestFindReleaseTrackMatchesOriginalScriptBeforeRomanisedSuffix(t *testing.T) {
  tracks := []releaseTrackCandidate{{title:"九尾", artist:"9Lana", recordingID:"recording-kyubi", discNumber:1, trackNumber:1}}
  index, evidence := findReleaseTrack("九尾 - KYUBI", "9Lana", "", 1, 1, tracks, []bool{false}, "9Lana")
- if index != 0 || evidence != "original-script-title-artist-and-position" {
-  t.Fatalf("original-script + romanisation match = (%d, %q), want (0, original-script-title-artist-and-position)", index, evidence)
+ if index != 0 || evidence != "original-script-title-and-artist" {
+  t.Fatalf("original-script + romanisation match = (%d, %q), want (0, original-script-title-and-artist)", index, evidence)
  }
 }
 
