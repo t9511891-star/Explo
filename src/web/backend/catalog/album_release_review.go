@@ -381,6 +381,11 @@ func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
 	review.EvidenceHash = ""
 	review.ReviewToken = ""
 	review.Decision = ""
+	// A review contains a slice, so the value-copy above still shares its
+	// backing array with the caller. Clone it before clearing local-only fields
+	// for hashing; otherwise the authoritative review loses its track IDs and
+	// paths before it is persisted in the review session.
+	review.Tracks = append([]AlbumReleaseTrackReview(nil), review.Tracks...)
 	for i := range review.Tracks {
 		review.Tracks[i].TrackID = 0
 		review.Tracks[i].RelativePath = ""
