@@ -5,7 +5,9 @@ import (
  "crypto/rand"
  "crypto/sha256"
  "io"
+ "log/slog"
  "os"
+ "path/filepath"
  "encoding/hex"
  "database/sql"
  "encoding/json"
@@ -608,7 +610,21 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   // last scan. Re-hash every reviewed path on disk before accepting approval.
   for _, track := range review.Tracks {
    target, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, track.RelativePath)
-   if pathErr != nil { http.Error(w,"a reviewed track path is no longer safe; scan and review the album again",http.StatusConflict); return }
+   if pathErr != nil {
+    // Keep the user-facing response generic, but retain enough structured
+    // context in server logs to identify whether the stored path or tenant
+    // root violates the resolver contract. Never log the absolute host path.
+    slog.Warn("MusicBrainz release verification rejected reviewed track path",
+     "album_id", input.AlbumID,
+     "track_id", track.TrackID,
+     "relative_path_empty", strings.TrimSpace(track.RelativePath) == "",
+     "relative_path_absolute", filepath.IsAbs(track.RelativePath),
+     "music_root_absolute", filepath.IsAbs(env.MusicRoot),
+     "resolver_error", pathErr.Error(),
+    )
+    http.Error(w,"a reviewed track path is no longer safe; scan and review the album again",http.StatusConflict)
+    return
+   }
    info, statErr := os.Lstat(target)
    if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { http.Error(w,"a reviewed track is missing or is no longer a regular file; scan and review again",http.StatusConflict); return }
    digest, hashErr := hashFile(r.Context(), target)
