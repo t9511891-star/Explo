@@ -66,9 +66,15 @@ func TestResolveWithinRootRejectsAbsoluteAndTraversalPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, path := range []string{outside, "../outside.flac", filepath.Join("..", "outside.flac")} {
-		if _, err := ResolveWithinRoot(root, path); err == nil {
-			t.Errorf("unsafe path %q was accepted", path)
+	for _, test := range []struct{ path, wantCategory string }{
+		{outside, "invalid_relative_path"},
+		{"../outside.flac", "path_traversal"},
+		{filepath.Join("..", "outside.flac"), "path_traversal"},
+	} {
+		if _, err := ResolveWithinRoot(root, test.path); err == nil {
+			t.Errorf("unsafe path %q was accepted", test.path)
+		} else if got := PathResolutionCategory(err); got != test.wantCategory {
+			t.Errorf("path %q category = %q, want %q", test.path, got, test.wantCategory)
 		}
 	}
 }
@@ -85,5 +91,21 @@ func TestResolveWithinRootRejectsSymlinkEscape(t *testing.T) {
 
 	if _, err := ResolveWithinRoot(root, filepath.Join("linked", "outside.flac")); err == nil {
 		t.Fatal("path escaping through a symlink was accepted")
+	} else if got := PathResolutionCategory(err); got != "symlink_escape" {
+		t.Fatalf("symlink escape category = %q, want symlink_escape", got)
+	}
+}
+
+func TestResolveWithinRootClassifiesMissingRootWithoutLeakingPath(t *testing.T) {
+	missingRoot := filepath.Join(t.TempDir(), "missing-root")
+	_, err := ResolveWithinRoot(missingRoot, "Artist/Album/Track.flac")
+	if err == nil {
+		t.Fatal("missing tenant root was accepted")
+	}
+	if got := PathResolutionCategory(err); got != "tenant_root_resolution" {
+		t.Fatalf("missing root category = %q, want tenant_root_resolution", got)
+	}
+	if got := err.Error(); got != "could not resolve tenant root" {
+		t.Fatalf("path error exposed unexpected detail: %q", got)
 	}
 }
