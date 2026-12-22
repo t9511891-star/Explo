@@ -1878,3 +1878,12 @@ The three requested parts are being implemented as one workflow:
 - If an explicit fresh review finds all verified tags already correct, the repair workflow still refreshes the durable whole-file snapshots. This handles older files that already contain some or all of the desired tags without leaving the ledger stale.
 - Added a MariaDB integration test for restoring a verified release, release-group/type, recording and release-track IDs, and ordered album/track artist relationships across full reindex. Added rollback coverage asserting the durable ledger is restored after a failed reindex.
 - The latest completed Go run still needs to confirm the new integration coverage and the subsequent mapping fixes. No release-ready claim is made until CI passes.
+
+
+## 2026-12-22 — Reviewed-track path diagnostic test image
+
+- The reviewed-track verification path now emits a safe resolver category (invalid_relative_path, path_traversal, tenant_root_resolution, tenant_path_resolution, symlink_escape, or missing_tenant_parent) alongside album/track IDs and boolean path/root shape indicators. Absolute host paths and raw OS error strings are intentionally excluded from logs.
+- The user-facing conflict response and verification safeguards are unchanged. The diagnostic build does not rewrite legacy paths, bypass containment checks, or relax file/hash validation.
+- Unit coverage asserts the expected categories for scanner-style paths, absolute paths, traversal, symlink escape and missing roots, including that public errors do not leak filesystem paths.
+- Next runtime step: deploy the diagnostic test image, reproduce one failed release confirmation, and inspect the corresponding structured warning. The category will distinguish malformed/legacy stored paths from tenant-root or live filesystem resolution failures. No path repair should be automated until the observed category and exact safe mapping are established.
+- The branch's Latest Release workflow publishes this branch as ghcr.io/t9511891-star/explo:album-repair-test; this is the intended diagnostic test tag, not the integrated production tag.
