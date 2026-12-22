@@ -1887,3 +1887,13 @@ The three requested parts are being implemented as one workflow:
 - Unit coverage asserts the expected categories for scanner-style paths, absolute paths, traversal, symlink escape and missing roots, including that public errors do not leak filesystem paths.
 - Next runtime step: deploy the diagnostic test image, reproduce one failed release confirmation, and inspect the corresponding structured warning. The category will distinguish malformed/legacy stored paths from tenant-root or live filesystem resolution failures. No path repair should be automated until the observed category and exact safe mapping are established.
 - The branch's Latest Release workflow publishes this branch as ghcr.io/t9511891-star/explo:album-repair-test; this is the intended diagnostic test tag, not the integrated production tag.
+
+
+## 2026-12-22 — Root cause found: release evidence hashing erased reviewed track identity
+
+- Runtime diagnostics showed every rejected confirmation had `track_id=0`, `relative_path_empty=true`, and `invalid_relative_path`. The tenant-root resolver was correctly rejecting an empty path; this was not a mount, symlink, or legacy-path problem.
+- Root cause: `albumReleaseEvidenceHash` accepted the review by value but then cleared local-only fields on `review.Tracks`. A Go slice is a descriptor over a shared backing array, so this mutated the caller's authoritative review too. The review endpoint then persisted the already-cleared track IDs and relative paths in the server-side review session. Confirmation consequently received zero IDs and empty paths for every track.
+- Fix: clone the track slice inside `albumReleaseEvidenceHash` before clearing local-only fields for the evidence hash. The immutable hash still excludes local path/ID/hash fields, but the caller's review remains intact for persistence and confirmation.
+- Regression coverage now asserts that calculating the evidence hash does not mutate the caller's track ID or relative path, while the existing hash-stability checks remain.
+- Commits: fix `1462e6d`; regression test `00ed121`.
+- **Runtime status:** code fix is committed; CI and a new diagnostic image must pass before asking the user to update the test container. After deployment, retry one review/confirmation. The expected result is that diagnostics no longer show empty paths or zero track IDs; all existing path containment, file hash, and catalogue snapshot safeguards remain enabled.
