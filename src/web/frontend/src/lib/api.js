@@ -47,7 +47,13 @@ async function apiFetch(url, options = {}) {
 
   const headers = new Headers(options.headers || {})
 
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  // Login and first-admin bootstrap are deliberately public endpoints:
+  // the server cannot require a session-bound CSRF token before a session
+  // exists. Requiring one here made fresh/expired sessions impossible to log
+  // in because /api/ui/csrf correctly has no token to return yet.
+  const publicAuthBootstrap = url === '/api/ui/login' || url === '/api/ui/setup/first-admin'
+
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !publicAuthBootstrap) {
     const token = await ensureCSRF()
     headers.set('X-CSRF-Token', token)
   }
@@ -76,6 +82,7 @@ export async function createFirstAdmin(username, password) {
     body: form.toString(),
   })
   if (!res.ok) throw new Error(await res.text())
+  resetCSRFToken()
 }
 
 export async function fetchServerMediaAdmin() {
@@ -145,6 +152,9 @@ export async function login(username, password) {
   if (!res.ok) {
     throw new Error(await res.text())
   }
+  // The next mutation must obtain the token associated with the newly
+  // authenticated session, never reuse a token cached before login.
+  resetCSRFToken()
 }
 
 export async function fetchConfig() {
