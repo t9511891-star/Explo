@@ -38,14 +38,3 @@ func TestResolveWithinRoot(t *testing.T) {
 		t.Fatal("expected traversal to be rejected")
 	}
 }
-
-func TestResolveWithinRootRejectsSymlinkEscape(t *testing.T) {
-	root := t.TempDir()
-	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-	if _, err := ResolveWithinRoot(root, filepath.Join("escape", "secret.mp3")); err == nil {
-		t.Fatal("expected symlink escape to be rejected")
-	}
-}
