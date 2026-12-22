@@ -267,12 +267,13 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
   if matched { textMatches = append(textMatches, i) }
  }
  if len(textMatches) == 1 {
+  // A unique exact title + compatible artist credit is sufficient evidence.
+  // Local track/disc numbers can be stale after folder/album repairs and
+  // must not veto an otherwise unique MusicBrainz match. Position is reserved
+  // for disambiguating multiple same-title/same-artist candidates.
   index := textMatches[0]
-  if discNumber > 0 || trackNumber > 0 {
-   if uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber) < 0 { return -1, "" }
-   if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; return index, "original-title-artist-and-position"
-  }
-  if matchedByOriginalScriptSuffix { return index, "original-script-title-and-artist" }; return index, "original-title-and-artist"
+  if matchedByOriginalScriptSuffix { return index, "original-script-title-and-artist" }
+  return index, "original-title-and-artist"
  }
  if len(textMatches) > 1 {
   if index := uniquePositionCandidate(textMatches, tracks, discNumber, trackNumber); index >= 0 { if matchedByOriginalScriptSuffix { return index, "original-script-title-artist-and-position" }; return index, "original-title-artist-and-position" }
@@ -344,7 +345,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
  review.AlbumArtistMusicBrainzID = releaseArtistIDs(release.Credit)
  used := make([]bool, len(candidates))
  for _, local := range locals {
-  item := AlbumReleaseTrackReview{TrackID: local.id, RelativePath: local.path, LocalTitle: local.title, LocalArtist: local.artist, FileHash: local.fileHash}
+  item := AlbumReleaseTrackReview{TrackID: local.id, RelativePath: local.path, LocalTitle: local.title, LocalArtist: local.artist, FileHash: local.fileHash, DiscNumber: local.discNumber, TrackNumber: fmt.Sprint(local.trackNumber)}
   index, matchedBy := findReleaseTrack(local.title, local.artist, local.recordingID, local.discNumber, local.trackNumber, candidates, used, releaseArtist)
   if index >= 0 {
    candidate := candidates[index]
