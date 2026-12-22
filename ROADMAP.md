@@ -1,3 +1,28 @@
+## 2026-12-22 — Continued track-path rejection investigation
+
+### Additional static findings
+
+- Compared the current feature branch's scanner with the Phase 3 base and the original catalogue-scanner introduction. All versions compute `relative_path` using `filepath.Rel(env.MusicRoot, path)` and store it with `filepath.ToSlash`. The current scanner path format is therefore not a new regression introduced by the verified-release work.
+- The release-review builder copies `music_tracks.relative_path` directly into the review evidence. Confirmation passes that exact value to `tenant.ResolveWithinRoot`; it does not join the root twice or otherwise transform the path first.
+- The shared resolver implementation itself is unchanged from the Phase 3 base. For a normal existing scanner-produced path under a canonical tenant root, static inspection does not reveal a deterministic reason for it to reject the path.
+- This narrows the likely cause to the actual stored catalogue value or live filesystem state, rather than MusicBrainz matching: for example an absolute/legacy stored path, an unexpected traversal component, a symlink/permission problem, or a root/filesystem change between review and confirmation. These remain hypotheses until the new diagnostic category is observed.
+- Importantly, the exact message in question is emitted before the confirmation handler's file hash check. A changed audio hash alone cannot explain this particular error; it would produce the separate “audio file changed after review” response.
+
+### Diagnostic hardening added
+
+- Replaced raw resolver-error logging with safe typed categories: `invalid_relative_path`, `path_traversal`, `tenant_root_resolution`, `tenant_path_resolution`, `symlink_escape`, and `missing_tenant_parent`.
+- The underlying OS error remains wrapped for internal error inspection, but its path-bearing text is no longer written into the verification diagnostic log or returned by the typed path error's public message.
+- Added tests asserting category classification for absolute paths, traversal, symlink escapes, and a missing tenant root, including a check that the public error message does not expose the root path.
+- Latest diagnostic commits: `cca2751`, `8cc6441`, `67e6d8f`, `bda673e`. **CI has not yet reported a run for the latest commit**, so this change is not yet validated by the repository's build pipeline.
+
+### Required next evidence
+
+- Run a build containing these diagnostics and inspect the server log for the category emitted when a verification fails. The category will distinguish malformed stored paths, tenant-root resolution, filesystem resolution, and symlink escape without disclosing host paths.
+- If the category is `invalid_relative_path`, inspect whether the stored `relative_path` is absolute/empty and trace the catalogue writer that produced it. If it is `tenant_root_resolution`, compare the provisioned tenant root with the mounted container path. If it is `tenant_path_resolution` or `symlink_escape`, inspect the relevant directory components and mount/symlink layout.
+- Do not automatically rewrite legacy paths or weaken the resolver. Any migration must first prove a one-to-one mapping from the stored path to a file beneath the tenant's configured music root and verify its file identity/hash.
+
+---
+
 ## 2026-12-22 — Path-safety diagnostics added; investigation continues
 
 - Added structured server-side logging at the exact MusicBrainz release-confirmation path-resolution failure. The log records album/track IDs, whether the stored path is empty or absolute, whether the tenant root is absolute, and the resolver's underlying error. Absolute host paths are deliberately not included in the diagnostic log; the user-facing error remains generic.
