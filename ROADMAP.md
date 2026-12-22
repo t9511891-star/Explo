@@ -1,3 +1,13 @@
+## 2026-12-23 — Login blocked by pre-session CSRF bootstrap
+
+- Root cause: the frontend's shared `apiFetch` wrapper demanded `/api/ui/csrf` before sending `POST /api/ui/login` (and first-admin bootstrap). In persistent multi-user auth, the CSRF endpoint intentionally returns an empty token when no authenticated session cookie exists, while the backend explicitly exempts these public bootstrap endpoints from CSRF validation.
+- This created a deadlock for fresh and expired sessions: the frontend refused to send the login request because no token existed, even though the backend did not require one.
+- Fixed by bypassing CSRF acquisition only for the exact login and first-admin bootstrap endpoints. All other mutating requests still require the session-bound token. The cached token is reset after successful login/bootstrap so subsequent mutations fetch the newly issued session token.
+- **Security boundary preserved:** no CSRF checks were relaxed for authenticated mutations; login and initial account creation remain the server's explicitly public bootstrap routes.
+- **Status:** frontend fix committed; CI and a replacement test image are pending.
+
+---
+
 ## 2026-12-22 — Release matching CI assertion corrections
 
 - The latest CI run exposed two stale assertions in `album_release_review_test.go`, not a production compilation or lint failure.
