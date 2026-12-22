@@ -1,3 +1,10 @@
+## 2026-12-22 — Path-safety diagnostics added; investigation continues
+
+- Added structured server-side logging at the exact MusicBrainz release-confirmation path-resolution failure. The log records album/track IDs, whether the stored path is empty or absolute, whether the tenant root is absolute, and the resolver's underlying error. Absolute host paths are deliberately not included in the diagnostic log; the user-facing error remains generic.
+- Added tenant path resolver tests for a normal scanner-style relative path, absolute/traversal rejection, and symlink-escape rejection.
+- This is diagnostic instrumentation and regression coverage, **not yet the underlying runtime fix**. It should reveal whether the affected deployment is passing an absolute/stale path, encountering a root-resolution failure, or hitting a symlink-containment rule. Keep the existing safety checks unchanged until the actual cause is established.
+- Commits: diagnostics `2d70e18`; resolver tests `f634d59`. CI status for the latest branch commit has not yet been reported by GitHub Actions; do not treat these changes as validated until the workflow runs and passes.
+
 ## 2026-12-22 — Investigation findings: release path rejection, Navidrome Singles grouping and review artwork
 
 ### Critical — reviewed-track path rejection: code-level findings, runtime cause still unconfirmed
