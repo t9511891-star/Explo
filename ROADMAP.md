@@ -1,3 +1,32 @@
+## 2026-12-22 — Investigation findings: release path rejection, Navidrome Singles grouping and review artwork
+
+### Critical — reviewed-track path rejection: code-level findings, runtime cause still unconfirmed
+
+- The exact confirmation error is emitted when `HandleAlbumReleaseVerification` calls `tenant.ResolveWithinRoot(env.MusicRoot, track.RelativePath)` and the resolver returns an error. The current handler discards the resolver's underlying reason and returns the same generic message for every failure.
+- The resolver intentionally rejects absolute paths, empty paths, traversal outside the tenant root, unresolved tenant roots and symlink escapes. These checks are appropriate and must remain.
+- The review builder obtains `RelativePath` directly from the tenant catalogue's `music_tracks.relative_path`; the current scanner derives that value with `filepath.Rel(env.MusicRoot, path)` and stores it slash-normalized. The normal new-scan path therefore appears internally consistent in static inspection. No single deterministic path-format defect has yet been proven from repository code alone.
+- Because the error is shared across old and newly reviewed tracks, investigate shared runtime inputs first: the actual `env.MusicRoot`, stored `relative_path` values, root canonicalization, and filesystem symlink/mount layout. Do not assume file hashes or MusicBrainz matching are responsible: this specific message is returned before the file hash check.
+- **Next diagnostic change:** log a structured, tenant-scoped failure classification at the confirmation boundary (resolver error category, album/track IDs, whether the stored path is absolute, and whether root resolution succeeded). Avoid exposing absolute host paths in user-facing errors. Add handler-level regression tests proving valid scanner-produced relative paths are accepted and absolute/traversal/symlink-escape paths remain rejected. Then reproduce against the user's actual container mount and catalogue data.
+- **Status:** exact failing check located; root cause remains unconfirmed. No path-safety checks have been relaxed and no code fix is claimed.
+
+### Navidrome — likely cause identified; safe grouping design still to validate
+
+- Navidrome's documentation confirms that it groups music from tags, not folder names. Its default album persistent ID prioritizes `musicbrainz_albumid`; the documentation for pre-0.65 configurations also includes release date in the fallback identity.
+- Explo intentionally imprints the distinct MusicBrainz release ID on each verified Single while setting the common `ALBUM=Single` and primary artist as album artist. Because the MusicBrainz album/release ID takes precedence in Navidrome's default album PID, separate verified releases can remain separate Navidrome albums even when the visible album and album-artist tags match. This is the strongest current explanation for the observed behaviour; the user's actual Navidrome PID override has not yet been inspected.
+- Navidrome supports custom imported tags and allows a custom tag to participate in album PID generation, but custom tag definitions and PID changes require a Navidrome configuration file and a full library scan. A possible design is a dedicated Explo album-grouping tag with a stable artist-level Singles group key, while retaining each real MusicBrainz release ID in its standard field. The PID scheme must also preserve distinct ordinary album releases; do not adopt a global fallback that silently merges same-title albums.
+- Navidrome's current documentation does not describe a native artist-page Singles category driven by MusicBrainz release type. Distinguish the desired outcome (one artist-level Singles collection versus a separate Singles section) before choosing the final integration. A folder-only change cannot solve either presentation issue.
+- **Next validation:** inspect the running Navidrome version and effective `PID.Album` setting; test a small fixture containing two distinct verified singles by one artist, a second artist's single, and ordinary same-title/different-release albums. Verify grouping after a full Navidrome scan and confirm Explo still reads and preserves the original MusicBrainz release IDs.
+- **Status:** likely cause identified from Navidrome's documented PID precedence; no tag or Navidrome configuration change implemented yet.
+
+### Low priority — missing embedded cover in MusicBrainz release review
+
+- The release-review UI's small cover preview is the local track-artwork component. It requests `/api/ui/metadata/repair/artwork?path=...`; it is not currently a Cover Art Archive image supplied by the MusicBrainz release-review response.
+- The backend resolves the tenant-relative path, asks FFmpeg to extract the first video stream as JPEG, then falls back to known sidecar filenames. If both paths fail, it returns 404 and the frontend silently renders “No cover”; the FFmpeg diagnostic is currently discarded.
+- **Next diagnostic step:** distinguish missing embedded art, FFmpeg extraction failure/timeout, invalid image output, path-resolution failure and absent sidecar. Test representative MP3/FLAC/Ogg/Opus files with attached-picture streams and sidecar covers. Keep this low priority until the reviewed-track path defect is resolved.
+- **Status:** preview data flow located; precise failure cause still unknown.
+
+---
+
 ## 2026-12-22 — Navidrome Singles grouping discrepancy
 
 ### Follow-up required — Navidrome still presents verified singles as separate albums
