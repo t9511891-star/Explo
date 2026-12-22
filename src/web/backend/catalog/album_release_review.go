@@ -620,7 +620,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
      "relative_path_empty", strings.TrimSpace(track.RelativePath) == "",
      "relative_path_absolute", filepath.IsAbs(track.RelativePath),
      "music_root_absolute", filepath.IsAbs(env.MusicRoot),
-     "resolver_error", pathErr.Error(),
+     "resolver_error_category", tenant.PathResolutionCategory(pathErr),
     )
     http.Error(w,"a reviewed track path is no longer safe; scan and review the album again",http.StatusConflict)
     return
