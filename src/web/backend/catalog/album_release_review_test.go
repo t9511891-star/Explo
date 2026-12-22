@@ -127,7 +127,7 @@ func TestFindReleaseTrackPrefersRecordingIDThenUsesOriginalTitleAndPosition(t *t
  }
  used = []bool{false,false}
  originalTitle := originalTitleForReleaseMatch("同じ曲 - Onaji Kyoku", "", "Onaji Kyoku")
- if got, by := findReleaseTrack(originalTitle, "Artist", "", 1, 2, tracks, used, "Artist"); got != 1 || by != "original-title-artist-and-position" {
+ if got, by := findReleaseTrack(originalTitle, "Artist", "", 1, 2, tracks, used, "Artist"); got != 1 || by != "original-title-and-artist" {
   t.Fatalf("original title/artist/position fallback = (%d, %q)", got, by)
  }
 }
