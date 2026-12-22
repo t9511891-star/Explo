@@ -1,3 +1,14 @@
+## 2026-12-22 — Release matching CI assertion corrections
+
+- The latest CI run exposed two stale assertions in `album_release_review_test.go`, not a production compilation or lint failure.
+- The unique original-script + romanisation-suffix candidate correctly reports `original-script-title-and-artist`; it no longer claims position was needed to identify the track.
+- When multiple same-title/same-artist candidates exist and local position uniquely disambiguates them, the correct evidence is `original-title-artist-and-position`.
+- Updated both expectations to match the current matching contract. The production matcher and its ambiguity safeguards were not weakened or changed for this correction.
+- The Go test job failed on these assertions; Docker image builds failed downstream because their Dockerfile runs `go test ./...`. The diagnostic-image build and Latest Release image build therefore also stopped before publishing.
+- **Status:** assertion fixes committed; rerun CI and image publication before using an updated test image.
+
+---
+
 ## 2026-12-22 — Continued track-path rejection investigation
 
 ### Additional static findings
