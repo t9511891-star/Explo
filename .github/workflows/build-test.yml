@@ -255,4 +255,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository }}:album-repair-test
+          tags: ghcr.io/t9511891-star/explo:album-repair-test
