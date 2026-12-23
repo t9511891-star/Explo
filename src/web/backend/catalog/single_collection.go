@@ -85,7 +85,16 @@ func persistSingleCollectionIdentities(ctx context.Context, tx *sql.Tx, review A
 			effectiveArtistMBID = track.PrimaryArtistMusicBrainzID
 		}
 		expected := singleCollectionIdentity(effectiveArtistMBID, currentArtistID)
-		if review.Decision == "verified" && strings.TrimSpace(track.ExistingSingleCollectionID) != "" && track.SingleCollectionID == track.ExistingSingleCollectionID {
+		var persistedBefore string
+		persistedErr := tx.QueryRowContext(ctx, "SELECT collection_id FROM music_artist_single_collection_ids WHERE artist_id=? FOR UPDATE", currentArtistID).Scan(&persistedBefore)
+		if persistedErr == nil {
+			if persistedBefore != track.SingleCollectionID {
+				return fmt.Errorf("the persisted Singles collection identity conflicts with the reviewed artist")
+			}
+			expected = persistedBefore
+		} else if persistedErr != sql.ErrNoRows {
+			return fmt.Errorf("load persisted Singles collection identity: %w", persistedErr)
+		} else if review.Decision == "verified" && strings.TrimSpace(track.ExistingSingleCollectionID) != "" && track.SingleCollectionID == track.ExistingSingleCollectionID {
 			existing := strings.TrimSpace(track.ExistingSingleCollectionID)
 			if strings.HasPrefix(existing, "explo-artist:") || (strings.HasPrefix(existing, "mbid:") && strings.EqualFold(strings.TrimPrefix(existing, "mbid:"), effectiveArtistMBID)) {
 				expected = existing
