@@ -2137,3 +2137,13 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Verified Singles with a valid collection tag remain standalone in Explo (`music_tracks.album_id` is left unset); their `ALBUM=Singles - <Primary Artist>` tag is for Navidrome's file-tag grouping, not a synthetic Explo catalogue album. The track-level MusicBrainz release ID remains stored on the track.
 - Folder Integrity now includes album-less tracks and identifies verified Singles through track-scoped verified release evidence. It can move a verified Single directly from the artist root or an old album directory into `curated/<Primary Artist>/Singles/` or `non-curated/<Primary Artist>/Singles/` without requiring an Explo album association.
 - Automated checks and end-to-end Navidrome 0.61.2 grouping validation are still pending. No production scan, reindex, or deployment is part of this change.
+
+
+## 2026-12-23 — In-app Settings Guides
+
+**Implementation added to the Navidrome Singles collection branch; automated validation pending.**
+
+- Added a Guides subsection inside the Settings page so users can find operational setup instructions in the app rather than relying on external notes.
+- Added the Navidrome verified-Singles guide with the complete `navidrome.toml` snippet, copy action, host/container path explanation, restart and full-scan steps, and explanation of the Explo custom collection ID.
+- The guide distinguishes a Navidrome library scan from Explo's destructive catalogue reindex and explicitly warns users not to reindex merely to apply the Navidrome configuration.
+- Future guides should cover other integrations and workflows that require external configuration, explain why each step matters, and be kept in sync with supported app behaviour.
