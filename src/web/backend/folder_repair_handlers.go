@@ -23,7 +23,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 		CASE WHEN EXISTS (
 			SELECT 1 FROM music_verified_album_releases verified
 			WHERE verified.source_album_id=0 AND verified.source_track_id=t.track_id
-				AND verified.decision='verified' AND LOWER(TRIM(COALESCE(verified.release_type,'')))='single'
+				AND verified.decision='verified' AND LOWER(TRIM(SUBSTRING_INDEX(COALESCE(verified.release_type,''),' (',1)))='single'
 		) THEN 1 ELSE 0 END
 		FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists album_artist ON album_artist.artist_id=a.album_artist_id
