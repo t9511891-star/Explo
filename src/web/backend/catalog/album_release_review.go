@@ -623,6 +623,44 @@ func mergeStoredAlbumArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 	return nil
 }
 
+func mergeStoredTrackArtistIDs(ctx context.Context, db *sql.DB, review *AlbumReleaseReview, trackID int64) error {
+	var evidenceJSON string
+	err := db.QueryRowContext(ctx, `SELECT evidence_json FROM music_verified_album_releases
+		WHERE source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified'
+		ORDER BY verified_at DESC,verification_id DESC LIMIT 1`, trackID, review.ReleaseID).Scan(&evidenceJSON)
+	if err == sql.ErrNoRows { return nil }
+	if err != nil { return fmt.Errorf("load previously verified single artist IDs: %w", err) }
+	var previous AlbumReleaseReview
+	if err := json.Unmarshal([]byte(evidenceJSON), &previous); err != nil { return nil }
+	if len(previous.ReleaseArtistCredits) == 0 || len(previous.ReleaseArtistCredits) != len(review.ReleaseArtistCredits) { return nil }
+	ids := make([]string, len(review.ReleaseArtistCredits))
+	for i, old := range previous.ReleaseArtistCredits {
+		current := review.ReleaseArtistCredits[i]
+		if !strings.EqualFold(strings.TrimSpace(old.Name), strings.TrimSpace(current.Name)) || old.JoinPhrase != current.JoinPhrase || !releaseIDPattern.MatchString(strings.TrimSpace(old.ID)) { return nil }
+		oldID, currentID := strings.ToLower(strings.TrimSpace(old.ID)), strings.ToLower(strings.TrimSpace(current.ID))
+		if currentID != "" && currentID != oldID { return nil }
+		ids[i] = oldID
+	}
+	for i, id := range ids { review.ReleaseArtistCredits[i].ID = id }
+	review.AlbumArtistMusicBrainzID = strings.Join(ids, ";")
+	inheritVerifiedReleaseArtistIDs(review)
+	return nil
+}
+
+func applyPrimaryArtistCollectionIdentity(review *AlbumReleaseReview) {
+	if review == nil { return }
+	for i := range review.Tracks {
+		track := &review.Tracks[i]
+		if strings.TrimSpace(track.PrimaryArtistMusicBrainzID) == "" && len(review.ReleaseArtistCredits) > 0 {
+			primary := review.ReleaseArtistCredits[0]
+			if normalizedReleaseText(primary.Name) == normalizedReleaseText(track.PrimaryArtist) && releaseIDPattern.MatchString(strings.TrimSpace(primary.ID)) {
+				track.PrimaryArtistMusicBrainzID = strings.ToLower(strings.TrimSpace(primary.ID))
+			}
+		}
+		track.SingleCollectionID = singleCollectionIdentity(track.PrimaryArtistMusicBrainzID, track.PrimaryArtistCatalogueID)
+	}
+}
+
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  trackID,_:=strconv.ParseInt(r.URL.Query().Get("trackId"),10,64)
  albumID,_:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64)
@@ -632,10 +670,12 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  if err!=nil {http.Error(w,err.Error(),http.StatusBadGateway);return}
  if trackID>0 {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT decision FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? ORDER BY verified_at DESC LIMIT 1`,trackID,id).Scan(&review.Decision)
+  if review.Decision!="rejected" { if err:=mergeStoredTrackArtistIDs(r.Context(),env.ReadOnlyDB,&review,trackID);err!=nil{http.Error(w,"could not restore previously verified single artist IDs",500);return} }
  } else {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
   if review.Decision!="rejected" {if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",500);return}}
  }
+ applyPrimaryArtistCollectionIdentity(&review)
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
  digest,err:=albumReleaseEvidenceHash(review);if err!=nil{http.Error(w,"could not calculate release evidence integrity hash",500);return}
  review.EvidenceHash=digest;evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
