@@ -26,7 +26,7 @@ var releaseIDPattern=regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA
 type mbArtist struct { ID string `json:"id"`; Name string `json:"name"` }
 type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist mbArtist `json:"artist"` }
 type mbRecording struct { ID string `json:"id"`; Title string `json:"title"`; Credit []mbCredit `json:"artist-credit"` }
-type mbTrack struct { ID string `json:"id"`; Title string `json:"title"`; Position int `json:"position"`; Number string `json:"number"`; Recording mbRecording `json:"recording"` }
+type mbTrack struct { ID string `json:"id"`; Title string `json:"title"`; Position int `json:"position"`; Number string `json:"number"`; Credit []mbCredit `json:"artist-credit"`; Recording mbRecording `json:"recording"` }
 type mbMedium struct { Position int `json:"position"`; Count int `json:"track-count"`; Format string `json:"format"`; Tracks []mbTrack `json:"tracks"` }
 type mbRelease struct { ID string `json:"id"`; Title string `json:"title"`; Date string `json:"date"`; Status string `json:"status"`; Credit []mbCredit `json:"artist-credit"`; ReleaseGroup struct{ID string `json:"id"`; PrimaryType string `json:"primary-type"`; SecondaryTypes []string `json:"secondary-types"`; FirstReleaseDate string `json:"first-release-date"`} `json:"release-group"`; Media []mbMedium `json:"media"` }
 type MusicBrainzArtistCredit struct {
@@ -300,6 +300,16 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
   return liveHash, "stable"
  }
 
+
+// releaseTrackArtistCredits uses the most specific MusicBrainz credit available.
+// The track-level credit takes precedence, then the recording credit, and the
+// release credit is the documented fallback when neither is supplied.
+func releaseTrackArtistCredits(track mbTrack, releaseCredits []mbCredit) []mbCredit {
+	if len(track.Credit) > 0 { return track.Credit }
+	if len(track.Recording.Credit) > 0 { return track.Recording.Credit }
+	return releaseCredits
+}
+
 func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, albumID int64, releaseID string) (AlbumReleaseReview, error) {
  if albumID <= 0 || !releaseIDPattern.MatchString(releaseID) { return AlbumReleaseReview{}, fmt.Errorf("a valid album ID and MusicBrainz release UUID are required") }
  var title, artist string
@@ -332,10 +342,9 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
   disc := medium.Position
   if disc == 0 { disc = mediumIndex + 1 }
   for trackIndex, track := range medium.Tracks {
-   trackArtistCredits := track.Recording.Credit
+   trackArtistCredits := releaseTrackArtistCredits(track, release.Credit)
    trackArtistCredit := creditText(trackArtistCredits)
    trackArtistForMatching := trackArtistCredit
-   if trackArtistForMatching == "" { trackArtistForMatching = releaseArtist }
    originalTitle := strings.TrimSpace(track.Recording.Title)
    if originalTitle == "" { originalTitle = strings.TrimSpace(track.Title) }
    position := track.Position
