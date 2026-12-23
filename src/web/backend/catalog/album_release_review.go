@@ -552,10 +552,7 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 		if err := tx.QueryRowContext(r.Context(), "SELECT track_id,album_id,COALESCE(musicbrainz_album_id,'') FROM music_tracks WHERE relative_path=? AND is_missing=0 FOR UPDATE", relative).Scan(&trackID, &currentAlbumID, &currentReleaseID); err != nil {
 			http.Error(w, "a verified track is no longer present in the current catalogue", http.StatusConflict); return
 		}
-		albumAssociationMatches := currentAlbumID.Valid && currentAlbumID.Int64 == input.AlbumID
-		isSingleRelease := strings.EqualFold(strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0]), "Single")
-		unassociatedSingleMatches := isSingleRelease && (!currentAlbumID.Valid || currentAlbumID.Int64 == 0) && strings.EqualFold(strings.TrimSpace(currentReleaseID), input.ReleaseID)
-		if !albumAssociationMatches && !unassociatedSingleMatches {
+		if !verifiedTrackAssociationMatches(review, input.AlbumID, currentAlbumID, currentReleaseID) {
 			http.Error(w, "the verified track's catalogue identity changed after release review", http.StatusConflict); return
 		}
 		// Refresh the catalogue hash but force the next scan to re-probe metadata.
