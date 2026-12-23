@@ -58,6 +58,7 @@ type AlbumReleaseTrackReview struct {
  DiscNumber int `json:"discNumber,omitempty"`
  TrackNumber string `json:"trackNumber,omitempty"`
  FileHash string `json:"fileHash,omitempty"`
+ FileSnapshotStatus string `json:"fileSnapshotStatus,omitempty"`
 }
 type albumReleaseReviewRequest struct { AlbumID int64 `json:"albumId"`; ReleaseID string `json:"releaseId"`; Decision string `json:"decision"`; ReviewToken string `json:"reviewToken,omitempty"`; AlbumArtistIDs string `json:"albumArtistIds,omitempty"` }
 
@@ -281,7 +282,25 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
  return -1, ""
 }
 
-func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, albumID int64, releaseID string) (AlbumReleaseReview, error) {
+
+ // liveReviewFileSnapshot verifies that the catalogue hash still describes the
+ // actual regular file at the reviewed tenant-relative path. A catalogue hash
+ // is not considered a stable review snapshot until it matches a fresh digest.
+ func liveReviewFileSnapshot(ctx context.Context, musicRoot, relativePath, catalogueHash string) (string, string) {
+  if strings.TrimSpace(catalogueHash) == "" { return "", "catalogue-hash-missing" }
+  target, err := tenant.ResolveWithinRoot(musicRoot, relativePath)
+  if err != nil { return "", "unsafe-path" }
+  info, err := os.Lstat(target)
+  if err != nil { return "", "missing-file" }
+  if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return "", "not-a-regular-file" }
+  digest, err := hashFile(ctx, target)
+  if err != nil { return "", "hash-error" }
+  liveHash := hex.EncodeToString(digest[:])
+  if !strings.EqualFold(liveHash, catalogueHash) { return "", "catalogue-hash-stale" }
+  return liveHash, "stable"
+ }
+
+func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, albumID int64, releaseID string) (AlbumReleaseReview, error) {
  if albumID <= 0 || !releaseIDPattern.MatchString(releaseID) { return AlbumReleaseReview{}, fmt.Errorf("a valid album ID and MusicBrainz release UUID are required") }
  var title, artist string
  if err := db.QueryRowContext(ctx, "SELECT title,COALESCE(album_artist_credit,'') FROM music_albums WHERE album_id=? AND is_missing=0", albumID).Scan(&title, &artist); err != nil {
@@ -345,7 +364,8 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, album
  review.AlbumArtistMusicBrainzID = releaseArtistIDs(release.Credit)
  used := make([]bool, len(candidates))
  for _, local := range locals {
-  item := AlbumReleaseTrackReview{TrackID: local.id, RelativePath: local.path, LocalTitle: local.title, LocalArtist: local.artist, FileHash: local.fileHash, DiscNumber: local.discNumber, TrackNumber: fmt.Sprint(local.trackNumber)}
+  liveHash, snapshotStatus := liveReviewFileSnapshot(ctx, musicRoot, local.path, local.fileHash)
+  item := AlbumReleaseTrackReview{TrackID: local.id, RelativePath: local.path, LocalTitle: local.title, LocalArtist: local.artist, FileHash: liveHash, FileSnapshotStatus: snapshotStatus, DiscNumber: local.discNumber, TrackNumber: fmt.Sprint(local.trackNumber)}
   index, matchedBy := findReleaseTrack(local.title, local.artist, local.recordingID, local.discNumber, local.trackNumber, candidates, used, releaseArtist)
   if index >= 0 {
    candidate := candidates[index]
@@ -393,6 +413,7 @@ func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
 		review.Tracks[i].LocalTitle = ""
 		review.Tracks[i].LocalArtist = ""
 		review.Tracks[i].FileHash = ""
+		review.Tracks[i].FileSnapshotStatus = ""
 	}
 	payload, err := json.Marshal(review)
 	if err != nil { return "", err }
@@ -500,7 +521,7 @@ func mergeStoredAlbumArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  albumID,err:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64);if err!=nil||albumID<=0{http.Error(w,"valid albumId is required",400);return}
- id:=strings.TrimSpace(r.URL.Query().Get("releaseId"));review,err:=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,albumID,id);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return}
+ id:=strings.TrimSpace(r.URL.Query().Get("releaseId"));review,err:=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return}
  _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
  if review.Decision!="rejected" {
   if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",http.StatusInternalServerError);return}
