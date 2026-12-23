@@ -335,3 +335,50 @@ func TestInheritVerifiedReleaseArtistIDsOnlyForMatchingOrderedTrackCredits(t *te
 		t.Fatalf("conflicting non-empty artist ID was overwritten: %#v", review.Tracks[2])
 	}
 }
+
+func TestTrackScopedReleaseReviewRetainsTrackIdentityWithoutAlbum(t *testing.T) {
+	review := AlbumReleaseReview{
+		TrackID: 42,
+		ReleaseID: "123e4567-e89b-12d3-a456-426614174000",
+		ReleaseType: "Single",
+		Tracks: []AlbumReleaseTrackReview{{
+			TrackID: 42,
+			RelativePath: "Artist/Singles/Track.flac",
+			Matched: true,
+			FileHash: strings.Repeat("a", 64),
+		}},
+		LocalTrackCount: 1,
+		MatchedTrackCount: 1,
+		SafeFileHashCount: 1,
+		Eligible: true,
+	}
+	raw, err := json.Marshal(review)
+	if err != nil { t.Fatal(err) }
+	var restored AlbumReleaseReview
+	if err := json.Unmarshal(raw, &restored); err != nil { t.Fatal(err) }
+	if restored.AlbumID != 0 || restored.TrackID != 42 || len(restored.Tracks) != 1 || restored.Tracks[0].TrackID != 42 {
+		t.Fatalf("standalone single review did not round-trip its track-only identity: %#v", restored)
+	}
+}
+
+func TestTrackScopedReleaseEvidenceHashIgnoresCatalogueTrackID(t *testing.T) {
+	review := AlbumReleaseReview{
+		TrackID: 42,
+		ReleaseID: "123e4567-e89b-12d3-a456-426614174000",
+		ReleaseType: "Single",
+		Tracks: []AlbumReleaseTrackReview{{
+			TrackID: 42,
+			RelativePath: "Artist/Singles/Track.flac",
+			Matched: true,
+			RecordingID: "223e4567-e89b-12d3-a456-426614174000",
+		}},
+	}
+	first, err := albumReleaseEvidenceHash(review)
+	if err != nil { t.Fatal(err) }
+	review.TrackID = 99
+	review.Tracks[0].TrackID = 99
+	second, err := albumReleaseEvidenceHash(review)
+	if err != nil { t.Fatal(err) }
+	if first != second { t.Fatalf("evidence digest changed with catalogue-local track IDs: %s != %s", first, second) }
+}
+
