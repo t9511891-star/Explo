@@ -1,3 +1,21 @@
+## 2026-12-23 — Standalone single release review without catalogue albums
+
+**Implementation committed on PR #53; automated validation and runtime acceptance are pending.** A verified MusicBrainz Single is a track-scoped release identity. An empty `ALBUM` tag and a missing catalogue `album_id` must not disable review or require a synthetic album row.
+
+- Added a track-scoped review builder that loads one indexed track and reviews it against a MusicBrainz release whose primary type is Single.
+- Added track-scoped review sessions and durable ledger keys. Album review sessions/records retain their existing album scope; single records use `source_album_id=0` plus `source_track_id`.
+- Confirmation still requires a server-issued review token, unique MusicBrainz track match, tenant-contained regular file path, live SHA-256 equality, and an unchanged catalogue path/hash snapshot.
+- Metadata imprint snapshot reconciliation now updates the standalone track and its durable ledger evidence without requiring an album verification row.
+- Album Repair exposes Review single release for tracks without a catalogue album, displays their track-scoped verified state, and includes them in the Verified Metadata Repair queue.
+- Reindex reconciliation now rebinds track-scoped ledger evidence to the current track identity/path without requiring the track to belong to an album. Existing saved file hashes are not silently advanced; changed snapshots remain subject to revalidation.
+- Added regression coverage for track-only review identity serialization and evidence-digest stability when catalogue-local track IDs change.
+
+**Safety:** no synthetic album association is created, no audio files are moved or modified by the review action itself, and no catalogue reindex has been run. The new migration only adjusts review-session scope and adds a track identity to the durable ledger.
+
+**Validation status:** pending Go lint/tests, Docker build, ZimaOS Compose validation and the Phase 3 development image workflow. Do not install an image or reindex the live catalogue until all checks pass and the single lifecycle is tested end-to-end.
+
+---
+
 ## 2026-12-23 — Verified-release reconciliation fixes and Album Repair Scan implementation
 
 **Code changes committed; automated validation pending on the current head.** The following defects have now been addressed in the PR branch:
