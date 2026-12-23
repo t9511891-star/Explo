@@ -385,8 +385,12 @@ export default function AlbumRepair() {
         const releaseKey = (trackScoped ? row.trackId : row.albumId || row.trackId || 'unknown') + ':' + releaseId
         if (seenReleases.has(releaseKey)) continue
         seenReleases.add(releaseKey)
+        if (row.releaseVerification !== 'verified') {
+          failures.push({ trackId: row.trackId || row.albumId, message: 'This verified record needs revalidation or reconciliation. Review it individually before batch metadata repair.' })
+          continue
+        }
         if (!releaseId) {
-          failures.push({ trackId: row.trackId, message: 'Verified release has no stored MusicBrainz release ID; it requires manual reconciliation.' })
+          failures.push({ trackId: row.trackId || row.albumId, message: 'Verified release has no stored MusicBrainz release ID; it requires manual reconciliation.' })
           continue
         }
         try {
