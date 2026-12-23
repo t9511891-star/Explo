@@ -2147,3 +2147,16 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Added the Navidrome verified-Singles guide with the complete `navidrome.toml` snippet, copy action, host/container path explanation, restart and full-scan steps, and explanation of the Explo custom collection ID.
 - The guide distinguishes a Navidrome library scan from Explo's destructive catalogue reindex and explicitly warns users not to reindex merely to apply the Navidrome configuration.
 - Future guides should cover other integrations and workflows that require external configuration, explain why each step matters, and be kept in sync with supported app behaviour.
+
+
+## 2026-12-23 — Expand Guides into an operational user handbook
+
+**Implemented on the Navidrome Singles branch; automated validation pending.**
+
+- Guides is a first-class subsection inside Settings, intended to document user-visible workflows and dependencies that require action outside Explo.
+- Added separate guides for YouTube/YouTube Music downloading, Soulseek via Slskd, and Lidarr, including external prerequisites, API credentials, container volume/path sharing, what each provider is suited for, provider fallback order, and operational trade-offs.
+- Added manual-run guidance for Normal versus Skip mode, playlist selection, output monitoring, stop behaviour, library matching, and playlist replacement.
+- Added automatic scheduling guidance covering per-playlist schedules, day/time setup, the need for Explo to remain running, and when manual runs are preferable.
+- Added discovery-source guidance distinguishing ListenBrainz from authenticated YouTube Music recommendations and explicitly separating discovery configuration from download-provider configuration.
+- Navidrome Singles guide remains available with its complete TOML configuration, copy action, host/container path, restart/full-scan instructions, and warning not to run an Explo catalogue reindex for a Navidrome configuration change.
+- Ongoing policy: every feature with an external prerequisite, setup step, recurring workflow, data/library consequence, or important limitation must have a user-facing guide. Keep guides aligned with actual implementation and clearly mark optional integrations versus required setup.
