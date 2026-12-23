@@ -36,10 +36,17 @@ func persistSingleCollectionIdentities(ctx context.Context, tx *sql.Tx, review A
 		if err != nil {
 			return fmt.Errorf("recheck primary artist for track %d: %w", track.TrackID, err)
 		}
-		if currentArtistID != track.PrimaryArtistCatalogueID || !strings.EqualFold(strings.TrimSpace(currentArtistName), strings.TrimSpace(track.PrimaryArtist)) || !strings.EqualFold(strings.TrimSpace(currentArtistMBID), strings.TrimSpace(track.PrimaryArtistMusicBrainzID)) {
+		if currentArtistID != track.PrimaryArtistCatalogueID || !strings.EqualFold(strings.TrimSpace(currentArtistName), strings.TrimSpace(track.PrimaryArtist)) {
 			return fmt.Errorf("the primary artist changed after release review; review the single again")
 		}
-		expected := singleCollectionIdentity(currentArtistMBID, currentArtistID)
+		effectiveArtistMBID := currentArtistMBID
+		if effectiveArtistMBID != "" && !strings.EqualFold(effectiveArtistMBID, track.PrimaryArtistMusicBrainzID) {
+			return fmt.Errorf("the primary artist MusicBrainz identity changed after release review; review the single again")
+		}
+		if effectiveArtistMBID == "" && releaseIDPattern.MatchString(strings.TrimSpace(track.PrimaryArtistMusicBrainzID)) {
+			effectiveArtistMBID = track.PrimaryArtistMusicBrainzID
+		}
+		expected := singleCollectionIdentity(effectiveArtistMBID, currentArtistID)
 		if expected == "" || track.SingleCollectionID != expected {
 			return fmt.Errorf("the Singles collection identity changed after release review; review the single again")
 		}
