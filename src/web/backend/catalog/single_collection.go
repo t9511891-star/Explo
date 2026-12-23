@@ -5,10 +5,48 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 )
+
+func singleCollectionIDFromMetadataJSON(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	var probe struct {
+		Format struct {
+			Tags map[string]string `json:"tags"`
+		} `json:"format"`
+		Streams []struct {
+			Tags map[string]string `json:"tags"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal([]byte(raw), &probe); err != nil {
+		return ""
+	}
+	read := func(tags map[string]string) string {
+		for key, value := range tags {
+			normalized := strings.ToLower(strings.TrimSpace(key))
+			normalized = strings.ReplaceAll(normalized, "-", "_")
+			normalized = strings.ReplaceAll(normalized, " ", "_")
+			if normalized == "explo_single_collection_id" {
+				return strings.TrimSpace(value)
+			}
+		}
+		return ""
+	}
+	if value := read(probe.Format.Tags); value != "" {
+		return value
+	}
+	for _, stream := range probe.Streams {
+		if value := read(stream.Tags); value != "" {
+			return value
+		}
+	}
+	return ""
+}
 
 func singleCollectionIdentity(artistMusicBrainzID string, artistID int64) string {
 	artistMusicBrainzID = strings.ToLower(strings.TrimSpace(artistMusicBrainzID))
@@ -47,6 +85,12 @@ func persistSingleCollectionIdentities(ctx context.Context, tx *sql.Tx, review A
 			effectiveArtistMBID = track.PrimaryArtistMusicBrainzID
 		}
 		expected := singleCollectionIdentity(effectiveArtistMBID, currentArtistID)
+		if review.Decision == "verified" && strings.TrimSpace(track.ExistingSingleCollectionID) != "" && track.SingleCollectionID == track.ExistingSingleCollectionID {
+			existing := strings.TrimSpace(track.ExistingSingleCollectionID)
+			if strings.HasPrefix(existing, "explo-artist:") || (strings.HasPrefix(existing, "mbid:") && strings.EqualFold(strings.TrimPrefix(existing, "mbid:"), effectiveArtistMBID)) {
+				expected = existing
+			}
+		}
 		if expected == "" || track.SingleCollectionID != expected {
 			return fmt.Errorf("the Singles collection identity changed after release review; review the single again")
 		}
