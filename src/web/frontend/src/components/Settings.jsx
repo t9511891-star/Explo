@@ -886,7 +886,88 @@ function CatalogReindexSection({ enabled }) {
   )
 }
 
+const NAVIDROME_TOML = `# Import Explo's custom Singles collection identifier.
+[Tags.explo_single_collection_id]
+Aliases = ["EXPLO_SINGLE_COLLECTION_ID"]
+Album = true
+
+# Prefer Explo's artist Singles collection ID.
+# Otherwise, use MusicBrainz release ID.
+# Finally, use normal album metadata.
+[PID]
+Album = "explo_single_collection_id|musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
+`
+
+function GuidesSection() {
+  const [copied, setCopied] = useState(false)
+  const copyConfig = async () => {
+    try {
+      await navigator.clipboard.writeText(NAVIDROME_TOML)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      setCopied(false)
+    }
+  }
+
+  return (
+    <div className="mt-6 space-y-5">
+      <div>
+        <SectionLabel>Guides</SectionLabel>
+        <h2 className="mt-2 text-xl font-bold text-white">Integration guides</h2>
+        <p className="mt-2 max-w-2xl text-[12px] leading-relaxed text-muted">Practical setup instructions for features that depend on another service or a specific configuration. Each guide explains what to change, where to change it, and why.</p>
+      </div>
+
+      <details open className="rounded-xl border border-ui-border bg-surface/70 p-4">
+        <summary className="cursor-pointer text-[14px] font-semibold text-white">Navidrome — verified Singles collections</summary>
+        <div className="mt-4 space-y-4 text-[12px] leading-relaxed text-muted">
+          <div>
+            <h3 className="font-semibold text-white">What this configuration does</h3>
+            <p className="mt-1">Explo writes a stable, artist-scoped collection identifier into verified Single tracks. This Navidrome configuration tells Navidrome to use that identifier when grouping albums. As a result, verified tracks by the same primary artist can appear together as one <strong className="text-white">Singles - Artist Name</strong> collection instead of appearing as many separate one-track albums.</p>
+            <p className="mt-2">The setting only controls how Navidrome groups and indexes metadata. It does not verify releases or write tags into your music files; Explo does that when a release is verified and its metadata is applied.</p>
+          </div>
+
+          <div>
+            <h3 className="font-semibold text-white">1. Open Navidrome's configuration file</h3>
+            <p className="mt-1">The file must be named <code className="text-white">navidrome.toml</code> and live in Navidrome's data directory. In a Docker installation where the host data directory is mounted to <code className="text-white">/data</code>, the path inside the container is <code className="text-white">/data/navidrome.toml</code>.</p>
+            <p className="mt-2">For the ZimaOS layout documented here, edit the host file <code className="text-white">/ZimaOS-HD/AppData/navidrome/data/navidrome.toml</code>. If your Navidrome data folder is mounted somewhere else, use that host folder instead. Create the file if it does not exist.</p>
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-white">2. Add this complete configuration</h3>
+              <button type="button" onClick={copyConfig} className="rounded-full border border-ui-border px-3 py-1.5 text-[11px] font-semibold text-white hover:border-accent hover:text-accent">{copied ? 'Copied' : 'Copy configuration'}</button>
+            </div>
+            <pre className="mt-2 overflow-x-auto rounded-lg border border-ui-border bg-[#0b0b0b] p-3 text-[11px] leading-relaxed text-[#d6e5d6]"><code>{NAVIDROME_TOML}</code></pre>
+            <p className="mt-2">If the file already contains other Navidrome settings, keep them. Merge these two sections into the existing file rather than replacing unrelated configuration.</p>
+          </div>
+
+          <div>
+            <h3 className="font-semibold text-white">3. Restart Navidrome and run a full scan</h3>
+            <ol className="mt-1 list-decimal space-y-1 pl-5">
+              <li>Save <code className="text-white">navidrome.toml</code>.</li>
+              <li>Restart the Navidrome container so it loads the updated configuration.</li>
+              <li>In Navidrome, trigger a full library scan. Custom tag and album grouping changes need a full scan to be reflected in the library.</li>
+            </ol>
+          </div>
+
+          <div>
+            <h3 className="font-semibold text-white">4. Verify the result</h3>
+            <p className="mt-1">After Explo has verified a MusicBrainz release as a Single and applied the metadata, let Navidrome scan the updated track. The track should be grouped under <strong className="text-white">Singles - Primary Artist</strong>. The full artist credit remains on the track; the collection is grouped by its primary artist.</p>
+            <p className="mt-2">The initial scan after adding this configuration may not visibly change anything if your files do not yet contain Explo's <code className="text-white">EXPLO_SINGLE_COLLECTION_ID</code> tag. That is expected. The tag is added by Explo when verified-Single metadata is applied.</p>
+          </div>
+
+          <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-[11px] text-amber-100/90">
+            <strong>Important:</strong> Do not run an Explo catalogue reindex just to apply this Navidrome configuration. A Navidrome full scan is separate from Explo's catalogue reindex. The reindex operation rebuilds Explo's catalogue and is not required for Navidrome to read updated tags.
+          </div>
+        </div>
+      </details>
+    </div>
+  )
+}
+
 function ConfigSection({ onWizard, tenantMode }) {
+  const [settingsSection, setSettingsSection] = useState('settings')
   const [values, setValues] = useState({})
   const [original, setOriginal] = useState({})
   const [clearSecrets, setClearSecrets] = useState([])
@@ -989,6 +1070,11 @@ function ConfigSection({ onWizard, tenantMode }) {
 
   return (
     <div>
+      <nav aria-label="Settings sections" className="mb-5 flex items-center gap-5 border-b border-ui-border">
+        <button type="button" onClick={() => setSettingsSection('settings')} aria-current={settingsSection === 'settings' ? 'page' : undefined} className={`border-b-2 pb-2 text-[13px] transition-colors ${settingsSection === 'settings' ? 'border-accent text-white' : 'border-transparent text-muted hover:text-white'}`}>Settings</button>
+        <button type="button" onClick={() => setSettingsSection('guides')} aria-current={settingsSection === 'guides' ? 'page' : undefined} className={`border-b-2 pb-2 text-[13px] transition-colors ${settingsSection === 'guides' ? 'border-accent text-white' : 'border-transparent text-muted hover:text-white'}`}>Guides</button>
+      </nav>
+      {settingsSection === 'guides' ? <GuidesSection /> : <>
       <DiscoveryProviderSection />
       <div className="mt-6">
         <div className="flex items-center justify-between gap-3 mb-2">
@@ -1058,6 +1144,7 @@ function ConfigSection({ onWizard, tenantMode }) {
           </section>
         </div>
       )}
+      </>}
     </div>
   )
 }
