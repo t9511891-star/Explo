@@ -269,3 +269,29 @@ func TestLiveReviewFileSnapshotReportsUnsafeAndMissingPaths(t *testing.T) {
 		t.Fatalf("missing catalogue hash = (%q, %q), want catalogue-hash-missing", got, status)
 	}
 }
+
+
+func TestReleaseTrackArtistCreditUsesTrackRecordingThenReleaseFallback(t *testing.T) {
+	releaseCredit := []mbCredit{{
+		Name: "Release Artist",
+		Artist: mbArtist{ID: "123e4567-e89b-12d3-a456-426614174000", Name: "Release Artist"},
+	}}
+	recordingCredit := []mbCredit{{
+		Name: "Recording Artist",
+		Artist: mbArtist{ID: "223e4567-e89b-12d3-a456-426614174000", Name: "Recording Artist"},
+	}}
+	trackCredit := []mbCredit{{
+		Name: "Track Artist",
+		Artist: mbArtist{ID: "323e4567-e89b-12d3-a456-426614174000", Name: "Track Artist"},
+	}}
+
+	if got := creditText(releaseTrackArtistCredits(mbTrack{}, releaseCredit)); got != "Release Artist" {
+		t.Fatalf("missing track and recording credit fallback = %q", got)
+	}
+	if got := creditText(releaseTrackArtistCredits(mbTrack{Recording: mbRecording{Credit: recordingCredit}}, releaseCredit)); got != "Recording Artist" {
+		t.Fatalf("recording credit fallback = %q", got)
+	}
+	if got := creditText(releaseTrackArtistCredits(mbTrack{Credit: trackCredit, Recording: mbRecording{Credit: recordingCredit}}, releaseCredit)); got != "Track Artist" {
+		t.Fatalf("track-level credit precedence = %q", got)
+	}
+}
