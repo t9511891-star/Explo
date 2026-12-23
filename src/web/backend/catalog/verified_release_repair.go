@@ -112,6 +112,50 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			}
 			continue
 		}
+		if review.TrackID == 0 && review.AlbumID > 0 && len(review.Tracks) == 1 {
+			// Older Explo versions stored a Single as an album-scoped review.
+			// If its ALBUM tag was later intentionally cleared, recover the
+			// current track by immutable IDs/path and offer a track-scoped review.
+			oldTrack:=review.Tracks[0]
+			current,lookupErr:=findReindexedVerifiedTrack(r.Context(),env.ReadOnlyDB,oldTrack)
+			if lookupErr!=nil || current.trackID<=0 {
+				candidates=append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"This legacy single verification is retained, but its reviewed track could not be mapped safely. Locate the file and reconcile its identity before re-reviewing."})
+				continue
+			}
+			var candidate AlbumRepairCandidate
+			err:=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT t.track_id,COALESCE(a.album_id,0),t.title,t.artist_credit,
+				COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),t.relative_path,t.curated,
+				COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,'')
+				FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
+				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE t.track_id=? AND t.is_missing=0`,current.trackID).Scan(
+				&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,
+				&candidate.Album,&candidate.AlbumArtistCredit,&candidate.RelativePath,&candidate.Curated,
+				&candidate.TrackMusicBrainzAlbumID,&candidate.AlbumMusicBrainzReleaseID)
+			if err!=nil {
+				candidates=append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"The legacy single's mapped catalogue track disappeared before it could be reviewed. The saved verification remains intact."})
+				continue
+			}
+			candidate.VerifiedReleaseID=item.releaseID
+			target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,candidate.RelativePath)
+			if pathErr!=nil {
+				candidate.ReleaseVerification="unresolved";candidate.RepairReason="The legacy single maps to a path that is no longer safe. The saved verification is retained; resolve the path before review."
+			} else {
+				info,statErr:=os.Lstat(target)
+				if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0 {
+					candidate.ReleaseVerification="unresolved";candidate.RepairReason="The legacy single is missing or is no longer a regular file. The saved verification is retained."
+				} else {
+					digest,hashErr:=hashFile(r.Context(),target)
+					if hashErr!=nil {candidate.ReleaseVerification="unresolved";candidate.RepairReason="The legacy single could not be hashed. The saved verification is retained."} else if oldTrack.FileHash!=""&&strings.EqualFold(hex.EncodeToString(digest[:]),oldTrack.FileHash) {
+						candidate.ReleaseVerification="verified";candidate.RepairReason="This is a legacy album-scoped verification for a standalone Single. The track is safely mapped and can now be re-reviewed without a catalogue album association."
+					} else {
+						candidate.ReleaseVerification="needs-revalidation";candidate.RepairReason="This legacy single is safely mapped, but its live SHA-256 differs from the saved verification snapshot. Open a fresh MusicBrainz review before re-imprinting metadata."
+					}
+				}
+			}
+			key:=strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
+			if _,ok:=seen[key];!ok {seen[key]=struct{}{};candidates=append(candidates,candidate)}
+			continue
+		}
 		if review.TrackID > 0 && len(review.Tracks) == 1 {
 			oldTrack := review.Tracks[0]
 			var candidate AlbumRepairCandidate
