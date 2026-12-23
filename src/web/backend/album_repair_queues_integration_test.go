@@ -239,4 +239,22 @@ func TestVerifiedReleaseRepairPrefersIdentityWhenOldPathIsReused(t *testing.T) {
 	if candidate.ReleaseVerification != "verified" || candidate.VerifiedReleaseID != releaseID || candidate.RelativePath != newRelative {
 		t.Fatalf("moved verified track was not recognized as unchanged and verified: %#v", candidate)
 	}
+
+	scanResponse := httptest.NewRecorder()
+	manager.HandleAlbumRepairScan(scanResponse, httptest.NewRequest(http.MethodPost, "/api/ui/music/catalog/album-repair/scan", nil), env)
+	if scanResponse.Code != http.StatusOK { t.Fatalf("Album Repair scan returned %d: %s", scanResponse.Code, scanResponse.Body.String()) }
+	var scan struct {
+		VerifiedCandidates int `json:"verifiedCandidates"`
+		VerifiedAndConsistent int `json:"verifiedAndConsistent"`
+		NeedsRevalidation int `json:"needsRevalidation"`
+		NeedsReconciliation int `json:"needsReconciliation"`
+		Issues []struct { Status string `json:"status"` } `json:"issues"`
+	}
+	if err := json.Unmarshal(scanResponse.Body.Bytes(), &scan); err != nil { t.Fatalf("decode Album Repair scan: %v", err) }
+	if scan.VerifiedCandidates != 1 || scan.VerifiedAndConsistent != 1 || scan.NeedsRevalidation != 0 || scan.NeedsReconciliation != 0 {
+		t.Fatalf("Album Repair scan did not report the healthy moved verified track: %#v", scan)
+	}
+	bytesAfterScan, err := os.ReadFile(newPath)
+	if err != nil { t.Fatal(err) }
+	if string(bytesAfterScan) != string(verifiedBytes) { t.Fatal("diagnostic Album Repair scan modified the verified audio file") }
 }
