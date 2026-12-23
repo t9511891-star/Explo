@@ -75,6 +75,9 @@ func TestVerifiedSingleMayRemainUnassociatedWhenReleaseIDMatches(t *testing.T) {
 	if verifiedTrackAssociationMatches(review, 42, sql.NullInt64{}, "123e4567-e89b-12d3-a456-426614174001") {
 		t.Fatal("verified Single with a different release ID must be rejected")
 	}
+	if verifiedTrackAssociationMatches(review, 42, sql.NullInt64{Int64: 42, Valid: true}, "123e4567-e89b-12d3-a456-426614174001") {
+		t.Fatal("verified Single attached to the expected album but carrying another track release ID must be rejected")
+	}
 	if verifiedTrackAssociationMatches(AlbumReleaseReview{ReleaseType: "Album", ReleaseID: review.ReleaseID}, 42, sql.NullInt64{}, review.ReleaseID) {
 		t.Fatal("ordinary album must not use the standalone Single exception")
 	}
