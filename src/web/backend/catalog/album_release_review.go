@@ -315,6 +315,17 @@ func releaseTrackArtistCredits(track mbTrack, releaseCredits []mbCredit) []mbCre
 	return releaseCredits
 }
 
+func releaseReviewTrackCounts(tracks []AlbumReleaseTrackReview) (matched, stableSnapshots int) {
+ for _, track := range tracks {
+  if !track.Matched { continue }
+  matched++
+  // FileHash in a review item is populated only by liveReviewFileSnapshot
+  // after the current on-disk bytes have matched the catalogue SHA-256.
+  if strings.TrimSpace(track.FileHash) != "" { stableSnapshots++ }
+ }
+ return matched, stableSnapshots
+}
+
 func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, albumID int64, releaseID string) (AlbumReleaseReview, error) {
  if albumID <= 0 || !releaseIDPattern.MatchString(releaseID) { return AlbumReleaseReview{}, fmt.Errorf("a valid album ID and MusicBrainz release UUID are required") }
  var title, artist string
@@ -394,12 +405,17 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
    item.ReleaseArtistIDs = candidate.artistIDs
    item.DiscNumber = candidate.discNumber
    item.TrackNumber = fmt.Sprint(candidate.trackNumber)
-   review.MatchedTrackCount++
-   if local.fileHash != "" { review.SafeFileHashCount++ }
+   // Counts are derived from the validated review-track snapshots below.
+   // local.fileHash only proves that the catalogue has a hash; FileHash is
+   // populated only when the live file hash matches that catalogue snapshot.
   }
   review.Tracks = append(review.Tracks, item)
  }
- // Album title/artist differences are repair proposals, not blockers. Every local track must still match uniquely.
+ // Count only matched tracks with a validated live-file snapshot. In
+ // particular, a non-empty catalogue hash is not proof that the file on disk
+ // still matches it.
+ review.MatchedTrackCount, review.SafeFileHashCount = releaseReviewTrackCounts(review.Tracks)
+ // Album title/artist differences are repair proposals, not blockers. Every local track must still match uniquely and have a stable live snapshot.
  review.Eligible = review.LocalTrackCount > 0 && review.MatchedTrackCount == review.LocalTrackCount && review.SafeFileHashCount == review.LocalTrackCount
  return review, nil
 }
