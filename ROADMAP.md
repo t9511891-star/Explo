@@ -2160,3 +2160,5 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Added discovery-source guidance distinguishing ListenBrainz from authenticated YouTube Music recommendations and explicitly separating discovery configuration from download-provider configuration.
 - Navidrome Singles guide remains available with its complete TOML configuration, copy action, host/container path, restart/full-scan instructions, and warning not to run an Explo catalogue reindex for a Navidrome configuration change.
 - Ongoing policy: every feature with an external prerequisite, setup step, recurring workflow, data/library consequence, or important limitation must have a user-facing guide. Keep guides aligned with actual implementation and clearly mark optional integrations versus required setup.
+
+- Added a general external-service and storage guide covering media-server reachability/authentication, ListenBrainz tokens, YouTube Music browser authentication (distinct from downloader credentials), Docker shared-volume requirements, and a troubleshooting order for external connections.
