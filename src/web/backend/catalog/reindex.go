@@ -355,6 +355,25 @@ func findReindexedVerifiedTrack(ctx context.Context, db *sql.DB, old AlbumReleas
 	return reindexedTrackSnapshot{},sql.ErrNoRows
 }
 
+
+func restoreVerifiedSingleAfterReindex(ctx context.Context, env tenant.Environment, recordID int64, review AlbumReleaseReview) error {
+ if review.TrackID<=0 || len(review.Tracks)!=1 { return nil }
+ old:=review.Tracks[0]
+ if !old.Matched || (old.RelativePath=="" && old.RecordingID=="" && old.MusicBrainzReleaseTrackID=="") { return nil }
+ current,err:=findReindexedVerifiedTrack(ctx,env.ReadOnlyDB,old)
+ if err!=nil || current.trackID<=0 { slog.Warn("verified standalone single could not be mapped after reindex; durable evidence retained for repair","verification_id",recordID,"track_id",review.TrackID,"err",err); return nil }
+ if old.RecordingID!="" && current.recordingID!="" && !strings.EqualFold(old.RecordingID,current.recordingID) { slog.Warn("verified standalone single recording identity conflicts after reindex; evidence retained","verification_id",recordID,"track_id",review.TrackID); return nil }
+ if old.MusicBrainzReleaseTrackID!="" && current.releaseTrackID!="" && !strings.EqualFold(old.MusicBrainzReleaseTrackID,current.releaseTrackID) { slog.Warn("verified standalone single release-track identity conflicts after reindex; evidence retained","verification_id",recordID,"track_id",review.TrackID); return nil }
+ // Rebind only the catalogue-local pointer and current path. Keep the old
+ // SHA-256 evidence untouched so a changed file remains eligible for revalidation.
+ review.TrackID=current.trackID
+ review.Tracks[0].TrackID=current.trackID
+ review.Tracks[0].RelativePath=current.relativePath
+ evidence,err:=json.Marshal(review);if err!=nil{return fmt.Errorf("serialize reindexed standalone single evidence: %w",err)}
+ if _,err:=env.WriteDB.ExecContext(ctx,"UPDATE music_verified_album_releases SET source_track_id=?,evidence_json=? WHERE verification_id=? AND source_album_id=0",current.trackID,string(evidence),recordID);err!=nil{return fmt.Errorf("rebind durable standalone single verification after reindex: %w",err)}
+ return nil
+}
+
 func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environment) error {
 	rows, err := env.ReadOnlyDB.QueryContext(ctx, `SELECT verification_id, source_album_id, release_id,
 		release_group_id, release_title, release_artist_credit, release_date,
@@ -389,6 +408,10 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 		}
 		if len(review.Tracks) == 0 || review.LocalTrackCount != len(review.Tracks) {
 			slog.Warn("retaining incomplete verified release evidence; manual reconciliation required", "verification_id", record.id, "release_id", record.releaseID)
+			continue
+		}
+		if record.sourceAlbumID == 0 && review.TrackID > 0 {
+			if err := restoreVerifiedSingleAfterReindex(ctx, env, record.id, review); err != nil { return err }
 			continue
 		}
 		var activeForAlbum int
