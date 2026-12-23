@@ -78,10 +78,11 @@ func verifiedSingleCollectionID(indexed indexedAudio) (string, bool, error) {
 		suffix := strings.TrimPrefix(collectionID, "explo-artist:")
 		valid = len(suffix) == 32
 		for _, char := range suffix {
-			if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
-				valid = false
-				break
+			if (char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') {
+				continue
 			}
+			valid = false
+			break
 		}
 	}
 	if !valid {
