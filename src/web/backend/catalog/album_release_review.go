@@ -668,6 +668,17 @@ func applyPrimaryArtistCollectionIdentity(review *AlbumReleaseReview) {
 				continue
 			}
 		}
+		if review.Decision == "verified" && strings.TrimSpace(track.ExistingSingleCollectionID) != "" {
+			existing := strings.TrimSpace(track.ExistingSingleCollectionID)
+			if strings.HasPrefix(existing, "mbid:") && releaseIDPattern.MatchString(strings.TrimPrefix(existing, "mbid:")) && strings.EqualFold(strings.TrimPrefix(existing, "mbid:"), track.PrimaryArtistMusicBrainzID) {
+				track.SingleCollectionID = existing
+				continue
+			}
+			if strings.HasPrefix(existing, "explo-artist:") && len(review.ReleaseArtistCredits) > 0 && normalizedReleaseText(review.ReleaseArtistCredits[0].Name) == normalizedReleaseText(track.PrimaryArtist) {
+				track.SingleCollectionID = existing
+				continue
+			}
+		}
 		track.SingleCollectionID = singleCollectionIdentity(track.PrimaryArtistMusicBrainzID, track.PrimaryArtistCatalogueID)
 	}
 }
