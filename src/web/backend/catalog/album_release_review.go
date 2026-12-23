@@ -732,6 +732,7 @@ func (m *Manager) handleTrackReleaseVerification(w http.ResponseWriter,r *http.R
   }
   digest,hashErr:=albumReleaseEvidenceHash(review);if hashErr!=nil{http.Error(w,"could not calculate verified single evidence hash",500);return};review.EvidenceHash=digest
  }
+ if input.Decision=="verified" { if err:=supersedePriorVerifiedLedgerEntries(r.Context(),tx,review,input.ReleaseID,0);err!=nil{http.Error(w,"could not reconcile the earlier album-scoped single verification",500);return} }
  evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not serialize single verification evidence",500);return}
  if _,err=tx.ExecContext(r.Context(),"UPDATE music_verified_album_releases SET decision='rejected' WHERE source_album_id=0 AND source_track_id=? AND decision='verified' AND release_id<>?",input.TrackID,input.ReleaseID);err!=nil{http.Error(w,"could not supersede previous single verification",500);return}
  primaryType:=strings.TrimSpace(strings.SplitN(review.ReleaseType," (",2)[0])
