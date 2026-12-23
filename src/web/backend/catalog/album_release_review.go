@@ -648,8 +648,10 @@ func mergeStoredTrackArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 	return nil
 }
 
-func applyPrimaryArtistCollectionIdentity(review *AlbumReleaseReview) {
-	if review == nil { return }
+func applyPrimaryArtistCollectionIdentity(ctx context.Context, db *sql.DB, review *AlbumReleaseReview) error {
+	if review == nil {
+		return nil
+	}
 	for i := range review.Tracks {
 		track := &review.Tracks[i]
 		if strings.TrimSpace(track.PrimaryArtistMusicBrainzID) == "" && len(review.ReleaseArtistCredits) > 0 {
@@ -658,6 +660,31 @@ func applyPrimaryArtistCollectionIdentity(review *AlbumReleaseReview) {
 				track.PrimaryArtistMusicBrainzID = strings.ToLower(strings.TrimSpace(primary.ID))
 			}
 		}
+
+		// Once an artist collection identity has been persisted, it takes
+		// precedence over the current display name or a newly discovered MBID.
+		var persisted string
+		err := db.QueryRowContext(ctx, "SELECT collection_id FROM music_artist_single_collection_ids WHERE artist_id=?", track.PrimaryArtistCatalogueID).Scan(&persisted)
+		if err == nil {
+			if strings.HasPrefix(persisted, "mbid:") {
+				persistedMBID := strings.TrimPrefix(persisted, "mbid:")
+				if !releaseIDPattern.MatchString(persistedMBID) {
+					return fmt.Errorf("the persisted Singles collection identity for %q is invalid", track.PrimaryArtist)
+				}
+				if track.PrimaryArtistMusicBrainzID != "" && !strings.EqualFold(track.PrimaryArtistMusicBrainzID, persistedMBID) {
+					return fmt.Errorf("the primary artist MusicBrainz identity conflicts with its persisted Singles collection")
+				}
+				track.PrimaryArtistMusicBrainzID = persistedMBID
+			} else if !strings.HasPrefix(persisted, "explo-artist:") {
+				return fmt.Errorf("the persisted Singles collection identity for %q is invalid", track.PrimaryArtist)
+			}
+			track.SingleCollectionID = persisted
+			continue
+		}
+		if err != sql.ErrNoRows {
+			return fmt.Errorf("load persisted Singles collection identity: %w", err)
+		}
+
 		if review.Decision == "verified" && strings.TrimSpace(track.ExistingSingleCollectionID) != "" {
 			existing := strings.TrimSpace(track.ExistingSingleCollectionID)
 			if strings.HasPrefix(existing, "mbid:") && releaseIDPattern.MatchString(strings.TrimPrefix(existing, "mbid:")) && strings.EqualFold(strings.TrimPrefix(existing, "mbid:"), track.PrimaryArtistMusicBrainzID) {
@@ -671,6 +698,7 @@ func applyPrimaryArtistCollectionIdentity(review *AlbumReleaseReview) {
 		}
 		track.SingleCollectionID = singleCollectionIdentity(track.PrimaryArtistMusicBrainzID, track.PrimaryArtistCatalogueID)
 	}
+	return nil
 }
 
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
@@ -687,7 +715,7 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
   if review.Decision!="rejected" {if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",500);return}}
  }
- applyPrimaryArtistCollectionIdentity(&review)
+ if err:=applyPrimaryArtistCollectionIdentity(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not resolve the primary-artist Singles collection identity",http.StatusConflict);return}
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
  digest,err:=albumReleaseEvidenceHash(review);if err!=nil{http.Error(w,"could not calculate release evidence integrity hash",500);return}
  review.EvidenceHash=digest;evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
