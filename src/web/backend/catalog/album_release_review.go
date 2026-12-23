@@ -589,22 +589,29 @@ func mergeStoredAlbumArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 }
 
 func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request,env tenant.Environment){
- albumID,err:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64);if err!=nil||albumID<=0{http.Error(w,"valid albumId is required",400);return}
- id:=strings.TrimSpace(r.URL.Query().Get("releaseId"));review,err:=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id);if err!=nil{http.Error(w,err.Error(),http.StatusBadGateway);return}
- _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
- if review.Decision!="rejected" {
-  if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",http.StatusInternalServerError);return}
+ trackID,_:=strconv.ParseInt(r.URL.Query().Get("trackId"),10,64)
+ albumID,_:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64)
+ id:=strings.TrimSpace(r.URL.Query().Get("releaseId"))
+ var review AlbumReleaseReview; var err error
+ if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id) } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
+ if err!=nil {http.Error(w,err.Error(),http.StatusBadGateway);return}
+ if trackID>0 {
+  _=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT decision FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? ORDER BY verified_at DESC LIMIT 1`,trackID,id).Scan(&review.Decision)
+ } else {
+  _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
+  if review.Decision!="rejected" {if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",500);return}}
  }
- // Store authoritative MusicBrainz evidence server-side; confirmation reuses it.
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
- evidenceHash, hashErr := albumReleaseEvidenceHash(review)
- if hashErr != nil { http.Error(w,"could not calculate release evidence integrity hash",500); return }
- review.EvidenceHash = evidenceHash
- evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
+ digest,err:=albumReleaseEvidenceHash(review);if err!=nil{http.Error(w,"could not calculate release evidence integrity hash",500);return}
+ review.EvidenceHash=digest;evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
  if _,err=env.WriteDB.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE expires_at<=NOW()");err!=nil{http.Error(w,"could not prepare release review session",500);return}
- if _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,release_id,evidence_json,expires_at) VALUES (?,?,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence));err!=nil{http.Error(w,"could not store release review evidence",500);return}
- review.ReviewToken=token
- writeJSON(w,http.StatusOK,review)
+ if trackID>0 {
+  _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,track_id,release_id,evidence_json,expires_at) VALUES (?,NULL,?,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,trackID,id,string(evidence))
+ } else {
+  _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,track_id,release_id,evidence_json,expires_at) VALUES (?,?,NULL,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence))
+ }
+ if err!=nil{http.Error(w,"could not store release review evidence",500);return}
+ review.ReviewToken=token;writeJSON(w,http.StatusOK,review)
 }
 
 func validateAlbumReleaseReviewSnapshot(ctx context.Context, tx *sql.Tx, review AlbumReleaseReview) error {
