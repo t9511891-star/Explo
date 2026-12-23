@@ -319,7 +319,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		albumTitle:=strings.TrimSpace(track.AlbumTitle)
 		artistTitle:=strings.TrimSpace(track.ArtistTitle)
 		validComponent:=func(value string)bool{return value!=""&&value!="."&&value!=".."&&filepath.Base(value)==value&&!strings.ContainsAny(value,"/\\")}
-		if !validComponent(albumTitle) { continue }
+		if !track.VerifiedSingle && !validComponent(albumTitle) { continue }
 		sourceParts:=strings.Split(sourceRel,"/")
 		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") || s.isExcluded(sourceRel) { continue }
 		source,sourceErr:=s.resolveNoSymlink(s.MusicRoot,sourceRel)
