@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -362,6 +363,10 @@ func restoreVerifiedSingleAfterReindex(ctx context.Context, env tenant.Environme
  if !old.Matched || (old.RelativePath=="" && old.RecordingID=="" && old.MusicBrainzReleaseTrackID=="") { return nil }
  current,err:=findReindexedVerifiedTrack(ctx,env.ReadOnlyDB,old)
  if err!=nil || current.trackID<=0 { slog.Warn("verified standalone single could not be mapped after reindex; durable evidence retained for repair","verification_id",recordID,"track_id",review.TrackID,"err",err); return nil }
+ target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,current.relativePath)
+ if pathErr!=nil { slog.Warn("verified standalone single resolved to an unsafe path after reindex; evidence retained","verification_id",recordID,"track_id",review.TrackID); return nil }
+ info,statErr:=os.Lstat(target)
+ if statErr!=nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink!=0 { slog.Warn("verified standalone single resolved to a missing or non-regular file after reindex; evidence retained","verification_id",recordID,"track_id",review.TrackID); return nil }
  if old.RecordingID!="" && current.recordingID!="" && !strings.EqualFold(old.RecordingID,current.recordingID) { slog.Warn("verified standalone single recording identity conflicts after reindex; evidence retained","verification_id",recordID,"track_id",review.TrackID); return nil }
  if old.MusicBrainzReleaseTrackID!="" && current.releaseTrackID!="" && !strings.EqualFold(old.MusicBrainzReleaseTrackID,current.releaseTrackID) { slog.Warn("verified standalone single release-track identity conflicts after reindex; evidence retained","verification_id",recordID,"track_id",review.TrackID); return nil }
  // Rebind only the catalogue-local pointer and current path. Keep the old
