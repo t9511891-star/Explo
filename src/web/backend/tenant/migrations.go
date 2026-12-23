@@ -41,6 +41,7 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 		{version: 9, name: "migrations/000009_musicbrainz_release_track_identity.sql"},
 		{version: 10, name: "migrations/000010_verified_release_ledger_decisions.sql"},
 		{version: 11, name: "migrations/000011_backfill_legacy_verified_release_records.sql"},
+		{version: 12, name: "migrations/000012_track_scoped_release_verification.sql"},
 	}
 	for _, migration := range migrations {
 		var applied int
