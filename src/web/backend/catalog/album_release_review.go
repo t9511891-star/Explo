@@ -680,9 +680,45 @@ func rejectMatchingVerifiedLedgerEntries(ctx context.Context, tx *sql.Tx, curren
 	return nil
 }
 
+
+func (m *Manager) handleTrackReleaseVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment,input albumReleaseReviewRequest) {
+ if input.TrackID<=0 || input.AlbumID!=0 || !releaseIDPattern.MatchString(input.ReleaseID) || (input.Decision!="verified"&&input.Decision!="rejected") {http.Error(w,"trackId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
+ tx,err:=env.WriteDB.BeginTx(r.Context(),nil);if err!=nil{http.Error(w,"could not start single release verification transaction",500);return};defer func(){_=tx.Rollback()}()
+ var review AlbumReleaseReview;var evidenceJSON string
+ if len(input.ReviewToken)!=64 {http.Error(w,"a current server-issued release review token is required; review the single again",409);return}
+ err=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND track_id=? AND album_id IS NULL AND release_id=? AND expires_at>NOW() FOR UPDATE",input.ReviewToken,input.TrackID,input.ReleaseID).Scan(&evidenceJSON)
+ if err!=nil{http.Error(w,"the single release review has expired or is no longer available; review it again",409);return}
+ if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible || len(review.Tracks)!=1 {http.Error(w,"stored single review evidence does not authorize this verification",409);return}
+ for _,track:=range review.Tracks {
+  if track.TrackID!=input.TrackID || track.FileHash=="" {http.Error(w,"single review is missing its stable file identity or SHA-256 snapshot",409);return}
+  target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"the reviewed single path is no longer safe; review the track again",409);return}
+  info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"the reviewed single is missing or is no longer a regular file",409);return}
+  digest,hashErr:=hashFile(r.Context(),target);if hashErr!=nil||!strings.EqualFold(hex.EncodeToString(digest[:]),track.FileHash){http.Error(w,"the single file changed after review; review the release again",409);return}
+  var currentPath,currentHash string
+  if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",input.TrackID).Scan(&currentPath,&currentHash);err!=nil||currentPath!=track.RelativePath||!strings.EqualFold(currentHash,track.FileHash){http.Error(w,"the catalogue track identity or file snapshot changed after review; review the single again",409);return}
+ }
+ if input.Decision=="verified" {
+  if strings.TrimSpace(input.AlbumArtistIDs)!="" {
+   ids:=strings.FieldsFunc(input.AlbumArtistIDs,func(r rune)bool{return r==';'||r==','})
+   if len(ids)==0||len(ids)!=len(review.ReleaseArtistCredits)||len(ids)>100{http.Error(w,"manual artist IDs must provide exactly one UUID for each ordered MusicBrainz artist credit",400);return}
+   seen:=map[string]struct{}{};for i,id:=range ids{id=strings.ToLower(strings.TrimSpace(id));if !releaseIDPattern.MatchString(id){http.Error(w,"every manual artist ID must be a valid MusicBrainz UUID",400);return};if _,ok:=seen[id];ok{http.Error(w,"manual artist IDs must be unique and retain MusicBrainz credit order",400);return};seen[id]=struct{}{};review.ReleaseArtistCredits[i].ID=id}
+   review.AlbumArtistMusicBrainzID=strings.Join(ids,";");inheritVerifiedReleaseArtistIDs(&review)
+  }
+  digest,hashErr:=albumReleaseEvidenceHash(review);if hashErr!=nil{http.Error(w,"could not calculate verified single evidence hash",500);return};review.EvidenceHash=digest
+ }
+ evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not serialize single verification evidence",500);return}
+ if _,err=tx.ExecContext(r.Context(),"UPDATE music_verified_album_releases SET decision='rejected' WHERE source_album_id=0 AND source_track_id=? AND decision='verified' AND release_id<>?",input.TrackID,input.TrackID,input.ReleaseID);err!=nil{http.Error(w,"could not supersede previous single verification",500);return}
+ primaryType:=strings.TrimSpace(strings.SplitN(review.ReleaseType," (",2)[0])
+ _,err=tx.ExecContext(r.Context(),"INSERT INTO music_verified_album_releases (source_album_id,source_track_id,release_id,release_group_id,release_title,release_artist_credit,release_date,release_status,release_type,evidence_json,decision,provenance,metadata_version,verified_at) VALUES (0,?,?,?,?,?,?,?,?,?,?,'explicit_track_review',1,NOW()) ON DUPLICATE KEY UPDATE release_group_id=VALUES(release_group_id),release_title=VALUES(release_title),release_artist_credit=VALUES(release_artist_credit),release_date=VALUES(release_date),release_status=VALUES(release_status),release_type=VALUES(release_type),evidence_json=VALUES(evidence_json),decision=VALUES(decision),provenance=VALUES(provenance),verified_at=NOW()",input.TrackID,input.ReleaseID,review.ReleaseGroupID,review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseStatus,primaryType,string(evidence),input.Decision)
+ if err!=nil{http.Error(w,"could not persist durable single release decision",500);return}
+ if _,err=tx.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE review_token=?",input.ReviewToken);err!=nil{http.Error(w,"could not consume single review session",500);return}
+ if err=tx.Commit();err!=nil{http.Error(w,"could not commit single release verification",500);return}
+ response:=map[string]any{"ok":true};if input.Decision=="verified"{response["evidenceHash"]=review.EvidenceHash};writeJSON(w,200,response)
+}
+
 func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment){
  r.Body=http.MaxBytesReader(w,r.Body,4096);var input albumReleaseReviewRequest;decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
- if err:=decoder.Decode(&input);err!=nil||input.AlbumID<=0||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
+ if err:=decoder.Decode(&input);err!=nil||(input.AlbumID<=0&&input.TrackID<=0)||!releaseIDPattern.MatchString(input.ReleaseID)||(input.Decision!="verified"&&input.Decision!="rejected"){http.Error(w,"albumId or trackId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}; if input.TrackID>0 {m.handleTrackReleaseVerification(w,r,env,input);return}
  tx, txErr := env.WriteDB.BeginTx(r.Context(), nil)
  if txErr != nil { http.Error(w, "could not start release verification transaction", 500); return }
  defer func() { _ = tx.Rollback() }()
