@@ -43,8 +43,11 @@ export default function AlbumRepair() {
   const clearTrackDiagnostics = trackId => setTrackDiagnostics(current => { const next = { ...current }; delete next[trackId]; return next })
   const clearAllTrackDiagnostics = () => setTrackDiagnostics({})
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async ({ preserveView = false } = {}) => {
+    // Keep the existing table mounted during post-action refreshes. Replacing it
+    // with a loading placeholder removes the focused Keep/Restore button and can
+    // make the browser jump to the top of the page.
+    if (!preserveView) setLoading(true)
     setError('')
     try {
       const result = queueView === 'verified'
@@ -52,12 +55,16 @@ export default function AlbumRepair() {
         : await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedReleases })
       setRows(result.candidates || [])
       setTotal(Number(result.total) || 0)
-      setSelected({})
+      if (!preserveView) setSelected({})
     } catch (err) {
       setError(err.message || 'Could not load Album Repair candidates')
-      setRows([])
-      setTotal(0)
-    } finally { setLoading(false) }
+      if (!preserveView) {
+        setRows([])
+        setTotal(0)
+      }
+    } finally {
+      if (!preserveView) setLoading(false)
+    }
   }, [offset, search, displayVerifiedReleases, queueView])
 
   useEffect(() => { load() }, [load])
@@ -76,11 +83,16 @@ export default function AlbumRepair() {
     } finally { setScanBusy(false) }
   }
 
-  const loadGroups = useCallback(async () => {
-    setLoading(true); setError('')
+  const loadGroups = useCallback(async ({ preserveView = false } = {}) => {
+    if (!preserveView) setLoading(true)
+    setError('')
     try { const result = await fetchAlbumRepairGroups(); setAlbumGroups(result.groups || []) }
-    catch (err) { setError(err.message || 'Could not load album metadata consistency queue'); setAlbumGroups([]) }
-    finally { setLoading(false) }
+    catch (err) {
+      setError(err.message || 'Could not load album metadata consistency queue')
+      if (!preserveView) setAlbumGroups([])
+    } finally {
+      if (!preserveView) setLoading(false)
+    }
   }, [])
 
   useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
@@ -209,7 +221,9 @@ export default function AlbumRepair() {
       }
       setAppliedIds([])
       setProposals([])
-      if (queueView === 'albums') await loadGroups(); else await load()
+      // Refresh data in place without unmounting the list or clearing the
+      // user's selection/filter/page state. Stable row keys preserve scroll.
+      if (queueView === 'albums') await loadGroups({ preserveView: true }); else await load({ preserveView: true })
       setProposalMode('singles')
     }
     setBusy(false)
