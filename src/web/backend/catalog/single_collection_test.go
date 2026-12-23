@@ -34,3 +34,31 @@ func TestSingleCollectionIDFromMetadataJSON(t *testing.T) {
 		t.Fatalf("missing collection tag should be empty, got %q", got)
 	}
 }
+
+
+func TestVerifiedSingleCollectionIDRequiresCompleteVerificationMetadata(t *testing.T) {
+	const releaseID = "123e4567-e89b-12d3-a456-426614174000"
+	const collectionID = "mbid:123e4567-e89b-12d3-a456-426614174001"
+	indexed := indexedAudio{
+		ReleaseType: "Single",
+		ExploVerified: "1",
+		ExploVerificationMethod: "musicbrainz-release-review",
+		MusicBrainzAlbumID: releaseID,
+		ExploSingleCollectionID: collectionID,
+	}
+	got, ok, err := verifiedSingleCollectionID(indexed)
+	if err != nil || !ok || got != collectionID {
+		t.Fatalf("verified collection identity = %q, %v, %v", got, ok, err)
+	}
+
+	indexed.ExploVerified = "0"
+	if _, ok, err := verifiedSingleCollectionID(indexed); err != nil || ok {
+		t.Fatalf("unverified file must not seed collection identity: ok=%v err=%v", ok, err)
+	}
+
+	indexed.ExploVerified = "1"
+	indexed.ExploSingleCollectionID = "explo-artist:not-a-valid-digest"
+	if _, ok, err := verifiedSingleCollectionID(indexed); err == nil || !ok {
+		t.Fatalf("malformed verified collection identity must be rejected: ok=%v err=%v", ok, err)
+	}
+}
