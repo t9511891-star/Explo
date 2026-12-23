@@ -18,10 +18,14 @@ import (
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
 	if err!=nil{return folderrepair.Service{},err}
-	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,a.title,
+	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.relative_path,COALESCE(a.title,''),
 		COALESCE(album_artist.name,artist.name,''),
-		CASE WHEN a.release_type='Single' THEN 1 ELSE 0 END
-		FROM music_tracks t JOIN music_albums a ON a.album_id=t.album_id
+		CASE WHEN EXISTS (
+			SELECT 1 FROM music_verified_album_releases verified
+			WHERE verified.source_album_id=0 AND verified.source_track_id=t.track_id
+				AND verified.decision='verified' AND LOWER(TRIM(COALESCE(verified.release_type,'')))='single'
+		) THEN 1 ELSE 0 END
+		FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists album_artist ON album_artist.artist_id=a.album_artist_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
 		WHERE t.is_missing=0 ORDER BY t.track_id`)
@@ -32,7 +36,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 		var trackPath,albumTitle,artistTitle sql.NullString
 		var verifiedSingle bool
 		if err:=rows.Scan(&trackPath,&albumTitle,&artistTitle,&verifiedSingle);err!=nil{return folderrepair.Service{},err}
-		if !trackPath.Valid||!albumTitle.Valid{continue}
+		if !trackPath.Valid||(!albumTitle.Valid&&!verifiedSingle){continue}
 		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String,VerifiedSingle:verifiedSingle})
 	}
 	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
