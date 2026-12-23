@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
