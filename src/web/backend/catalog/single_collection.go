@@ -94,17 +94,15 @@ func persistSingleCollectionIdentities(ctx context.Context, tx *sql.Tx, review A
 		if expected == "" || track.SingleCollectionID != expected {
 			return fmt.Errorf("the Singles collection identity changed after release review; review the single again")
 		}
-		if strings.HasPrefix(expected, "explo-artist:") {
-			if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO music_artist_single_collection_ids (artist_id,collection_id) VALUES (?,?)`, currentArtistID, expected); err != nil {
-				return fmt.Errorf("persist fallback Singles collection identity: %w", err)
-			}
-			var persisted string
-			if err := tx.QueryRowContext(ctx, "SELECT collection_id FROM music_artist_single_collection_ids WHERE artist_id=? FOR UPDATE", currentArtistID).Scan(&persisted); err != nil {
-				return fmt.Errorf("verify persisted Singles collection identity: %w", err)
-			}
-			if persisted != expected {
-				return fmt.Errorf("the persisted Singles collection identity conflicts with the reviewed artist")
-			}
+		if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO music_artist_single_collection_ids (artist_id,collection_id) VALUES (?,?)`, currentArtistID, expected); err != nil {
+			return fmt.Errorf("persist Singles collection identity: %w", err)
+		}
+		var persisted string
+		if err := tx.QueryRowContext(ctx, "SELECT collection_id FROM music_artist_single_collection_ids WHERE artist_id=? FOR UPDATE", currentArtistID).Scan(&persisted); err != nil {
+			return fmt.Errorf("verify persisted Singles collection identity: %w", err)
+		}
+		if persisted != expected {
+			return fmt.Errorf("the persisted Singles collection identity conflicts with the reviewed artist")
 		}
 	}
 	return nil
