@@ -439,6 +439,9 @@ func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
 	// metadata imprinting changes the whole-file hash without changing audio.
 	review.EvidenceHash = ""
 	review.ReviewToken = ""
+	// Track IDs are catalogue-local and may change during a safe reindex.
+	// Track-scoped verification evidence is bound by MusicBrainz IDs and file evidence.
+	review.TrackID = 0
 	review.Decision = ""
 	// A review contains a slice, so the value-copy above still shares its
 	// backing array with the caller. Clone it before clearing local-only fields
