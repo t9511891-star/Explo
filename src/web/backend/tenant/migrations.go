@@ -33,6 +33,15 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 		{version: 1, name: "migrations/000001_music_catalogue.sql"},
 		{version: 2, name: "migrations/000002_complete_track_metadata.sql"},
 		{version: 3, name: "migrations/000003_music_curation_history.sql"},
+		{version: 4, name: "migrations/000004_album_release_verification.sql"},
+		{version: 5, name: "migrations/000005_stable_album_identity_and_release_type.sql"},
+		{version: 6, name: "migrations/000006_original_titles_and_artist_id_lists.sql"},
+		{version: 7, name: "migrations/000007_album_release_review_sessions.sql"},
+		{version: 8, name: "migrations/000008_durable_verified_album_releases.sql"},
+		{version: 9, name: "migrations/000009_musicbrainz_release_track_identity.sql"},
+		{version: 10, name: "migrations/000010_verified_release_ledger_decisions.sql"},
+		{version: 11, name: "migrations/000011_backfill_legacy_verified_release_records.sql"},
+		{version: 12, name: "migrations/000012_track_scoped_release_verification.sql"},
 	}
 	for _, migration := range migrations {
 		var applied int

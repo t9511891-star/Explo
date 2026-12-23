@@ -74,6 +74,9 @@ func TestSubsonicSongPathIsDecodedButPlaylistPathIsNotExposed(t *testing.T) {
 	payload := []byte(`{"subsonic-response":{"song":{"id":"song-1","path":"/music/private/track.flac"}}}`)
 	if err := json.Unmarshal(payload, &response); err != nil { t.Fatal(err) }
 	if got := response.SubsonicResponse.Song.Path; got != "/music/private/track.flac" { t.Fatalf("song path = %q, want decoded path", got) }
+	var playlist Playlist
+	if err := json.Unmarshal([]byte(`{"entry":[{"id":"song-1","path":"/music/private/track.flac"}]}`), &playlist); err != nil { t.Fatal(err) }
+	if got := playlist.Entry[0].Path; got != "/music/private/track.flac" { t.Fatalf("playlist path = %q, want decoded internal path", got) }
 	encoded, err := json.Marshal(Playlist{Entry: []PlaylistSong{{ID: "song-1", Path: "/music/private/track.flac"}}})
 	if err != nil { t.Fatal(err) }
 	if strings.Contains(string(encoded), "/music/private/track.flac") { t.Fatalf("playlist response exposed a filesystem path: %s", encoded) }
@@ -353,4 +356,47 @@ func TestAutomaticPlaylistCreationAllowsEmptyPlaylistWhileTracksArePending(t *te
 	if c.Cfg.PlaylistID != "empty-pending-playlist" {
 		t.Fatalf("playlist ID = %q, want empty-pending-playlist", c.Cfg.PlaylistID)
 	}
+}
+
+func TestGetCoverArtUsesAuthenticatedSubsonicEndpoint(t *testing.T) {
+ expected := []byte("\x89PNG\r\n\x1a\n")
+ c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+  if r.URL.Path != "/rest/getCoverArt" { t.Errorf("endpoint = %q", r.URL.Path) }
+  if r.URL.Query().Get("id") != "cover/id:one" { t.Errorf("cover art ID = %q", r.URL.Query().Get("id")) }
+  if r.URL.Query().Get("u") != "test" || r.URL.Query().Get("t") == "" || r.URL.Query().Get("s") == "" {
+   t.Errorf("authenticated Subsonic credentials missing from cover-art request")
+  }
+  _, _ = w.Write(expected)
+ })
+ if err := c.GetAuth(); err != nil { t.Fatal(err) }
+ body, contentType, err := c.GetCoverArt("cover/id:one")
+ if err != nil { t.Fatal(err) }
+ if contentType != "image/png" { t.Fatalf("content type = %q, want image/png", contentType) }
+ if string(body) != string(expected) { t.Fatalf("cover-art bytes = %v, want %v", body, expected) }
+}
+
+func TestGetCoverArtRejectsBlankOrOversizedIDs(t *testing.T) {
+ c := &Subsonic{}
+ if _, _, err := c.GetCoverArt(" "); err == nil { t.Fatal("blank cover-art ID was accepted") }
+ if _, _, err := c.GetCoverArt(strings.Repeat("x", 513)); err == nil { t.Fatal("oversized cover-art ID was accepted") }
+}
+
+func TestSearchLibraryResolvesCoverArtIDWhenSearchResultAlreadyHasPath(t *testing.T) {
+ c := newSubsonicSearchTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+  w.Header().Set("Content-Type", "application/json")
+  switch r.URL.Path {
+  case "/rest/search3":
+   _, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"song-cover","title":"Track","artist":"Artist","album":"Album","duration":180,"path":"Artist/Album/Track.flac"}]}}}`))
+  case "/rest/getSong":
+   _, _ = w.Write([]byte(`{"subsonic-response":{"status":"ok","song":{"id":"song-cover","title":"Track","artist":"Artist","album":"Album","duration":180,"path":"Artist/Album/Track.flac","coverArt":"cover-42"}}}`))
+  default:
+   t.Errorf("unexpected Subsonic endpoint %q", r.URL.Path)
+   http.NotFound(w, r)
+  }
+ })
+ results, err := c.SearchLibrary("Track")
+ if err != nil { t.Fatal(err) }
+ if len(results) != 1 || results[0].CoverArt != "cover-42" {
+  t.Fatalf("search result cover art = %#v, want cover-42", results)
+ }
 }

@@ -1,6 +1,296 @@
+## 2026-12-23 — Standalone single release review without catalogue albums
+
+**Implementation committed on PR #53; automated validation and runtime acceptance are pending.** A verified MusicBrainz Single is a track-scoped release identity. An empty `ALBUM` tag and a missing catalogue `album_id` must not disable review or require a synthetic album row.
+
+- Added a track-scoped review builder that loads one indexed track and reviews it against a MusicBrainz release whose primary type is Single.
+- Added track-scoped review sessions and durable ledger keys. Album review sessions/records retain their existing album scope; single records use `source_album_id=0` plus `source_track_id`.
+- Confirmation still requires a server-issued review token, unique MusicBrainz track match, tenant-contained regular file path, live SHA-256 equality, and an unchanged catalogue path/hash snapshot.
+- Metadata imprint snapshot reconciliation now updates the standalone track and its durable ledger evidence without requiring an album verification row.
+- Album Repair exposes Review single release for tracks without a catalogue album, displays their track-scoped verified state, and includes them in the Verified Metadata Repair queue.
+- Reindex reconciliation now rebinds track-scoped ledger evidence to the current track identity/path without requiring the track to belong to an album. Existing saved file hashes are not silently advanced; changed snapshots remain subject to revalidation.
+- Added regression coverage for track-only review identity serialization and evidence-digest stability when catalogue-local track IDs change.
+
+**Safety:** no synthetic album association is created, no audio files are moved or modified by the review action itself, and no catalogue reindex has been run. The new migration only adjusts review-session scope and adds a track identity to the durable ledger.
+
+**Validation status:** pending Go lint/tests, Docker build, ZimaOS Compose validation and the Phase 3 development image workflow. Do not install an image or reindex the live catalogue until all checks pass and the single lifecycle is tested end-to-end.
+
+---
+
+## 2026-12-23 — Verified-release reconciliation fixes and Album Repair Scan implementation
+
+**Code changes committed; automated validation pending on the current head.** The following defects have now been addressed in the PR branch:
+
+- **Wrong-file mapping after Folder Integrity moves/reuses a path:** Verified Metadata Repair now resolves a unique MusicBrainz release-track ID first, then a unique recording ID, and only then considers the saved path. A path fallback is rejected when current embedded identities contradict the saved evidence. Duplicate current-track mappings and duplicate release-track identities remain unresolved.
+- **Fresh snapshot validation:** the verified repair queue now calculates SHA-256 from the actual current file bytes for every candidate. It no longer treats a catalogue size/mtime shortcut as proof that the live file is unchanged.
+- **Review snapshot indicator:** release review now compares the live file hash with the catalogue hash before counting a snapshot as stable. Missing hashes, stale catalogue hashes, missing files, unsafe paths, non-regular files and hashing failures are surfaced per track. A stale snapshot blocks confirmation before the user reaches the final confirm action.
+- **Queue status accuracy:** a changed catalogue track count is now reported as a catalogue grouping/reconciliation issue, not mislabelled as an audio snapshot change. A missing rebuildable verification row is also distinguished from a genuinely changed file. Only a current verified decision with an exact reviewed track set and matching fresh live hashes is shown as verified.
+- **Review action accuracy:** a track without a current catalogue album is labelled as needing a catalogue scan, and the inert Review release button is replaced with an explanation. The Verified Metadata Repair queue no longer labels every row “Verified” regardless of its actual state.
+- **Artist-credit completeness:** MusicBrainz release review now uses the most specific available artist credit (track-level, then recording-level, then release-level fallback). Previously, when recording-level credit was absent, the review used the release credit only for matching but did not imprint it on the track; this could leave artist IDs and primary artist relationships missing. Explicitly verified release artist IDs are now inherited by track credits only when the ordered artist names match exactly and no conflicting non-empty ID exists.
+- **Joined artist roles:** reindex now restores every non-featured artist in an ordinary joined MusicBrainz credit as a primary artist. Only an explicit “feat.” join phrase makes the following artist featured. This preserves both primary artists in credits such as “Aiobahn +81 & DEMONDICE”.
+
+### Album Repair Scan is now implemented
+
+- Added an authenticated, non-destructive **Scan Album Repair** action and backend endpoint.
+- It audits both ordinary Album Repair candidates and the durable Verified Metadata Repair queue, reusing their existing safe identity/path/hash resolution rather than implementing a second, divergent matcher.
+- The report summarizes verified-and-consistent candidates, changed-file revalidation, catalogue/manual reconciliation, missing primary artists and missing album-artist credits, with track-level explanations.
+- The scan does not write tags, move/delete files, alter catalogue rows, change verification decisions, or refresh durable snapshots.
+
+### Regression coverage added
+
+- Reused old path with a different track while the original verified recording exists at a new path; the queue must select the identity-matched moved track and retain verified status only when its fresh SHA-256 matches.
+- Live review snapshot checks catch same-size file changes, unsafe traversal paths and missing files.
+- Track artist-credit fallback and safe inheritance of verified artist IDs.
+- Reindex role assertion for two ordinary joined primary artists.
+- Album Repair Scan integration check verifies a healthy moved verified track and confirms the scan leaves audio bytes unchanged.
+
+**Validation status:** Build and Test and Latest Release workflows have been started for the current PR head. Do not treat this implementation as validated or publish/update the ZimaOS test container until those workflows finish successfully. Runtime verification against the actual 9Lana/Caravan Palace library remains required.
+
+**Still open:** verify the named live cases BLUE MOON, BALALAIKA, DYNA MIND, both Let me battle tracks, Lone Digger, and the other historical Singles; use the new scan report to identify any remaining mismatches; then fix any remaining causes without auto-approving changed or ambiguous files.
+
+---
+
+## 2026-12-23 — Album Repair diagnostic scan and verified-release reconciliation (required)
+
+**Add to the same blocking repair effort as the verified-release consistency fixes above.** Album Repair should gain its own explicit, non-destructive **Scan** action, analogous in purpose to Music Management's scan but scoped to Album Repair's verification and repair responsibilities. This is a diagnostic/reconciliation scan, not another general library discovery scan.
+
+### Scan responsibilities
+
+- Refresh and inspect the current catalogue view for relevant tracks: stable track IDs, canonical relative paths, file existence/type, current tags (title, artist, album, album artist), catalogue album assignments, ordered artist-credit relationships, and embedded MusicBrainz release/recording/release-track/artist identities.
+- Audit every durable verified-release ledger entry and the current verification rows against the live library and rebuilt catalogue. Include both ordinary Album Repair candidates and the **Verified Metadata Repair** queue, including legacy records that could not be reattached during a scan or reindex.
+- Reconcile historical evidence to current files using the established safe identity order: unique release-track ID, then unique recording ID, then exact prior relative path with matching saved SHA-256 snapshot. Require a complete, unique mapping of the entire reviewed local track set to the current files; partial local copies of the MusicBrainz release remain valid, but every locally reviewed track must map safely.
+- Compare three distinct sources of truth per track: the durable verification snapshot, the current catalogue snapshot/hash, and a fresh live on-disk SHA-256. Report which values agree or diverge. Distinguish an expected Explo metadata imprint/Keep/Restore transition from a later external file modification, stale catalogue hash, stale queue result, moved/renamed path, or identity/album regrouping.
+- Diagnose album/artist relationship drift, including empty `ALBUM` tags for verified Singles, changed catalogue album IDs, unavailable primary artist IDs, unset album-artist tags, missing ordered artist-credit relationships, and files moved by Folder Integrity. Do not infer a relationship from title text alone.
+- Refresh the queue/status view after the scan so a completed safe reconciliation is reflected immediately. The scan must report the first failed invariant and an actionable next step for each unresolved item.
+
+### Results and safety contract
+
+Classify results clearly, for example: **Verified and consistent**; **Verified but catalogue reconciliation needed**; **Needs revalidation (live file changed)**; **Moved/renamed but uniquely identifiable**; **Missing file**; **Identity conflict or duplicate**; **Ambiguous mapping**; **Unsafe path or symlink**; and **Incomplete historical evidence / manual review required**.
+
+The scan is diagnostic by default. It must not write tags, move/delete files, invent missing IDs or artist relationships, change a saved verification decision, or silently replace a durable SHA-256 snapshot with the current file hash. A snapshot may be advanced only as part of the existing explicit, confirmed metadata Keep/Restore lifecycle after read-back and audio-integrity checks succeed. A genuinely changed file must remain in **Needs revalidation** until the user completes a fresh live MusicBrainz review and explicit confirmation. Missing, duplicate, conflicting, unsafe, or ambiguous files remain unresolved.
+
+Reuse the existing tenant-scoped scanner, catalogue reader, path-containment resolver, identity matcher, durable ledger and hash-validation infrastructure where appropriate; do not trigger a destructive full catalogue reindex as a side effect. Keep tenant-root containment, symlink rejection, regular-file checks, unique identity mapping, SHA-256 validation, backup/rollback and explicit user confirmation intact.
+
+### Required regression coverage
+
+- Scan a healthy verified album and a verified Single with an intentionally empty `ALBUM` tag; both remain verified and consistent after queue refresh and ordinary scan.
+- Scan multiple Singles by the same artist without merging them into one album or losing their individual release/recording/release-track identities.
+- Scan the two locally present tracks from the 11-track *Let me battle* release; validate the complete local reviewed set without requiring the other nine MusicBrainz tracks to exist locally.
+- Scan freshly verified and Kept `BLUE MOON`, `BALALAIKA`, and `DYNA MIND`; they must not immediately reappear as manual reconciliation cases when their files and evidence are unchanged.
+- Scan both *Let me battle* tracks and *Lone Digger*; distinguish a stale catalogue/queue snapshot from a real live-file change.
+- Cover unique moved/renamed tracks, missing paths, duplicate identities, conflicting releases, incomplete legacy evidence, artist/album-artist relationship loss, symlink escapes, traversal paths, and changed files. Only uniquely and completely mapped unchanged files may recover a consistent verified state.
+- Assert that running Album Repair Scan never mutates audio bytes, tags, paths, folder layout, durable verification decisions, or saved snapshots.
+
+**Priority:** blocking; implement alongside the existing verified-release snapshot, queue-state, partial-release and review-action fixes. The scan is part of the acceptance criteria for resolving the current Album Repair reliability issues, not a cosmetic follow-up.
+
+---
+
+## 2026-12-23 — Critical: verified release review snapshot mismatch for partial local albums
+
+**Observed runtime failure; patch required.** The two locally owned tracks from the MusicBrainz release *Let me battle* by 9Lana both match their release recordings, but confirming the reviewed release fails with repeated diagnostics: `a reviewed audio file changed after review; run a catalogue scan and review the release again`.
+
+### Reproduction evidence
+
+- The local catalogue contains two tracks from the 11-track MusicBrainz release: `Let me battle` (local position 1.1, MusicBrainz 1.1) and `プロポーズ` (local position 1.7, MusicBrainz 1.7).
+- Both tracks match by recording ID. The review reports **2/2 local tracks matched** and **2/2 stable file snapshots**. The release's other nine tracks are simply not present locally.
+- The user sees the failure repeated against the reviewed audio files when confirming the release. This is a snapshot-validation failure, not evidence that a partial local copy is unsupported or that the two recording matches are wrong.
+- The review builder currently derives `FileHash` and the displayed stable-snapshot count from `music_tracks.file_hash`; confirmation independently hashes each file on disk and compares it with the review evidence. Therefore the displayed 2/2 catalogue snapshot count does not, by itself, prove that the review-time hashes match the live files.
+
+### Severity clarification — warnings recur immediately after explicit re-verification
+
+- **Especially serious contradiction:** `BLUE MOON`, `BALALAIKA`, and `DYNA MIND` were just explicitly verified again, yet they still appear in the Verified Metadata Repair queue as **Manual reconciliation required**. This is not merely an old legacy record that has never been repaired; the warning persists despite a fresh verification action.
+- The same immediate-recurrence problem affects **both** local tracks in `Let me battle`: `Let me battle` and `プロポーズ - Propose` were just verified/confirmed, metadata was applied and kept, and both retained **Verified release** status, yet the repair queue still reports **Needs revalidation** because snapshots supposedly changed.
+- Treat this as a high-severity consistency defect in the verification lifecycle. A successful explicit verification followed by Keep must not leave the same release/tracks simultaneously represented as verified and as requiring manual reconciliation or revalidation unless a subsequent, independently observed file change occurred. Determine whether the queue is stale, the confirmation/Keep snapshot update is incomplete or written to the wrong ledger/catalogue records, or the queue is matching the evidence to the wrong album/tracks.
+- Reproduce with fresh timestamps and before/after evidence for these exact releases. Capture the review evidence hashes, live file hashes, catalogue `file_hash` values, track IDs, relative paths, album IDs, durable ledger rows, verification rows, and queue response immediately before verification, after confirmation, after Keep, after queue refresh, and after an ordinary scan. Establish the first transition where the state diverges; do not infer success solely from the UI's Verified label.
+- Add a blocking acceptance test: freshly verify and Keep `BLUE MOON`, `BALALAIKA`, and `DYNA MIND`, then refresh Verified Metadata Repair and run a normal scan; all must remain correctly mapped and must not show manual reconciliation if their reviewed files are unchanged. Likewise freshly verify/Keep both `Let me battle` tracks and assert their snapshots and queue status remain valid. A separate deliberate post-verification file modification must still trigger revalidation.
+### Additional runtime evidence — Verified Metadata Repair still flags historical verified releases as unresolved or stale
+
+- The Verified Metadata Repair queue continues to show warnings for multiple releases that are already marked **Verified**. The latest report includes:
+  - **Manual reconciliation required:** `15` by `tuki.` and the 9Lana singles `Aimai`, `BALALAIKA`, `BLUE MOON`, `DYNA MIND`, `GAME`, `GO ON DOLL`, `チンチロリズム`, and `九尾`. These rows report `Primary: Unavailable`, `Album artist: Not set`, and that one or more previously verified track paths are missing or now belong to different albums. The saved verification is retained, but automatic repair is blocked.
+  - **Needs revalidation:** `Let me battle` (both the `Let me battle` and `プロポーズ - Propose` tracks) and `Lone Digger` by Caravan Palace. These rows report that one or more file snapshots changed since verification and require a fresh live release review and confirmation before metadata can be applied.
+- Investigate why these warnings persist in Verified Metadata Repair, including whether the rows are genuinely unresolved or whether successful metadata imprint/Keep operations are not being reconciled back into the durable ledger and current catalogue. Do not treat the queue label `Verified` as proof that the current track mapping, artist relationships or file snapshots are healthy.
+- For **manual reconciliation required** entries, trace the complete historical evidence-to-current-catalogue mapping: saved relative paths, moved/renamed files, release-track IDs, recording IDs, current album IDs, primary artist IDs, ordered artist-credit relationships, album-artist tags, and durable ledger records. Determine why primary artist is unavailable and album artist is unset despite retained verified decisions. Identify whether the files were moved by Folder Integrity, re-grouped after the intentional empty `ALBUM` tag, split across current albums, or cannot be uniquely matched. Provide a safe, actionable reconciliation path for valid moved files; preserve unresolved status when mapping is missing, conflicting, duplicated or ambiguous.
+- For **needs revalidation** entries, compare saved verification snapshots against current on-disk hashes, catalogue hashes and the exact metadata-imprint/Keep/Restore sequence. Determine whether the change is an expected result of Explo's own verified metadata write, a later legitimate file edit/move, a stale snapshot refresh, or an unrelated scanner/reindex mutation. In particular, reconcile the successful `Let me battle` confirmation and Keep behaviour with the queue still reporting changed snapshots for both tracks. Never silently refresh a stale snapshot or auto-approve changed audio.
+- Inspect both backend queue construction/status classification and frontend presentation/actions. Ensure that each warning accurately identifies the failed invariant and offers the appropriate next step; a row must not remain indefinitely marked as needing manual reconciliation or revalidation after the exact safe repair has completed. Review action availability must remain consistent with the displayed status.
+- Add regression fixtures covering the named examples and categories: multiple verified Singles with empty `ALBUM` tags and artist/album-artist identity; historical verified tracks moved by Folder Integrity; missing or changed paths; successful metadata imprint followed by Keep and queue refresh; ordinary scan and full reindex; and the `Lone Digger` changed-snapshot case. Assert that valid complete mappings recover the verified state and artist relationships, while genuinely unsafe or ambiguous cases remain blocked with precise diagnostics.
+- Investigate this alongside the empty-`ALBUM` status issue, partial-release snapshot mismatch, and disabled Review release button. The causes may overlap but must be proven independently. Preserve tenant-root containment, symlink rejection, exact/unique identity mapping, SHA-256 snapshot validation, rollback, and explicit user confirmation.
+### New runtime evidence — some tracks in the same release now confirm successfully; investigate the remaining empty-ALBUM cases
+
+- **Updated observation:** the `プロポーズ - Propose` track and the `Let me battle` track in the `Let me battle` album are no longer blocked from confirming the release. When confirmation is allowed, the metadata imprint is applied correctly and both tracks retain their **Verified release** status after the user chooses **Keep**.
+- This narrows (but does not prove) the cause of the other tracks appearing as **Needs release review**: their intentionally empty `ALBUM` tag for verified Singles may be involved in catalogue album grouping, verification-row lookup, or durable-ledger reconciliation. Treat this as a leading hypothesis only, not an established root cause.
+- Investigate all relevant paths rather than applying a narrow empty-tag workaround: compare the successful `Let me battle` confirmation/Keep/scan lifecycle with affected verified Singles; trace album IDs and track-to-album assignment before and after the `ALBUM` tag is cleared; inspect candidate status calculation, durable-ledger matching, verification-row persistence, queue refresh, normal scan and full reindex reconciliation, and frontend action eligibility.
+- Confirm whether a missing/empty `ALBUM` value causes verified single tracks to be split, regrouped, assigned new catalogue album IDs, omitted from a verification lookup, or otherwise detached from their durable verified-release record. Also check alternative causes such as stale hashes/snapshots, incomplete or ambiguous path mapping, stale queue data, and UI disabled-state logic. Compare database records and live file tags for affected and unaffected examples.
+- Add regression coverage for: successful multi-track release confirmation and Keep; verified Singles with intentionally empty `ALBUM` remaining verified after Keep, queue refresh, ordinary scan and full reindex; multiple singles by the same artist; and genuinely changed, missing, moved, duplicated or ambiguous files remaining unresolved. Verify that metadata is correctly imprinted and that no synthetic album title is written merely to preserve status.
+- Keep the earlier partial-local-release snapshot mismatch and disabled **Review release** action investigations in scope. The fact that these two `Let me battle` tracks now work does not close either issue until the fix is understood and covered by tests. Preserve all path-containment, immutable review evidence, snapshot/hash, unique matching, rollback and explicit-confirmation safeguards.
+### Additional blocking UI defect — review action disabled while review is required
+
+- The user also reports that Album Repair rows visibly show **Needs release review**, but the corresponding **Review release** button is greyed out/disabled. As a result, the user cannot open the review flow to resolve the status; this makes the stale-review state a dead end rather than an actionable repair state.
+- Trace the frontend state/disabled-condition logic for the Album Repair row and the backend candidate/review-session eligibility checks. Determine why the row's displayed status says review is required while the action is unavailable. Check especially whether a stale or existing verification record, a pending review, loading/error state, missing candidate ID, or a mismatch between row status and action eligibility is incorrectly disabling the button.
+- Make the status and action derive from one consistent eligibility result. When a track/release is genuinely eligible for a fresh review, the button must be enabled and open the review flow. If review is blocked for a legitimate safety reason, show a specific reason and the required recovery action instead of presenting “Needs release review” alongside an inert disabled button.
+- Add frontend and backend regression coverage for the exact contradiction: a row marked **Needs release review** must expose a usable review action when eligible; legitimate unsafe/missing/ambiguous cases must remain blocked with an explanatory reason. Include coverage for the two-track partial-local-release case and for verified Singles whose ALBUM tag is intentionally empty after Keep.
+- Do not resolve this by enabling the button indiscriminately or bypassing backend validation. Preserve all path-containment, immutable review evidence, snapshot/hash, unique matching, and explicit-confirmation safeguards.
+### Required patch
+
+- Trace the full file-snapshot lifecycle for both tracks: catalogue scan/hash creation, review-session evidence creation, file hashing at confirmation, metadata proposal preview/apply, Keep/Restore, post-imprint snapshot refresh, and the next ordinary scan/reindex. Identify the exact transition where the stored catalogue hash, review evidence hash, and actual file hash diverge.
+- Make the review's **stable file snapshots** indicator truthful: it must reflect a fresh, safe comparison with the actual file snapshots used by confirmation, not merely the presence of non-empty hashes in catalogue rows. Surface a clear per-track stale/missing snapshot diagnostic before the user attempts confirmation.
+- Ensure confirmation validates the same immutable review evidence and file identity that the user saw. If any file genuinely changes after review, reject it and require a fresh review; do not silently replace the reviewed hash or refresh it during confirmation.
+- Check whether metadata proposal preview or any pre-confirmation action is modifying audio bytes/tags after the review snapshot is taken. If so, sequence the operations correctly or issue a new review snapshot only after an explicitly confirmed metadata operation, while retaining the existing Keep/Restore safeguards.
+- Support a partial local copy of a MusicBrainz release: every local track must match uniquely and safely, but the local track count need not equal the full MusicBrainz release track count. Do not require the other nine tracks to be downloaded, and do not weaken unique matching or ambiguity checks.
+- Add a focused regression fixture matching this case: an 11-track MusicBrainz release with only local tracks 1.1 and 1.7, each matched by recording ID. Cover successful review and confirmation when live snapshots are unchanged; rejection when either file changes after review; stale catalogue hashes detected before confirmation; and repeated review/confirm cycles.
+- Add a separate regression for the already observed Single/Keep workflow: after a user explicitly Keeps verified metadata and the intended `ALBUM` tag is empty, the release must remain marked verified through the post-Keep snapshot refresh and subsequent ordinary catalogue scan. Do not restore a synthetic album name just to preserve verification status. Reconcile durable verification to the current catalogue only when the complete reviewed path set maps uniquely and all saved file snapshots still match; missing, changed, ambiguous, or conflicting tracks must remain unresolved and require review.
+- Keep tenant-root containment, symlink rejection, file regularity checks, unique path mapping, SHA-256 checks, and rollback behaviour intact. Never auto-approve a different file or refresh a stale snapshot without an explicit user action.
+
+### Acceptance criteria
+
+- The two-track *Let me battle* subset can be reviewed and verified against the 11-track release when both reviewed files are unchanged.
+- The UI's stable-snapshot count agrees with live file validation; stale snapshots are identified per track before confirmation.
+- A file changed after review remains blocked with an actionable diagnostic and cannot be silently re-authorized.
+- After Keep, an intentionally empty Single `ALBUM` tag remains empty and the durable verified-release status survives an ordinary scan when the exact reviewed files and snapshots still match.
+- Changed, missing, moved, duplicated, unsafe, or ambiguously mapped files never inherit verification automatically.
+- Automated Go and MariaDB integration tests cover the above cases; CI must pass before publishing or relying on a replacement test image.
+
+**Priority:** blocking for verified-release runtime readiness; address before cosmetic Album Repair work.
+
+---
+
+## 2026-12-23 — Login blocked by pre-session CSRF bootstrap
+
+- Root cause: the frontend's shared `apiFetch` wrapper demanded `/api/ui/csrf` before sending `POST /api/ui/login` (and first-admin bootstrap). In persistent multi-user auth, the CSRF endpoint intentionally returns an empty token when no authenticated session cookie exists, while the backend explicitly exempts these public bootstrap endpoints from CSRF validation.
+- This created a deadlock for fresh and expired sessions: the frontend refused to send the login request because no token existed, even though the backend did not require one.
+- Fixed by bypassing CSRF acquisition only for the exact login and first-admin bootstrap endpoints. All other mutating requests still require the session-bound token. The cached token is reset after successful login/bootstrap so subsequent mutations fetch the newly issued session token.
+- **Security boundary preserved:** no CSRF checks were relaxed for authenticated mutations; login and initial account creation remain the server's explicitly public bootstrap routes.
+- **Status:** frontend fix committed; CI and a replacement test image are pending.
+
+---
+
+## 2026-12-22 — Release matching CI assertion corrections
+
+- The latest CI run exposed two stale assertions in `album_release_review_test.go`, not a production compilation or lint failure.
+- The unique original-script + romanisation-suffix candidate correctly reports `original-script-title-and-artist`; it no longer claims position was needed to identify the track.
+- When multiple same-title/same-artist candidates exist and local position uniquely disambiguates them, the correct evidence is `original-title-artist-and-position`.
+- Updated both expectations to match the current matching contract. The production matcher and its ambiguity safeguards were not weakened or changed for this correction.
+- The Go test job failed on these assertions; Docker image builds failed downstream because their Dockerfile runs `go test ./...`. The diagnostic-image build and Latest Release image build therefore also stopped before publishing.
+- **Status:** assertion fixes committed; rerun CI and image publication before using an updated test image.
+
+---
+
+## 2026-12-22 — Continued track-path rejection investigation
+
+### Additional static findings
+
+- Compared the current feature branch's scanner with the Phase 3 base and the original catalogue-scanner introduction. All versions compute `relative_path` using `filepath.Rel(env.MusicRoot, path)` and store it with `filepath.ToSlash`. The current scanner path format is therefore not a new regression introduced by the verified-release work.
+- The release-review builder copies `music_tracks.relative_path` directly into the review evidence. Confirmation passes that exact value to `tenant.ResolveWithinRoot`; it does not join the root twice or otherwise transform the path first.
+- The shared resolver implementation itself is unchanged from the Phase 3 base. For a normal existing scanner-produced path under a canonical tenant root, static inspection does not reveal a deterministic reason for it to reject the path.
+- This narrows the likely cause to the actual stored catalogue value or live filesystem state, rather than MusicBrainz matching: for example an absolute/legacy stored path, an unexpected traversal component, a symlink/permission problem, or a root/filesystem change between review and confirmation. These remain hypotheses until the new diagnostic category is observed.
+- Importantly, the exact message in question is emitted before the confirmation handler's file hash check. A changed audio hash alone cannot explain this particular error; it would produce the separate “audio file changed after review” response.
+
+### Diagnostic hardening added
+
+- Replaced raw resolver-error logging with safe typed categories: `invalid_relative_path`, `path_traversal`, `tenant_root_resolution`, `tenant_path_resolution`, `symlink_escape`, and `missing_tenant_parent`.
+- The underlying OS error remains wrapped for internal error inspection, but its path-bearing text is no longer written into the verification diagnostic log or returned by the typed path error's public message.
+- Added tests asserting category classification for absolute paths, traversal, symlink escapes, and a missing tenant root, including a check that the public error message does not expose the root path.
+- Latest diagnostic commits: `cca2751`, `8cc6441`, `67e6d8f`, `bda673e`. **CI has not yet reported a run for the latest commit**, so this change is not yet validated by the repository's build pipeline.
+
+### Required next evidence
+
+- Run a build containing these diagnostics and inspect the server log for the category emitted when a verification fails. The category will distinguish malformed stored paths, tenant-root resolution, filesystem resolution, and symlink escape without disclosing host paths.
+- If the category is `invalid_relative_path`, inspect whether the stored `relative_path` is absolute/empty and trace the catalogue writer that produced it. If it is `tenant_root_resolution`, compare the provisioned tenant root with the mounted container path. If it is `tenant_path_resolution` or `symlink_escape`, inspect the relevant directory components and mount/symlink layout.
+- Do not automatically rewrite legacy paths or weaken the resolver. Any migration must first prove a one-to-one mapping from the stored path to a file beneath the tenant's configured music root and verify its file identity/hash.
+
+---
+
+## 2026-12-22 — Path-safety diagnostics added; investigation continues
+
+- Added structured server-side logging at the exact MusicBrainz release-confirmation path-resolution failure. The log records album/track IDs, whether the stored path is empty or absolute, whether the tenant root is absolute, and the resolver's underlying error. Absolute host paths are deliberately not included in the diagnostic log; the user-facing error remains generic.
+- Added tenant path resolver tests for a normal scanner-style relative path, absolute/traversal rejection, and symlink-escape rejection.
+- This is diagnostic instrumentation and regression coverage, **not yet the underlying runtime fix**. It should reveal whether the affected deployment is passing an absolute/stale path, encountering a root-resolution failure, or hitting a symlink-containment rule. Keep the existing safety checks unchanged until the actual cause is established.
+- Commits: diagnostics `2d70e18`; resolver tests `f634d59`. CI status for the latest branch commit has not yet been reported by GitHub Actions; do not treat these changes as validated until the workflow runs and passes.
+
+## 2026-12-22 — Investigation findings: release path rejection, Navidrome Singles grouping and review artwork
+
+### Critical — reviewed-track path rejection: code-level findings, runtime cause still unconfirmed
+
+- The exact confirmation error is emitted when `HandleAlbumReleaseVerification` calls `tenant.ResolveWithinRoot(env.MusicRoot, track.RelativePath)` and the resolver returns an error. The current handler discards the resolver's underlying reason and returns the same generic message for every failure.
+- The resolver intentionally rejects absolute paths, empty paths, traversal outside the tenant root, unresolved tenant roots and symlink escapes. These checks are appropriate and must remain.
+- The review builder obtains `RelativePath` directly from the tenant catalogue's `music_tracks.relative_path`; the current scanner derives that value with `filepath.Rel(env.MusicRoot, path)` and stores it slash-normalized. The normal new-scan path therefore appears internally consistent in static inspection. No single deterministic path-format defect has yet been proven from repository code alone.
+- Because the error is shared across old and newly reviewed tracks, investigate shared runtime inputs first: the actual `env.MusicRoot`, stored `relative_path` values, root canonicalization, and filesystem symlink/mount layout. Do not assume file hashes or MusicBrainz matching are responsible: this specific message is returned before the file hash check.
+- **Next diagnostic change:** log a structured, tenant-scoped failure classification at the confirmation boundary (resolver error category, album/track IDs, whether the stored path is absolute, and whether root resolution succeeded). Avoid exposing absolute host paths in user-facing errors. Add handler-level regression tests proving valid scanner-produced relative paths are accepted and absolute/traversal/symlink-escape paths remain rejected. Then reproduce against the user's actual container mount and catalogue data.
+- **Status:** exact failing check located; root cause remains unconfirmed. No path-safety checks have been relaxed and no code fix is claimed.
+
+### Navidrome — likely cause identified; safe grouping design still to validate
+
+- Navidrome's documentation confirms that it groups music from tags, not folder names. Its default album persistent ID prioritizes `musicbrainz_albumid`; the documentation for pre-0.65 configurations also includes release date in the fallback identity.
+- Explo intentionally imprints the distinct MusicBrainz release ID on each verified Single while setting the common `ALBUM=Single` and primary artist as album artist. Because the MusicBrainz album/release ID takes precedence in Navidrome's default album PID, separate verified releases can remain separate Navidrome albums even when the visible album and album-artist tags match. This is the strongest current explanation for the observed behaviour; the user's actual Navidrome PID override has not yet been inspected.
+- Navidrome supports custom imported tags and allows a custom tag to participate in album PID generation, but custom tag definitions and PID changes require a Navidrome configuration file and a full library scan. A possible design is a dedicated Explo album-grouping tag with a stable artist-level Singles group key, while retaining each real MusicBrainz release ID in its standard field. The PID scheme must also preserve distinct ordinary album releases; do not adopt a global fallback that silently merges same-title albums.
+- Navidrome's current documentation does not describe a native artist-page Singles category driven by MusicBrainz release type. Distinguish the desired outcome (one artist-level Singles collection versus a separate Singles section) before choosing the final integration. A folder-only change cannot solve either presentation issue.
+- **Next validation:** inspect the running Navidrome version and effective `PID.Album` setting; test a small fixture containing two distinct verified singles by one artist, a second artist's single, and ordinary same-title/different-release albums. Verify grouping after a full Navidrome scan and confirm Explo still reads and preserves the original MusicBrainz release IDs.
+- **Status:** likely cause identified from Navidrome's documented PID precedence; no tag or Navidrome configuration change implemented yet.
+
+### Low priority — missing embedded cover in MusicBrainz release review
+
+- The release-review UI's small cover preview is the local track-artwork component. It requests `/api/ui/metadata/repair/artwork?path=...`; it is not currently a Cover Art Archive image supplied by the MusicBrainz release-review response.
+- The backend resolves the tenant-relative path, asks FFmpeg to extract the first video stream as JPEG, then falls back to known sidecar filenames. If both paths fail, it returns 404 and the frontend silently renders “No cover”; the FFmpeg diagnostic is currently discarded.
+- **Next diagnostic step:** distinguish missing embedded art, FFmpeg extraction failure/timeout, invalid image output, path-resolution failure and absent sidecar. Test representative MP3/FLAC/Ogg/Opus files with attached-picture streams and sidecar covers. Keep this low priority until the reviewed-track path defect is resolved.
+- **Status:** preview data flow located; precise failure cause still unknown.
+
+---
+
+## 2026-12-22 — Navidrome Singles grouping discrepancy
+
+### Follow-up required — Navidrome still presents verified singles as separate albums
+
+**Observed runtime behaviour; investigation required before changing metadata or folder conventions.**
+
+- Although Folder Structure Check / Folder Integrity now correctly moves verified singles into the artist-level `Singles` folder, Navidrome still displays the songs as individual albums instead of grouping them as singles under the artist.
+- Investigate how Navidrome's scanner and Subsonic API derive album identity and grouping, including whether the current embedded `ALBUM=Single` convention, album-artist tags/IDs, release identifiers, directory layout, or Navidrome's own album-grouping behaviour are responsible.
+- Establish whether Navidrome supports a safe and consistent way to present these tracks as one artist-level Singles collection without collapsing genuinely distinct releases or corrupting Explo's catalogue identity.
+- Reproduce with a small controlled set containing multiple verified singles by one artist, singles by multiple artists, and at least one ordinary album. Compare embedded tags, Explo catalogue records, filesystem paths, and Navidrome's indexed album/artist results before and after a Navidrome rescan.
+- Evaluate any proposed change against Navidrome's supported metadata/Subsonic behaviour. Do not assume that folder placement alone controls album grouping, and do not rewrite release IDs or album metadata merely to force a visual grouping.
+- Any eventual fix must preserve each track's verified MusicBrainz release evidence in Explo, keep distinct single releases distinguishable where required, avoid merging unrelated albums, and remain stable across Explo scans/reindexing and Navidrome rescans.
+- **Status:** Folder Integrity's physical routing into the artist-level `Singles` folder is confirmed working; Navidrome presentation/grouping is a separate unresolved integration issue. No fix is implemented or validated yet.
+
+---
+
+## 2026-12-22 — Verified-release reviewed-track path safety regression and review artwork
+
+### High priority — reviewed track paths are repeatedly rejected as unsafe
+
+**Observed runtime regression; root cause not yet identified; investigation and fix required.**
+
+- The application reports: `a reviewed track path is no longer safe; scan and review the album again`.
+- This is not an isolated legacy-data case: it has been observed with every preverified track and with every track the user attempts to verify in the current workflow.
+- Treat this as a blocking defect in the verified-release review / confirmation path-safety checks. Do not dismiss it as expected stale-path protection or ask the user to repeatedly rescan and review without first identifying why valid reviewed paths are being rejected.
+- Trace the complete path lifecycle from candidate enumeration and release review through confirmation, metadata preview/imprint, Keep/Restore snapshot refresh, ordinary catalogue scans, and Folder Integrity moves. Compare the reviewed path, tenant music root, normalized/resolved path, symlink/containment checks, current catalogue path, and the stored evidence path at each boundary.
+- Determine whether the common failure is caused by path normalization or case handling, root-relative versus absolute path confusion, stale catalogue/evidence paths, a scan/move race, symlink resolution, or a mismatch introduced when metadata imprinting refreshes evidence. These are investigation hypotheses, not established causes.
+- Add regression tests covering both historical preverified tracks and newly reviewed tracks, including repeated scan/review cycles and paths under the actual tenant music root. Tests must prove valid unchanged paths are accepted, while traversal, symlink escape, wrong-tenant paths, missing files, and genuinely changed/moved files remain safely rejected or routed to revalidation.
+- Fix the underlying cause without weakening tenant-root containment, symlink protections, file identity/hash checks, or stale-file safeguards. A valid reviewed path must remain usable through the intended workflow; genuinely changed or unsafe paths must still require revalidation.
+- **Acceptance criteria:** a previously verified track and a newly reviewed track can both complete release confirmation and metadata imprint without the unsafe-path error; the result survives Keep/Restore and a subsequent catalogue scan/reindex; unsafe and changed paths remain blocked with an actionable diagnostic.
+- This issue takes priority over all cosmetic Album Repair work and must be resolved before treating verified-release workflows as runtime-ready.
+
+### Low priority — missing embedded cover in MusicBrainz release review
+
+- After a release has been found, the embedded-cover preview inside **MusicBrainz release review** displays “No cover”.
+- Investigate why the local embedded artwork lookup/preview is not resolving for the reviewed release and correct the preview when practical.
+- This is a low-priority presentation issue. It must not delay investigation or resolution of the reviewed-track path safety regression.
+
+### Runtime confirmation — Folder Integrity Singles routing
+
+- User has confirmed that **Folder Structure Check / Folder Integrity correctly moves verified singles into the artist-level `Singles` folder**.
+- Record this as a successful runtime observation for verified-Single routing. Do not continue listing the basic verified-Single move into `Singles` as unverified.
+- Continue to retain regression coverage for collision handling, idempotency, curated/non-curated partition preservation, embedded metadata integrity, and catalogue identity after a subsequent scan.
+
+---
+
+## 2026-12-21 — Album Repair original-script matching with romanised suffixes
+
+- The release-track matcher now retains the complete local title as its first candidate and may additionally compare the original-script prefix of a narrowly defined title form such as `九尾 - KYUBI`.
+- The additional candidate is only generated when the prefix contains non-Latin letters and the suffix is Latin-script; Latin-only hyphenated titles and non-Latin suffixes remain intact.
+- This is matching-only logic. It does not rewrite tags, title fields, album names, filenames, or folder paths.
+- The existing ordered artist-credit compatibility, unique release-track assignment, known disc/track-position corroboration, and stable SHA-256 requirements still apply. Ambiguous or conflicting matches remain unresolved.
+- Added tests for the KYUBI-style original-script/romanisation form and negative cases. CI validation pending.
+
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-20
+> **Last reviewed:** 2026-12-21
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `6a7ae867f8c67c4b723cc6cc24603ebad668d370`  
@@ -60,6 +350,87 @@ Added MariaDB integration coverage for both indexing orders (name-only first, th
 - Added a Metadata Repair review-and-confirm panel for selecting a canonical identity and merging one source identity at a time.
 - Added MariaDB integration tests for successful reference transfer/MBID carry-over, conflicting MBIDs and ordered-credit collisions. They require CI's TEST_MARIADB_DSN; no successful run is recorded yet.
 - **Still required:** run Go/frontend/lint/Docker CI; expand preview to show affected track and album records (not only counts); exercise the workflow against existing duplicate catalogue data; verify the subsequent scan retries failed files such as BALALAIKA. The implementation is not yet release-ready.
+
+## 2026-12-21 — Dedicated Album Repair workflow (implementation in progress)
+
+- Added a tenant-scoped, read-only candidate inventory endpoint and frontend API client. It returns track/catalogue IDs, title, primary artist and full artist credit, current album and album-artist credit, path, curation partition, and any MusicBrainz release IDs already present in tags/catalogue.
+- Added a dedicated Album Repair screen with independent per-track selection, pagination/filtering, per-track metadata previews, and a batch apply path that reuses the tenant-locked, backup-backed metadata repair batch service. It writes canonical `ALBUM=Single`, aligns album artist and album-artist credit to the primary track artist, clears the album/release identity tags, and preserves track artist credits. The screen offers explicit keep/restore after application. No physical file or folder moves are performed here.
+- **Important:** a MusicBrainz ID read from a file tag is not treated as verified. Until live MusicBrainz release validation and persistent verification state are implemented, all non-Single catalogue tracks are shown; tracks carrying a release ID are held back from single conversion, while tracks without one remain manual-review candidates. The queue must not be treated as a final single-vs-album classifier. Album-group verification, release lookup/manual ID validation, and automated coverage of the new endpoint/UI/apply flow remain outstanding.
+
+## 2026-12-21 — Dedicated Album Repair workflow (scope agreed; implementation pending)
+
+Album Repair is a distinct workflow within Music Management → Metadata Repair. It must not be hidden among per-track metadata repair proposals or run automatically during scans.
+
+The workflow has two independent review areas:
+
+1. **Single classification queue**
+   - List tracks that are not already explicitly marked with canonical embedded `ALBUM=Single` and are not associated with a verified MusicBrainz album release.
+   - Show each track separately with title, artist/artist credits, current album tag, path and relevant identifiers.
+   - Each row has an independent selection control. Bulk apply changes only the exact selected track IDs; unchecked rows are ignored, including tags, album identity, album-artist credits, paths and catalogue relationships.
+   - Applying single classification writes `ALBUM=Single`, sets album artist and album-artist credit to the track's primary artist, clears incompatible album/release identity fields where safe, and targets `Singles` directly beneath that primary artist in the existing curated/non-curated partition.
+   - Multi-artist track credits remain intact; album artist remains the primary track artist. Selection/application must be tenant-scoped, stale-state checked, collision-safe and recoverable.
+
+2. **Album verification and metadata consistency queue**
+   - Group tracks by apparent album identity, including normalized album title and relevant artist/credit context, and identify groups whose album metadata is not verified.
+   - Offer MusicBrainz release lookup and manual MusicBrainz Release ID entry. Validate the ID against MusicBrainz and check plausible title, artist-credit and track-list compatibility; a syntactically valid UUID alone is not verification.
+   - Verification applies the chosen release identity and album-level metadata consistently to every track in the reviewed album group, not just the initiating track. Preserve track-specific metadata and unrelated artist credits.
+   - Flag tracks sharing the apparent album/group but with missing, inconsistent or incomplete album metadata, including missing/mismatched release IDs and album-artist credits. Show discrepancies before group-wide corrections.
+   - Preview and apply album-level changes transactionally/recoverably across embedded tags, catalogue identity/relationships and folder paths. Ambiguous artist-credit mappings remain flagged rather than guessed.
+
+The queues are mutually exclusive in intent: single classification must not verify or attach a track to an ordinary album; album verification must not mark tracks as singles. Existing verified albums should not appear in the unverified single-candidate queue solely because an individual track lacks a tag. Existing `ALBUM=Single` tracks are excluded from ordinary album verification unless the user explicitly chooses a separate correction action.
+
+The earlier inferred “album tag matches track title” checkbox is superseded and must be removed. Real-album romanisation remains a separate reviewed album-level operation that preserves the source-script title in a dedicated original-title field and applies the chosen display/folder title consistently to the whole verified album.
+
+Required automated coverage: exact selected-ID application (unchecked rows unchanged); single and multi-primary/credited artist cases; curated/non-curated paths; existing Singles directory reuse; path collisions and rollback; verified release ID validation; group membership and incomplete-metadata detection; group-wide tag/catalogue/path consistency; conflicting MusicBrainz credits; stale review rejection; tenant isolation; Folder Repair idempotence; and regression coverage proving ordinary album romanisation is unaffected. Runtime verification against the user's ZimaOS/Navidrome library remains required.
+
+## 2026-12-21 — Explicit single album identity and artist-level Singles folders (implementation planned)
+
+Replace album-name/fallback inference with an explicit embedded album tag convention for singles:
+
+- A track classified as a single has embedded `ALBUM=Single` (exact canonical value).
+- Its folder is `Singles` directly under its own primary track artist, inside the existing `curated` or `non-curated` partition. Never inherit another album's album artist or release identity.
+- For a single, set the album artist/album-artist credit to the same primary artist as the track artist. Multi-artist track credits remain track credits; the single's album artist is still the primary artist.
+- Folder Repair must recognize this special album identity and keep singles under the correct artist's `Singles` directory. It must not move them into a conventional album folder based on stale or mismatched catalogue album metadata.
+- Replace the previous optional “album tag matches track title” fallback checkbox with an explicit, reviewed single-conversion action that writes the canonical album tag and album-artist metadata together, previews the target folder, and applies the metadata/path/catalogue changes as one recoverable operation.
+- Keep album-title romanisation as a separate feature for genuine albums in non-Latin scripts. Preserve the original album title in its dedicated metadata field and store the romanised album title as the display/folder title only through the reviewed album-level workflow. Album romanisation must not determine single status.
+
+Required coverage: single conversion with one and multiple primary/credited artists; curated and non-curated paths; existing `Singles` directory reuse; collision and rollback handling; Folder Repair stability; Navidrome scan/grouping; ordinary album romanisation unaffected. Runtime verification against the user's ZimaOS/Navidrome library remains required.
+
+## 2026-12-21 — Album Repair empty CSRF response handling (implementation committed; CI pending)
+
+The Album Repair release lookup was returning a valid per-track match, but subsequent metadata-preview requests could surface a raw browser JSON parse error when the CSRF bootstrap response body was empty or malformed. The frontend previously called `res.json()` unconditionally for `/api/ui/csrf`, so the preview request was never sent and no metadata proposal was created.
+
+- Updated the CSRF bootstrap to read the response body safely and use the existing session-bound `explo_csrf` cookie as a fallback when the JSON body is unavailable. The server still validates the token; this does not bypass CSRF protection.
+- If neither response nor cookie provides a token, the UI now reports a clear authentication/bootstrap error and explicitly states that no metadata request was sent.
+- This change does not alter matching logic, audio tags, catalogue metadata, or files.
+- **Still required:** frontend build and CI; verify in the affected deployment that Album Repair can create metadata previews and that no raw JSON parse errors remain. If the cookie fallback is unavailable, inspect the actual `/api/ui/csrf` network response and deployment authentication mode before further changes.
+
+## 2026-12-21 — Clear accumulated Album Repair track diagnostics (implementation committed; CI pending)
+
+Album Repair now has both:
+- **Clear this track** inside each expanded track-diagnostics section.
+- **Clear all diagnostics** beside the candidate search/refresh controls, with the current total shown when nonzero.
+
+These controls clear only the visible in-memory diagnostic messages. They do not modify audio files, tags, catalogue records, metadata proposals, rollback backups, or Keep/Restore state. Diagnostics can be regenerated by repeating the corresponding review/preview operation. This is a presentation cleanup only.
+
+## 2026-12-21 — Reuse server-validated MusicBrainz review evidence on confirmation
+
+- Release review now stores the exact MusicBrainz response-derived match evidence in a tenant-local, short-lived review-session table and returns a cryptographically random, 20-minute review token.
+- Confirming a release consumes that server-issued token and stored evidence; it no longer makes a second MusicBrainz API request. This removes the redundant upstream dependency that caused users to repeat confirmation during HTTP 503 outages.
+- The backend rechecks the current tenant catalogue track set and every indexed SHA-256 file snapshot against the reviewed evidence before accepting verification. Expired, missing, mismatched, or already-consumed review sessions are rejected and require a fresh review.
+- Review sessions are tenant-scoped, expire after 20 minutes, are cleaned up opportunistically, and are deleted in the same transaction that records successful verification. The browser cannot supply or alter the authoritative MusicBrainz evidence.
+- Rejection remains an explicit user decision and does not require a successful MusicBrainz lookup.
+- This changes only verification evidence handling and the tenant catalogue schema; it does not write audio tags, move files, or change folder paths.
+- **Validation pending:** migration tests, Go tests/lint, frontend build, Docker build and full GitHub Actions must pass. Runtime test must verify one review + one confirmation succeeds during a MusicBrainz outage after the review has loaded, while stale hashes, expired tokens and cross-tenant tokens are rejected.
+
+## 2026-12-21 — Album Repair release confirmation empty-response handling (fix committed; CI pending)
+
+The release verification POST handler commits the tenant-scoped verification transaction and returns HTTP 200 without a response body. The frontend previously called `res.json()` unconditionally after every successful response. As a result, a successful database commit was reported in the UI as `JSON.parse: unexpected end of data`, making the user believe confirmation had failed and encouraging repeated clicks.
+
+- Updated the frontend API client to accept the endpoint's empty HTTP 200 success response while still parsing a non-empty JSON response if the server provides one.
+- A MusicBrainz HTTP 503 remains a genuine upstream failure: the verification handler independently re-fetches the release before committing, and its request layer retries transient failures. Repeating confirmation after a 503 can therefore issue another upstream lookup; this must be improved separately so a transient provider outage does not make the user repeat the whole confirmation workflow.
+- This is a response-handling correction only. It does not change release matching, verification criteria, metadata tags, audio files, or folder paths.
+- **Still required:** run frontend build and CI; verify that a successful confirmation updates the UI without a JSON parse error and that a transient 503 leaves the release pending rather than falsely reporting success.
 
 ## Current repository and release baseline
 
@@ -1470,3 +1841,250 @@ Added an **Extract romanisation from title** action above the romanisation input
 - Accepted title, romanised-title and translated-title changes also refresh their corresponding track catalogue fields immediately.
 - Added a regression assertion that folder apply returns the exact completed move operation needed for catalogue synchronization.
 - Remaining validation: full Go tests, lint, frontend build, integrated release checks, and Docker image publication must all pass before this branch is merged or an image is announced.
+
+
+## 2026-12-21 — Album Repair and Folder Integrity responsibility boundary
+
+The implementation is deliberately split into two independently reviewable workflows:
+
+- **Album Repair owns metadata only.** It reviews and writes embedded single/album tags and MusicBrainz release identity. It must not move, rename, create, or delete music files or directories.
+- **Folder Integrity owns filesystem organisation only.** It derives expected paths from the already-updated embedded metadata/catalogue, previews moves, and performs collision-safe/recoverable moves while synchronising catalogue paths and hashes.
+- The hand-off is metadata write → catalogue refresh/scan → Folder Integrity preview → explicit move apply → integrity rescan. Re-running Folder Integrity after a successful operation must be idempotent.
+- Album Repair must retain tenant-scoped root validation, exact selected-track IDs, stale-file hash checks, verified backups, durable batch recovery state, and rollback on any failed tag write. Album verification must validate the actual MusicBrainz release metadata and compare the release's title, artist credit and track list; UUID syntax alone is not verification.
+- Single candidates are independent of album verification. A single conversion writes ALBUM=Single, aligns album artist/primary album-artist credit to the track's primary artist, clears incompatible release identity, and preserves featured/contributor credits. Only explicitly selected tracks may change.
+- Album verification applies reviewed album-level metadata to the selected album group while preserving track-specific tags and credits. Unverified or inconsistent group members must be visible before applying changes.
+- The previous inferred romanisation checkbox that rewrote an album tag when it resembled a track title has been removed. Album romanisation remains a separate reviewed album-level operation.
+
+**Current implementation status:** responsibility boundary agreed and the unsafe inferred romanisation-to-album-tag action removed from the track romanisation UI. The dedicated Album Repair queues, guarded metadata-only batch transaction, MusicBrainz release validation, and Folder Integrity hand-off remain in progress. No claim of end-to-end completion or runtime safety is made until automated tests and failure/recovery cases pass.
+
+
+### Release review implementation — 2026-12-21 (in progress)
+
+- Added tenant-local persistence for MusicBrainz release decisions (verified / rejected) through tenant schema migration 4. Decisions are keyed to the catalogue album and release UUID, so one user's review cannot affect another tenant.
+- Added a release review endpoint that fetches the actual MusicBrainz release, including artist credits and recording track listings. The comparison checks the release title, album-artist credit, and every indexed local track title/artist credit before the server will accept a verified decision.
+- Added a manual release UUID field and review panel in Album Repair. The panel displays release title, artist credit, date/status, release track count, per-track match results, and allows explicit confirmation or rejection. A rejected ID can be reconsidered for Single classification; a verified release remains protected.
+- MusicBrainz lookup failures remain pending and are reported as inconclusive; they are not saved as rejections. A verification decision is rechecked server-side at save time.
+- The release review is now wired into the existing Album Repair candidate queue. No audio files or folders are moved by this work.
+- Still outstanding: add a grouped album metadata-consistency queue (normalized album title plus compatible album-artist identity), allow reviewing alternate releases for each group, and apply verified release metadata through the existing backup/recovery-backed metadata-only transaction. Add focused unit/integration tests for MusicBrainz response parsing, exact and conflicting track/artist matches, tenant persistence/isolation, rejected/verified state transitions, and provider outages. Full CI is currently running; this feature is not complete and PR #53 remains draft.
+
+
+### Album metadata consistency queue and verified metadata preview — 2026-12-21 (in progress)
+
+- Added a separate Album metadata review view. It groups catalogue album identities by normalized album title plus the internal album-artist identity (falling back to normalized album-artist credit when the catalogue artist identity is unavailable), and surfaces incomplete release ID, release-group ID, and MusicBrainz album-artist ID fields.
+- The group view supports reviewing an existing release ID or manually entering an alternate MusicBrainz release UUID. It reuses the release review panel and tenant-persisted decision state.
+- Release review now returns the actual MusicBrainz release track listing, release type, date/status, release and release-group IDs, album-artist ID, and per-local-track match evidence. Recording IDs are preferred; title plus compatible artist credit is the fallback. Verification is accepted only when the release title and album-artist credit match and every indexed local track is matched.
+- After a release has been explicitly saved as verified, Album Repair can preview the verified album-level metadata for every indexed track and submit the non-empty proposals through the existing backup/recovery-backed metadata-only batch transaction. Tracks that already match all proposed tags are skipped; any other preview failure prevents the batch preview from being offered. This workflow does not move files or folders.
+- Automated tests now cover MusicBrainz response parsing, release UUID validation, artist-credit join phrase preservation, recording-ID preference, and the title/artist fallback boundary.
+- **Validation:** the corrected grouped-queue commit passed GitHub Actions run #1821. Newer commits add full release track-list rendering, verified-only metadata preview gating, and additional parser/matching tests; their complete CI run is still pending. PR #53 remains draft and must not be merged or published until the latest full CI passes and the recovery/isolation behavior has been reviewed.
+
+
+### Release review hardening — 2026-12-21
+
+- Release lookups now use the same process-wide MusicBrainz request pacing and retry implementation as the existing discovery lookups, avoiding independent rate-limiters competing for the provider.
+- The review panel supports an explicit manual rejection even when MusicBrainz cannot return the release. A timeout, outage, or 404 does not itself mark the ID rejected; only the user's separate rejection action does.
+- Verified album metadata preview now writes the release's date to the date tag and the release group's first-release date to originaldate when MusicBrainz supplies it. Missing optional MusicBrainz identifiers are omitted from the proposal instead of clearing existing values.
+- The grouped queue flags missing catalogue release year and shows release year/original date separately.
+- The latest full validation run for the code before this roadmap-only update is run #1838; the roadmap-only commit will trigger another run. No merge or image publication has been performed.
+
+
+## Repair navigation reorganisation (2026-12-21)
+- Added a dedicated top-level **Repair** navigation page immediately after **Find Tracks** and before **Settings**.
+- Moved **Metadata Repair** out of the Find Tracks page and **Album Repair** out of Music Management; both are now sibling options within Repair.
+- Music Management retains its library/catalogue and Playlist Management sections.
+- Kept the existing repair workflows and their API/state handling intact; this change reorganises navigation and presentation only.
+- Validation/build status: pending frontend lint/tests and a new image build.
+
+## 2026-12-21 — Album Repair diagnostics and full catalogue reindex (implementation; CI/runtime validation pending)
+
+- Album Repair's album-consistency and single-candidate handlers now write the underlying SQL query, row-scan and iteration errors to structured server logs with tenant/database context. The browser continues to receive a generic error, while operators can inspect the precise database failure without exposing SQL details to the client.
+- Added MariaDB integration coverage that seeds a migrated tenant catalogue and verifies both Album Repair queues return the inserted album and track.
+- Added a Settings → Database maintenance action for a complete per-tenant music catalogue rebuild. The action requires typing `REINDEX`, checks that the tenant music root is fully traversable and contains supported audio files, snapshots catalogue tables inside the tenant database, clears catalogue and catalogue-only data, and runs a fresh metadata scan against the audio files.
+- On scan failure, the implementation attempts to restore the previous catalogue from the in-database snapshot and records the failed reindex. Backup tables are retained if recovery itself fails. Successful rebuilds remove the snapshots.
+- The rebuild intentionally discards catalogue-only data that cannot be derived from embedded tags: Explo playlists/memberships, deleted-track history, MusicBrainz release verification decisions and manually maintained catalogue relationships. Curated state is recalculated from existing folder partition paths. Audio files, embedded tags, folders, personal configuration, user accounts and other tenants are not modified.
+- Added MariaDB integration tests for a successful rebuild and restoration after an unreadable audio file.
+- **Not yet release-ready:** the GitHub Actions run must pass Go lint, Go/MariaDB integration tests, frontend build, Docker build and ZimaOS Compose validation. The new integration tests require the CI MariaDB service; no runtime test against the user's library has been performed. The exact original Album Repair read failure is not yet known until the new structured error is captured from the affected deployment.
+- Added a tenant-level maintenance lock that rejects concurrent catalogue mutations while a scan/reindex is running. Startup/request recovery detects incomplete reindex snapshots, restores the prior catalogue if the process stopped mid-rebuild, and removes stale snapshots after a completed or already-recovered operation. Recovery checks are cached per tenant for the lifetime of the manager.
+- **Root cause found and fixed:** both Album Repair queue queries selected the latest verified MusicBrainz release ID with a scalar subquery that returned SQL NULL for ordinary unverified albums. Go attempted to scan that NULL into a non-nullable string, aborting row iteration and hiding the album groups. Both queries now COALESCE the absent ID to an empty string. The MariaDB queue integration test seeds an unverified album/track specifically to cover this path.
+
+## 2026-12-21 — Album Repair usability and embedded artwork
+
+- Made the Album Repair page-selection checkbox reversible. It now selects or deselects all eligible tracks on the current page while preserving any selections outside the page; verified releases and tracks with pending release IDs remain ineligible for Single classification.
+- Added **Display Verified Releases**, unchecked by default. The candidate API excludes verified releases by default and includes them only when the explicit option is enabled. Verified rows remain protected from Single selection.
+- Moved MusicBrainz release review details into an expandable row directly beneath the track being reviewed instead of appending the review panel at the bottom of the page.
+- Added embedded/sidecar artwork previews to Album Repair candidate rows, local tracks in the release-review details, and metadata preview rows.
+- Audited other song-list views: Music Search and Music Management catalogue track rows already display artwork; added artwork to metadata target and non-curated purge lists. Playlist Management now receives server-generated artwork URLs derived from tenant-relative paths in Navidrome's Subsonic response; raw filesystem paths remain private, and the artwork handler validates each request within the tenant music root. The recently deleted history stores only title/artist/timestamp and no longer has the source audio file, so embedded artwork cannot be recovered there.
+- Added a MariaDB integration assertion that verified releases are hidden by default and appear only when `includeVerified=true` is requested.
+- **Validation pending:** run Go lint/tests, frontend build, Docker build and ZimaOS Compose validation; then verify the visual behaviour in the isolated test image. No merge or production release yet.
+
+
+
+### Follow-up requested 2026-12-21 — apply verified release artist IDs album-wide
+
+- Release review now exposes every artist in MusicBrainz's ordered release artist-credit, including each artist name, MusicBrainz artist UUID and join phrase. Automatic album-artist ID resolution succeeds only when every credited artist has a valid UUID; it no longer silently takes only the first artist from a multi-artist credit.
+- Verified album metadata preview automatically applies the complete ordered artist-ID set (semicolon-separated) to every matched local track in the reviewed album group through the existing backup/recovery-backed metadata-only transaction.
+- Added a manual override field for one or more artist UUIDs. This is available when MusicBrainz omits an ID or the user needs to correct the artist identity. Every entered ID is UUID-validated before preview; an incomplete automatic ID set requires manual completion rather than silently writing a partial credit.
+- The override affects only the album-artist MusicBrainz ID tag in the reviewed album preview; it does not rewrite track artist credits or catalogue artist relationships. Those remain separate metadata/identity operations.
+- Added unit coverage for ordered multi-artist ID resolution, join-phrase/credit preservation, and rejecting incomplete or invalid automatic ID sets.
+- **Validation status:** implementation committed to the existing draft PR branch. Go tests/lint, frontend build and complete CI have not yet been confirmed for these commits; runtime verification against a multi-artist release remains required. No merge or image publication.
+
+
+## 2026-12-21 — Verified Singles folder hand-off (implementation; CI validation pending)
+
+- Album Repair verification now persists the verified MusicBrainz release ID, release-group ID and primary release type (`Single`, `EP` or `Album`) directly on the tenant catalogue album record. Historical verified decisions are migrated from their saved evidence JSON; ambiguous albums with multiple conflicting verified release identities are deliberately not assigned a guessed classification.
+- Added a tenant catalogue migration that gives albums a stable catalogue identity independent of their physical directory. Each catalogue album row receives an immutable album-ID-derived identity, independent of both its MusicBrainz release ID and physical directory. MusicBrainz IDs are used to find an existing album only when the match is unambiguous; duplicate/ambiguous release rows remain separate rather than being merged by guesswork. Physical `path_hash` is no longer unique, because several distinct single releases intentionally share one `Artist/Singles/` directory.
+- Folder Integrity now identifies verified Singles from the first-class release type, which is populated by the migration for unambiguous historical verification evidence and updated atomically for new verification decisions. It plans moves directly into `curated/Artist/Singles/` or `non-curated/Artist/Singles/`; it does not create one folder per single release and does not infer Single status from an album title or generic `ALBUM=Single` tag.
+- Each move remains a separately selectable, read-only-previewed Folder Integrity operation. The existing journal, source SHA-256 precondition, no-symlink/tenant-root path validation, rollback and catalogue transaction safeguards remain in force. The catalogue update targets the exact album ID belonging to the moved track so multiple releases sharing `Singles/` cannot overwrite one another's catalogue path.
+- Filename collisions are handled without overwriting: a deterministic numeric suffix is selected (`Track.flac`, `Track (2).flac`, etc.). Existing files are retained. The plan explains when a suffix was needed.
+- Re-scanning an already organised verified Single is idempotent. Non-verified tracks are not grouped as Singles. If a moved track must be re-probed and its embedded tags lack a release ID, the scanner retains the existing track-to-album catalogue identity instead of collapsing releases that share the Singles directory. Track metadata and embedded artwork are not rewritten by the move.
+- Added Folder Integrity tests for verified Single routing, multiple same-name Singles, collision with a pre-existing destination, already-organised idempotency, and unverified-track exclusion. A MariaDB migration integration test recreates the pre-v5 schema and verifies that historical verified Singles are backfilled without merging separate catalogue rows that share a MusicBrainz release ID.
+- **Validation pending:** the tenant migration, scanner SQL, Folder Integrity backend, frontend build and complete GitHub Actions suite must pass before publishing a test image. Runtime validation must confirm that a pre-existing verified release such as BALALAIKA is migrated, appears as a verified-Single move in Folder Integrity, and remains a distinct album after a subsequent catalogue scan. No merge or production publication.
+
+
+## 2026-12-21 — MusicBrainz artist-credit join phrase matching
+
+- Album release verification now compares the ordered underlying artist names rather than requiring identical display join phrases. For example, local `Aiobahn +81 & DEMONDICE` can match MusicBrainz `Aiobahn +81 feat. DEMONDICE`.
+- A single artist name such as `MYTH & ROID` remains intact; the matcher does not split ampersands inside a one-artist name.
+- Track title/artist fallback matching accepts equivalent join phrases while recording-ID matches continue to take precedence.
+- Added regression tests for join phrase differences, artist order, single artist names containing ampersands, and the DEMON'S SHOT case.
+
+
+## 2026-12-21 — Release-ID verification, per-track diagnostics and Navidrome artwork fallback
+
+- Release review remains **Release ID only**. It fetches the MusicBrainz release and track listing; no recording ID lookup or URL parsing is required from the user.
+- Track matching checks the existing MusicBrainz recording ID first. If it does not identify a unique release track, fallback uses the explicit `ORIGINALTITLE` value when present; otherwise it removes a romanised suffix only when that suffix exactly matches the separately stored romanised title. It never guesses which part of an arbitrary hyphenated title is original.
+- Text fallback requires compatible artist credit. Known disc/track position must corroborate the match; duplicate title/artist candidates remain unresolved unless position uniquely identifies one. Ambiguous or unmatched tracks are never assigned guessed IDs.
+- Album title and album-artist differences are now treated as repair proposals rather than blockers, provided every local track has a unique match. The preview includes album/release IDs, release-group ID, release type/status/date, per-track recording and release-track IDs, verified track artist credit and complete ordered artist IDs where MusicBrainz supplies them.
+- Track artist credits are never replaced with the release-level album credit when MusicBrainz omits a recording-level credit. Missing track artist data is reported and the existing track artist fields are preserved.
+- Verification requires an indexed SHA-256 snapshot for every local track. The metadata preview sends that exact snapshot to the server; a file that changed since release review is rejected before a proposal is created. Existing backup, hash-precondition, apply/restore and explicit-acceptance safeguards remain in force. Actual audio-tag changes still require preview, explicit apply, and Keep changes; release verification itself does not write tags.
+- Added tenant catalogue migration 6 for explicit original-title storage and complete ordered track artist-ID lists. The scanner preserves the original title and full artist-ID list while keeping the legacy single-ID column UUID-safe.
+- All release lookup errors, track match outcomes, missing artist-credit/ID warnings, file-hash warnings and per-track preview/recovery failures are attached to the corresponding song's collapsible diagnostics instead of being appended to the page-level error block. Page-level errors remain for failures with no track association.
+- Playlist Management now uses the tenant-validated local artwork route first and carries a fallback URL for Navidrome's opaque `coverArt` ID. If local embedded/sidecar artwork is missing, the UI retries through an authenticated server-side Subsonic `getCoverArt` proxy. Playlist entries and library-search results use the same fallback; the browser receives neither Navidrome credentials nor raw server filesystem paths.
+- Added tests for original-title and position-aware matching, ambiguous matches, ordered artist IDs, stale file-hash rejection, authenticated cover-art retrieval, and local-to-Navidrome playlist artwork fallback.
+- **Validation status:** draft PR #53 passed Build and Test on commit `aed245d`: Go/MariaDB tests, Go lint, frontend build, Docker build and ZimaOS Compose validation all succeeded. The separate `Latest Release` workflow is publishing the `album-repair-test` development image; no production `latest` tag, release, merge or automatic ZimaOS deployment is involved. Runtime verification against the actual tenant library and Navidrome account remains outstanding.
+
+
+### Follow-up — MusicBrainz release-type lookup fix (2026-12-21)
+
+- Root cause of releases such as 9Lana's **BLUE MOON** showing “Not specified by MusicBrainz”: the release lookup parsed `release-group.primary-type` and `secondary-types`, but its MusicBrainz API request did not include `release-groups`. The API could therefore return release details and recordings without the classification object used by the review UI.
+- Added the `release-groups` include to the release lookup request. This allows the existing review parser to receive the primary type (Single / EP / Album) and secondary types.
+- Added a regression test asserting the release lookup requests release-group data.
+- No local music metadata, files or folders are changed by this fix.
+- CI for the follow-up commits is pending; do not treat the test image as updated until the new workflow passes and publication completes.
+
+## 2026-12-21 — Verified release persistence and reindex reconciliation (implementation in progress)
+
+- Added tenant migration 000008 with a durable `music_verified_album_releases` ledger that has no foreign key to rebuildable album rows. It imports historical `decision='verified'` records and retains the complete prior review evidence, including matched track paths, SHA-256 snapshots, recording IDs, release-track IDs and ordered artist credits.
+- New explicit release confirmations write the durable ledger in the same tenant database transaction as the existing verification decision and catalogue identity update. Reconfirming the same source album/release updates the ledger entry rather than duplicating it.
+- Reindex now reads the durable ledger after the new catalogue scan and attempts exact reattachment using every reviewed track's relative path and SHA-256. A release is reattached only when the complete reviewed set resolves to one rebuilt album and existing recording IDs do not conflict. It restores the album release identity/type and recording IDs, recreates the current verification row using the rebuilt catalogue IDs, and refreshes the evidence snapshot.
+- Unmatched, incomplete or conflicting historical evidence is retained in the durable ledger and logged for a dedicated repair workflow; it is not guessed from album names.
+- **Not complete yet:** restore all ordered artist-credit relationships from the evidence; imprint release/recording/release-track/artist IDs and verified provenance into format-appropriate embedded tags at confirmation; add the user-facing Verified Metadata Repair queue to find older verified releases and safely apply missing/outdated tags; add migration/reindex/reconciliation integration tests and metadata round-trip tests; validate the migration and reindex against MariaDB and run full CI. The current implementation is a persistence foundation, not a finished user-facing feature. Do not treat it as release-ready or run a production reindex based on this work yet.
+
+### Follow-up implementation progress — 2026-12-21
+
+- Reconciliation now runs after every successful catalogue scan, not only full reindex. This prevents a routine scan from dropping an explicit verified decision that was restored from the durable ledger.
+- Reindex/scan reconciliation restores complete ordered album and track artist relationships when every artist in the saved MusicBrainz credit has a valid MBID. It preserves the exact display credit string and join phrases; incomplete ID sets are not split or guessed.
+- Added structured `musicbrainz_release_track_id` storage (tenant migration 000009), and the scanner now reads the embedded release-track ID separately from the recording ID. Reconciliation restores both identities independently.
+- Added a stable evidence digest based on MusicBrainz evidence/match decisions, deliberately excluding local file paths, catalogue IDs and whole-file hashes. This allows metadata remuxing to change a file hash without invalidating the evidence digest.
+- Confirming a release now automatically prepares and applies the metadata imprint from the exact approved MusicBrainz evidence. The applied files retain rollback backups and the UI presents the exact changes for a Keep/Restore decision; an incomplete preview or failed read-back never replaces the originals.
+- Added read-back verification for identity, artist-credit, release and Explo provenance tags before an audio file can be atomically replaced. Unsupported/lost tags therefore fail while the original file remains intact.
+- Added a post-apply snapshot reconciliation endpoint. After the user chooses Keep or Restore, the current whole-file hashes are recorded back into the durable evidence so the next scan/reindex can safely match the now-imprinted or restored files.
+- Added a dedicated **Verified metadata repair** queue. It lists verified releases separately, and opening a release review fetches current MusicBrainz evidence again; the existing full-album metadata preview then proposes only missing/outdated values.
+- Added integration assertions for migration versions 8 and 9, the durable verification ledger, and the release-track identity column, plus a unit test proving the evidence digest is stable across local file snapshot changes.
+
+- **Still pending validation:** latest CI after the most recent changes; MariaDB-backed test of importing legacy verified decisions into migration 000008; end-to-end reindex/normal-scan tests with multiple artist credits and post-imprint file hashes; runtime metadata round-trip coverage across MP3, FLAC, OGG/Opus and APE; and manual UI validation of the Verified metadata repair queue. No production image has been published and no production library has been modified.
+
+
+- Follow-up UI behavior: release confirmation automatically applies the reviewed metadata proposals with backups, then requires Keep or Restore. The durable file snapshots are refreshed after either choice, so an intentional restore also leaves the verification evidence aligned with the restored originals.
+
+
+- Added a ledger-backed Verified Metadata Repair queue endpoint. It reconstructs candidates from saved evidence even when a reindex could not reattach the current verification row. It resolves old relative paths against current tenant tracks and hashes the live files; unchanged snapshots remain verified, changed snapshots require a fresh live MusicBrainz review and explicit reconfirmation, and missing/split paths are shown as unresolved instead of guessed.
+
+
+- Added migration 000010 to distinguish active verified ledger entries from explicitly rejected historical entries. Re-verifying a different release for an album supersedes the prior active decision; rejecting a release updates the durable ledger too, so rejected records are not resurrected by reindex or shown in the repair queue.
+- Verification confirmation now re-hashes the actual on-disk files (not only the last catalogue snapshot) before accepting the decision. After Keep/Restore, the snapshot endpoint updates the current track hash and deliberately invalidates the scanner size fast path so the next scan must re-read the written tags.
+
+
+- Strengthened the file-write safeguard: before replacing an audio file, metadata repair now compares FFprobe SHA-256 hashes for every audio packet in the original and remuxed output. The original remains in place if any audio packet changes or cannot be verified. Local packet-hash round-trip checks passed for MP3, FLAC, Opus and Vorbis/Ogg; APE still needs a fixture-based runtime check.
+
+
+- Manual album-artist UUID overrides entered during release verification are now included in the durable evidence in MusicBrainz credit order. The repair flow requires one unique valid UUID per album-artist credit, preventing a manually resolved multi-artist relationship from being lost during later reindex.
+
+
+- Added migration 000011 to backfill every older verified database decision, including records with missing or malformed review JSON. These are retained as unresolved repair-queue entries rather than being silently lost when the old verification table is later rebuilt.
+
+
+- Metadata read-back now checks both container-level and stream-level tags. This is required for Ogg/Vorbis and Opus, where FFprobe exposes tags under `streams[].tags` rather than `format.tags`; a dedicated stream-tag test was added.
+
+
+- Reindex reconciliation now also finds imprinted tracks after Folder Integrity moves or renames them: it prefers the unique MusicBrainz release-track ID, then a unique recording ID, and only then the prior relative path. A moved track is reattached automatically only when the reviewed whole-file hash and identities still match; otherwise it is routed to revalidation.
+
+
+- The ledger-backed repair queue uses the same identity fallback as reindex when old paths have moved: a unique release-track ID, then a recording ID only when it is unique in the current library. Ambiguous identities remain unresolved.
+
+## 2026-12-22 — Verified-release persistence, metadata imprint and legacy repair (implementation in progress)
+
+The three requested parts are being implemented as one workflow:
+
+1. **Durable verification and reindex**
+   - Tenant migration 000008 stores explicit verified-release evidence independently of rebuildable catalogue album rows. Migrations 000010–000011 retain rejected decisions and backfill malformed/empty legacy evidence as unresolved records instead of dropping it.
+   - Reindex preserves this ledger, maps reviewed tracks using release-track/recording IDs before exact paths, and reattaches album identity, ordered artist credits, recording IDs and release-track IDs only when the complete current track set, snapshots and identities remain consistent.
+   - Changed snapshots or identity conflicts remain discoverable for revalidation; multiple conflicting verified releases are not automatically selected.
+
+2. **Metadata imprint after explicit verification**
+   - Album Repair prepares metadata-only proposals for every uniquely matched track after the user confirms the release. Proposals include release ID, release-group ID, recording ID, release-track ID, ordered artist IDs/credits, album-artist IDs/credits, release type/status/date and Explo verification provenance/evidence hash where available.
+   - The existing backup-backed apply/keep/restore process is used. After keep or restore, the durable evidence file snapshots are refreshed; a failed refresh blocks reindex until retried.
+   - Format-specific tag mappings and read-back requirements exist for MP3, FLAC, Opus, Ogg and APE/WavPack/ Musepack families. Added mapping coverage for the verified-release field set.
+
+3. **Verified Metadata Repair and legacy reconciliation**
+   - Album Repair includes a Verified Metadata Repair queue built from the durable ledger, including records that were not reattached by reindex.
+   - Records with valid historical track evidence can be mapped to current files and flagged verified or needing revalidation. Changed files require a fresh live MusicBrainz review before any new imprint.
+   - Older records without usable per-track evidence now offer possible current album candidates only when normalized album title and ordered artist-credit text match exactly. These are explicitly unresolved manual-review candidates; the candidate is not linked or approved automatically. The user must fetch current MusicBrainz evidence, match every current track and explicitly confirm again. Records with no safe candidate remain visible as unresolved.
+
+**Automated validation status:** an earlier Go test run exposed an outdated integration assertion that expected only the well-formed legacy record, despite the new migration intentionally retaining malformed historical records too. The assertion was corrected and expanded to cover both a manual re-review candidate and an unresolved fallback, and metadata tag mapping tests were added. Latest CI for commit `2ddd2b5d0ccb96cc4cc044761062912f1fefb059` is pending.
+
+**Still required before release:** confirm the latest Go test run; add/complete MariaDB integration coverage for successful full reindex restoration, changed-file revalidation, conflicting releases, legacy manual re-review, and failed reindex rollback; verify actual FFmpeg tag round-trips (including multi-artist ordered IDs) for each supported container; ensure all partial failures restore or retain recoverable backups; and perform runtime testing in the ZimaOS test deployment. No production image or deployment is authorized by this work.
+
+### Additional safeguards and metadata completeness (2026-12-22)
+
+- Reindex snapshots now include the durable verification ledger even though it is not cleared. This matters because the reconciliation pass refreshes ledger evidence with rebuilt track IDs and paths; if a later step fails, rollback restores the ledger alongside the old catalogue.
+- Reindex writes a durable running-scan marker before the destructive catalogue reset and re-inserts the same scan ID inside the reset transaction. Interrupted reindex recovery can therefore distinguish a running rebuild from a completed one. Legacy backup sets created before the ledger snapshot was introduced remain recoverable.
+- A missing recording/release-track tag is no longer treated as a conflict when the durable verified evidence supplies that identity. Reindex may restore that missing ID after the track has been matched by the stored release-track/recording identity or exact path and SHA-256 snapshot. A different non-empty identity remains a hard conflict.
+- Verified album artist IDs are now imprinted as an ordered semicolon-separated MusicBrainz Album Artist Id list, not just the first artist. The scanner reads the list and rebuilds the ordered album-artist relationships. Duplicate writes to the same underlying tag are avoided.
+- If an explicit fresh review finds all verified tags already correct, the repair workflow still refreshes the durable whole-file snapshots. This handles older files that already contain some or all of the desired tags without leaving the ledger stale.
+- Added a MariaDB integration test for restoring a verified release, release-group/type, recording and release-track IDs, and ordered album/track artist relationships across full reindex. Added rollback coverage asserting the durable ledger is restored after a failed reindex.
+- The latest completed Go run still needs to confirm the new integration coverage and the subsequent mapping fixes. No release-ready claim is made until CI passes.
+
+
+## 2026-12-22 — Reviewed-track path diagnostic test image
+
+- The reviewed-track verification path now emits a safe resolver category (invalid_relative_path, path_traversal, tenant_root_resolution, tenant_path_resolution, symlink_escape, or missing_tenant_parent) alongside album/track IDs and boolean path/root shape indicators. Absolute host paths and raw OS error strings are intentionally excluded from logs.
+- The user-facing conflict response and verification safeguards are unchanged. The diagnostic build does not rewrite legacy paths, bypass containment checks, or relax file/hash validation.
+- Unit coverage asserts the expected categories for scanner-style paths, absolute paths, traversal, symlink escape and missing roots, including that public errors do not leak filesystem paths.
+- Next runtime step: deploy the diagnostic test image, reproduce one failed release confirmation, and inspect the corresponding structured warning. The category will distinguish malformed/legacy stored paths from tenant-root or live filesystem resolution failures. No path repair should be automated until the observed category and exact safe mapping are established.
+- The branch's Latest Release workflow publishes this branch as ghcr.io/t9511891-star/explo:album-repair-test; this is the intended diagnostic test tag, not the integrated production tag.
+
+
+## 2026-12-22 — Root cause found: release evidence hashing erased reviewed track identity
+
+- Runtime diagnostics showed every rejected confirmation had `track_id=0`, `relative_path_empty=true`, and `invalid_relative_path`. The tenant-root resolver was correctly rejecting an empty path; this was not a mount, symlink, or legacy-path problem.
+- Root cause: `albumReleaseEvidenceHash` accepted the review by value but then cleared local-only fields on `review.Tracks`. A Go slice is a descriptor over a shared backing array, so this mutated the caller's authoritative review too. The review endpoint then persisted the already-cleared track IDs and relative paths in the server-side review session. Confirmation consequently received zero IDs and empty paths for every track.
+- Fix: clone the track slice inside `albumReleaseEvidenceHash` before clearing local-only fields for the evidence hash. The immutable hash still excludes local path/ID/hash fields, but the caller's review remains intact for persistence and confirmation.
+- Regression coverage now asserts that calculating the evidence hash does not mutate the caller's track ID or relative path, while the existing hash-stability checks remain.
+- Commits: fix `1462e6d`; regression test `00ed121`.
+- **Runtime status:** code fix is committed; CI and a new diagnostic image must pass before asking the user to update the test container. After deployment, retry one review/confirmation. The expected result is that diagnostics no longer show empty paths or zero track IDs; all existing path containment, file hash, and catalogue snapshot safeguards remain enabled.
+
+
+## 2026-12-22 — Single-release imprint and Album Repair review UX
+
+- Verified MusicBrainz releases whose primary type is `Single` now propose an empty `ALBUM` tag instead of copying the release title (often the song title) into the album field. MusicBrainz release, release-group, recording and release-track IDs remain intact; `ALBUMARTIST` and the explicit single classification are still imprinted.
+- Verified-release metadata previews and Keep/Restore controls now render inside the expanded MusicBrainz release-review panel rather than in a detached section at the bottom of Album Repair.
+- A unique original-title + compatible artist-credit match is now sufficient even when the local disc/track number is stale. Position remains required to disambiguate multiple same-title/same-artist release candidates. This addresses false negatives caused by stale local numbering without relaxing ambiguous-match safeguards.
+- Local disc/track position is now visible in the review row to make remaining unmatched cases diagnosable.
+- Avoided refreshing the verified-repair queue immediately after metadata files are changed but before the user chooses Keep/Restore. That refresh compared new file bytes with the old durable snapshot and temporarily mislabeled the pending imprint as needing revalidation. The queue is refreshed after finalization and durable snapshot sync; no-op imprints refresh after their immediate sync.
+- Regression tests updated for unique title/artist matching with stale local position. CI must pass before publishing the next test image.
+
+### 2026-12-23 — Standalone single verified-state UI and evidence sync follow-up
+
+- A track-scoped verified ledger entry is now shown as **Verified release** ahead of the generic standalone-single review label; the status no longer incorrectly suggests that a successfully confirmed single remains pending.
+- Finalizing metadata imprint now refreshes durable SHA-256 snapshots for track-scoped reviews as well as album-scoped reviews. The retry action also passes the track ID and track-scoped flag when no catalogue album exists.
+- This closes a UI/snapshot-sync gap found during live acceptance testing. Automated validation and a fresh test-image publication are still required. No catalogue reindex should be run until the standalone-single lifecycle is confirmed end-to-end.

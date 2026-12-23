@@ -21,6 +21,7 @@ import (
 type metadataRepairPreviewRequest struct {
 	Path     string            `json:"path"`
 	Metadata map[string]string `json:"metadata"`
+	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
 }
 
 type metadataRepairResponse struct {
@@ -59,7 +60,7 @@ func tenantYTMusicAuthPath(dataRoot string) (string, error) {
 }
 
 func decodeMetadataRepairBody(w http.ResponseWriter, r *http.Request, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil { return err }
@@ -255,7 +256,7 @@ func (s *Server) handleMetadataRepairPreview(w http.ResponseWriter, r *http.Requ
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
 	var input metadataRepairPreviewRequest
 	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid repair request", http.StatusBadRequest); return }
-	proposal, err := service.CreateProposal(r.Context(), input.Path, input.Metadata)
+	proposal, err := service.CreateProposalWithExpectedHash(r.Context(), input.Path, input.Metadata, input.ExpectedSHA256)
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -269,6 +270,31 @@ func (s *Server) handleMetadataRepairGet(w http.ResponseWriter, r *http.Request)
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
+}
+
+func (s *Server) handleMetadataRepairApplyBatch(w http.ResponseWriter, r *http.Request) {
+	service, err := s.metadataRepairService(r)
+	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
+	var input struct { ProposalIDs []string `json:"proposal_ids"` }
+	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid metadata batch request", http.StatusBadRequest); return }
+	if len(input.ProposalIDs) == 0 || len(input.ProposalIDs) > 500 { http.Error(w, "select between 1 and 500 metadata proposals", http.StatusBadRequest); return }
+	applied, err := service.ApplyBatch(r.Context(), input.ProposalIDs)
+	if err != nil { writeMetadataRepairError(w, err); return }
+	// Embedded tags are the durable source of truth. Refresh the tenant
+	// catalogue after the complete metadata-only batch; folder movement remains
+	// a separate, explicit Folder Integrity operation.
+	if s.catalogManager != nil {
+		env, envErr := tenant.FromContext(r.Context())
+		if envErr == nil {
+			if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil && !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
+				slog.Warn("metadata batch applied but catalogue refresh could not start", "err", scanErr)
+			}
+		}
+	}
+	response := make([]metadataRepairResponse, 0, len(applied))
+	for _, proposal := range applied { response = append(response, publicMetadataRepair(proposal)) }
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"applied": response, "count": len(response), "folder_moves_required": true})
 }
 
 func (s *Server) handleMetadataRepairApply(w http.ResponseWriter, r *http.Request) {
@@ -374,6 +400,7 @@ func (s *Server) registerMetadataRepairRoutes() {
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/album-preview", s.auth(s.handleMetadataRepairAlbumArtworkPreview))
 	s.mux.Handle("POST /api/ui/metadata/repair/artwork/artist-preview", s.auth(s.handleMetadataRepairArtistArtworkPreview))
 	s.mux.Handle("GET /api/ui/metadata/repair/{id}", s.auth(s.handleMetadataRepairGet))
+	s.mux.Handle("POST /api/ui/metadata/repair/apply-batch", s.auth(s.handleMetadataRepairApplyBatch))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/apply", s.auth(s.handleMetadataRepairApply))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/accept", s.auth(s.handleMetadataRepairAccept))
 	s.mux.Handle("POST /api/ui/metadata/repair/{id}/restore", s.auth(s.handleMetadataRepairRestore))

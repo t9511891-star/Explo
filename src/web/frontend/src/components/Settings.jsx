@@ -2,7 +2,7 @@
  * Settings.jsx
  *
  * Main app view after initial setup. Top-level sections:
- * Music Management, Explo, Find Tracks, Settings, and Logs.
+ * Music Management, Explo, Find Tracks, Repair, Settings, and Logs.
  * Each section fetches its own data directly from the API — no prop-drilling.
  *
  * Sections:
@@ -18,7 +18,7 @@ import {
   fetchConfig, saveConfigValues, resetConfig, saveDiscoveryService,
   saveSchedule, startRun, stopRun, fetchRunStatus, fetchLogs,
   fetchCustomPlaylists, deleteCustomPlaylist,
-  saveReplacePlaylist,
+  saveReplacePlaylist, startMusicCatalogReindex, fetchMusicCatalogReindexStatus,
 } from '../lib/api'
 import { parseSlogLine, cronToFields } from '../lib/utils'
 import { fetchPlaylistTracks, clearPlaylistCache } from '../lib/listenbrainz'
@@ -31,6 +31,7 @@ import { UpdateNotification } from './ui/UpdateNotification'
 import AdminUsers from './AdminUsers'
 import MusicSearch from './MusicSearch'
 import MusicManagement from './MusicManagement'
+import AlbumRepair from './AlbumRepair'
 import { addActivity, getActivityEntries, subscribeActivity } from '../lib/activity'
 
 class FindTracksErrorBoundary extends Component {
@@ -819,7 +820,73 @@ function SettingsField({ field, system, value, configured, clearRequested, onCha
   )
 }
 
-function ConfigSection({ onWizard }) {
+function CatalogReindexSection({ enabled }) {
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState(null)
+  const [error, setError] = useState('')
+
+  const loadStatus = useCallback(async () => {
+    try {
+      const result = await fetchMusicCatalogReindexStatus()
+      setStatus(result.reindex || null)
+    } catch (e) {
+      setError(e.message || 'Could not read reindex status')
+    }
+  }, [])
+
+  useEffect(() => { if (enabled) loadStatus() }, [enabled, loadStatus])
+  useEffect(() => {
+    if (!status || !['preparing', 'backing-up', 'rebuilding'].includes(status.status)) return
+    const timer = setTimeout(loadStatus, 2000)
+    return () => clearTimeout(timer)
+  }, [status, loadStatus])
+
+  const start = async () => {
+    if (busy || confirmation !== 'REINDEX') return
+    setBusy(true); setError('')
+    try {
+      await startMusicCatalogReindex()
+      setConfirmOpen(false); setConfirmation('')
+      await loadStatus()
+      addActivity('Full music catalogue reindex started.', 'WARN')
+    } catch (e) {
+      setError(e.message || 'Could not start catalogue reindex')
+      addActivity('Full music catalogue reindex could not start: ' + (e.message || 'unknown error'), 'ERROR')
+    } finally { setBusy(false) }
+  }
+
+  if (!enabled) return null
+  return (
+    <section className="mt-7 rounded-xl border border-red-500/25 bg-red-950/10 p-4">
+      <SectionLabel>Database maintenance</SectionLabel>
+      <h3 className="mt-2 text-sm font-semibold text-white">Rebuild music catalogue from audio metadata</h3>
+      <p className="mt-2 text-[11px] leading-relaxed text-white/60">This replaces the entire personal music catalogue with a fresh index of every supported audio file under your music folder. Explo reads embedded tags again instead of reusing existing catalogue records. It does not edit audio files, embedded tags, folders, account settings or other users' catalogues.</p>
+      <p className="mt-2 text-[11px] leading-relaxed text-red-200/80">This permanently discards catalogue-only information that cannot be reconstructed from audio tags: Explo playlists and playlist memberships, deleted-track history, MusicBrainz release verification decisions and manual catalogue relationships. Curated status is recalculated from the existing folder partition. A complete file traversal and at least one supported audio file are required. If any file fails to index, Explo restores the previous catalogue from its database backup.</p>
+      {status && <p role="status" className="mt-3 text-[11px] text-white/70">Latest reindex: <span className="font-semibold">{status.status}</span>{status.totalFiles ? ` · ${status.processedFiles || 0}/${status.totalFiles} files` : ''}{status.error ? ` · ${status.error}` : ''}</p>}
+      {error && <p role="alert" className="mt-2 text-[11px] text-red-200">{error}</p>}
+      <button type="button" onClick={() => { setError(''); setConfirmation(''); setConfirmOpen(true) }} disabled={busy || (status && ['preparing', 'backing-up', 'rebuilding'].includes(status.status))} className="mt-3 rounded-lg border border-red-400/40 bg-red-950/40 px-3 py-2 text-xs font-semibold text-red-100 hover:bg-red-900/50 disabled:opacity-40">Reindex entire catalogue…</button>
+      {confirmOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-4">
+          <section role="alertdialog" aria-modal="true" aria-labelledby="catalog-reindex-title" className="w-full max-w-lg rounded-xl border border-red-400/40 bg-[#151515] p-5 shadow-2xl">
+            <h3 id="catalog-reindex-title" className="text-base font-semibold text-white">Replace the entire music catalogue?</h3>
+            <p className="mt-2 text-xs leading-relaxed text-white/65">All catalogue records and catalogue-only data listed above will be discarded after a successful rebuild. Your music files and their embedded metadata are the source of truth. Do not start this while files are being moved or edited.</p>
+            <label className="mt-4 block text-xs text-white/70">Type <strong className="text-red-200">REINDEX</strong> to enable the operation.
+              <input autoComplete="off" value={confirmation} onChange={event => setConfirmation(event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm text-white" />
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => { setConfirmOpen(false); setConfirmation('') }} disabled={busy} className="rounded-lg border border-white/15 px-4 py-2 text-xs text-white/75">Cancel</button>
+              <button type="button" onClick={start} disabled={busy || confirmation !== 'REINDEX'} className="rounded-lg border border-red-300/40 bg-red-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{busy ? 'Starting…' : 'Rebuild catalogue'}</button>
+            </div>
+          </section>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function ConfigSection({ onWizard, tenantMode }) {
   const [values, setValues] = useState({})
   const [original, setOriginal] = useState({})
   const [clearSecrets, setClearSecrets] = useState([])
@@ -958,7 +1025,7 @@ function ConfigSection({ onWizard }) {
         )}
       </div>
 
-      <DownloadPathSection />
+      <DownloadPathSection />\n\n      <CatalogReindexSection enabled={!!tenantMode} />
 
       <div className="mt-6">
         <SectionLabel>Setup</SectionLabel>
@@ -1037,6 +1104,23 @@ function LogsSection() {
   )
 }
 
+function RepairPage({ enabled = true }) {
+  const [section, setSection] = useState('metadata')
+  return <div className="space-y-4 text-white">
+    <nav aria-label="Repair sections" className="flex items-center gap-5 border-b border-[#292929]">
+      <button type="button" onClick={() => setSection('metadata')} aria-current={section === 'metadata' ? 'page' : undefined}
+        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'metadata' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Metadata Repair</button>
+      <button type="button" onClick={() => setSection('albums')} aria-current={section === 'albums' ? 'page' : undefined}
+        className={'border-b-2 pb-3 text-[20px] font-bold transition-colors ' + (section === 'albums' ? 'border-accent text-white' : 'border-transparent text-[#777] hover:text-white')}>Album Repair</button>
+    </nav>
+    {section === 'metadata'
+      ? <FindTracksErrorBoundary key="metadata-repair"><MusicSearch initialPage="repair" /></FindTracksErrorBoundary>
+      : enabled
+        ? <AlbumRepair />
+        : <p className="rounded-lg border border-white/10 p-4 text-sm text-white/50">Album Repair requires an authenticated personal workspace.</p>}
+  </div>
+}
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 // Tab shell. Routes between Home, Settings, and Logs sections.
 
@@ -1092,6 +1176,7 @@ export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, 
               <button className={tabBtnCls(activeTab === 'music-management')} onClick={() => setActiveTab('music-management')}>Music Management</button>
               <button className={tabBtnCls(activeTab === 'run')} onClick={() => setActiveTab('run')}>Explo</button>
               <button className={tabBtnCls(activeTab === 'search')} onClick={() => setActiveTab('search')}>Find Tracks</button>
+              <button className={tabBtnCls(activeTab === 'repair')} onClick={() => setActiveTab('repair')}>Repair</button>
               <button className={tabBtnCls(activeTab === 'config')} onClick={() => setActiveTab('config')}>Settings</button>
               <button className={tabBtnCls(activeTab === 'logs')} onClick={() => setActiveTab('logs')}>Logs</button>
               {isAdmin && <button className={tabBtnCls(activeTab === 'admin')} onClick={() => setActiveTab('admin')}>Users</button>}
@@ -1115,8 +1200,9 @@ export default function Settings({ authDisabled, tenantMode, isAdmin, onWizard, 
 
           {activeTab === 'music-management' && <MusicManagement enabled={!!tenantMode} />}
           {activeTab === 'run' && <HomeSection />}
-          {activeTab === 'search' && <FindTracksErrorBoundary key={activeTab}><MusicSearch /></FindTracksErrorBoundary>}
-          {activeTab === 'config' && <ConfigSection onWizard={onWizard} />}
+          {activeTab === 'search' && <FindTracksErrorBoundary key={activeTab}><MusicSearch initialPage="find" /></FindTracksErrorBoundary>}
+          {activeTab === 'repair' && <RepairPage enabled={!!tenantMode} />}
+          {activeTab === 'config' && <ConfigSection onWizard={onWizard} tenantMode={tenantMode} />}
           {activeTab === 'logs' && <LogsSection />}
           {activeTab === 'admin' && isAdmin && <AdminUsers />}
         </div>

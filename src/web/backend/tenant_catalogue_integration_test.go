@@ -83,6 +83,36 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 		t.Fatalf("migration version 1 recorded %d times; want 1", migrationCount)
 	}
 
+
+	var reviewSessionTableCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'music_album_release_review_sessions'").Scan(&reviewSessionTableCount); err != nil {
+		t.Fatal(err)
+	}
+	if reviewSessionTableCount != 1 {
+		t.Fatalf("release review session table exists %d times; want 1", reviewSessionTableCount)
+	}
+	var reviewSessionMigrationCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = 7").Scan(&reviewSessionMigrationCount); err != nil {
+		t.Fatal(err)
+	}
+	if reviewSessionMigrationCount != 1 {
+		t.Fatalf("migration version 7 recorded %d times; want 1", reviewSessionMigrationCount)
+	}
+
+	for _, version := range []uint{8, 9, 10, 11} {
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM music_schema_migrations WHERE version = ?", version).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 { t.Fatalf("migration version %d recorded %d times; want 1", version, count) }
+	}
+	var durableLedgerCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='music_verified_album_releases'").Scan(&durableLedgerCount); err != nil { t.Fatal(err) }
+	if durableLedgerCount != 1 { t.Fatalf("durable verified release ledger exists %d times; want 1", durableLedgerCount) }
+	var releaseTrackColumnCount int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='music_tracks' AND column_name='musicbrainz_release_track_id'").Scan(&releaseTrackColumnCount); err != nil { t.Fatal(err) }
+	if releaseTrackColumnCount != 1 { t.Fatalf("release-track identity column exists %d times; want 1", releaseTrackColumnCount) }
+
 	result, err := db.ExecContext(ctx, "INSERT INTO music_artists (name, normalized_name) VALUES (?, ?)", "aiobahn 81", "aiobahn 81")
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +143,106 @@ func TestTenantMusicCatalogueMigrations(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "INSERT INTO music_album_artists (album_id, artist_id, artist_role, position) VALUES (?, ?, 'primary', 0)", albumID, mainArtistID); err != nil {
 		t.Fatal(err)
 	}
+
+	legacyAlbumPathHash := make([]byte, 32)
+	legacyAlbumPathHash[0] = 9
+	legacyResult, err := db.ExecContext(ctx, "INSERT INTO music_albums (title, normalized_title, album_artist_id, relative_path, path_hash, curated) VALUES (?, ?, ?, ?, ?, ?)", "Legacy Verified", "legacy verified", mainArtistID, "non-curated/aiobahn 81/Legacy Verified", legacyAlbumPathHash, false)
+	if err != nil { t.Fatal(err) }
+	legacyAlbumID, err := legacyResult.LastInsertId()
+	if err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "INSERT INTO music_album_artists (album_id, artist_id, artist_role, position) VALUES (?, ?, 'primary', 0)", legacyAlbumID, mainArtistID); err != nil { t.Fatal(err) }
+
+	legacyEvidenceBytes, err := json.Marshal(map[string]any{
+		"albumId": legacyAlbumID, "releaseId": "123e4567-e89b-12d3-a456-426614174000",
+		"releaseGroupId": "223e4567-e89b-12d3-a456-426614174000", "releaseType": "Single",
+		"tracks": []any{}, "localTrackCount": 0,
+	})
+	if err != nil { t.Fatal(err) }
+	legacyEvidence := string(legacyEvidenceBytes)
+	if _, err := db.ExecContext(ctx, `INSERT INTO music_album_release_verifications
+		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
+		 release_track_count,matched_track_count,evidence_json,reviewed_at)
+		VALUES (?,?,'verified','Legacy Verified','aiobahn 81','2026-01-01',1,1,?,NOW())`,
+		legacyAlbumID, "123e4567-e89b-12d3-a456-426614174000", legacyEvidence); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_verified_album_releases"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_schema_migrations WHERE version=8"); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("reapply legacy verified-release import migration: %v", err) }
+	var importedProvenance, importedGroup, importedType string
+	if err := db.QueryRowContext(ctx, `SELECT provenance,release_group_id,release_type
+		FROM music_verified_album_releases WHERE source_album_id=? AND release_id=?`,
+		legacyAlbumID, "123e4567-e89b-12d3-a456-426614174000").Scan(&importedProvenance,&importedGroup,&importedType); err != nil { t.Fatalf("legacy verified decision was not imported: %v", err) }
+	if importedProvenance != "legacy_database" || importedGroup != "223e4567-e89b-12d3-a456-426614174000" || importedType != "Single" {
+		t.Fatalf("legacy verified release import = (%q,%q,%q)", importedProvenance, importedGroup, importedType)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO music_album_release_verifications
+		(album_id,release_id,decision,release_title,release_artist_credit,release_date,
+		 release_track_count,matched_track_count,evidence_json,reviewed_at)
+		VALUES (?,?,'verified','Legacy Without Evidence','aiobahn 81','2026-01-01',1,1,'not-json',NOW())`,
+		legacyAlbumID, "323e4567-e89b-12d3-a456-426614174000"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_schema_migrations WHERE version=11"); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatalf("reapply legacy fallback import migration: %v", err) }
+	var fallbackEvidence, fallbackProvenance string
+	if err := db.QueryRowContext(ctx, "SELECT evidence_json,provenance FROM music_verified_album_releases WHERE source_album_id=? AND release_id=?", legacyAlbumID, "323e4567-e89b-12d3-a456-426614174000").Scan(&fallbackEvidence,&fallbackProvenance); err != nil { t.Fatalf("malformed legacy verification was not retained: %v", err) }
+	var fallbackReview map[string]any
+	if err := json.Unmarshal([]byte(fallbackEvidence), &fallbackReview); err != nil { t.Fatal(err) }
+	if fallbackProvenance != "legacy_database" || fallbackReview["albumId"] == nil || len(fallbackReview["tracks"].([]any)) != 0 {
+		t.Fatalf("malformed legacy evidence fallback = (%q,%#v)", fallbackProvenance, fallbackReview)
+	}
+	// The durable ledger intentionally has no FK to catalogue albums; remove
+	// this isolated migration fixture so later catalogue assertions remain scoped.
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_albums WHERE album_id=?", legacyAlbumID); err != nil { t.Fatal(err) }
+	// A legacy record without per-track evidence may only suggest a current
+	// album when both its normalized title and artist-credit text match. It
+	// must still require a fresh MusicBrainz review before any reattachment.
+	currentLegacyPathHash := make([]byte, 32)
+	currentLegacyPathHash[0] = 10
+	currentLegacyResult, err := db.ExecContext(ctx, `INSERT INTO music_albums
+		(title,normalized_title,album_artist_id,album_artist_credit,relative_path,path_hash,curated)
+		VALUES (?,?,?,?,?,?,?)`, "Legacy Verified","legacy verified",mainArtistID,"aiobahn 81",
+		"non-curated/aiobahn 81/Legacy Verified",currentLegacyPathHash,false)
+	if err != nil { t.Fatal(err) }
+	currentLegacyAlbumID, err := currentLegacyResult.LastInsertId()
+	if err != nil { t.Fatal(err) }
+	currentLegacyTrackPathHash := make([]byte,32)
+	currentLegacyTrackPathHash[0] = 11
+	if _, err := db.ExecContext(ctx, `INSERT INTO music_tracks
+		(title,normalized_title,artist_credit,album_id,main_artist_id,relative_path,path_hash,duration_ms)
+		VALUES (?,?,?,?,?,?,?,?)`, "Legacy Track","legacy track","aiobahn 81",currentLegacyAlbumID,mainArtistID,
+		"non-curated/aiobahn 81/Legacy Verified/01 - Legacy Track.mp3",currentLegacyTrackPathHash,180000); err != nil { t.Fatal(err) }
+	verifiedRepairRecorder := httptest.NewRecorder()
+	manager.HandleVerifiedReleaseRepairCandidates(verifiedRepairRecorder, httptest.NewRequest(http.MethodGet, "/api/ui/music/catalog/album-repair/verified-ledger", nil), env)
+	if verifiedRepairRecorder.Code != http.StatusOK { t.Fatalf("verified repair queue status = %d: %s", verifiedRepairRecorder.Code, verifiedRepairRecorder.Body.String()) }
+	var verifiedRepairResult struct {
+		Candidates []catalog.AlbumRepairCandidate `json:"candidates"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(verifiedRepairRecorder.Body.Bytes(), &verifiedRepairResult); err != nil { t.Fatal(err) }
+	if verifiedRepairResult.Total != 2 || len(verifiedRepairResult.Candidates) != 2 {
+		t.Fatalf("durable legacy verification repair candidates = %#v; want one manual candidate and one unresolved record", verifiedRepairResult)
+	}
+	var manualCandidate, unresolvedCandidate bool
+	for _, candidate := range verifiedRepairResult.Candidates {
+		if candidate.ReleaseVerification != "unresolved" {
+			t.Fatalf("legacy verification candidate must remain unresolved until fresh review: %#v", candidate)
+		}
+		if candidate.AlbumID == currentLegacyAlbumID && candidate.TrackID > 0 &&
+			strings.Contains(candidate.RepairReason,"not an automatic reattachment") {
+			manualCandidate = true
+		}
+		if candidate.AlbumID == 0 && candidate.TrackID < 0 {
+			unresolvedCandidate = true
+		}
+	}
+	if !manualCandidate || !unresolvedCandidate {
+		t.Fatalf("legacy repair did not expose both safe manual candidate and unresolved fallback: %#v", verifiedRepairResult.Candidates)
+	}
+	// The temporary suggestion album is only fixture data for the legacy
+	// repair queue; remove it before the unrelated catalogue-list assertions.
+	if _, err := db.ExecContext(ctx, `DELETE FROM music_track_artists WHERE track_id IN
+		(SELECT track_id FROM music_tracks WHERE album_id=?)`, currentLegacyAlbumID); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_tracks WHERE album_id=?", currentLegacyAlbumID); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_album_artists WHERE album_id=?", currentLegacyAlbumID); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DELETE FROM music_albums WHERE album_id=?", currentLegacyAlbumID); err != nil { t.Fatal(err) }
 
 	trackPathHash := make([]byte, 32)
 	trackPathHash[0] = 2

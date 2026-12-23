@@ -16,17 +16,29 @@ var ErrScanAlreadyRunning = errors.New("a music library scan is already running"
 
 type Manager struct {
 	mu      sync.Mutex
+	recoveryMu sync.Mutex
 	running map[string]context.CancelFunc
 	done    map[string]chan struct{}
+	reindexStatus map[string]*ReindexStatus
+	recoveryChecked map[string]bool
+}
+
+func (m *Manager) IsRunning(userID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, exists := m.running[userID]
+	return exists
 }
 
 func NewManager() *Manager {
-	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{})}
+	return &Manager{running: make(map[string]context.CancelFunc), done: make(map[string]chan struct{}), reindexStatus: make(map[string]*ReindexStatus), recoveryChecked: make(map[string]bool)}
 }
 
 // StartScan schedules a scan for the authenticated tenant. The scan uses the
 // tenant's own database and music root and continues independently of the HTTP request.
 func (m *Manager) StartScan(env tenant.Environment) (int64, error) {
+	m.recoveryMu.Lock()
+	defer m.recoveryMu.Unlock()
 	if err := env.Validate(); err != nil {
 		return 0, err
 	}

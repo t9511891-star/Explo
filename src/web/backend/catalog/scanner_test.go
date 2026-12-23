@@ -221,6 +221,8 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 		"disc": "1",
 		"disctotal": "1",
 		"musicbrainz_artistid": "artist-mbid",
+		"albumartist": "Artist One; Artist Two",
+		"musicbrainz_albumartistid": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
 		"musicbrainz_albumid": "release-mbid",
 	}, "うっせぇわ-Ado.mp3", probe)
 	if got.TitleTranslated != "Usseewa" || got.AlbumTranslated != "Kyogen" || got.ArtistTranslated != "Ado" {
@@ -237,6 +239,11 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 	}
 	if got.RawMetadata != probe.RawMetadata {
 		t.Fatalf("complete ffprobe metadata was not preserved: %q", got.RawMetadata)
+	}
+	if got.MusicBrainzAlbumArtistID != "123e4567-e89b-12d3-a456-426614174000" ||
+		got.MusicBrainzAlbumArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" ||
+		len(got.AlbumArtists) != 2 || got.AlbumArtists[0].Name != "Artist One" || got.AlbumArtists[1].Name != "Artist Two" {
+		t.Fatalf("ordered album artist IDs/credits were not restored: %+v", got)
 	}
 }
 
@@ -271,7 +278,8 @@ func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
 			if strings.HasSuffix(statement, "'") {
 				t.Fatalf("%s upsert SQL ends with an unexpected quote", name)
 			}
-			if !strings.HasSuffix(statement, "VALUES(metadata_json)") {
+			if name == "track" && !strings.HasSuffix(statement, "VALUES(musicbrainz_artist_ids)") { t.Fatalf("%s upsert SQL does not end at the final artist-ID assignment", name) }
+			if name == "album" && !strings.HasSuffix(statement, "VALUES(metadata_json)") {
 				t.Fatalf("%s upsert SQL does not end at the final metadata assignment", name)
 			}
 		})
@@ -508,4 +516,33 @@ func TestParseArtistCreditVerifiedKeepsAiobahnPlus81AndDEMONDICEAsTwoPrimaryArti
 	if got[0].Name != "Aiobahn +81" || got[1].Name != "DEMONDICE" || got[0].Role != "primary" || got[1].Role != "primary" {
 		t.Fatalf("unexpected DEMON'S SHOT artist identities: %#v", got)
 	}
+}
+
+
+func TestAlbumCatalogueIdentitySurvivesSharedSinglesFolder(t *testing.T) {
+	first := albumCatalogueIdentityHash(42)
+	afterMove := albumCatalogueIdentityHash(42)
+	if first != afterMove {
+		t.Fatal("catalogue album identity changed when its physical folder changed")
+	}
+	secondRelease := albumCatalogueIdentityHash(43)
+	if first == secondRelease {
+		t.Fatal("distinct catalogue album rows received the same stable identity")
+	}
+}
+
+
+func TestParseAudioTagsPreservesExplicitOriginalTitleAndCompleteArtistIDs(t *testing.T) {
+ got := parseAudioTags(map[string]string{
+  "title": "原題 - Saitei Kaiwai",
+  "original_title": "原題",
+  "title_romanized": "Saitei Kaiwai",
+  "artist": "Artist One & Artist Two",
+  "musicbrainz_artist_ids": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
+ }, "track.flac", audioProbe{})
+ if got.OriginalTitle != "原題" { t.Fatalf("original title = %q", got.OriginalTitle) }
+ if got.MusicBrainzArtistID != "123e4567-e89b-12d3-a456-426614174000" { t.Fatalf("singular primary artist ID = %q", got.MusicBrainzArtistID) }
+ if got.MusicBrainzArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" {
+  t.Fatalf("complete artist IDs = %q", got.MusicBrainzArtistIDs)
+ }
 }

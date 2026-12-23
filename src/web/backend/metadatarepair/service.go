@@ -79,6 +79,9 @@ type probeResult struct {
 		Tags map[string]string `json:"tags"`
 		Duration string `json:"duration"`
 	} `json:"format"`
+	Streams []struct {
+		Tags map[string]string `json:"tags"`
+	} `json:"streams"`
 }
 
 var operationLocks sync.Map
@@ -99,10 +102,16 @@ var allowedFields = map[string]string{
 	"release_type": "releasetype", "release_status": "releasestatus",
 	"musicbrainz_track_id": "musicbrainz_track_id",
 	"musicbrainz_album_id": "musicbrainz_album_id",
-	"musicbrainz_artist_id": "musicbrainz_artist_id",
+	"musicbrainz_artist_id": "musicbrainz_artist_id", "musicbrainz_artist_ids": "musicbrainz_artist_ids",
 	"musicbrainz_album_artist_id": "musicbrainz_album_artist_id",
+	"musicbrainz_album_artist_ids": "musicbrainz_album_artist_ids",
 	"musicbrainz_release_group_id": "musicbrainz_release_group_id",
 	"musicbrainz_release_track_id": "musicbrainz_release_track_id",
+	"explo_verified": "EXPLO_VERIFIED",
+	"explo_verification_version": "EXPLO_VERIFICATION_VERSION",
+	"explo_verification_method": "EXPLO_VERIFICATION_METHOD",
+	"explo_verified_at": "EXPLO_VERIFIED_AT",
+	"explo_evidence_hash": "EXPLO_EVIDENCE_HASH",
 	"composer": "composer", "performer": "performer", "conductor": "conductor", "lyricist": "lyricist", "arranger": "arranger", "remixer": "remixer", "producer": "producer", "engineer": "engineer", "writer": "writer", "orchestra": "orchestra", "ensemble": "ensemble", "soloist": "soloist", "comment": "comment",
 }
 
@@ -114,7 +123,7 @@ func metadataTag(field, extension string) string {
 		overrides = map[string]string{
 			"artist_credit":"ARTIST_CREDIT", "album_artist_credit":"ALBUM_ARTIST_CREDIT", "media":"TMED", "release_type":"MusicBrainz Album Type", "release_status":"MusicBrainz Album Status",
 			"musicbrainz_track_id":"MusicBrainz Track Id", "musicbrainz_album_id":"MusicBrainz Album Id",
-			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id",
+			"musicbrainz_artist_id":"MusicBrainz Artist Id", "musicbrainz_artist_ids":"MusicBrainz Artist Id", "musicbrainz_album_artist_id":"MusicBrainz Album Artist Id", "musicbrainz_album_artist_ids":"MusicBrainz Album Artist Id",
 			"musicbrainz_release_group_id":"MusicBrainz Release Group Id", "musicbrainz_release_track_id":"MusicBrainz Release Track Id",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLEROMANIZED", "title_translated":"TITLETRANSLATED", "title_alternative":"TITLEALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTISTROMANIZED", "artist_translated":"ARTISTTRANSLATED", "artist_alternative":"ARTISTALTERNATIVE",
@@ -124,7 +133,7 @@ func metadataTag(field, extension string) string {
 			"album_artist":"albumartist", "album_artist_credit":"ALBUMARTIST_CREDIT", "artist_credit":"ARTIST_CREDIT", "artist_sort":"artistsort", "media":"Media",
 			"release_type":"ReleaseType", "release_status":"ReleaseStatus",
 			"musicbrainz_track_id":"MusicBrainz_TrackId", "musicbrainz_album_id":"MusicBrainz_AlbumId",
-			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
+			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_artist_ids":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId", "musicbrainz_album_artist_ids":"MusicBrainz_AlbumArtistId",
 			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED", "title_alternative":"TITLE_ALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTIST_ROMANIZED", "artist_translated":"ARTIST_TRANSLATED", "artist_alternative":"ARTIST_ALTERNATIVE",
@@ -134,7 +143,7 @@ func metadataTag(field, extension string) string {
 			"album_artist":"albumartist", "artist_sort":"artistsort", "media":"Media",
 			"release_type":"MusicBrainz_AlbumType", "release_status":"MusicBrainz_AlbumStatus",
 			"musicbrainz_track_id":"MusicBrainz_TrackId", "musicbrainz_album_id":"MusicBrainz_AlbumId",
-			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId",
+			"musicbrainz_artist_id":"MusicBrainz_ArtistId", "musicbrainz_artist_ids":"MusicBrainz_ArtistId", "musicbrainz_album_artist_id":"MusicBrainz_AlbumArtistId", "musicbrainz_album_artist_ids":"MusicBrainz_AlbumArtistId",
 			"musicbrainz_release_group_id":"MusicBrainz_ReleaseGroupId", "musicbrainz_release_track_id":"MusicBrainz_ReleaseTrackId",
 			"track_total":"Tracktotal", "disc_total":"Disctotal",
 			"original_title":"ORIGINALTITLE", "title_romanized":"TITLE_ROMANIZED", "title_translated":"TITLE_TRANSLATED", "title_alternative":"TITLE_ALTERNATIVE", "original_artist":"ORIGINALARTIST", "artist_romanized":"ARTIST_ROMANIZED", "artist_translated":"ARTIST_TRANSLATED", "artist_alternative":"ARTIST_ALTERNATIVE",
@@ -142,6 +151,21 @@ func metadataTag(field, extension string) string {
 	}
 	if tag, ok := overrides[field]; ok { return tag }
 	return allowedFields[field]
+}
+
+func requiresMetadataReadback(field string) bool {
+	switch field {
+	case "artist", "artist_credit", "album", "album_artist", "album_artist_credit",
+		"date", "original_date", "release_type", "release_status",
+		"musicbrainz_track_id", "musicbrainz_album_id", "musicbrainz_artist_id",
+		"musicbrainz_artist_ids", "musicbrainz_album_artist_id", "musicbrainz_album_artist_ids",
+		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
+		"explo_verified", "explo_verification_version", "explo_verification_method",
+		"explo_verified_at", "explo_evidence_hash":
+		return true
+	default:
+		return false
+	}
 }
 
 func metadataTagAliases(field string) []string {
@@ -170,10 +194,15 @@ func metadataTagAliases(field string) []string {
 	case "release_status": return []string{"musicbrainz album status", "releasestatus", "musicbrainz_albumstatus"}
 	case "musicbrainz_track_id": return []string{"musicbrainz track id", "musicbrainz_trackid"}
 	case "musicbrainz_album_id": return []string{"musicbrainz album id", "musicbrainz_albumid"}
-	case "musicbrainz_artist_id": return []string{"musicbrainz artist id", "musicbrainz_artistid"}
-	case "musicbrainz_album_artist_id": return []string{"musicbrainz album artist id", "musicbrainz_albumartistid"}
+	case "musicbrainz_artist_id", "musicbrainz_artist_ids": return []string{"musicbrainz artist id", "musicbrainz_artistid"}
+	case "musicbrainz_album_artist_id", "musicbrainz_album_artist_ids": return []string{"musicbrainz album artist id", "musicbrainz_albumartistid"}
 	case "musicbrainz_release_group_id": return []string{"musicbrainz release group id", "musicbrainz_releasegroupid"}
 	case "musicbrainz_release_track_id": return []string{"musicbrainz release track id", "musicbrainz_releasetrackid"}
+	case "explo_verified": return []string{"explo_verified"}
+	case "explo_verification_version": return []string{"explo_verification_version"}
+	case "explo_verification_method": return []string{"explo_verification_method"}
+	case "explo_verified_at": return []string{"explo_verified_at"}
+	case "explo_evidence_hash": return []string{"explo_evidence_hash"}
 	default: return []string{allowedFields[field]}
 	}
 }
@@ -227,6 +256,12 @@ func validMusicBrainzID(value string) bool {
 }
 
 func (s Service) CreateProposal(ctx context.Context, relativePath string, proposed map[string]string) (Proposal, error) {
+	return s.CreateProposalWithExpectedHash(ctx, relativePath, proposed, "")
+}
+
+// CreateProposalWithExpectedHash rejects a proposal if the file no longer matches
+// the exact catalogue snapshot used to establish a MusicBrainz track mapping.
+func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePath string, proposed map[string]string, expectedSHA256 string) (Proposal, error) {
 	if err := s.validateRoots(); err != nil { return Proposal{}, err }
 	if len(proposed) == 0 { return Proposal{}, errors.New("at least one metadata field is required") }
 	if len(proposed) > len(allowedFields) { return Proposal{}, errors.New("too many metadata fields") }
@@ -237,8 +272,14 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 		if _, ok := allowedFields[field]; !ok { return Proposal{}, fmt.Errorf("unsupported metadata field: %s", field) }
 		value = strings.TrimSpace(value)
 		if strings.ContainsRune(value, 0) || len(value) > 4096 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s", field) }
-		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
+		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_release_track_id" || field == "musicbrainz_album_id" || field == "musicbrainz_release_group_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
+		}
+		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id" || field == "musicbrainz_album_artist_ids") {
+			ids := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' })
+			if field == "musicbrainz_album_artist_id" && len(ids) != 1 { return Proposal{}, errors.New("musicbrainz_album_artist_id must contain exactly one MusicBrainz artist UUID; use musicbrainz_album_artist_ids for an ordered album artist credit") }
+			if len(ids) == 0 || len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected 1 to 100 artist UUIDs", field) }
+			for _, id := range ids { if !validMusicBrainzID(strings.TrimSpace(id)) { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: every artist must have a MusicBrainz UUID", field) } }
 		}
 		cleaned[field] = value
 	}
@@ -249,6 +290,7 @@ func (s Service) CreateProposal(ctx context.Context, relativePath string, propos
 	if !info.Mode().IsRegular() { return Proposal{}, errors.New("track must be a regular file, not a symlink or special file") }
 	hash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
+	if expectedSHA256 != "" && (len(expectedSHA256) != 64 || !strings.EqualFold(expectedSHA256, hash)) { return Proposal{}, ErrConflict }
 	current, err := s.readTags(ctx, target)
 	if err != nil { return Proposal{}, err }
 	afterProbeHash, err := fileSHA256(target)
@@ -789,9 +831,156 @@ func (s Service) GetProposal(id string) (Proposal, error) {
 	return s.loadProposal(id)
 }
 
-func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr error) {
+func (s Service) Apply(ctx context.Context, id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
+	return s.applyLocked(ctx, id)
+}
+
+// ApplyBatch applies only the explicitly supplied pending proposals. It holds
+// the tenant repair lock for the complete batch, preflights every source before
+// changing any file, and restores already-applied members in reverse order if
+// a later member fails. Folder moves are intentionally outside this operation;
+// Folder Integrity owns all filesystem organisation.
+type metadataBatchJournal struct {
+	ID string `json:"id"`
+	ProposalIDs []string `json:"proposal_ids"`
+	Status string `json:"status"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+func (s Service) saveBatchJournal(j metadataBatchJournal) (retErr error) {
+	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "batches"))
+	if err != nil { return err }
+	data, err := json.MarshalIndent(j, "", "  ")
+	if err != nil { return err }
+	file, err := os.CreateTemp(dir, ".batch-*.tmp")
+	if err != nil { return err }
+	name := file.Name()
+	defer func() { if removeErr := os.Remove(name); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) { retErr = errors.Join(retErr, removeErr) } }()
+	if err := file.Chmod(0600); err != nil { _ = file.Close(); return err }
+	if _, err := file.Write(data); err != nil { _ = file.Close(); return err }
+	if err := file.Sync(); err != nil { _ = file.Close(); return err }
+	if err := file.Close(); err != nil { return err }
+	if err := os.Rename(name, filepath.Join(dir, j.ID+".json")); err != nil { return err }
+	return syncDirectory(dir)
+}
+
+// recoverBatchesLocked rolls back any batch interrupted before its durable
+// completed marker. The manifest contains the complete proposal ID set before
+// the first file is touched, so a crash between a file replacement and a
+// journal update is still recoverable by inspecting each proposal's state.
+func (s Service) recoverBatchesLocked() error {
+	dir, err := s.ensurePrivateDir(filepath.Join("metadata-repairs", "batches"))
+	if err != nil { return err }
+	entries, err := os.ReadDir(dir)
+	if err != nil { return err }
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") { continue }
+		path := filepath.Join(dir, entry.Name())
+		info, err := os.Lstat(path)
+		if err != nil { return err }
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return errors.New("batch recovery manifest is not a regular file") }
+		data, err := os.ReadFile(path)
+		if err != nil { return err }
+		var journal metadataBatchJournal
+		if err := json.Unmarshal(data, &journal); err != nil { return fmt.Errorf("read metadata batch recovery manifest %s: %w", entry.Name(), err) }
+		if !validID(journal.ID) || journal.ID+".json" != entry.Name() || len(journal.ProposalIDs) == 0 || len(journal.ProposalIDs) > 500 {
+			return errors.New("metadata batch recovery manifest failed validation")
+		}
+		if journal.Status == "completed" || journal.Status == "rolled_back" { continue }
+		if journal.Status != "applying" { return errors.New("metadata batch recovery manifest has an unknown state") }
+		var rollbackErrors []error
+		for i := len(journal.ProposalIDs)-1; i >= 0; i-- {
+			p, loadErr := s.loadProposal(journal.ProposalIDs[i])
+			if errors.Is(loadErr, ErrNotFound) { rollbackErrors = append(rollbackErrors, loadErr); continue }
+			if loadErr != nil { rollbackErrors = append(rollbackErrors, loadErr); continue }
+			if p.Status == "applied" {
+				if _, restoreErr := s.restoreLocked(p.ID); restoreErr != nil { rollbackErrors = append(rollbackErrors, fmt.Errorf("restore interrupted proposal %s: %w", p.ID, restoreErr)) }
+			} else if p.Status != "pending" && p.Status != "restored" {
+				rollbackErrors = append(rollbackErrors, fmt.Errorf("proposal %s has unexpected state %q during batch recovery", p.ID, p.Status))
+			}
+		}
+		if len(rollbackErrors) > 0 { return fmt.Errorf("interrupted metadata batch %s needs recovery: %w", journal.ID, errors.Join(rollbackErrors...)) }
+		journal.Status = "rolled_back"
+		journal.UpdatedAt = nowUTC()
+		if err := s.saveBatchJournal(journal); err != nil { return fmt.Errorf("persist metadata batch recovery result: %w", err) }
+	}
+	return nil
+}
+
+func (s Service) ApplyBatch(ctx context.Context, ids []string) ([]Proposal, error) {
+	if len(ids) == 0 || len(ids) > 500 {
+		return nil, errors.New("batch must contain between 1 and 500 explicit proposal IDs")
+	}
+	unlock := s.lockOperations()
+	defer unlock()
+	if err := s.recoverBatchesLocked(); err != nil { return nil, err }
+
+	seen := make(map[string]struct{}, len(ids))
+	seenPaths := make(map[string]struct{}, len(ids))
+	proposals := make([]Proposal, 0, len(ids))
+	for _, id := range ids {
+		if !validID(id) { return nil, errors.New("batch contains an invalid proposal ID") }
+		if _, exists := seen[id]; exists { return nil, errors.New("batch contains a duplicate proposal ID") }
+		seen[id] = struct{}{}
+		p, err := s.loadProposal(id)
+		if err != nil { return nil, err }
+		if p.Status != "pending" { return nil, ErrState }
+		cleanPath := filepath.Clean(p.Path)
+		if _, exists := seenPaths[cleanPath]; exists { return nil, errors.New("batch contains multiple proposals for the same track") }
+		seenPaths[cleanPath] = struct{}{}
+		if p.ArtworkMode != "" || p.ArtworkPath != "" { return nil, errors.New("artwork proposals cannot be included in metadata batches") }
+		target, err := s.safeTarget(p.Path)
+		if err != nil { return nil, err }
+		hash, err := fileSHA256(target)
+		if err != nil { return nil, err }
+		if hash != p.OriginalSHA { return nil, ErrConflict }
+		proposals = append(proposals, p)
+	}
+	batchID, err := newID()
+	if err != nil { return nil, err }
+	journal := metadataBatchJournal{ID: batchID, ProposalIDs: append([]string(nil), ids...), Status: "applying", UpdatedAt: nowUTC()}
+	if err := s.saveBatchJournal(journal); err != nil { return nil, fmt.Errorf("persist metadata batch recovery manifest: %w", err) }
+	applied := make([]Proposal, 0, len(proposals))
+	for _, p := range proposals {
+		if err := ctx.Err(); err != nil {
+			rollbackErr := s.rollbackBatchLocked(applied, err)
+			if !strings.Contains(rollbackErr.Error(), "rollback incomplete") { journal.Status = "rolled_back"; journal.UpdatedAt = nowUTC(); _ = s.saveBatchJournal(journal) }
+			return nil, rollbackErr
+		}
+		result, err := s.applyLocked(ctx, p.ID)
+		if err != nil {
+			rollbackErr := s.rollbackBatchLocked(applied, err)
+			if !strings.Contains(rollbackErr.Error(), "rollback incomplete") { journal.Status = "rolled_back"; journal.UpdatedAt = nowUTC(); _ = s.saveBatchJournal(journal) }
+			return nil, rollbackErr
+		}
+		applied = append(applied, result)
+	}
+	journal.Status = "completed"
+	journal.UpdatedAt = nowUTC()
+	if err := s.saveBatchJournal(journal); err != nil {
+		rollbackErr := s.rollbackBatchLocked(applied, err)
+		if !strings.Contains(rollbackErr.Error(), "rollback incomplete") { journal.Status = "rolled_back"; journal.UpdatedAt = nowUTC(); _ = s.saveBatchJournal(journal) }
+		return nil, rollbackErr
+	}
+	return applied, nil
+}
+
+func (s Service) rollbackBatchLocked(applied []Proposal, cause error) error {
+	var rollbackErrors []error
+	for i := len(applied)-1; i >= 0; i-- {
+		if _, err := s.restoreLocked(applied[i].ID); err != nil {
+			rollbackErrors = append(rollbackErrors, fmt.Errorf("rollback proposal %s: %w", applied[i].ID, err))
+		}
+	}
+	if len(rollbackErrors) > 0 {
+		return fmt.Errorf("metadata batch failed: %w; rollback incomplete: %w", cause, errors.Join(rollbackErrors...))
+	}
+	return fmt.Errorf("metadata batch failed; all previously applied tracks were restored: %w", cause)
+}
+
+func (s Service) applyLocked(ctx context.Context, id string) (result Proposal, retErr error) {
 	p, err := s.loadProposal(id)
 	if err != nil { return Proposal{}, err }
 	if p.Status != "pending" { return Proposal{}, ErrState }
@@ -813,6 +1002,8 @@ func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr 
 		if err != nil { return Proposal{}, fmt.Errorf("verify original-file backup: %w", err) }
 		return Proposal{}, ErrConflict
 	}
+	originalAudioPackets, err := s.audioPacketHashes(ctx, target)
+	if err != nil { _ = os.Remove(backup); return Proposal{}, fmt.Errorf("verify original audio stream: %w", err) }
 	keepBackup := false
 	defer func() { if !keepBackup { _ = os.Remove(backup) } }()
 	p.BackupPath = backup
@@ -843,6 +1034,21 @@ func (s Service) Apply(ctx context.Context, id string) (result Proposal, retErr 
 	outInfo, err := os.Lstat(temp)
 	if err != nil || !outInfo.Mode().IsRegular() || outInfo.Size() == 0 {
 		return Proposal{}, errors.New("metadata remux did not produce a valid output file")
+	}
+	remuxedAudioPackets, packetErr := s.audioPacketHashes(ctx, temp)
+	if packetErr != nil { return Proposal{}, fmt.Errorf("verify remuxed audio stream (original retained): %w", packetErr) }
+	if !equalPacketHashes(originalAudioPackets, remuxedAudioPackets) {
+		return Proposal{}, errors.New("audio packet integrity check failed; original file retained")
+	}
+	// Verify every requested field through ffprobe before replacing the original.
+	// This catches format-specific tag loss or unsupported custom verification tags.
+	writtenTags, probeErr := s.readTags(ctx, temp)
+	if probeErr != nil { return Proposal{}, fmt.Errorf("verify remuxed metadata (original retained): %w", probeErr) }
+	for field, expected := range p.Proposed {
+		if !requiresMetadataReadback(field) { continue }
+		if actual := writtenTags[field]; actual != expected {
+			return Proposal{}, fmt.Errorf("metadata read-back verification failed for %s (original retained)", field)
+		}
 	}
 	out, err := os.OpenFile(temp, os.O_RDWR, 0)
 	if err != nil { return Proposal{}, err }
@@ -1036,6 +1242,10 @@ func (s Service) Accept(id string) (Proposal, error) {
 func (s Service) Restore(id string) (Proposal, error) {
 	unlock := s.lockOperations()
 	defer unlock()
+	return s.restoreLocked(id)
+}
+
+func (s Service) restoreLocked(id string) (Proposal, error) {
 	p, err := s.loadProposal(id)
 	if err != nil { return Proposal{}, err }
 	if p.Status == "restored" { return p, nil }
@@ -1132,14 +1342,47 @@ func (s Service) safeTarget(relative string) (string, error) {
 	return target, nil
 }
 
+func (s Service) audioPacketHashes(ctx context.Context, path string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-select_streams", "a",
+		"-show_packets", "-show_data_hash", "sha256", "-show_entries", "packet=data_hash", "-of", "csv=p=0", path)
+	output, err := cmd.Output()
+	if err != nil { return nil, fmt.Errorf("hash audio packets with ffprobe: %w", err) }
+	lines := strings.Split(string(output), "\n")
+	hashes := make([]string, 0, len(lines))
+	for _, line := range lines {
+		value := strings.TrimSpace(line)
+		if value != "" {
+			value = strings.TrimSpace(strings.SplitN(value, ",", 2)[0])
+			if strings.HasPrefix(value, "SHA256:") { hashes = append(hashes, value) }
+		}
+	}
+	if len(hashes) == 0 { return nil, errors.New("ffprobe found no audio packet hashes") }
+	return hashes, nil
+}
+
+func equalPacketHashes(left, right []string) bool {
+	if len(left) == 0 || len(left) != len(right) { return false }
+	for index := range left { if left[index] != right[index] { return false } }
+	return true
+}
+
 func (s Service) readTags(ctx context.Context, target string) (map[string]string, error) {
-	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_entries", "format_tags", "-of", "json", target)
+	cmd := exec.CommandContext(ctx, s.ffprobePath(), "-v", "error", "-show_format", "-show_streams", "-show_entries", "format_tags:stream_tags", "-of", "json", target)
 	output, err := cmd.Output()
 	if err != nil { return nil, fmt.Errorf("read existing audio tags: %w", err) }
 	var result probeResult
 	if err := json.Unmarshal(output, &result); err != nil { return nil, fmt.Errorf("parse audio tags: %w", err) }
 	tags := make(map[string]string, len(result.Format.Tags))
 	for key, value := range result.Format.Tags { tags[strings.ToLower(key)] = value }
+	// Ogg/Vorbis and Opus commonly expose metadata under stream.tags rather
+	// than format.tags. Merge those tags without overriding container-level
+	// values when both are present.
+	for _, stream := range result.Streams {
+		for key, value := range stream.Tags {
+			normalized := strings.ToLower(key)
+			if _, exists := tags[normalized]; !exists { tags[normalized] = value }
+		}
+	}
 	current := make(map[string]string, len(allowedFields))
 	for field := range allowedFields {
 		for _, alias := range metadataTagAliases(field) {
@@ -1202,6 +1445,15 @@ func (s Service) saveProposal(p Proposal) (retErr error) {
 	if err := file.Sync(); err != nil { _ = file.Close(); return err }
 	if err := file.Close(); err != nil { return err }
 	return os.Rename(name, filepath.Join(dir, p.ID+".json"))
+}
+
+func syncDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil { return err }
+	syncErr := dir.Sync()
+	closeErr := dir.Close()
+	if syncErr != nil { return syncErr }
+	return closeErr
 }
 
 func newID() (string, error) {

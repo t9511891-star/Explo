@@ -59,13 +59,13 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 		result := SearchResult{
 			ID: song.ID, Title: song.Title, Album: song.Album,
 			Artist: song.Artist, Path: song.Path, Duration: song.Duration,
-			MBID: song.MusicBrainzID,
+			MBID: song.MusicBrainzID, CoverArt: song.CoverArt,
 		}
 		if strings.TrimSpace(result.ID) == "" {
 			missingSongIDs++
 			continue
 		}
-		if strings.TrimSpace(result.Path) == "" {
+		if strings.TrimSpace(result.Path) == "" || strings.TrimSpace(result.CoverArt) == "" {
 			detailBody, detailErr := c.subsonicRequest("getSong?id=" + url.QueryEscape(result.ID) + "&f=json")
 			if detailErr != nil {
 				// Do not silently turn a Navidrome hit into an empty search result.
@@ -77,11 +77,11 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 			var detail SubResponse
 			if parseErr := util.ParseResp(detailBody, &detail); parseErr != nil ||
 				detail.SubsonicResponse.Song.ID != result.ID ||
-				strings.TrimSpace(detail.SubsonicResponse.Song.Path) == "" {
+				(strings.TrimSpace(result.Path) == "" && strings.TrimSpace(detail.SubsonicResponse.Song.Path) == "") {
 				pathLookupFailures++
 				continue
 			}
-			result.Path = detail.SubsonicResponse.Song.Path
+			if strings.TrimSpace(result.Path) == "" { result.Path = detail.SubsonicResponse.Song.Path }
 			if result.Title == "" {
 				result.Title = detail.SubsonicResponse.Song.Title
 			}
@@ -94,6 +94,7 @@ func (c *Subsonic) SearchLibrary(query string) ([]SearchResult, error) {
 			if result.Duration == 0 {
 				result.Duration = detail.SubsonicResponse.Song.Duration
 			}
+			if result.CoverArt == "" { result.CoverArt = detail.SubsonicResponse.Song.CoverArt }
 		}
 		results = append(results, result)
 	}

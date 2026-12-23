@@ -2,6 +2,7 @@ package metadatarepair
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,7 +19,7 @@ func testService(t *testing.T) Service {
 	if err := os.MkdirAll(data, 0700); err != nil { t.Fatal(err) }
 	ffprobe := filepath.Join(root, "ffprobe")
 	ffmpeg := filepath.Join(root, "ffmpeg")
-	if err := os.WriteFile(ffprobe, []byte("#!/bin/sh\nprintf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}'\n"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(ffprobe, []byte("#!/bin/sh\ncase \" $* \" in\n  *\" -show_packets \"*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;;\nesac\n"), 0700); err != nil { t.Fatal(err) }
 	script := "#!/bin/sh\ninput=''\nprevious=''\noutput=''\nfor arg in \"$@\"; do\n  if [ \"$previous\" = '-i' ]; then input=\"$arg\"; fi\n  previous=\"$arg\"\n  output=\"$arg\"\ndone\ncp \"$input\" \"$output\"\n"
 	if err := os.WriteFile(ffmpeg, []byte(script), 0700); err != nil { t.Fatal(err) }
 	track := filepath.Join(music, "song.mp3")
@@ -174,7 +175,7 @@ func TestArtworkRepairApplyAndRestoreKeepsOriginalUntilAcceptance(t *testing.T) 
 	if err := os.MkdirAll(coverDir,0700); err != nil { t.Fatal(err) }
 	cover := filepath.Join(coverDir,"cover.jpg")
 	if err := os.WriteFile(cover,[]byte("validated image fixture"),0600); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(s.FFprobe,[]byte("#!/bin/sh\ncase \"$*\" in *select_streams*) printf '%s' '{\"streams\":[{\"width\":800,\"height\":800}]}' ;; *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;; esac\n"),0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(s.FFprobe,[]byte("#!/bin/sh\ncase \"$*\" in *show_packets*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;; *select_streams*) printf '%s' '{\"streams\":[{\"width\":800,\"height\":800}]}' ;; *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;; esac\n"),0700); err != nil { t.Fatal(err) }
 	ffmpeg := "#!/bin/sh\ninput=''\nprevious=''\noutput=''\nfor arg in \"$@\"; do if [ \"$previous\" = '-i' ] && [ -z \"$input\" ]; then input=\"$arg\"; fi; previous=\"$arg\"; output=\"$arg\"; done\ncp \"$input\" \"$output\"\n"
 	if err := os.WriteFile(s.FFmpeg,[]byte(ffmpeg),0700); err != nil { t.Fatal(err) }
 	track := filepath.Join(s.MusicRoot,"song.mp3")
@@ -451,5 +452,213 @@ func TestSuggestYTMusicArtworkRequiresConfiguredAuthPath(t *testing.T) {
 	_, err := s.SuggestYTMusicArtwork(context.Background(), "song.mp3")
 	if err == nil || !strings.Contains(err.Error(), "authentication path is not configured") {
 		t.Fatalf("expected a clear missing-auth-path error, got %v", err)
+	}
+}
+
+
+func TestApplyBatchAppliesOnlyExplicitProposalsAndCompletesJournal(t *testing.T) {
+	s := testService(t)
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "third.mp3"), []byte("third original"), 0600); err != nil { t.Fatal(err) }
+	first, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"First"})
+	if err != nil { t.Fatal(err) }
+	second, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Second"})
+	if err != nil { t.Fatal(err) }
+	untouched, err := s.CreateProposal(context.Background(), "third.mp3", map[string]string{"title_romanized":"Untouched"})
+	if err != nil { t.Fatal(err) }
+	results, err := s.ApplyBatch(context.Background(), []string{first.ID, second.ID})
+	if err != nil { t.Fatal(err) }
+	if len(results) != 2 || results[0].Status != "applied" || results[1].Status != "applied" { t.Fatalf("unexpected batch results: %#v", results) }
+	for _, result := range results {
+		journalDir := filepath.Join(s.DataRoot, "metadata-repairs", "batches")
+		entries, readErr := os.ReadDir(journalDir)
+		if readErr != nil || len(entries) != 1 { t.Fatalf("expected one durable batch journal, entries=%d err=%v", len(entries), readErr) }
+		var journal metadataBatchJournal
+		data, readErr := os.ReadFile(filepath.Join(journalDir, entries[0].Name()))
+		if readErr != nil { t.Fatal(readErr) }
+		if err := json.Unmarshal(data, &journal); err != nil { t.Fatal(err) }
+		if journal.Status != "completed" { t.Fatalf("batch journal status = %q", journal.Status) }
+		_ = result
+	}
+	untouchedAfter, err := s.GetProposal(untouched.ID)
+	if err != nil { t.Fatal(err) }
+	if untouchedAfter.Status != "pending" { t.Fatalf("unselected proposal was changed: %q", untouchedAfter.Status) }
+	thirdBytes, err := os.ReadFile(filepath.Join(s.MusicRoot, "third.mp3"))
+	if err != nil || string(thirdBytes) != "third original" { t.Fatal("unselected track was modified") }
+}
+
+func TestApplyBatchRollsBackEarlierTracksWhenLaterRemuxFails(t *testing.T) {
+	s := testService(t)
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	first, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"First"})
+	if err != nil { t.Fatal(err) }
+	second, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Second"})
+	if err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\noutput=''\ninput=''\nprevious=''\nfor arg in \"$@\"; do if [ \"$previous\" = '-i' ]; then input=\"$arg\"; fi; previous=\"$arg\"; output=\"$arg\"; done\ncase \"$output\" in *"+second.ID+"*) echo simulated second-track failure >&2; exit 1;; esac\ncp \"$input\" \"$output\"\n"
+	if err := os.WriteFile(s.FFmpeg, []byte(script), 0700); err != nil { t.Fatal(err) }
+	_, err = s.ApplyBatch(context.Background(), []string{first.ID, second.ID})
+	if err == nil || !strings.Contains(err.Error(), "all previously applied tracks were restored") { t.Fatalf("expected fully rolled-back batch error, got %v", err) }
+	p, err := s.GetProposal(first.ID)
+	if err != nil { t.Fatal(err) }
+	if p.Status != "restored" { t.Fatalf("first proposal state after rollback = %q", p.Status) }
+	if _, err := os.Stat(filepath.Join(s.backupDir(), first.ID+".mp3")); !os.IsNotExist(err) { t.Fatal("rolled-back batch retained an unnecessary backup") }
+}
+
+func TestApplyBatchRecoversInterruptedBatchBeforeStartingAnother(t *testing.T) {
+	s := testService(t)
+	if err := os.WriteFile(filepath.Join(s.MusicRoot, "second.mp3"), []byte("second original"), 0600); err != nil { t.Fatal(err) }
+	interrupted, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"title":"Interrupted"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.applyLocked(context.Background(), interrupted.ID); err != nil { t.Fatal(err) }
+	batchID, err := newID()
+	if err != nil { t.Fatal(err) }
+	if err := s.saveBatchJournal(metadataBatchJournal{ID:batchID, ProposalIDs:[]string{interrupted.ID}, Status:"applying", UpdatedAt:nowUTC()}); err != nil { t.Fatal(err) }
+	next, err := s.CreateProposal(context.Background(), "second.mp3", map[string]string{"title":"Next"})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.ApplyBatch(context.Background(), []string{next.ID}); err != nil { t.Fatal(err) }
+	recovered, err := s.GetProposal(interrupted.ID)
+	if err != nil { t.Fatal(err) }
+	if recovered.Status != "restored" { t.Fatalf("interrupted proposal state = %q", recovered.Status) }
+}
+
+func TestMusicBrainzArtistIDListValidationAndTagMapping(t *testing.T) {
+ s := testService(t)
+ valid := "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000"
+ proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_artist_ids": valid})
+ if err != nil { t.Fatalf("valid ordered artist ID list rejected: %v", err) }
+ if proposal.Proposed["musicbrainz_artist_ids"] != valid { t.Fatalf("artist IDs changed during preview: %q", proposal.Proposed["musicbrainz_artist_ids"]) }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_artist_ids": "123e4567-e89b-12d3-a456-426614174000;not-a-uuid"}); err == nil {
+  t.Fatal("invalid member of artist ID list was accepted")
+ }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_release_track_id": "not-a-uuid"}); err == nil {
+  t.Fatal("invalid MusicBrainz release-track ID was accepted")
+ }
+ albumArtistID := "123e4567-e89b-12d3-a456-426614174000"
+ albumArtistIDs := albumArtistID + ";223e4567-e89b-12d3-a456-426614174000"
+ if proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_ids": albumArtistIDs}); err != nil {
+  t.Fatalf("valid ordered album-artist ID list rejected: %v", err)
+ } else if proposal.Proposed["musicbrainz_album_artist_ids"] != albumArtistIDs {
+  t.Fatalf("ordered album-artist ID list changed during preview: %q", proposal.Proposed["musicbrainz_album_artist_ids"])
+ }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_ids": albumArtistID + ";not-a-uuid"}); err == nil {
+  t.Fatal("invalid member of album artist ID list was accepted")
+ }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_id": albumArtistID}); err != nil {
+  t.Fatalf("valid singular album-artist ID rejected: %v", err)
+ }
+ if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{"musicbrainz_album_artist_id": valid}); err == nil {
+  t.Fatal("multiple IDs were accepted in the singular album-artist field")
+ }
+
+ for _, extension := range []string{".mp3", ".flac", ".opus", ".ogg", ".ape"} {
+  if got := metadataTag("musicbrainz_artist_ids", extension); got == "" { t.Errorf("artist ID list tag missing for %s", extension) }
+ }
+}
+
+func TestVerifiedReleaseMetadataTagMappings(t *testing.T) {
+	fields := []string{
+		"musicbrainz_album_id", "musicbrainz_release_group_id",
+		"musicbrainz_track_id", "musicbrainz_release_track_id",
+		"musicbrainz_artist_id", "musicbrainz_artist_ids",
+		"musicbrainz_album_artist_id", "musicbrainz_album_artist_ids", "release_type", "release_status",
+		"explo_verified", "explo_verification_version",
+		"explo_verification_method", "explo_verified_at", "explo_evidence_hash",
+	}
+	extensions := []string{".mp3", ".flac", ".opus", ".ogg", ".ape"}
+	for _, extension := range extensions {
+		for _, field := range fields {
+			if got := metadataTag(field, extension); strings.TrimSpace(got) == "" {
+				t.Errorf("verified-release field %q has no tag mapping for %s", field, extension)
+			}
+		}
+	}
+	for _, field := range fields {
+		if !requiresMetadataReadback(field) {
+			t.Errorf("verified-release field %q is not included in metadata read-back validation", field)
+		}
+	}
+}
+
+func TestCreateProposalWithExpectedHashRejectsChangedCatalogueSnapshot(t *testing.T) {
+ s := testService(t)
+ expected, err := fileSHA256(filepath.Join(s.MusicRoot, "song.mp3"))
+ if err != nil { t.Fatal(err) }
+ proposal, err := s.CreateProposalWithExpectedHash(context.Background(), "song.mp3", map[string]string{"title":"After"}, expected)
+ if err != nil { t.Fatalf("matching catalogue hash rejected: %v", err) }
+ if proposal.Status != "pending" { t.Fatalf("proposal status = %q", proposal.Status) }
+ if _, err := s.CreateProposalWithExpectedHash(context.Background(), "song.mp3", map[string]string{"title":"Different"}, strings.Repeat("0", 64)); !errors.Is(err, ErrConflict) {
+  t.Fatalf("stale catalogue hash error = %v, want ErrConflict", err)
+ }
+}
+
+func TestAlbumArtistMusicBrainzFieldAcceptsOnlyOneUUID(t *testing.T) {
+	s := testService(t)
+	_, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"musicbrainz_album_artist_id": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
+	})
+	if err == nil || !strings.Contains(err.Error(), "exactly one MusicBrainz artist UUID") {
+		t.Fatalf("multi-value album artist ID should be rejected, got %v", err)
+	}
+}
+
+func TestEqualPacketHashesRequiresIdenticalAudioPayloads(t *testing.T) {
+	if !equalPacketHashes([]string{"SHA256:one","SHA256:two"}, []string{"SHA256:one","SHA256:two"}) {
+		t.Fatal("identical audio packet hashes should match")
+	}
+	if equalPacketHashes([]string{"SHA256:one","SHA256:two"}, []string{"SHA256:one","SHA256:changed"}) {
+		t.Fatal("changed audio packet payload must be rejected")
+	}
+	if equalPacketHashes(nil,nil) { t.Fatal("empty audio packet streams must not be accepted") }
+}
+
+func TestReadTagsIncludesCompleteVerifiedReleaseMetadata(t *testing.T) {
+	s := testService(t)
+	tags := map[string]string{
+		"MusicBrainz Album Id": "123e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Release Group Id": "223e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Track Id": "323e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Release Track Id": "423e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Artist Id": "523e4567-e89b-12d3-a456-426614174000;623e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Album Artist Id": "723e4567-e89b-12d3-a456-426614174000;823e4567-e89b-12d3-a456-426614174000",
+		"MusicBrainz Album Type": "Single",
+		"MusicBrainz Album Status": "Official",
+		"EXPLO_VERIFIED": "1",
+		"EXPLO_VERIFICATION_VERSION": "1",
+		"EXPLO_VERIFICATION_METHOD": "musicbrainz-release-review",
+		"EXPLO_VERIFIED_AT": "2026-12-22T00:00:00Z",
+		"EXPLO_EVIDENCE_HASH": strings.Repeat("a",64),
+	}
+	payload, err := json.Marshal(map[string]any{"format":map[string]any{"tags":tags}})
+	if err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\nprintf '%s' '" + strings.ReplaceAll(string(payload), "'", "'\\''") + "'\n"
+	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	got, err := s.readTags(context.Background(), "song.mp3")
+	if err != nil { t.Fatal(err) }
+	want := map[string]string{
+		"musicbrainz_album_id": tags["MusicBrainz Album Id"],
+		"musicbrainz_release_group_id": tags["MusicBrainz Release Group Id"],
+		"musicbrainz_track_id": tags["MusicBrainz Track Id"],
+		"musicbrainz_release_track_id": tags["MusicBrainz Release Track Id"],
+		"musicbrainz_artist_ids": tags["MusicBrainz Artist Id"],
+		"musicbrainz_album_artist_ids": tags["MusicBrainz Album Artist Id"],
+		"release_type": "Single", "release_status": "Official",
+		"explo_verified": "1", "explo_verification_version": "1",
+		"explo_verification_method": "musicbrainz-release-review",
+		"explo_verified_at": "2026-12-22T00:00:00Z",
+		"explo_evidence_hash": strings.Repeat("a",64),
+	}
+	for field, expected := range want {
+		if got[field] != expected { t.Errorf("verified metadata field %q = %q, want %q (all tags: %#v)", field, got[field], expected, got) }
+	}
+}
+
+func TestReadTagsIncludesStreamLevelVorbisAndOpusTags(t *testing.T) {
+	s := testService(t)
+	script := "#!/bin/sh\nprintf '%s' '{\"streams\":[{\"tags\":{\"EXPLO_VERIFIED\":\"1\",\"MusicBrainz Album Id\":\"123e4567-e89b-12d3-a456-426614174000\"}}]}'\n"
+	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	tags, err := s.readTags(context.Background(), "song.opus")
+	if err != nil { t.Fatal(err) }
+	if tags["explo_verified"] != "1" || tags["musicbrainz_album_id"] != "123e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("stream-level verified metadata tags were not read: %#v", tags)
 	}
 }

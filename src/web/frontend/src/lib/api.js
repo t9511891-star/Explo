@@ -6,12 +6,39 @@ export function resetCSRFToken() {
   csrfToken = null
 }
 
+function csrfCookieToken() {
+  const cookie = document.cookie.split(';').map(value => value.trim()).find(value => value.startsWith('explo_csrf='))
+  if (!cookie) return ''
+  try { return decodeURIComponent(cookie.slice('explo_csrf='.length)) }
+  catch { return cookie.slice('explo_csrf='.length) }
+}
+
 async function ensureCSRF() {
   if (csrfToken) return csrfToken
 
-  const res = await fetch('/api/ui/csrf')
-  const data = await res.json()
-  csrfToken = data.csrf_token
+  const res = await fetch('/api/ui/csrf', { credentials: 'include', headers: { Accept: 'application/json' } })
+  const body = await res.text()
+  if (!res.ok) throw new Error(body || 'Could not obtain a CSRF token (HTTP ' + res.status + ')')
+
+  let data = {}
+  if (body.trim()) {
+    try {
+      data = JSON.parse(body)
+    } catch {
+      // Persistent sessions also expose the same session-bound token in a
+      // readable cookie. This safely recovers when a proxy returns an empty
+      // or malformed CSRF response body without weakening server validation.
+      data = {}
+    }
+  }
+
+  csrfToken = typeof data.csrf_token === 'string' && data.csrf_token
+    ? data.csrf_token
+    : csrfCookieToken()
+
+  if (!csrfToken) {
+    throw new Error('The CSRF endpoint returned no usable token. Refresh the page and sign in again; no metadata request was sent.')
+  }
   return csrfToken
 }
 
@@ -20,7 +47,13 @@ async function apiFetch(url, options = {}) {
 
   const headers = new Headers(options.headers || {})
 
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  // Login and first-admin bootstrap are deliberately public endpoints:
+  // the server cannot require a session-bound CSRF token before a session
+  // exists. Requiring one here made fresh/expired sessions impossible to log
+  // in because /api/ui/csrf correctly has no token to return yet.
+  const publicAuthBootstrap = url === '/api/ui/login' || url === '/api/ui/setup/first-admin'
+
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !publicAuthBootstrap) {
     const token = await ensureCSRF()
     headers.set('X-CSRF-Token', token)
   }
@@ -49,6 +82,7 @@ export async function createFirstAdmin(username, password) {
     body: form.toString(),
   })
   if (!res.ok) throw new Error(await res.text())
+  resetCSRFToken()
 }
 
 export async function fetchServerMediaAdmin() {
@@ -118,6 +152,9 @@ export async function login(username, password) {
   if (!res.ok) {
     throw new Error(await res.text())
   }
+  // The next mutation must obtain the token associated with the newly
+  // authenticated session, never reuse a token cached before login.
+  resetCSRFToken()
 }
 
 export async function fetchConfig() {
@@ -257,6 +294,18 @@ export async function fetchLogs() {
 
 
 
+export async function startMusicCatalogReindex() {
+  const res = await apiFetch('/api/ui/music/catalog/reindex', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not start catalogue reindex')
+  return res.json()
+}
+
+export async function fetchMusicCatalogReindexStatus() {
+  const res = await apiFetch('/api/ui/music/catalog/reindex')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load catalogue reindex status')
+  return res.json()
+}
+
 export async function fetchMusicCatalog({ view = 'tracks', scope = 'all', search = '', limit = 50, offset = 0 } = {}) {
   const params = new URLSearchParams({ view, scope, search, limit: String(limit), offset: String(offset) })
   const res = await apiFetch('/api/ui/music/catalog?' + params.toString())
@@ -270,6 +319,60 @@ export function musicCatalogArtworkURL(kind, id) {
 
 export function metadataRepairArtworkURL(path) {
   return '/api/ui/metadata/repair/artwork?path=' + encodeURIComponent(path || '')
+}
+
+export async function fetchAlbumRepairCandidates({ limit = 100, offset = 0, search = '', includeVerified = false, verifiedOnly = false } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset), search, includeVerified: String(includeVerified), verifiedOnly: String(verifiedOnly) })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/candidates?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load Album Repair candidates')
+  return res.json()
+}
+
+export async function fetchVerifiedReleaseRepairCandidates({ limit = 100, offset = 0, search = '' } = {}) {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset), search })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/verified-ledger?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load verified release metadata repair candidates')
+  return res.json()
+}
+
+export async function runAlbumRepairScan() {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not scan Album Repair state')
+  return res.json()
+}
+
+export async function fetchAlbumRepairGroups() {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/groups')
+  if (!res.ok) throw new Error(await res.text() || 'Could not load album metadata consistency queue')
+  return res.json()
+}
+
+export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false) {
+  const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not review MusicBrainz release')
+  return res.json()
+}
+
+export async function recordVerifiedMetadataImprint(scopeId, releaseId, trackScoped = false) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/verified-metadata-imprinted', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ [trackScoped ? 'trackId' : 'albumId']: scopeId, releaseId }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not reconcile verified metadata file snapshots')
+  return res.json()
+}
+
+export async function saveAlbumReleaseVerification(scopeId, releaseId, decision, reviewToken = "", albumArtistIDs = "", trackScoped = false) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/verification', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ [trackScoped ? 'trackId' : 'albumId']: scopeId, releaseId, decision, ...(reviewToken ? { reviewToken } : {}), ...(decision === "verified" && albumArtistIDs ? { albumArtistIds: albumArtistIDs } : {}) }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save release review decision')
+  const body = await res.text()
+  return body.trim() ? JSON.parse(body) : { ok: true }
 }
 
 export async function fetchMusicCatalogDetail(kind, id) {
@@ -592,6 +695,19 @@ export async function applyTrackMetadataRepair(id) {
   return res.json()
 }
 
+export async function applyTrackMetadataRepairBatch(proposalIds) {
+  if (!Array.isArray(proposalIds) || proposalIds.length === 0 || proposalIds.length > 500 || proposalIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{32}$/i.test(id)) || new Set(proposalIds).size !== proposalIds.length) {
+    throw new Error('Select between 1 and 500 unique metadata proposals')
+  }
+  const res = await apiFetch('/api/ui/metadata/repair/apply-batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ proposal_ids: proposalIds }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not apply metadata batch')
+  return res.json()
+}
+
 export async function acceptTrackMetadataRepair(id) {
   const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(id) + '/accept', { method: 'POST' })
   if (!res.ok) throw new Error(await res.text())
@@ -648,11 +764,11 @@ export async function createExistingTrackArtworkURLProposal(path, artworkUrl) {
 }
 
 
-export async function previewManualTrackMetadataRepair(path, metadata) {
+export async function previewManualTrackMetadataRepair(path, metadata, expectedSHA256 = '') {
   const res = await apiFetch('/api/ui/metadata/repair/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path, metadata }),
+    body: JSON.stringify({ path, metadata, ...(expectedSHA256 ? { expected_sha256: expectedSHA256 } : {}) }),
   })
   if (!res.ok) throw new Error(await res.text())
   return res.json()

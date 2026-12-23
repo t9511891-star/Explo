@@ -57,6 +57,17 @@ func (s *Server) catalogHandler(handler func(*catalog.Manager, tenant.Environmen
 			http.Error(w, "music catalogue is unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if !s.catalogManager.IsRunning(env.UserID) {
+			if err := s.catalogManager.RecoverInterruptedReindex(env); err != nil {
+				slog.Error("interrupted tenant catalogue reindex recovery failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err)
+				http.Error(w, "catalogue recovery is required before this operation can continue", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		if r.Method != http.MethodGet && s.catalogManager.IsRunning(env.UserID) {
+			http.Error(w, "music catalogue maintenance is in progress; retry after it completes", http.StatusConflict)
+			return
+		}
 		handler(s.catalogManager, env)(w, r)
 	}
 }

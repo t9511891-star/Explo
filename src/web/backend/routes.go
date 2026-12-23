@@ -39,6 +39,7 @@ func (s *Server) registerRoutes() {
 	s.registerSettingRoutes()
 	s.registerPlaylistRoutes()
 	if s.persistentAuth != nil {
+		s.mux.Handle("GET /api/ui/navidrome/cover-art", s.auth(s.handleNavidromeCoverArt))
 		s.mux.Handle("GET /api/ui/navidrome/playlists", s.auth(s.handleNavidromePlaylists))
 		s.mux.Handle("GET /api/ui/navidrome/playlists/{id}", s.auth(s.handleNavidromePlaylistDetail))
 		s.mux.Handle("GET /api/ui/navidrome/search", s.auth(s.handleNavidromePlaylistSearch))
@@ -50,6 +51,27 @@ func (s *Server) registerRoutes() {
 	if s.persistentAuth != nil {
 		s.mux.Handle("GET /api/ui/music/catalog", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleListTracks(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/candidates", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairCandidates(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/verified-ledger", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleVerifiedReleaseRepairCandidates(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/album-repair/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairScan(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/groups", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairGroups(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/release", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumReleaseReview(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/album-repair/verification", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumReleaseVerification(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/album-repair/verified-metadata-imprinted", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleVerifiedMetadataImprint(w, r, env) }
 		})))
 		s.mux.Handle("GET /api/ui/music/catalog/detail", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleDetail(w, r, env) }
@@ -82,6 +104,12 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("POST /api/ui/music/catalog/album-duplicates/reconcile", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumDuplicateReconcile(w, r, env) } })))
 		s.mux.Handle("POST /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleStartScan(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/reindex", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleStartReindex(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/reindex", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleReindexStatus(w, r, env) }
 		})))
 		s.mux.Handle("GET /api/ui/music/catalog/scan", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleScanStatus(w, r, env) }
