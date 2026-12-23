@@ -114,6 +114,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		}
 		type currentTrack struct { candidate AlbumRepairCandidate }
 		current := make([]currentTrack,0,len(review.Tracks))
+		mappedTrackIDs := make(map[int64]struct{}, len(review.Tracks))
 		var currentAlbumID int64
 		validPaths := true
 		snapshotsMatch := true
@@ -122,10 +123,12 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			var hash, storedHash string
 			var storedSize uint64
 			var storedModified sql.NullTime
+			var candidateRecordingID, candidateReleaseTrackID string
 			const selectCurrentTrack = `SELECT t.track_id,COALESCE(a.album_id,0),t.title,
 				t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),
 				t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),
-				COALESCE(t.file_size,0),t.file_modified_at,COALESCE(LOWER(HEX(t.file_hash)),'')
+				COALESCE(t.file_size,0),t.file_modified_at,COALESCE(LOWER(HEX(t.file_hash)), ''),
+				COALESCE(t.musicbrainz_recording_id,''),COALESCE(t.musicbrainz_release_track_id,'')
 				FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE `
 			loadCurrentTrack := func(condition, value string) error {
@@ -133,36 +136,63 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 					&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,
 					&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,
 					&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
-					&candidate.AlbumMusicBrainzReleaseID,&storedSize,&storedModified,&storedHash)
+					&candidate.AlbumMusicBrainzReleaseID,&storedSize,&storedModified,&storedHash,
+					&candidateRecordingID,&candidateReleaseTrackID)
 			}
-			err := loadCurrentTrack("t.relative_path=?",oldTrack.RelativePath)
-			if err != nil && oldTrack.MusicBrainzReleaseTrackID!="" {
+
+			// Resolve by immutable MusicBrainz identity before considering a path:
+			// Folder Integrity may have moved the file, and the old path may now
+			// belong to a completely different track.
+			err := sql.ErrNoRows
+			if oldTrack.MusicBrainzReleaseTrackID != "" {
 				var matches int
-				if countErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_release_track_id=? AND is_missing=0",oldTrack.MusicBrainzReleaseTrackID).Scan(&matches);countErr==nil && matches==1 {
-					err = loadCurrentTrack("t.musicbrainz_release_track_id=?",oldTrack.MusicBrainzReleaseTrackID)
+				if countErr := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_release_track_id=? AND is_missing=0", oldTrack.MusicBrainzReleaseTrackID).Scan(&matches); countErr != nil {
+					http.Error(w, "could not validate the verified release-track identity", http.StatusInternalServerError); return
+				}
+				if matches > 1 { validPaths = false; break }
+				if matches == 1 { err = loadCurrentTrack("t.musicbrainz_release_track_id=?", oldTrack.MusicBrainzReleaseTrackID) }
+			}
+			if err != nil && oldTrack.RecordingID != "" {
+				var matches int
+				if countErr := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_recording_id=? AND is_missing=0", oldTrack.RecordingID).Scan(&matches); countErr != nil {
+					http.Error(w, "could not validate the verified recording identity", http.StatusInternalServerError); return
+				}
+				if matches == 1 { err = loadCurrentTrack("t.musicbrainz_recording_id=?", oldTrack.RecordingID) }
+			}
+			if err != nil {
+				// A path is only a fallback when its current embedded identities do
+				// not contradict the saved evidence. The live hash below is always
+				// recomputed, so a reused path cannot silently inherit verification.
+				err = loadCurrentTrack("t.relative_path=?", oldTrack.RelativePath)
+				if err == nil &&
+					((oldTrack.MusicBrainzReleaseTrackID != "" && candidateReleaseTrackID != "" && !strings.EqualFold(candidateReleaseTrackID, oldTrack.MusicBrainzReleaseTrackID)) ||
+						(oldTrack.RecordingID != "" && candidateRecordingID != "" && !strings.EqualFold(candidateRecordingID, oldTrack.RecordingID))) {
+					err = sql.ErrNoRows
 				}
 			}
-			if err != nil && oldTrack.RecordingID!="" {
-				var matches int
-				if countErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_recording_id=? AND is_missing=0",oldTrack.RecordingID).Scan(&matches);countErr==nil && matches==1 {
-					err = loadCurrentTrack("t.musicbrainz_recording_id=?",oldTrack.RecordingID)
-				}
-			}
-			if err != nil || candidate.AlbumID==0 {
-				validPaths=false
+			if err != nil || candidate.AlbumID == 0 {
+				validPaths = false
 				break
 			}
+			if oldTrack.RecordingID != "" && candidateRecordingID != "" && !strings.EqualFold(candidateRecordingID, oldTrack.RecordingID) {
+				validPaths = false; break
+			}
+			if oldTrack.MusicBrainzReleaseTrackID != "" && candidateReleaseTrackID != "" && !strings.EqualFold(candidateReleaseTrackID, oldTrack.MusicBrainzReleaseTrackID) {
+				validPaths = false; break
+			}
+			if _, duplicate := mappedTrackIDs[candidate.TrackID]; duplicate { validPaths = false; break }
+			mappedTrackIDs[candidate.TrackID] = struct{}{}
+
 			target, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, candidate.RelativePath)
 			if pathErr != nil { validPaths=false; break }
 			info, statErr := os.Lstat(target)
 			if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { validPaths=false; break }
-			if storedHash != "" && storedModified.Valid && storedSize == uint64(info.Size()) && storedModified.Time.UnixMicro() == info.ModTime().UnixMicro() {
-				hash = storedHash
-			} else {
-				digest, hashErr := hashFile(r.Context(), target)
-				if hashErr != nil { validPaths=false; break }
-				hash = hex.EncodeToString(digest[:])
-			}
+			// The repair queue is a verification audit: never trust size/mtime or
+			// a possibly stale catalogue hash as a substitute for hashing the
+			// actual file bytes.
+			digest, hashErr := hashFile(r.Context(), target)
+			if hashErr != nil { validPaths=false; break }
+			hash = hex.EncodeToString(digest[:])
 			if currentAlbumID==0 { currentAlbumID=candidate.AlbumID } else if currentAlbumID!=candidate.AlbumID {
 				validPaths=false
 				break
