@@ -1,6 +1,9 @@
 package catalog
 
-import "testing"
+import (
+	"database/sql"
+	"testing"
+)
 
 func TestSingleCollectionIdentityPrefersMusicBrainzArtistID(t *testing.T) {
 	const mbid = "123e4567-e89b-12d3-a456-426614174000"
@@ -60,5 +63,22 @@ func TestVerifiedSingleCollectionIDRequiresCompleteVerificationMetadata(t *testi
 	indexed.ExploSingleCollectionID = "explo-artist:not-a-valid-digest"
 	if _, ok, err := verifiedSingleCollectionID(indexed); err == nil || !ok {
 		t.Fatalf("malformed verified collection identity must be rejected: ok=%v err=%v", ok, err)
+	}
+}
+
+
+func TestVerifiedSingleMayRemainUnassociatedWhenReleaseIDMatches(t *testing.T) {
+	review := AlbumReleaseReview{ReleaseType: "Single (Compilation)", ReleaseID: "123e4567-e89b-12d3-a456-426614174000"}
+	if !verifiedTrackAssociationMatches(review, 42, sql.NullInt64{}, review.ReleaseID) {
+		t.Fatal("verified Single with matching per-track release ID should remain unassociated")
+	}
+	if verifiedTrackAssociationMatches(review, 42, sql.NullInt64{}, "123e4567-e89b-12d3-a456-426614174001") {
+		t.Fatal("verified Single with a different release ID must be rejected")
+	}
+	if verifiedTrackAssociationMatches(AlbumReleaseReview{ReleaseType: "Album", ReleaseID: review.ReleaseID}, 42, sql.NullInt64{}, review.ReleaseID) {
+		t.Fatal("ordinary album must not use the standalone Single exception")
+	}
+	if verifiedTrackAssociationMatches(review, 42, sql.NullInt64{Int64: 99, Valid: true}, review.ReleaseID) {
+		t.Fatal("a track attached to a different catalogue album must be rejected")
 	}
 }
