@@ -584,3 +584,18 @@ func TestUnverifiedTrackIsNotGroupedAsSingle(t *testing.T) {
 		}
 	}
 }
+
+
+func TestVerifiedSingleDirectlyUnderArtistRootMovesIntoSinglesFolder(t *testing.T) {
+	s := testService(t)
+	sourceRel := "curated/Example Artist/01 - BALALAIKA.flac"
+	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("single audio bytes"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", VerifiedSingle: true}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(plan.Operations) != 1 || plan.Operations[0].Destination != "curated/Example Artist/Singles/01 - BALALAIKA.flac" {
+		t.Fatalf("standalone artist-root single was not planned for Singles: %#v", plan.Operations)
+	}
+}
