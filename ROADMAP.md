@@ -2088,3 +2088,40 @@ The three requested parts are being implemented as one workflow:
 - A track-scoped verified ledger entry is now shown as **Verified release** ahead of the generic standalone-single review label; the status no longer incorrectly suggests that a successfully confirmed single remains pending.
 - Finalizing metadata imprint now refreshes durable SHA-256 snapshots for track-scoped reviews as well as album-scoped reviews. The retry action also passes the track ID and track-scoped flag when no catalogue album exists.
 - This closes a UI/snapshot-sync gap found during live acceptance testing. Automated validation and a fresh test-image publication are still required. No catalogue reindex should be run until the standalone-single lifecycle is confirmed end-to-end.
+
+
+## 2026-12-23 — Navidrome verified-Singles collection grouping (approved; implementation pending)
+
+The user approved implementing a unified Navidrome Singles collection per primary artist. This is a separate follow-up to the current PR #53 verification-reliability work. Keep PR #53 open and do not weaken its verification or file-integrity safeguards.
+
+### Approved behavior
+
+1. **Stable artist-scoped collection identity:** every explicitly verified MusicBrainz Single receives a stable `EXPLO_SINGLE_COLLECTION_ID` shared by that primary artist's verified Singles. Prefer the primary artist's MusicBrainz artist UUID as the identity basis; use a deterministic persisted fallback when no UUID exists. Do not derive identity solely from the display name, because artist renames must not split a collection.
+2. **Consistent Navidrome display tags:** write `ALBUM=Singles - <Primary Artist>` and `ALBUMARTIST=<Primary Artist>`. For a multi-artist track, `ARTIST` retains the complete ordered artist credit. Example: `ALBUM=Singles - Aiobahn +81`, `ALBUMARTIST=Aiobahn +81`, while `ARTIST` retains `Aiobahn +81; DEMONDICE` (with the original ordered credit/join phrase preserved by the existing Explo evidence/catalogue model).
+3. **Preserve real MusicBrainz identities:** the collection ID is an additional grouping key, never a replacement for `MUSICBRAINZ_ALBUMID`, recording ID, release-track ID, release-group ID, or verified artist-credit evidence. Keep each track's actual release identity and Explo's durable verified-release ledger intact; do not create synthetic catalogue albums just to obtain a Navidrome grouping.
+4. **Navidrome PID configuration support and documentation:** document/provide the matching custom-tag configuration. Navidrome must import the custom tag as an album-level tag and evaluate it before MusicBrainz album ID for the Album PID, then fall back to MusicBrainz album ID and the ordinary album metadata composite. Candidate 0.61.2-compatible form to validate against the installed version:
+
+   ```toml
+   [Tags."Explo Single Collection ID"]
+   Aliases = ["EXPLO_SINGLE_COLLECTION_ID"]
+   Type = "string"
+   Album = true
+
+   [PID]
+   Album = "explo single collection id|musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
+   ```
+
+   The custom tag's declared normalized name (not its alias) is used in the PID expression. Validate this against Navidrome 0.61.2 before calling the configuration verified. Navidrome requires a full library scan after custom-tag/PID changes.
+5. **Legacy verified-Single migration:** offer a safe, explicit repair path for already verified Singles from older Explo versions. Build candidates from durable verification evidence, require unique track/file identity and current SHA-256 consistency, preview the exact proposed tag changes, and use the existing Keep/Restore workflow. Never bulk-tag unverified or ambiguous tracks and never silently advance a changed snapshot.
+6. **Keep Folder Integrity separate:** Explo's metadata imprint establishes the Navidrome album grouping; Folder Integrity remains responsible for physical placement under the artist's `Singles/` folder. Do not move files as a side effect of metadata tagging or verification.
+7. **Regression and runtime validation:** cover single-artist collections, multi-artist singles assigned to only the primary artist's collection, different release IDs grouped into one artist collection without losing their individual identities, ordinary album grouping unchanged, stable identity across artist display-name changes, legacy repair, full scan/reindex reconciliation, and metadata read-back/audio-integrity checks across supported formats. Verify that a full Navidrome scan groups all verified Singles by primary artist while ordinary albums remain separated by their MusicBrainz release IDs.
+
+### Non-negotiable safeguards
+
+- This feature is opt-in/configuration-dependent until the user's Navidrome instance has the custom tag and PID configuration.
+- Never overwrite the original release/recording/release-track IDs with the collection identifier.
+- Never split a single primary artist name such as `Aiobahn +81` or `MYTH & ROID`; never promote a featured/secondary artist into the Singles collection owner.
+- No catalogue reindex is part of rollout. The existing user constraint remains: do not reindex until all verification problems are fixed and validated.
+- No production deployment or automatic changes to the user's Navidrome configuration are authorized by this roadmap item.
+
+**Status:** approved scope recorded on `feature/navidrome-singles-collection`; implementation and automated/runtime validation have not yet started. The existing PR #53 test image remains a separate artifact.
