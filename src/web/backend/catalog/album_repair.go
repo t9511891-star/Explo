@@ -28,6 +28,8 @@ type AlbumRepairCandidate struct {
 	ReleaseVerification string `json:"releaseVerification"`
 	VerifiedReleaseID string `json:"verifiedReleaseId,omitempty"`
 	RepairReason string `json:"repairReason,omitempty"`
+	LastVerifiedAt string `json:"lastVerifiedAt,omitempty"`
+	VerificationTagStatus string `json:"verificationTagStatus"`
 }
 
 func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
@@ -73,5 +75,6 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil { slog.Error("Album Repair candidate row iteration failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err); http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return }
+	populateLastVerifiedMetadata(r.Context(), env, candidates)
 	writeJSON(w, http.StatusOK, map[string]any{"candidates": candidates, "total": total, "limit": limit, "offset": offset})
 }

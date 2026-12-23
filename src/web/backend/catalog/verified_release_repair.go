@@ -353,5 +353,6 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		if end>total { end=total }
 		filtered=filtered[offset:end]
 	}
+	populateLastVerifiedMetadata(r.Context(), env, filtered)
 	writeJSON(w,http.StatusOK,map[string]any{"candidates":filtered,"total":total,"limit":limit,"offset":offset})
 }

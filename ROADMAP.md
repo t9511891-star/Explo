@@ -2173,3 +2173,11 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Refresh failures retain the currently displayed list and report the error instead of clearing the UI state.
 - No verification decisions, MusicBrainz matching, file hashing, metadata preview/apply, rollback, snapshot synchronization, or file/folder operations were changed.
 - Validation still required through frontend/build CI; this is intentionally limited to refresh/render behaviour.
+
+
+## 2026-12-23 — Show metadata-tag verification date in Album Repair
+
+- Added a Last verified line beneath Partition / Path in the Album Repair track queues.
+- The displayed date is read from the audio file's `EXPLO_VERIFIED_AT` metadata tag, not inferred from the database ledger timestamp.
+- Tracks with no Explo verification tags display **Never**; a verified flag without a date displays **Date missing**; files whose tags cannot safely be read display **Unavailable** rather than incorrectly claiming they were never verified.
+- The backend reads only the current page's files, validates each path against the tenant music root, rejects symlinks/non-regular files, and limits concurrent ffprobe reads. No audio files or metadata are modified.
