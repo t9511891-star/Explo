@@ -272,8 +272,10 @@ func restoreVerifiedArtistCredits(ctx context.Context, tx *sql.Tx, ownerTable, o
 		id, err := upsertVerifiedArtistTx(ctx, tx, credit.Name, artistID)
 		if err != nil { return fmt.Errorf("restore verified artist %q: %w", credit.Name, err) }
 		if id <= 0 { return fmt.Errorf("restored verified artist %q has no catalogue ID", credit.Name) }
-		role := "contributor"
-		if index == 0 { role = "primary" }
+		// Every artist in an ordinary joined credit is a primary artist.
+		// Only an explicit featuring join phrase makes the following artist
+		// a featured contributor (for example, "Artist A feat. Artist B").
+		role := "primary"
 		if index > 0 && strings.Contains(strings.ToLower(credits[index-1].JoinPhrase), "feat") { role = "featured" }
 		relations = append(relations, artistRelation{id:id, role:role})
 		ids = append(ids, strings.ToLower(artistID))
