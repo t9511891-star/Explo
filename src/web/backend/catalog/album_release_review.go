@@ -913,6 +913,10 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
   if err!=nil { http.Error(w,"the release review has expired or is no longer available; review the release again",http.StatusConflict); return }
   if err=json.Unmarshal([]byte(evidenceJSON),&review);err!=nil { http.Error(w,"stored release review evidence is invalid; review the release again",http.StatusConflict); return }
   if review.AlbumID!=input.AlbumID || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible { http.Error(w,"stored release review evidence does not authorize this verification",http.StatusConflict); return }
+  if strings.EqualFold(strings.TrimSpace(strings.SplitN(review.ReleaseType," (",2)[0]),"Single") {
+   http.Error(w,"MusicBrainz Singles must be verified through the track-scoped Single review flow",http.StatusConflict)
+   return
+  }
   if strings.TrimSpace(input.AlbumArtistIDs) != "" {
    ids := strings.FieldsFunc(input.AlbumArtistIDs, func(r rune) bool { return r == ';' || r == ',' })
    if len(ids) == 0 || len(ids) != len(review.ReleaseArtistCredits) || len(ids) > 100 {
