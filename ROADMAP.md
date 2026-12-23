@@ -2090,7 +2090,7 @@ The three requested parts are being implemented as one workflow:
 - This closes a UI/snapshot-sync gap found during live acceptance testing. Automated validation and a fresh test-image publication are still required. No catalogue reindex should be run until the standalone-single lifecycle is confirmed end-to-end.
 
 
-## 2026-12-23 — Navidrome verified-Singles collection grouping (approved; implementation pending)
+## 2026-12-23 — Navidrome verified-Singles collection grouping (approved; implementation in progress)
 
 The user approved implementing a unified Navidrome Singles collection per primary artist. This is a separate follow-up to the current PR #53 verification-reliability work. Keep PR #53 open and do not weaken its verification or file-integrity safeguards.
 
@@ -2123,7 +2123,7 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - No catalogue reindex is part of rollout. The existing user constraint remains: do not reindex until all verification problems are fixed and validated.
 - No production deployment or automatic changes to the user's Navidrome configuration are authorized by this roadmap item.
 
-**Status:** approved scope recorded on `feature/navidrome-singles-collection`; implementation and automated/runtime validation have not yet started. The existing PR #53 test image remains a separate artifact.
+**Status:** approved scope is being implemented on `feature/navidrome-singles-collection` in draft PR #54. Core metadata, legacy repair, scan/reindex identity handling, and no-synthetic-album indexing are implemented; CI is being rerun after the latest safeguards. Navidrome 0.61.2 end-to-end grouping still requires runtime validation. The existing PR #53 test image remains a separate artifact.
 
 
 ## 2026-12-23 — Navidrome Singles implementation started
@@ -2134,4 +2134,5 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - The verified-release review restores previously confirmed artist IDs for legacy track-scoped and album-scoped Singles. Album-scoped evidence is reused only when the current track matches the saved path plus a stable SHA-256, MusicBrainz recording ID, or MusicBrainz release-track ID. Existing collection tags are read from ffprobe metadata and preserved on re-review.
 - The verified-release queue now has a page-level legacy repair action: it re-reviews all verified rows on the page, builds every eligible Single metadata preview first, and applies the combined proposals as one rollback-protected batch. Any ambiguous, stale, or failed preview aborts the batch before file changes; Keep/Restore then refreshes evidence snapshots for every release.
 - Catalogue scans rebuild the artist-to-collection map only from files carrying the Explo verification flag, the MusicBrainz release-review method, a Single release type, and a valid release ID. The map is included in reindex reset and rollback snapshots so it can be rebuilt from embedded tags after a reindex.
+- Verified Singles with a valid collection tag remain standalone in Explo (`music_tracks.album_id` is left unset); their `ALBUM=Singles - <Primary Artist>` tag is for Navidrome's file-tag grouping, not a synthetic Explo catalogue album. The track-level MusicBrainz release ID remains stored on the track.
 - Automated checks and end-to-end Navidrome 0.61.2 grouping validation are still pending. No production scan, reindex, or deployment is part of this change.
