@@ -34,3 +34,13 @@ func TestSingleCollectionIDFromMetadataJSON(t *testing.T) {
 		t.Fatalf("missing collection tag should be empty, got %q", got)
 	}
 }
+
+func TestSingleCollectionIDFromMetadataJSON(t *testing.T) {
+	raw := `{"format":{"tags":{"EXPLO_SINGLE_COLLECTION_ID":"explo-artist:abcdef0123456789"}},"streams":[]}`
+	if got := singleCollectionIDFromMetadataJSON(raw); got != "explo-artist:abcdef0123456789" {
+		t.Fatalf("collection ID from ffprobe metadata = %q", got)
+	}
+	if got := singleCollectionIDFromMetadataJSON(`{"format":{"tags":{"title":"Song"}}}`); got != "" {
+		t.Fatalf("missing collection tag should be empty, got %q", got)
+	}
+}
