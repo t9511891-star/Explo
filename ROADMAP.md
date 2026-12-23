@@ -2082,3 +2082,9 @@ The three requested parts are being implemented as one workflow:
 - Local disc/track position is now visible in the review row to make remaining unmatched cases diagnosable.
 - Avoided refreshing the verified-repair queue immediately after metadata files are changed but before the user chooses Keep/Restore. That refresh compared new file bytes with the old durable snapshot and temporarily mislabeled the pending imprint as needing revalidation. The queue is refreshed after finalization and durable snapshot sync; no-op imprints refresh after their immediate sync.
 - Regression tests updated for unique title/artist matching with stale local position. CI must pass before publishing the next test image.
+
+### 2026-12-23 — Standalone single verified-state UI and evidence sync follow-up
+
+- A track-scoped verified ledger entry is now shown as **Verified release** ahead of the generic standalone-single review label; the status no longer incorrectly suggests that a successfully confirmed single remains pending.
+- Finalizing metadata imprint now refreshes durable SHA-256 snapshots for track-scoped reviews as well as album-scoped reviews. The retry action also passes the track ID and track-scoped flag when no catalogue album exists.
+- This closes a UI/snapshot-sync gap found during live acceptance testing. Automated validation and a fresh test-image publication are still required. No catalogue reindex should be run until the standalone-single lifecycle is confirmed end-to-end.
