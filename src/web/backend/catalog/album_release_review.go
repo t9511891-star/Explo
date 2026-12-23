@@ -708,17 +708,17 @@ func (m *Manager) handleTrackReleaseVerification(w http.ResponseWriter,r *http.R
  if input.TrackID<=0 || input.AlbumID!=0 || !releaseIDPattern.MatchString(input.ReleaseID) || (input.Decision!="verified"&&input.Decision!="rejected") {http.Error(w,"trackId, a valid MusicBrainz release UUID, and decision 'verified' or 'rejected' are required",400);return}
  tx,err:=env.WriteDB.BeginTx(r.Context(),nil);if err!=nil{http.Error(w,"could not start single release verification transaction",500);return};defer func(){_=tx.Rollback()}()
  var review AlbumReleaseReview;var evidenceJSON string
- if len(input.ReviewToken)!=64 {http.Error(w,"a current server-issued release review token is required; review the single again",409);return}
+ if len(input.ReviewToken)!=64 {http.Error(w,"a current server-issued release review token is required; review the single again",http.StatusConflict);return}
  err=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND track_id=? AND album_id IS NULL AND release_id=? AND expires_at>NOW() FOR UPDATE",input.ReviewToken,input.TrackID,input.ReleaseID).Scan(&evidenceJSON)
- if err!=nil{http.Error(w,"the single release review has expired or is no longer available; review it again",409);return}
- if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible || len(review.Tracks)!=1 {http.Error(w,"stored single review evidence does not authorize this verification",409);return}
+ if err!=nil{http.Error(w,"the single release review has expired or is no longer available; review it again",http.StatusConflict);return}
+ if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !review.Eligible || len(review.Tracks)!=1 {http.Error(w,"stored single review evidence does not authorize this verification",http.StatusConflict);return}
  for _,track:=range review.Tracks {
-  if track.TrackID!=input.TrackID || track.FileHash=="" {http.Error(w,"single review is missing its stable file identity or SHA-256 snapshot",409);return}
-  target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"the reviewed single path is no longer safe; review the track again",409);return}
-  info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"the reviewed single is missing or is no longer a regular file",409);return}
-  digest,hashErr:=hashFile(r.Context(),target);if hashErr!=nil||!strings.EqualFold(hex.EncodeToString(digest[:]),track.FileHash){http.Error(w,"the single file changed after review; review the release again",409);return}
+  if track.TrackID!=input.TrackID || track.FileHash=="" {http.Error(w,"single review is missing its stable file identity or SHA-256 snapshot",http.StatusConflict);return}
+  target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"the reviewed single path is no longer safe; review the track again",http.StatusConflict);return}
+  info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"the reviewed single is missing or is no longer a regular file",http.StatusConflict);return}
+  digest,hashErr:=hashFile(r.Context(),target);if hashErr!=nil||!strings.EqualFold(hex.EncodeToString(digest[:]),track.FileHash){http.Error(w,"the single file changed after review; review the release again",http.StatusConflict);return}
   var currentPath,currentHash string
-  if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",input.TrackID).Scan(&currentPath,&currentHash);err!=nil||currentPath!=track.RelativePath||!strings.EqualFold(currentHash,track.FileHash){http.Error(w,"the catalogue track identity or file snapshot changed after review; review the single again",409);return}
+  if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",input.TrackID).Scan(&currentPath,&currentHash);err!=nil||currentPath!=track.RelativePath||!strings.EqualFold(currentHash,track.FileHash){http.Error(w,"the catalogue track identity or file snapshot changed after review; review the single again",http.StatusConflict);return}
  }
  if input.Decision=="verified" {
   if strings.TrimSpace(input.AlbumArtistIDs)!="" {
