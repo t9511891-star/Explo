@@ -76,7 +76,7 @@ func TestMusicBrainzRetryAfterHeaderIsRespected(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if calls == 1 { w.Header().Set("Retry-After", "7"); http.Error(w, "busy", http.StatusServiceUnavailable); return }
+		if calls == 1 { w.Header().Set("Retry-After", "20"); http.Error(w, "busy", http.StatusServiceUnavailable); return }
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	}))
@@ -91,7 +91,7 @@ func TestMusicBrainzRetryAfterHeaderIsRespected(t *testing.T) {
 		func(_ context.Context, delay time.Duration) error { delays = append(delays, delay); return nil },
 	)
 	if err != nil { t.Fatal(err) }
-	if len(delays) != 1 || delays[0] != 7*time.Second {
+	if len(delays) != 1 || delays[0] != 20*time.Second {
 		t.Fatalf("Retry-After was not respected: %#v", delays)
 	}
 }
