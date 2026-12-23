@@ -265,8 +265,13 @@ func TestLiveReviewFileSnapshotReportsUnsafeAndMissingPaths(t *testing.T) {
 	if got, status := liveReviewFileSnapshot(context.Background(), root, "missing.flac", strings.Repeat("a", 64)); got != "" || status != "missing-file" {
 		t.Fatalf("missing path = (%q, %q), want missing-file", got, status)
 	}
-	if got, status := liveReviewFileSnapshot(context.Background(), root, "missing.flac", ""); got != "" || status != "catalogue-hash-missing" {
-		t.Fatalf("missing catalogue hash = (%q, %q), want catalogue-hash-missing", got, status)
+	if got, status := liveReviewFileSnapshot(context.Background(), root, "missing.flac", ""); got != "" || status != "missing-file" {
+		t.Fatalf("missing file without catalogue hash = (%q, %q), want missing-file", got, status)
+	}
+	present := filepath.Join(root, "present.flac")
+	if err := os.WriteFile(present, []byte("present audio"), 0600); err != nil { t.Fatal(err) }
+	if got, status := liveReviewFileSnapshot(context.Background(), root, "present.flac", ""); got != "" || status != "catalogue-hash-missing" {
+		t.Fatalf("present file without catalogue hash = (%q, %q), want catalogue-hash-missing", got, status)
 	}
 }
 
