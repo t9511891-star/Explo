@@ -505,6 +505,36 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"updatedTracks": len(review.Tracks), "evidenceHash": review.EvidenceHash})
 }
 
+// inheritVerifiedReleaseArtistIDs fills missing track-level IDs only when
+// the ordered track artist names exactly match the explicitly verified release
+// artist credit. It never overwrites a conflicting non-empty artist ID.
+func inheritVerifiedReleaseArtistIDs(review *AlbumReleaseReview) {
+	if review == nil || len(review.ReleaseArtistCredits) == 0 { return }
+	ids := make([]string, len(review.ReleaseArtistCredits))
+	for index, credit := range review.ReleaseArtistCredits {
+		id := strings.TrimSpace(credit.ID)
+		if strings.TrimSpace(credit.Name) == "" || !releaseIDPattern.MatchString(id) { return }
+		ids[index] = strings.ToLower(id)
+	}
+	for trackIndex := range review.Tracks {
+		track := &review.Tracks[trackIndex]
+		if len(track.ReleaseArtistCredits) != len(review.ReleaseArtistCredits) { continue }
+		matches := true
+		for index, credit := range track.ReleaseArtistCredits {
+			releaseCredit := review.ReleaseArtistCredits[index]
+			if normalizedReleaseText(credit.Name) == "" || normalizedReleaseText(credit.Name) != normalizedReleaseText(releaseCredit.Name) {
+				matches = false; break
+			}
+			if existing := strings.TrimSpace(credit.ID); existing != "" && !strings.EqualFold(existing, ids[index]) {
+				matches = false; break
+			}
+		}
+		if !matches { continue }
+		for index := range track.ReleaseArtistCredits { track.ReleaseArtistCredits[index].ID = ids[index] }
+		track.ReleaseArtistIDs = strings.Join(ids, ";")
+	}
+}
+
 func mergeStoredAlbumArtistIDs(ctx context.Context, db *sql.DB, review *AlbumReleaseReview) error {
 	var evidenceJSON string
 	err:=db.QueryRowContext(ctx,`SELECT evidence_json FROM music_verified_album_releases
@@ -525,6 +555,7 @@ func mergeStoredAlbumArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 	}
 	for index,id:=range ids{review.ReleaseArtistCredits[index].ID=id}
 	review.AlbumArtistMusicBrainzID=strings.Join(ids,";")
+	inheritVerifiedReleaseArtistIDs(review)
 	return nil
 }
 
@@ -641,6 +672,7 @@ func (m *Manager) HandleAlbumReleaseVerification(w http.ResponseWriter,r *http.R
     review.ReleaseArtistCredits[index].ID = id
    }
    review.AlbumArtistMusicBrainzID = strings.Join(ids,";")
+   inheritVerifiedReleaseArtistIDs(&review)
   }
   // The catalogue snapshot alone is insufficient if a file changed after the
   // last scan. Re-hash every reviewed path on disk before accepting approval.
