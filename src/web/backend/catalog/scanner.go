@@ -54,6 +54,10 @@ type indexedAudio struct {
 	AlbumRomanized string
 	AlbumArtistCredit    string
 	AlbumArtists         []artistCredit
+	ReleaseType string
+	ExploVerified string
+	ExploVerificationMethod string
+	ExploSingleCollectionID string
 	ReleaseYear          int
 	DurationMS           int64
 	TrackNumber          int
@@ -331,6 +335,35 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 			return fmt.Errorf("save track artist relationship: %w", err)
 		}
 	}
+	// Rebuild the stable artist-to-Singles mapping from embedded metadata during
+	// ordinary scans and full reindexes. Only Explo-verified MusicBrainz Singles
+	// are allowed to seed this identity table.
+	collectionID := strings.TrimSpace(indexed.ExploSingleCollectionID)
+	if len(artistIDs) > 0 && strings.EqualFold(strings.TrimSpace(indexed.ReleaseType), "Single") &&
+		strings.TrimSpace(indexed.ExploVerified) == "1" &&
+		strings.EqualFold(strings.TrimSpace(indexed.ExploVerificationMethod), "musicbrainz-release-review") &&
+		releaseIDPattern.MatchString(strings.TrimSpace(indexed.MusicBrainzAlbumID)) && collectionID != "" {
+		validCollectionID := false
+		if strings.HasPrefix(collectionID, "mbid:") {
+			validCollectionID = releaseIDPattern.MatchString(strings.TrimPrefix(collectionID, "mbid:"))
+		} else if strings.HasPrefix(collectionID, "explo-artist:") {
+			validCollectionID = len(strings.TrimPrefix(collectionID, "explo-artist:")) == 32
+		}
+		if !validCollectionID {
+			return fmt.Errorf("verified single has an invalid EXPLO_SINGLE_COLLECTION_ID")
+		}
+		primaryArtistID := artistIDs[0]
+		if _, err := env.WriteDB.ExecContext(ctx, "INSERT IGNORE INTO music_artist_single_collection_ids (artist_id,collection_id) VALUES (?,?)", primaryArtistID, collectionID); err != nil {
+			return fmt.Errorf("restore verified Singles collection identity: %w", err)
+		}
+		var persisted string
+		if err := env.WriteDB.QueryRowContext(ctx, "SELECT collection_id FROM music_artist_single_collection_ids WHERE artist_id=?", primaryArtistID).Scan(&persisted); err != nil {
+			return fmt.Errorf("verify restored Singles collection identity: %w", err)
+		}
+		if persisted != collectionID {
+			return fmt.Errorf("verified single collection IDs conflict for the primary artist")
+		}
+	}
 	return nil
 }
 
@@ -472,6 +505,10 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		Album: tagValue(tags, "album"),
 		AlbumArtistCredit: albumArtistCredit,
 		AlbumArtists: albumArtists,
+		ReleaseType: tagValue(tags, "releasetype", "musicbrainz_album_type", "musicbrainz album type"),
+		ExploVerified: tagValue(tags, "explo_verified"),
+		ExploVerificationMethod: tagValue(tags, "explo_verification_method"),
+		ExploSingleCollectionID: tagValue(tags, "explo_single_collection_id"),
 		ReleaseYear: parseYear(tagValue(tags, "date", "year", "originalyear")),
 		DurationMS: int64(math.Round(durationSeconds * 1000)),
 		TrackNumber: parseNumber(tagValue(tags, "track", "tracknumber", "track_number")),
