@@ -1,3 +1,18 @@
+## 2026-12-23 — Release Classification routes by MusicBrainz release type
+
+**Implementation committed on `fix/release-classification-routing`; automated validation and runtime acceptance are pending.**
+
+- Renamed the Album Repair queue from **Single classification** to **Release Classification** and every review action to **Review Release**.
+- Review now discovers the actual MusicBrainz release type before choosing the verification scope. A genuine **Single** remains track-scoped; **EPs and Albums** use the same album-scoped workflow and must match the complete local album track set.
+- Removed the premature Single-only rejection from track-scoped *lookup* so the UI can inspect the release type first. The backend still enforces that only a MusicBrainz Single can be *confirmed* through the track-scoped verification endpoint.
+- Track-scoped review now includes MusicBrainz secondary release types (for example, Album (EP)) so EP classification is visible even though EPs and Albums share the album workflow.
+- In the Current album column, verified Singles display `Singles - Primary Artist`; verified EPs and Albums retain their actual release title from the album metadata.
+- No existing verification decisions, file tags, file paths, or catalogue rows were rewritten by these code changes. No catalogue reindex was run.
+
+**Validation required:** Go tests/lint, frontend checks, Docker build and ZimaOS Compose validation must pass before publishing or installing a test image. Runtime checks must cover one Single, one EP and one Album, including track matching, confirmation, metadata preview, and rollback. Do not reindex the live catalogue as part of this test.
+
+---
+
 ## 2026-12-23 — Standalone single release review without catalogue albums
 
 **Implementation committed on PR #53; automated validation and runtime acceptance are pending.** A verified MusicBrainz Single is a track-scoped release identity. An empty `ALBUM` tag and a missing catalogue `album_id` must not disable review or require a synthetic album row.
