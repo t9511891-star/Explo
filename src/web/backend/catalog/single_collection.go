@@ -90,6 +90,16 @@ func verifiedSingleCollectionID(indexed indexedAudio) (string, bool, error) {
 	return collectionID, true, nil
 }
 
+func verifiedTrackAssociationMatches(review AlbumReleaseReview, requestedAlbumID int64, currentAlbumID sql.NullInt64, currentReleaseID string) bool {
+	if currentAlbumID.Valid && currentAlbumID.Int64 == requestedAlbumID {
+		return true
+	}
+	isSingleRelease := strings.EqualFold(strings.TrimSpace(strings.SplitN(review.ReleaseType, " (", 2)[0]), "Single")
+	return isSingleRelease &&
+		(!currentAlbumID.Valid || currentAlbumID.Int64 == 0) &&
+		strings.EqualFold(strings.TrimSpace(currentReleaseID), strings.TrimSpace(review.ReleaseID))
+}
+
 func persistSingleCollectionIdentities(ctx context.Context, tx *sql.Tx, review AlbumReleaseReview) error {
 	if tx == nil {
 		return fmt.Errorf("verification transaction is unavailable")
