@@ -268,6 +268,14 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		slog.Warn("artist credit may contain mistakes; manual repair or a follow-up integrity check is recommended", "path", relative, "artist_credit", indexed.ArtistCredit, "reason", indexed.ArtistCreditReviewReason)
 	}
 
+	collectionID, isVerifiedSingleCollection, collectionErr := verifiedSingleCollectionID(indexed)
+	if collectionErr != nil {
+		return collectionErr
+	}
+	if isVerifiedSingleCollection && len(indexed.Artists) == 0 {
+		return fmt.Errorf("verified Single has no primary artist to own its Navidrome collection")
+	}
+
 	artistIDs := make([]int64, 0, len(indexed.Artists))
 	artistMBIDs := strings.Split(indexed.MusicBrainzArtistIDs, ";")
 	for index, artist := range indexed.Artists {
@@ -301,7 +309,10 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 
 	var albumID any
-	if indexed.Album != "" {
+	// A verified Single keeps its real release ID on the track, but does not
+	// create or attach to a synthetic Explo catalogue album. Navidrome reads
+	// the embedded ALBUM/ALBUMARTIST and custom PID tags directly from the file.
+	if indexed.Album != "" && !isVerifiedSingleCollection {
 		id, err := upsertAlbum(ctx, env, scanID, relative, indexed, albumArtistIDs, curated, existingAlbumID)
 		if err != nil {
 			return err
@@ -338,27 +349,7 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	// Rebuild the stable artist-to-Singles mapping from embedded metadata during
 	// ordinary scans and full reindexes. Only Explo-verified MusicBrainz Singles
 	// are allowed to seed this identity table.
-	collectionID := strings.TrimSpace(indexed.ExploSingleCollectionID)
-	if len(artistIDs) > 0 && strings.EqualFold(strings.TrimSpace(indexed.ReleaseType), "Single") &&
-		strings.TrimSpace(indexed.ExploVerified) == "1" &&
-		strings.EqualFold(strings.TrimSpace(indexed.ExploVerificationMethod), "musicbrainz-release-review") &&
-		releaseIDPattern.MatchString(strings.TrimSpace(indexed.MusicBrainzAlbumID)) && collectionID != "" {
-		validCollectionID := false
-		if strings.HasPrefix(collectionID, "mbid:") {
-			validCollectionID = releaseIDPattern.MatchString(strings.TrimPrefix(collectionID, "mbid:"))
-		} else if strings.HasPrefix(collectionID, "explo-artist:") {
-			suffix := strings.TrimPrefix(collectionID, "explo-artist:")
-			validCollectionID = len(suffix) == 32
-			for _, char := range suffix {
-				if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
-					validCollectionID = false
-					break
-				}
-			}
-		}
-		if !validCollectionID {
-			return fmt.Errorf("verified single has an invalid EXPLO_SINGLE_COLLECTION_ID")
-		}
+	if len(artistIDs) > 0 && isVerifiedSingleCollection {
 		primaryArtistID := artistIDs[0]
 		if _, err := env.WriteDB.ExecContext(ctx, "INSERT IGNORE INTO music_artist_single_collection_ids (artist_id,collection_id) VALUES (?,?)", primaryArtistID, collectionID); err != nil {
 			return fmt.Errorf("restore verified Singles collection identity: %w", err)
