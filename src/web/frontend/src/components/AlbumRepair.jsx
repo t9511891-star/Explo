@@ -361,6 +361,112 @@ export default function AlbumRepair() {
     } finally { setBusy(false) }
   }
 
+  const repairVerifiedSinglesMetadata = async () => {
+    if (busy || reviewBusy || loading || appliedIds.length > 0) return
+    const verifiedRows = rows.filter(row => row.verifiedReleaseId || row.releaseVerification === 'verified')
+    if (!verifiedRows.length) {
+      setMessage('There are no verified releases on this page to repair.')
+      return
+    }
+    setReviewBusy(true)
+    setError('')
+    setMessage('Checking verified releases and preparing a complete metadata-only repair preview. No files will change unless every eligible preview succeeds.')
+    const allPrepared = []
+    const syncEntries = []
+    const failures = []
+    let singleCount = 0
+    try {
+      for (const row of verifiedRows) {
+        const releaseId = (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || '').trim()
+        if (!releaseId) {
+          failures.push({ trackId: row.trackId, message: 'Verified release has no stored MusicBrainz release ID; it requires manual reconciliation.' })
+          continue
+        }
+        try {
+          const review = await fetchAlbumReleaseReview(row.albumId || row.trackId, releaseId, !row.albumId)
+          const isSingle = String(review.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single'
+          if (!isSingle) continue
+          if (review.decision !== 'verified' || !review.eligible) {
+            failures.push({ trackId: row.trackId, message: 'Previously verified Single no longer has a complete current file/release match. It was not changed; review it individually.' })
+            continue
+          }
+          singleCount++
+          const prepared = await previewAlbumMetadata(review, true, '')
+          if (!Array.isArray(prepared)) {
+            failures.push({ trackId: row.trackId, message: 'Metadata preview failed for this verified Single. No batch changes were applied.' })
+            continue
+          }
+          allPrepared.push(...prepared)
+          syncEntries.push({
+            albumId: review.albumId || 0,
+            trackId: review.trackId || 0,
+            releaseId: review.releaseId,
+            isTrack: !review.albumId,
+            trackIds: (review.tracks || []).map(track => track.trackId)
+          })
+        } catch (err) {
+          failures.push({ trackId: row.trackId, message: 'Could not reconcile this verified Single: ' + (err.message || 'review failed') })
+        }
+      }
+      if (failures.length > 0) {
+        setProposals([])
+        setImprintSyncEntries([])
+        setMessage('Legacy Singles repair stopped before applying anything because one or more verified records need individual attention. Resolve the listed diagnostics and retry the page.')
+        setTrackDiagnostics(current => {
+          const next = { ...current }
+          for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]
+          return next
+        })
+        return
+      }
+      if (singleCount === 0) {
+        setMessage('No verified MusicBrainz Single releases were found on this page.')
+        return
+      }
+      setProposalMode('albums')
+      setProposals(allPrepared)
+      setAppliedIds([])
+      setImprintSyncEntries(syncEntries)
+      if (allPrepared.length === 0) {
+        const failedSyncs = []
+        for (const entry of syncEntries) {
+          try {
+            await recordVerifiedMetadataImprint(entry.albumId || entry.trackId, entry.releaseId, entry.isTrack)
+          } catch {
+            failedSyncs.push(entry)
+          }
+        }
+        setImprintSyncEntries(failedSyncs)
+        setImprintSyncPending(failedSyncs.length > 0)
+        setMessage(failedSyncs.length
+          ? 'All tags already matched, but some durable verification snapshots could not be refreshed. Retry evidence sync before any reindex.'
+          : 'All verified Singles already have the required metadata. Durable file snapshots were refreshed for every release.')
+        if (!failedSyncs.length) { if (queueView === 'albums') await loadGroups(); else await load() }
+        return
+      }
+      setBusy(true)
+      try {
+        const applied = await applyTrackMetadataRepairBatch(allPrepared.map(item => item.proposal.id))
+        const ids = (applied.applied || []).map(item => item.id)
+        if (ids.length !== allPrepared.length) throw new Error('The server did not confirm every proposal; inspect recovery state before proceeding.')
+        setAppliedIds(ids)
+        setImprintSyncPending(false)
+        setTrackDiagnostics(current => {
+          const next = { ...current }
+          for (const item of allPrepared) next[item.trackId] = [...(next[item.trackId] || []), 'Legacy verified-Single metadata was applied with rollback protection. Review the exact changes and choose Keep or Restore.']
+          return next
+        })
+        setMessage('Legacy verified-Single metadata was applied as one rollback-protected batch. Review every proposed tag change, then choose Keep or Restore. Do not reindex until that choice and evidence sync are complete.')
+      } catch (err) {
+        setProposals([])
+        setImprintSyncEntries([])
+        setMessage('Legacy Singles repair batch failed. The repair service attempted rollback; inspect each affected track before retrying. ' + (err.message || ''))
+      } finally { setBusy(false) }
+    } finally {
+      setReviewBusy(false)
+    }
+  }
+
   const reviewRelease = async row => {
     const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
