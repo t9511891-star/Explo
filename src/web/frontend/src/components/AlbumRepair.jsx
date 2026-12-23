@@ -33,6 +33,7 @@ export default function AlbumRepair() {
   const [manualAlbumArtistIDs, setManualAlbumArtistIDs] = useState('')
   const [reviewBusy, setReviewBusy] = useState(false)
   const [imprintSyncPending, setImprintSyncPending] = useState(false)
+  const [imprintSyncEntries, setImprintSyncEntries] = useState([])
   const [scanBusy, setScanBusy] = useState(false)
   const [scanResult, setScanResult] = useState(null)
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
@@ -165,22 +166,46 @@ export default function AlbumRepair() {
       try {
         if (keep) await acceptTrackMetadataRepair(id)
         else await restoreTrackMetadataRepair(id)
-      } catch (err) { const item = proposals.find(proposal => proposal.proposal.id === id); failures.push({ trackId: item?.trackId, message: (item?.title || id) + ': ' + (err.message || 'operation failed') }) }
+      } catch (err) {
+        const item = proposals.find(proposal => proposal.proposal.id === id)
+        failures.push({ trackId: item?.trackId, message: (item?.title || id) + ': ' + (err.message || 'operation failed') })
+      }
     }
     if (failures.length) {
-      setTrackDiagnostics(current => { const next = { ...current }; for (const failure of failures) if (failure.trackId) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]; return next })
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const failure of failures) if (failure.trackId) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]
+        return next
+      })
       setMessage('Some proposal backups remain unresolved. The affected tracks show their recovery errors below; do not start another repair until these statuses are reconciled.')
     } else {
-      setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), keep ? 'Metadata changes were kept after review; the rollback backup was finalized.' : 'Original metadata was restored from the rollback backup.']; return next })
-      if (proposalMode === 'albums' && (reviewData?.albumId || reviewData?.trackId) && reviewData?.releaseId) {
-        try {
-          await recordVerifiedMetadataImprint(reviewData.albumId || reviewData.trackId, reviewData.releaseId, !reviewData.albumId)
-          setImprintSyncPending(false)
-          setMessage(keep ? 'Verified metadata was imprinted and its new file snapshots were saved. Run a catalogue scan before reviewing Folder Integrity.' : 'Original metadata was restored and the durable verification snapshots were refreshed.')
-        } catch (err) {
-          setImprintSyncPending(true)
-          setMessage('The file operation completed, but durable verification snapshots could not be refreshed. Do not run a database reindex until you retry this evidence sync. ' + (err.message || ''))
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), keep ? 'Metadata changes were kept after review; the rollback backup was finalized.' : 'Original metadata was restored from the rollback backup.']
+        return next
+      })
+      const syncEntries = proposalMode === 'albums'
+        ? (imprintSyncEntries.length ? imprintSyncEntries : (reviewData?.releaseId ? [{ albumId: reviewData.albumId || 0, trackId: reviewData.trackId || 0, releaseId: reviewData.releaseId, isTrack: !reviewData.albumId, trackIds: (reviewData.tracks || []).map(track => track.trackId) }] : []))
+        : []
+      if (syncEntries.length > 0) {
+        const failedSyncs = []
+        for (const entry of syncEntries) {
+          try {
+            await recordVerifiedMetadataImprint(entry.albumId || entry.trackId, entry.releaseId, entry.isTrack)
+          } catch (err) {
+            failedSyncs.push(entry)
+            setTrackDiagnostics(current => {
+              const next = { ...current }
+              for (const trackId of entry.trackIds || []) next[trackId] = [...(next[trackId] || []), 'File metadata operation completed, but durable verification evidence sync failed: ' + (err.message || 'unknown error')]
+              return next
+            })
+          }
         }
+        setImprintSyncEntries(failedSyncs)
+        setImprintSyncPending(failedSyncs.length > 0)
+        setMessage(failedSyncs.length
+          ? 'The file operation completed, but durable verification snapshots could not be refreshed for every release. Do not run a database reindex until you retry the remaining evidence syncs.'
+          : (keep ? 'Verified metadata was kept and durable file snapshots were refreshed for every repaired release. Run a catalogue scan before reindexing.' : 'Original metadata was restored and durable verification snapshots were refreshed for every repaired release.'))
       } else {
         setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       }
@@ -191,7 +216,6 @@ export default function AlbumRepair() {
     }
     setBusy(false)
   }
-
 
   const previewAlbumMetadata = async (sourceReview = reviewData, allowDuringReview = false, artistIDsOverride = manualAlbumArtistIDs) => {
     if (!sourceReview?.eligible || busy || (reviewBusy && !allowDuringReview)) return
@@ -299,6 +323,8 @@ export default function AlbumRepair() {
   const imprintVerifiedMetadata = async (sourceReview, allowDuringReview = false, artistIDsOverride = manualAlbumArtistIDs) => {
     const prepared = await previewAlbumMetadata(sourceReview, allowDuringReview, artistIDsOverride)
     if (!Array.isArray(prepared)) return
+    const syncEntry = { albumId: sourceReview.albumId || 0, trackId: sourceReview.trackId || 0, releaseId: sourceReview.releaseId, isTrack: !sourceReview.albumId, trackIds: (sourceReview.tracks || []).map(track => track.trackId) }
+    setImprintSyncEntries([syncEntry])
     if (prepared.length === 0) {
       // A fresh explicit review may find that every portable tag is already
       // correct (for example, an older version wrote some of them). Refresh
@@ -306,7 +332,8 @@ export default function AlbumRepair() {
       // would keep treating this successfully reconciled release as stale.
       setBusy(true)
       try {
-        await recordVerifiedMetadataImprint(sourceReview.albumId || sourceReview.trackId, sourceReview.releaseId, !sourceReview.albumId)
+        await recordVerifiedMetadataImprint(syncEntry.albumId || syncEntry.trackId, syncEntry.releaseId, syncEntry.isTrack)
+        setImprintSyncEntries([])
         setImprintSyncPending(false)
         setMessage('All verified metadata tags already match. Durable file snapshots were refreshed; run a catalogue scan before reindexing.')
         if (queueView === 'albums') await loadGroups(); else await load()
@@ -329,6 +356,7 @@ export default function AlbumRepair() {
       })
       setMessage('Verified metadata was imprinted automatically. Original files are backed up; review the exact changes below, then choose Keep changes or Restore changes. Do not run a catalogue reindex until this choice is completed.')
     } catch (err) {
+      setImprintSyncEntries([])
       setMessage('The verified metadata preview was created, but automatic imprinting did not complete. The repair service attempted rollback; inspect each affected track before retrying. ' + (err.message || ''))
     } finally { setBusy(false) }
   }
