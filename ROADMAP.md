@@ -1,3 +1,36 @@
+## 2026-12-23 — Verified-release reconciliation fixes and Album Repair Scan implementation
+
+**Code changes committed; automated validation pending on the current head.** The following defects have now been addressed in the PR branch:
+
+- **Wrong-file mapping after Folder Integrity moves/reuses a path:** Verified Metadata Repair now resolves a unique MusicBrainz release-track ID first, then a unique recording ID, and only then considers the saved path. A path fallback is rejected when current embedded identities contradict the saved evidence. Duplicate current-track mappings and duplicate release-track identities remain unresolved.
+- **Fresh snapshot validation:** the verified repair queue now calculates SHA-256 from the actual current file bytes for every candidate. It no longer treats a catalogue size/mtime shortcut as proof that the live file is unchanged.
+- **Review snapshot indicator:** release review now compares the live file hash with the catalogue hash before counting a snapshot as stable. Missing hashes, stale catalogue hashes, missing files, unsafe paths, non-regular files and hashing failures are surfaced per track. A stale snapshot blocks confirmation before the user reaches the final confirm action.
+- **Queue status accuracy:** a changed catalogue track count is now reported as a catalogue grouping/reconciliation issue, not mislabelled as an audio snapshot change. A missing rebuildable verification row is also distinguished from a genuinely changed file. Only a current verified decision with an exact reviewed track set and matching fresh live hashes is shown as verified.
+- **Review action accuracy:** a track without a current catalogue album is labelled as needing a catalogue scan, and the inert Review release button is replaced with an explanation. The Verified Metadata Repair queue no longer labels every row “Verified” regardless of its actual state.
+- **Artist-credit completeness:** MusicBrainz release review now uses the most specific available artist credit (track-level, then recording-level, then release-level fallback). Previously, when recording-level credit was absent, the review used the release credit only for matching but did not imprint it on the track; this could leave artist IDs and primary artist relationships missing. Explicitly verified release artist IDs are now inherited by track credits only when the ordered artist names match exactly and no conflicting non-empty ID exists.
+- **Joined artist roles:** reindex now restores every non-featured artist in an ordinary joined MusicBrainz credit as a primary artist. Only an explicit “feat.” join phrase makes the following artist featured. This preserves both primary artists in credits such as “Aiobahn +81 & DEMONDICE”.
+
+### Album Repair Scan is now implemented
+
+- Added an authenticated, non-destructive **Scan Album Repair** action and backend endpoint.
+- It audits both ordinary Album Repair candidates and the durable Verified Metadata Repair queue, reusing their existing safe identity/path/hash resolution rather than implementing a second, divergent matcher.
+- The report summarizes verified-and-consistent candidates, changed-file revalidation, catalogue/manual reconciliation, missing primary artists and missing album-artist credits, with track-level explanations.
+- The scan does not write tags, move/delete files, alter catalogue rows, change verification decisions, or refresh durable snapshots.
+
+### Regression coverage added
+
+- Reused old path with a different track while the original verified recording exists at a new path; the queue must select the identity-matched moved track and retain verified status only when its fresh SHA-256 matches.
+- Live review snapshot checks catch same-size file changes, unsafe traversal paths and missing files.
+- Track artist-credit fallback and safe inheritance of verified artist IDs.
+- Reindex role assertion for two ordinary joined primary artists.
+- Album Repair Scan integration check verifies a healthy moved verified track and confirms the scan leaves audio bytes unchanged.
+
+**Validation status:** Build and Test and Latest Release workflows have been started for the current PR head. Do not treat this implementation as validated or publish/update the ZimaOS test container until those workflows finish successfully. Runtime verification against the actual 9Lana/Caravan Palace library remains required.
+
+**Still open:** verify the named live cases BLUE MOON, BALALAIKA, DYNA MIND, both Let me battle tracks, Lone Digger, and the other historical Singles; use the new scan report to identify any remaining mismatches; then fix any remaining causes without auto-approving changed or ambiguous files.
+
+---
+
 ## 2026-12-23 — Album Repair diagnostic scan and verified-release reconciliation (required)
 
 **Add to the same blocking repair effort as the verified-release consistency fixes above.** Album Repair should gain its own explicit, non-destructive **Scan** action, analogous in purpose to Music Management's scan but scoped to Album Repair's verification and repair responsibilities. This is a diagnostic/reconciliation scan, not another general library discovery scan.
