@@ -362,7 +362,7 @@ export default function AlbumRepair() {
   }
 
   const repairVerifiedSinglesMetadata = async () => {
-    if (busy || reviewBusy || loading || appliedIds.length > 0) return
+    if (busy || reviewBusy || loading || imprintSyncPending || appliedIds.length > 0) return
     const verifiedRows = rows.filter(row => row.verifiedReleaseId || row.releaseVerification === 'verified')
     if (!verifiedRows.length) {
       setMessage('There are no verified releases on this page to repair.')
@@ -646,7 +646,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     {queueView === 'albums' && releaseReviewPanel}
     {queueView === 'verified' && <div className="space-y-2">
       <p className="text-xs text-white/50">This queue is reconstructed from the durable verification ledger, including records that could not be reattached during reindex. Open a release to fetch current MusicBrainz evidence again. Records with changed snapshots require a fresh confirmation before metadata is imprinted; missing or split track paths are shown for manual reconciliation.</p>
-      <button type="button" onClick={repairVerifiedSinglesMetadata} disabled={busy || reviewBusy || loading || appliedIds.length > 0} className="rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-medium text-amber-100 disabled:opacity-40">{reviewBusy ? 'Preparing repair…' : 'Repair verified Singles metadata on this page'}</button>
+      <button type="button" onClick={repairVerifiedSinglesMetadata} disabled={busy || reviewBusy || loading || imprintSyncPending || appliedIds.length > 0} className="rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-medium text-amber-100 disabled:opacity-40">{reviewBusy ? 'Preparing repair…' : 'Repair verified Singles metadata on this page'}</button>
     </div>}
     {imprintSyncPending && imprintSyncEntries.length > 0 && <button type="button" onClick={async () => {
       if (busy) return
