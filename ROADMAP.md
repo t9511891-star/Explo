@@ -2162,3 +2162,14 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Ongoing policy: every feature with an external prerequisite, setup step, recurring workflow, data/library consequence, or important limitation must have a user-facing guide. Keep guides aligned with actual implementation and clearly mark optional integrations versus required setup.
 
 - Added a general external-service and storage guide covering media-server reachability/authentication, ListenBrainz tokens, YouTube Music browser authentication (distinct from downloader credentials), Docker shared-volume requirements, and a troubleshooting order for external connections.
+
+
+## 2026-12-23 — Preserve Album Repair list position after Keep/Restore
+
+**Implemented as a UI-only change on `feature/navidrome-singles-collection`.**
+
+- Post-finalization refreshes for Keep changes and Restore changes now update the existing Album Repair rows/groups in place without replacing the list with a loading placeholder.
+- Stable row keys keep the current list mounted, preserving the user's scroll position, active queue, page, search filter, and current selection while refreshed data is applied.
+- Refresh failures retain the currently displayed list and report the error instead of clearing the UI state.
+- No verification decisions, MusicBrainz matching, file hashing, metadata preview/apply, rollback, snapshot synchronization, or file/folder operations were changed.
+- Validation still required through frontend/build CI; this is intentionally limited to refresh/render behaviour.
