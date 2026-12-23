@@ -57,7 +57,7 @@ func (m *Manager) collectAlbumRepairQueuePages(ctx context.Context, env tenant.E
 			m.HandleAlbumRepairCandidates(response, request, env)
 		}
 		if response.Code != http.StatusOK {
-			return nil, fmt.Errorf("Album Repair queue audit failed: %s", strings.TrimSpace(response.Body.String()))
+			return nil, fmt.Errorf("album repair queue audit failed: %s", strings.TrimSpace(response.Body.String()))
 		}
 		var page albumRepairScanPage
 		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
