@@ -60,6 +60,36 @@ func singleCollectionIdentity(artistMusicBrainzID string, artistID int64) string
 	return "explo-artist:" + hex.EncodeToString(digest[:16])
 }
 
+func verifiedSingleCollectionID(indexed indexedAudio) (string, bool, error) {
+	if !strings.EqualFold(strings.TrimSpace(indexed.ReleaseType), "Single") ||
+		strings.TrimSpace(indexed.ExploVerified) != "1" ||
+		!strings.EqualFold(strings.TrimSpace(indexed.ExploVerificationMethod), "musicbrainz-release-review") ||
+		!releaseIDPattern.MatchString(strings.TrimSpace(indexed.MusicBrainzAlbumID)) {
+		return "", false, nil
+	}
+	collectionID := strings.TrimSpace(indexed.ExploSingleCollectionID)
+	if collectionID == "" {
+		return "", false, nil
+	}
+	valid := false
+	if strings.HasPrefix(collectionID, "mbid:") {
+		valid = releaseIDPattern.MatchString(strings.TrimPrefix(collectionID, "mbid:"))
+	} else if strings.HasPrefix(collectionID, "explo-artist:") {
+		suffix := strings.TrimPrefix(collectionID, "explo-artist:")
+		valid = len(suffix) == 32
+		for _, char := range suffix {
+			if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
+				valid = false
+				break
+			}
+		}
+	}
+	if !valid {
+		return "", true, fmt.Errorf("verified Single has an invalid EXPLO_SINGLE_COLLECTION_ID")
+	}
+	return collectionID, true, nil
+}
+
 func persistSingleCollectionIdentities(ctx context.Context, tx *sql.Tx, review AlbumReleaseReview) error {
 	if tx == nil {
 		return fmt.Errorf("verification transaction is unavailable")
