@@ -724,6 +724,7 @@ func (m *Manager) handleTrackReleaseVerification(w http.ResponseWriter,r *http.R
   var currentPath,currentHash string
   if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path,COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",input.TrackID).Scan(&currentPath,&currentHash);err!=nil||currentPath!=track.RelativePath||!strings.EqualFold(currentHash,track.FileHash){http.Error(w,"the catalogue track identity or file snapshot changed after review; review the single again",http.StatusConflict);return}
  }
+ }
  if input.Decision=="verified" {
   if strings.TrimSpace(input.AlbumArtistIDs)!="" {
    ids:=strings.FieldsFunc(input.AlbumArtistIDs,func(r rune)bool{return r==';'||r==','})
