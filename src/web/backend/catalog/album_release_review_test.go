@@ -1,7 +1,12 @@
 package catalog
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -225,4 +230,41 @@ func TestSameVerifiedTrackPathSetRequiresExactAlbumTrackSet(t *testing.T) {
 		{RelativePath:"Artist/Album/01.flac"},
 	}}
 	if sameVerifiedTrackPathSet(duplicate,duplicate) { t.Fatal("duplicate paths must not be treated as an exact verified track set") }
+}
+
+
+func TestLiveReviewFileSnapshotComparesActualBytesWithCatalogueHash(t *testing.T) {
+	root := t.TempDir()
+	relative := filepath.ToSlash(filepath.Join("Artist", "Track.flac"))
+	path := filepath.Join(root, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { t.Fatal(err) }
+	original := []byte("same-size original bytes")
+	if err := os.WriteFile(path, original, 0600); err != nil { t.Fatal(err) }
+	originalHash := sha256.Sum256(original)
+
+	got, status := liveReviewFileSnapshot(context.Background(), root, relative, hex.EncodeToString(originalHash[:]))
+	if status != "stable" || got != hex.EncodeToString(originalHash[:]) {
+		t.Fatalf("unchanged live snapshot = (%q, %q), want matching stable hash", got, status)
+	}
+
+	changed := []byte("same-size changed bytes!")
+	if len(changed) != len(original) { t.Fatalf("test fixture must retain equal file size: %d != %d", len(changed), len(original)) }
+	if err := os.WriteFile(path, changed, 0600); err != nil { t.Fatal(err) }
+	got, status = liveReviewFileSnapshot(context.Background(), root, relative, hex.EncodeToString(originalHash[:]))
+	if got != "" || status != "catalogue-hash-stale" {
+		t.Fatalf("same-size live file mutation = (%q, %q), want empty hash and catalogue-hash-stale", got, status)
+	}
+}
+
+func TestLiveReviewFileSnapshotReportsUnsafeAndMissingPaths(t *testing.T) {
+	root := t.TempDir()
+	if got, status := liveReviewFileSnapshot(context.Background(), root, "../outside.flac", strings.Repeat("a", 64)); got != "" || status != "unsafe-path" {
+		t.Fatalf("traversal path = (%q, %q), want unsafe-path", got, status)
+	}
+	if got, status := liveReviewFileSnapshot(context.Background(), root, "missing.flac", strings.Repeat("a", 64)); got != "" || status != "missing-file" {
+		t.Fatalf("missing path = (%q, %q), want missing-file", got, status)
+	}
+	if got, status := liveReviewFileSnapshot(context.Background(), root, "missing.flac", ""); got != "" || status != "catalogue-hash-missing" {
+		t.Fatalf("missing catalogue hash = (%q, %q), want catalogue-hash-missing", got, status)
+	}
 }
