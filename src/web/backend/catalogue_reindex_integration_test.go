@@ -146,6 +146,12 @@ func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *t
 		JOIN music_artists a ON a.artist_id=ta.artist_id WHERE ta.track_id=? AND
 		a.musicbrainz_artist_id IN (?,?)`,rebuiltTrackID,artistID,guestID).Scan(&artistRelations);err!=nil { t.Fatal(err) }
 	if artistRelations!=2 { t.Fatalf("restored ordered track artist relations=%d; want both verified artist IDs",artistRelations) }
+	var primaryRelations int
+	if err:=db.QueryRowContext(ctx,`SELECT COUNT(*) FROM music_track_artists ta
+		JOIN music_artists a ON a.artist_id=ta.artist_id
+		WHERE ta.track_id=? AND ta.artist_role='primary' AND a.musicbrainz_artist_id IN (?,?)`,
+		rebuiltTrackID,artistID,guestID).Scan(&primaryRelations);err!=nil { t.Fatal(err) }
+	if primaryRelations!=2 { t.Fatalf("restored ordinary joined artist credit has %d primary artists; want 2",primaryRelations) }
 	var durableCount int
 	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_verified_album_releases WHERE release_id=? AND decision='verified'",releaseID).Scan(&durableCount);err!=nil { t.Fatal(err) }
 	if durableCount!=1 { t.Fatalf("durable verified ledger count=%d; want 1",durableCount) }
