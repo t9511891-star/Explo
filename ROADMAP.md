@@ -2213,3 +2213,13 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Bounded artist-credit segmentation to six source segments and 24 distinct candidate lookups. Over-limit credits are rejected before any provider request; common multi-artist credits and the Aiobahn +81 / MYTH & ROID safeguards remain supported.
 - Fixed cache expiry bookkeeping so an expired key cannot remain in the FIFO order and prematurely evict a refreshed cache entry.
 - Added regression coverage for bounded artist-credit requests, retry/backoff policy, and provider-status classification. All changes remain read-only with respect to the music catalogue and audio files.
+
+
+## 2026-12-24 — Album snapshot eligibility and verified Single auto-refresh
+
+**Fix in progress on `fix/album-snapshot-and-single-refresh`; validation required before publication.**
+
+- Album release review now counts a track as having a stable snapshot only when the live file hash was successfully checked against the catalogue hash. A non-empty but stale catalogue hash can no longer make an Album appear eligible and then fail at confirmation.
+- Added regression coverage for matched Album tracks where one live snapshot is stale: the track remains matched, but the release is not eligible.
+- Verified Single metadata preview no longer requires a complete release-level album-artist ID set. A Single uses its track's primary artist and stable Singles collection identity; missing release-level IDs must not block writing `Singles - Artistname` or the post-imprint evidence refresh. Album/EP reviews retain the strict complete ordered-ID validation.
+- No existing verification decisions, catalogue rows, files, or tags were changed by this patch. No catalogue scan, reindex, or deployment was run.
