@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"explo/src/util"
 )
@@ -86,13 +85,20 @@ func enumerateArtistCreditWithLookup(ctx context.Context, credit string, lookupA
 		if item.text == "" { return nil, false, "artist credit contains an empty segment" }
 	}
 
+	// Artist-credit research must stay bounded even for malformed or unusually
+	// punctuated tags. Six segments require at most 21 contiguous-span queries.
+	const maxArtistCreditSegments = 6
+	const maxArtistCreditLookups = 24
+	if len(tokens) > maxArtistCreditSegments {
+		return nil, false, fmt.Sprintf("artist credit has %d segments; the safe automatic limit is %d. Narrow the credit manually instead of issuing a large lookup burst", len(tokens), maxArtistCreditSegments)
+	}
 	lookups := make(map[string]*ArtistCreditMember)
 	lookupCount := 0
 	lookup := func(name string) (*ArtistCreditMember, error) {
 		key := normalizeMBText(name)
 		if member, ok := lookups[key]; ok { return member, nil }
 		lookupCount++
-		if lookupCount > 256 { return nil, errors.New("artist credit requires more than 256 MusicBrainz lookups") }
+		if lookupCount > maxArtistCreditLookups { return nil, errors.New("artist credit exceeded the safe MusicBrainz lookup budget") }
 		member, err := lookupArtist(ctx, name)
 		if err != nil { return nil, err }
 		lookups[key] = member
@@ -110,9 +116,10 @@ func enumerateArtistCreditWithLookup(ctx context.Context, credit string, lookupA
 		candidates = append(candidates, ArtistCreditCandidate{Original: credit, ExactMatch: true, Verified: true, Evidence: "Exact complete artist-name match in MusicBrainz", Artists: []ArtistCreditMember{member}})
 	}
 
-	// Enumerate all contiguous partitions. The cap prevents adversarially
-	// punctuated tag values from causing exponential network work.
-	const maxPartitions = 256
+	// Enumerate only within the strict segment/lookup budget above. This retains
+	// alternate contiguous groupings for ordinary credits without allowing a
+	// single malformed tag to monopolize the global MusicBrainz queue.
+	const maxPartitions = 64
 	partitions := 0
 	var enumerate func(int, []ArtistCreditMember) error
 	enumerate = func(start int, prefix []ArtistCreditMember) error {
@@ -176,21 +183,10 @@ func lookupMusicBrainzArtist(ctx context.Context, client *util.HttpClient, name 
 	query := url.QueryEscape(`artist:"` + name + `"`)
 	endpoint := "https://musicbrainz.org/ws/2/artist/?query=" + query + "&fmt=json&limit=10"
 
-	// Share the process-wide artist lookup lock and one-request-per-second
-	// pacing used by the existing verifier.
-	musicBrainzArtistLookupMu.Lock()
-	defer musicBrainzArtistLookupMu.Unlock()
+	// Artist lookups use the same global 1.5-second queue and response cache
+	// as release and recording requests; no feature-specific pacing lock.
 	key := normalizeMBText(name)
-	if wait := time.Until(musicBrainzArtistLastLookup.Add(time.Second)); wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done(): return nil, ctx.Err()
-		case <-timer.C:
-		}
-	}
 	body, err := makeMusicBrainzRequest(ctx, client, endpoint)
-	musicBrainzArtistLastLookup = time.Now()
 	if err != nil { return nil, err }
 	var response artistCreditLookupResponse
 	if err := json.Unmarshal(body, &response); err != nil { return nil, err }
