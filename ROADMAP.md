@@ -2204,3 +2204,5 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - The displayed date is read from the audio file's `EXPLO_VERIFIED_AT` metadata tag, not inferred from the database ledger timestamp.
 - Tracks with no Explo verification tags display **Never**; a verified flag without a date displays **Date missing**; files whose tags cannot safely be read display **Unavailable** rather than incorrectly claiming they were never verified.
 - The backend reads only the current page's files, validates each path against the tenant music root, rejects symlinks/non-regular files, and limits concurrent ffprobe reads. No audio files or metadata are modified.
+
+- PR #57 merged as `7578504295d34bc24e5af5cc22ec4a4bbbc780ff`; Go tests, Go lint, Docker build, and ZimaOS Compose validation passed on the reviewed PR head. The merged-branch image publication workflow is being run separately.
