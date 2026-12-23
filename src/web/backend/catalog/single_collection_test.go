@@ -24,3 +24,13 @@ func TestSingleCollectionIdentityFallbackIsStableAndNotNameBased(t *testing.T) {
 		t.Fatalf("invalid MBID should use fallback: %q != %q", got, first)
 	}
 }
+
+func TestSingleCollectionIDFromMetadataJSON(t *testing.T) {
+	raw := `{"format":{"tags":{"EXPLO_SINGLE_COLLECTION_ID":"explo-artist:abcdef0123456789"}},"streams":[]}`
+	if got := singleCollectionIDFromMetadataJSON(raw); got != "explo-artist:abcdef0123456789" {
+		t.Fatalf("collection ID from ffprobe metadata = %q", got)
+	}
+	if got := singleCollectionIDFromMetadataJSON(`{"format":{"tags":{"title":"Song"}}}`); got != "" {
+		t.Fatalf("missing collection tag should be empty, got %q", got)
+	}
+}
