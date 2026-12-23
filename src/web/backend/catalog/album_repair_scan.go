@@ -33,11 +33,11 @@ type AlbumRepairScanIssue struct {
 
 type AlbumRepairScanResult struct {
 	ScannedAt time.Time `json:"scannedAt"`
-	VerifiedRecords int `json:"verifiedRecords"`
+	VerifiedCandidates int `json:"verifiedCandidates"`
 	VerifiedAndConsistent int `json:"verifiedAndConsistent"`
 	NeedsRevalidation int `json:"needsRevalidation"`
 	NeedsReconciliation int `json:"needsReconciliation"`
-	OrdinaryAlbumCandidates int `json:"ordinaryAlbumCandidates"`
+	OrdinaryCandidates int `json:"ordinaryCandidates"`
 	MissingPrimaryArtist int `json:"missingPrimaryArtist"`
 	MissingAlbumArtist int `json:"missingAlbumArtist"`
 	Issues []AlbumRepairScanIssue `json:"issues"`
@@ -49,7 +49,7 @@ func (m *Manager) collectAlbumRepairQueuePages(ctx context.Context, env tenant.E
 	const pageSize = 100
 	all := make([]AlbumRepairCandidate, 0)
 	for offset := 0; ; offset += pageSize {
-		request := httptest.NewRequest(http.MethodGet, endpoint+"?limit="+strconv.Itoa(pageSize)+"&offset="+strconv.Itoa(offset)+"&includeVerified=true", nil).WithContext(ctx)
+		request := httptest.NewRequest(http.MethodGet, endpoint+"?limit="+strconv.Itoa(pageSize)+"&offset="+strconv.Itoa(offset), nil).WithContext(ctx)
 		response := httptest.NewRecorder()
 		if strings.Contains(endpoint, "verified-ledger") {
 			m.HandleVerifiedReleaseRepairCandidates(response, request, env)
@@ -81,8 +81,8 @@ func (m *Manager) HandleAlbumRepairScan(w http.ResponseWriter, r *http.Request, 
 
 	result := AlbumRepairScanResult{
 		ScannedAt: time.Now().UTC(),
-		VerifiedRecords: len(verified),
-		OrdinaryAlbumCandidates: len(ordinary),
+		VerifiedCandidates: len(verified),
+		OrdinaryCandidates: len(ordinary),
 		Issues: make([]AlbumRepairScanIssue, 0),
 	}
 	seen := make(map[string]struct{})
