@@ -914,8 +914,8 @@ function GuidesSection() {
     <div className="mt-6 space-y-5">
       <div>
         <SectionLabel>Guides</SectionLabel>
-        <h2 className="mt-2 text-xl font-bold text-white">Integration guides</h2>
-        <p className="mt-2 max-w-2xl text-[12px] leading-relaxed text-muted">Practical setup instructions for features that depend on another service or a specific configuration. Each guide explains what to change, where to change it, and why.</p>
+        <h2 className="mt-2 text-xl font-bold text-white">Guides and how-to</h2>
+        <p className="mt-2 max-w-2xl text-[12px] leading-relaxed text-muted">Learn how Explo's workflows work, what needs to be configured elsewhere, and when each option makes sense. These guides explain both the steps and the trade-offs.</p>
       </div>
 
       <details open className="rounded-xl border border-ui-border bg-surface/70 p-4">
@@ -923,43 +923,96 @@ function GuidesSection() {
         <div className="mt-4 space-y-4 text-[12px] leading-relaxed text-muted">
           <div>
             <h3 className="font-semibold text-white">What this configuration does</h3>
-            <p className="mt-1">Explo writes a stable, artist-scoped collection identifier into verified Single tracks. This Navidrome configuration tells Navidrome to use that identifier when grouping albums. As a result, verified tracks by the same primary artist can appear together as one <strong className="text-white">Singles - Artist Name</strong> collection instead of appearing as many separate one-track albums.</p>
-            <p className="mt-2">The setting only controls how Navidrome groups and indexes metadata. It does not verify releases or write tags into your music files; Explo does that when a release is verified and its metadata is applied.</p>
+            <p className="mt-1">Explo writes a stable, artist-scoped collection identifier into verified Single tracks. This Navidrome configuration tells Navidrome to use that identifier when grouping albums. Verified tracks by the same primary artist can then appear together as one <strong className="text-white">Singles - Artist Name</strong> collection instead of many separate one-track albums.</p>
+            <p className="mt-2">This controls how Navidrome groups metadata. Explo still has to verify the MusicBrainz release and apply the metadata to the audio file.</p>
           </div>
-
           <div>
             <h3 className="font-semibold text-white">1. Open Navidrome's configuration file</h3>
-            <p className="mt-1">The file must be named <code className="text-white">navidrome.toml</code> and live in Navidrome's data directory. In a Docker installation where the host data directory is mounted to <code className="text-white">/data</code>, the path inside the container is <code className="text-white">/data/navidrome.toml</code>.</p>
-            <p className="mt-2">For the ZimaOS layout documented here, edit the host file <code className="text-white">/ZimaOS-HD/AppData/navidrome/data/navidrome.toml</code>. If your Navidrome data folder is mounted somewhere else, use that host folder instead. Create the file if it does not exist.</p>
+            <p className="mt-1">The file is <code className="text-white">navidrome.toml</code> in Navidrome's data directory. When the host data directory is mounted to <code className="text-white">/data</code> in Docker, the in-container path is <code className="text-white">/data/navidrome.toml</code>.</p>
+            <p className="mt-2">For the ZimaOS layout documented here, edit <code className="text-white">/ZimaOS-HD/AppData/navidrome/data/navidrome.toml</code> on the host. If your data mount differs, use its host-side directory instead.</p>
           </div>
-
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold text-white">2. Add this complete configuration</h3>
+              <h3 className="font-semibold text-white">2. Add this configuration</h3>
               <button type="button" onClick={copyConfig} className="rounded-full border border-ui-border px-3 py-1.5 text-[11px] font-semibold text-white hover:border-accent hover:text-accent">{copied ? 'Copied' : 'Copy configuration'}</button>
             </div>
             <pre className="mt-2 overflow-x-auto rounded-lg border border-ui-border bg-[#0b0b0b] p-3 text-[11px] leading-relaxed text-[#d6e5d6]"><code>{NAVIDROME_TOML}</code></pre>
-            <p className="mt-2">If the file already contains other Navidrome settings, keep them. Merge these two sections into the existing file rather than replacing unrelated configuration.</p>
+            <p className="mt-2">If the file already has other settings, keep them and merge these sections into it. Do not overwrite unrelated configuration.</p>
           </div>
-
           <div>
-            <h3 className="font-semibold text-white">3. Restart Navidrome and run a full scan</h3>
+            <h3 className="font-semibold text-white">3. Restart and scan</h3>
             <ol className="mt-1 list-decimal space-y-1 pl-5">
-              <li>Save <code className="text-white">navidrome.toml</code>.</li>
-              <li>Restart the Navidrome container so it loads the updated configuration.</li>
-              <li>In Navidrome, trigger a full library scan. Custom tag and album grouping changes need a full scan to be reflected in the library.</li>
+              <li>Save the file.</li><li>Restart the Navidrome container.</li><li>Trigger a full Navidrome library scan so the custom tag and grouping rule are applied.</li>
             </ol>
           </div>
-
           <div>
-            <h3 className="font-semibold text-white">4. Verify the result</h3>
-            <p className="mt-1">After Explo has verified a MusicBrainz release as a Single and applied the metadata, let Navidrome scan the updated track. The track should be grouped under <strong className="text-white">Singles - Primary Artist</strong>. The full artist credit remains on the track; the collection is grouped by its primary artist.</p>
-            <p className="mt-2">The initial scan after adding this configuration may not visibly change anything if your files do not yet contain Explo's <code className="text-white">EXPLO_SINGLE_COLLECTION_ID</code> tag. That is expected. The tag is added by Explo when verified-Single metadata is applied.</p>
+            <h3 className="font-semibold text-white">4. What to expect</h3>
+            <p className="mt-1">After Explo verifies a MusicBrainz Single and applies its metadata, Navidrome should group it under <strong className="text-white">Singles - Primary Artist</strong>. The track keeps its full artist credit; the collection uses its primary artist.</p>
+            <p className="mt-2">A scan immediately after adding this configuration may show no visible change if no tracks have the <code className="text-white">EXPLO_SINGLE_COLLECTION_ID</code> tag yet. Explo adds that tag when verified-Single metadata is applied.</p>
           </div>
+          <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-[11px] text-amber-100/90"><strong>Do not reindex Explo for this.</strong> A Navidrome full scan is separate from Explo's catalogue reindex. The Navidrome scan is what makes Navidrome reread the tags.</div>
+        </div>
+      </details>
 
-          <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-[11px] text-amber-100/90">
-            <strong>Important:</strong> Do not run an Explo catalogue reindex just to apply this Navidrome configuration. A Navidrome full scan is separate from Explo's catalogue reindex. The reindex operation rebuilds Explo's catalogue and is not required for Navidrome to read updated tags.
+      <details className="rounded-xl border border-ui-border bg-surface/70 p-4">
+        <summary className="cursor-pointer text-[14px] font-semibold text-white">Download options — choose the right source</summary>
+        <div className="mt-4 space-y-4 text-[12px] leading-relaxed text-muted">
+          <p>Explo can try more than one download service. The enabled services are attempted in the order shown in Settings. A later provider can try a track when an earlier provider does not find or complete it. Tracks already present in your library are not downloaded again; they can still be included in the resulting playlist when the media server can find them.</p>
+          <div>
+            <h3 className="font-semibold text-white">YouTube / YouTube Music downloader</h3>
+            <p className="mt-1">Explo searches for the requested track and downloads audio using yt-dlp. A YouTube Data API key is optional: without it, Explo uses its YouTube Music search integration. A cookies file can optionally be supplied to yt-dlp when a download needs an authenticated session.</p>
+            <p className="mt-2"><strong className="text-white">Choose it when:</strong> you want the simplest setup and direct track-level downloads. It is the default provider and does not require you to host another download application.</p>
+            <p className="mt-1"><strong className="text-white">Be aware:</strong> search results can be ambiguous, and YouTube can restrict or change access. Review matches and metadata rather than assuming every result is the exact recording. The optional YouTube Music discovery login is separate from the downloader's optional API key/cookies.</p>
           </div>
+          <div>
+            <h3 className="font-semibold text-white">Soulseek (Slskd)</h3>
+            <p className="mt-1">Slskd is a separate application that connects to the Soulseek peer-to-peer music network. Explo sends searches to your Slskd instance, checks candidate files against your extension, bitrate, bit-depth and keyword filters, and monitors the download queue.</p>
+            <p className="mt-2"><strong className="text-white">Before enabling it:</strong> install and run Slskd separately, create an API key in Slskd, enter its reachable URL and key in Explo, and make the Slskd download directory accessible to Explo through the deployment's volume mounts. The host path and the path visible inside the Explo container must refer to the same files.</p>
+            <p className="mt-2"><strong className="text-white">Choose it when:</strong> you already use Soulseek and prefer to search for particular files or formats. <strong className="text-white">Be aware:</strong> results and availability depend on other peers; downloads can stall or fail, and file quality/metadata can vary. Keep filtering enabled and review files that matter to you.</p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-white">Lidarr</h3>
+            <p className="mt-1">Lidarr is a separate music collection manager. Explo communicates with its API and asks it to search for the relevant album using MusicBrainz release-group information. Lidarr manages the search and download through the download clients configured in Lidarr; Explo monitors the request and imports the resulting file into its managed music area when the configured mounts allow it.</p>
+            <p className="mt-2"><strong className="text-white">Before enabling it:</strong> install and configure Lidarr separately, set up its root folder, quality and metadata profiles and download clients, then enter its URL and API key in Explo. If downloads are to be moved between containers, configure the corresponding Lidarr-to-Explo volume mounts and paths.</p>
+            <p className="mt-2"><strong className="text-white">Choose it when:</strong> you want Lidarr to manage album-oriented acquisition and already operate a Lidarr library. <strong className="text-white">Be aware:</strong> Lidarr is album-centric, not a lightweight one-track search. A request may add or monitor an album in Lidarr, so use it when that broader library-management behaviour is wanted.</p>
+          </div>
+          <div className="rounded-lg border border-ui-border p-3">
+            <h3 className="font-semibold text-white">Provider order and setup advice</h3>
+            <p className="mt-1">The order in <strong className="text-white">Settings → Download providers → Enabled download services</strong> is the fallback order. Only enable Slskd or Lidarr after their separate applications, credentials and shared paths are working. If you only want straightforward track downloads, leave YouTube enabled on its own. Adding providers does not improve discovery recommendations; discovery source and download source are separate settings.</p>
+          </div>
+        </div>
+      </details>
+
+      <details className="rounded-xl border border-ui-border bg-surface/70 p-4">
+        <summary className="cursor-pointer text-[14px] font-semibold text-white">Manual runs — test or run a playlist now</summary>
+        <div className="mt-4 space-y-3 text-[12px] leading-relaxed text-muted">
+          <p>A manual run starts the selected playlist immediately. It uses the same discovery, library matching, download-provider and playlist workflow as an automatic run, but you choose when it starts.</p>
+          <div><h3 className="font-semibold text-white">How to run one</h3><ol className="mt-1 list-decimal space-y-1 pl-5"><li>Open the Explo page and choose a playlist, such as Daily Jams or Weekly Exploration.</li><li>Choose <strong className="text-white">Normal</strong> to download missing tracks, or <strong className="text-white">Skip</strong> to avoid downloads.</li><li>Press Run and follow the live Output panel. Use Stop if you need to stop the active run.</li></ol></div>
+          <div><h3 className="font-semibold text-white">Normal mode</h3><p className="mt-1">Explo checks which requested tracks are already in your library and only attempts downloads for missing tracks. It then builds or updates the playlist using tracks the media server can find. This is the usual choice when you want to acquire new music.</p></div>
+          <div><h3 className="font-semibold text-white">Skip mode</h3><p className="mt-1">No download providers are used. Explo creates the playlist from tracks already available in your library. Use this to test discovery, playlist matching or playlist creation without acquiring files.</p></div>
+          <div><h3 className="font-semibold text-white">Playlist replacement</h3><p className="mt-1">The replacement option controls whether the generated playlist replaces the existing playlist or preserves its previous contents according to the playlist-sync behaviour. Turn replacement off when you want to retain prior entries; leave it on when you want the playlist to reflect the latest run. Check the resulting playlist if your media server has its own playlist permissions or matching rules.</p></div>
+          <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-[11px] text-amber-100/90"><strong>Good practice:</strong> use Skip mode first when testing a new discovery source or media-server connection. Use Normal mode once you are happy with the matches. Explo prevents a second run from starting while another run is active.</div>
+        </div>
+      </details>
+
+      <details className="rounded-xl border border-ui-border bg-surface/70 p-4">
+        <summary className="cursor-pointer text-[14px] font-semibold text-white">Automatic runs — schedules and recurring playlists</summary>
+        <div className="mt-4 space-y-3 text-[12px] leading-relaxed text-muted">
+          <p>Automatic runs start a playlist on a schedule you configure in the Explo page. Each playlist has its own schedule, so you can enable only the playlists you want and choose their day and time.</p>
+          <div><h3 className="font-semibold text-white">How to configure a schedule</h3><ol className="mt-1 list-decimal space-y-1 pl-5"><li>Find the playlist in the Explo page.</li><li>Enable its schedule and choose the day and time.</li><li>Save the schedule and confirm that the UI reports it as saved.</li><li>Use the manual Run action if you want to run it immediately rather than wait for the next scheduled time.</li></ol></div>
+          <p>Scheduled runs use the configured discovery source and enabled download-provider order. They check the library before downloading, then sync the playlist. Keep the Explo container running at the scheduled time; a stopped container cannot execute its schedule.</p>
+          <p><strong className="text-white">Choose automatic runs when</strong> you want new recommendations and playlist updates to happen regularly without remembering to start them. <strong className="text-white">Choose manual runs when</strong> you want control over timing, want to test settings, or want to run a one-off playlist.</p>
+          <p><strong className="text-white">Avoid enabling every schedule at once</strong> until you know how much download activity you want. Multiple schedules can generate repeated work and more downloads. Start with one playlist and a convenient time, check its results, then add more.</p>
+          <p className="text-[11px]">Schedules are stored by Explo. If a scheduled run is missed because the container was stopped, do not assume it will run retroactively; start a manual run if you still want that playlist updated.</p>
+        </div>
+      </details>
+
+      <details className="rounded-xl border border-ui-border bg-surface/70 p-4">
+        <summary className="cursor-pointer text-[14px] font-semibold text-white">Discovery sources — where recommendations come from</summary>
+        <div className="mt-4 space-y-3 text-[12px] leading-relaxed text-muted">
+          <div><h3 className="font-semibold text-white">ListenBrainz</h3><p className="mt-1">ListenBrainz uses your listening history and its recommendation playlists to suggest music. Configure your username and user token in Settings. It is a good default when you want recommendations based on listening history without connecting a browser session to YouTube Music.</p></div>
+          <div><h3 className="font-semibold text-white">YouTube Music discovery</h3><p className="mt-1">This source retrieves recommendations from your YouTube Music home feed. It requires the separate browser authentication setup in the setup wizard; the downloader's YouTube API key does not replace this login. Use it when you prefer YouTube Music's personalized home recommendations. If authentication is missing or expires, discovery can fail until you reconnect it.</p></div>
+          <p>Changing the discovery source does not change which download services are enabled. One setting decides <em>what music to look for</em>; the other decides <em>where Explo tries to obtain missing files</em>.</p>
         </div>
       </details>
     </div>
