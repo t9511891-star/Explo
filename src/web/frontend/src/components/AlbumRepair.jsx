@@ -644,8 +644,24 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     </div>
     </>}
     {queueView === 'albums' && releaseReviewPanel}
-    {queueView === 'verified' && <p className="text-xs text-white/50">This queue is reconstructed from the durable verification ledger, including records that could not be reattached during reindex. Open a release to fetch current MusicBrainz evidence again. Records with changed snapshots require a fresh confirmation before metadata is imprinted; missing or split track paths are shown for manual reconciliation.</p>}
-    {imprintSyncPending && (reviewData?.albumId || reviewData?.trackId) && reviewData?.releaseId && <button type="button" onClick={async () => { setBusy(true); try { await recordVerifiedMetadataImprint(reviewData.albumId || reviewData.trackId, reviewData.releaseId, !reviewData.albumId); setImprintSyncPending(false); setMessage('Durable verified file snapshots were refreshed successfully. A database reindex is safe to proceed after a successful catalogue scan.') } catch (err) { setError(err.message || 'Could not refresh durable verification snapshots') } finally { setBusy(false) } }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync</button>}
+    {queueView === 'verified' && <div className="space-y-2">
+      <p className="text-xs text-white/50">This queue is reconstructed from the durable verification ledger, including records that could not be reattached during reindex. Open a release to fetch current MusicBrainz evidence again. Records with changed snapshots require a fresh confirmation before metadata is imprinted; missing or split track paths are shown for manual reconciliation.</p>
+      <button type="button" onClick={repairVerifiedSinglesMetadata} disabled={busy || reviewBusy || loading || appliedIds.length > 0} className="rounded-lg border border-amber-300/30 px-3 py-2 text-xs font-medium text-amber-100 disabled:opacity-40">{reviewBusy ? 'Preparing repair…' : 'Repair verified Singles metadata on this page'}</button>
+    </div>}
+    {imprintSyncPending && imprintSyncEntries.length > 0 && <button type="button" onClick={async () => {
+      if (busy) return
+      setBusy(true)
+      const failed = []
+      try {
+        for (const entry of imprintSyncEntries) {
+          try { await recordVerifiedMetadataImprint(entry.albumId || entry.trackId, entry.releaseId, entry.isTrack) }
+          catch { failed.push(entry) }
+        }
+        setImprintSyncEntries(failed)
+        setImprintSyncPending(failed.length > 0)
+        setMessage(failed.length ? 'Some verified evidence snapshots still could not be refreshed. Do not reindex yet.' : 'All outstanding verified file snapshots were refreshed successfully. Run a successful catalogue scan before any reindex.')
+      } finally { setBusy(false) }
+    }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync ({imprintSyncEntries.length})</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
     {error && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-red-400/20 bg-red-500/5 p-3 text-xs text-red-200">{error}</pre>}
     {proposals.length > 0 && proposalMode !== 'albums' && <div className="space-y-3 rounded-lg border border-white/10 p-3">
