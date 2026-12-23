@@ -378,8 +378,11 @@ export default function AlbumRepair() {
     const seenReleases = new Set()
     try {
       for (const row of verifiedRows) {
-        const releaseId = (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || '').trim()
-        const releaseKey = (row.albumId || row.trackId || 'unknown') + ':' + releaseId
+        const rowAlbum = String(row.album || '').trim().toLowerCase()
+        const isSingleCandidate = String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
+        const releaseId = (row.verifiedReleaseId || (isSingleCandidate ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || '').trim()
+        const trackScoped = isSingleCandidate && Number(row.trackId) > 0
+        const releaseKey = (trackScoped ? row.trackId : row.albumId || row.trackId || 'unknown') + ':' + releaseId
         if (seenReleases.has(releaseKey)) continue
         seenReleases.add(releaseKey)
         if (!releaseId) {
@@ -387,7 +390,7 @@ export default function AlbumRepair() {
           continue
         }
         try {
-          const review = await fetchAlbumReleaseReview(row.albumId || row.trackId, releaseId, !row.albumId)
+          const review = await fetchAlbumReleaseReview(trackScoped ? row.trackId : row.albumId || row.trackId, releaseId, trackScoped || !row.albumId)
           const isSingle = String(review.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single'
           if (!isSingle) continue
           if (review.decision !== 'verified' || !review.eligible) {
@@ -472,7 +475,9 @@ export default function AlbumRepair() {
   }
 
   const reviewRelease = async row => {
-    const currentID = row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
+    const rowAlbum = String(row.album || '').trim().toLowerCase()
+    const isSingleCandidate = String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
+    const currentID = row.verifiedReleaseId || (isSingleCandidate ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
     setReviewRow(row); setReviewData(null); setManualAlbumArtistIDs('')
     setTrackDiagnostics(current => ({ ...current, [row.trackId]: [] }))
@@ -482,7 +487,8 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      const result = await fetchAlbumReleaseReview(row.albumId || row.trackId, releaseId, !row.albumId)
+      const trackScoped = isSingleCandidate && Number(row.trackId) > 0
+      const result = await fetchAlbumReleaseReview(trackScoped ? row.trackId : row.albumId || row.trackId, releaseId, trackScoped || !row.albumId)
       setReviewData(result)
       setReleaseIds(current => ({ ...current, [row.trackId]: releaseId }))
       const perTrack = {}
@@ -522,7 +528,7 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      const savedDecision = await saveAlbumReleaseVerification(reviewRow.albumId || reviewRow.trackId, releaseId, decision, reviewData?.reviewToken, decision === 'verified' ? manualAlbumArtistIDs : '', !reviewRow.albumId)
+      const savedDecision = await saveAlbumReleaseVerification(reviewData.albumId || reviewData.trackId, releaseId, decision, reviewData?.reviewToken, decision === 'verified' ? manualAlbumArtistIDs : '', !reviewData.albumId)
       if (decision === 'verified' && reviewData?.eligible) {
         const approvedArtistIDs = manualAlbumArtistIDs.split(/[;,]/).map(id => id.trim().toLowerCase()).filter(Boolean)
         const approvedReview = {
