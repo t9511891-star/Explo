@@ -403,7 +403,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
  // catalogue track. It intentionally does not create or require a music_albums row.
  func (m *Manager) buildTrackReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, trackID int64, releaseID string) (AlbumReleaseReview,error) {
   if trackID<=0 || !releaseIDPattern.MatchString(releaseID) { return AlbumReleaseReview{},fmt.Errorf("a valid track ID and MusicBrainz release UUID are required") }
-  var id,disc,number int; var title,original,romanized,artist,path,recordingID,fileHash string
+  var id int64; var disc,number int; var title,original,romanized,artist,path,recordingID,fileHash string
   err:=db.QueryRowContext(ctx,`SELECT track_id,title,COALESCE(title_original,''),COALESCE(title_romanized,''),artist_credit,relative_path,COALESCE(musicbrainz_recording_id,''),COALESCE(disc_number,0),COALESCE(track_number,0),COALESCE(LOWER(HEX(file_hash)),'') FROM music_tracks WHERE track_id=? AND is_missing=0`,trackID).Scan(&id,&title,&original,&romanized,&artist,&path,&recordingID,&disc,&number,&fileHash)
   if err!=nil {if err==sql.ErrNoRows{return AlbumReleaseReview{},fmt.Errorf("track was not found in this tenant catalogue")};return AlbumReleaseReview{},err}
   title=originalTitleForReleaseMatch(title,original,romanized)
@@ -422,7 +422,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
   review.AlbumArtistMusicBrainzID=releaseArtistIDs(release.Credit)
   item:=AlbumReleaseTrackReview{TrackID:id,RelativePath:path,LocalTitle:title,LocalArtist:artist,FileHash:liveHash,FileSnapshotStatus:snapshot,DiscNumber:disc,TrackNumber:fmt.Sprint(number)}
   idx,matchedBy:=findReleaseTrack(title,artist,recordingID,disc,number,candidates,make([]bool,len(candidates)),releaseArtist)
-  if idx>=0{candidate:=candidates[idx];item.Matched=true;item.MatchedBy=matchedBy;item.ReleaseTrackTitle=candidate.title;item.RecordingID=candidate.recordingID;item.MusicBrainzReleaseTrackID=candidate.releaseTrackID;item.ReleaseArtistCredit=candidate.trackArtistCredit;item.ReleaseArtistCredits=candidate.artistCredits;item.ReleaseArtistIDs=candidate.artistIDs;item.DiscNumber=candidate.discNumber;item.TrackNumber=fmt.Sprint(candidate.trackNumber);review.MatchedTrackCount=1;if fileHash!=""{review.SafeFileHashCount=1}}
+  if idx>=0{candidate:=candidates[idx];item.Matched=true;item.MatchedBy=matchedBy;item.ReleaseTrackTitle=candidate.title;item.RecordingID=candidate.recordingID;item.MusicBrainzReleaseTrackID=candidate.releaseTrackID;item.ReleaseArtistCredit=candidate.trackArtistCredit;item.ReleaseArtistCredits=candidate.artistCredits;item.ReleaseArtistIDs=candidate.artistIDs;item.DiscNumber=candidate.discNumber;item.TrackNumber=fmt.Sprint(candidate.trackNumber);review.MatchedTrackCount=1;if liveHash!=""{review.SafeFileHashCount=1}}
   review.Tracks=append(review.Tracks,item);review.Eligible=review.MatchedTrackCount==1&&review.SafeFileHashCount==1
   return review,nil
  }
