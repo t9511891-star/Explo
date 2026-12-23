@@ -347,32 +347,30 @@ export async function fetchAlbumRepairGroups() {
   return res.json()
 }
 
-export async function fetchAlbumReleaseReview(albumId, releaseId) {
-  const params = new URLSearchParams({ albumId: String(albumId), releaseId })
+export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false) {
+  const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not review MusicBrainz release')
   return res.json()
 }
 
-export async function recordVerifiedMetadataImprint(albumId, releaseId) {
+export async function recordVerifiedMetadataImprint(scopeId, releaseId, trackScoped = false) {
   const res = await apiFetch('/api/ui/music/catalog/album-repair/verified-metadata-imprinted', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ albumId, releaseId }),
+    body: JSON.stringify({ [trackScoped ? 'trackId' : 'albumId']: scopeId, releaseId }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not reconcile verified metadata file snapshots')
   return res.json()
 }
 
-export async function saveAlbumReleaseVerification(albumId, releaseId, decision, reviewToken = "", albumArtistIDs = "") {
+export async function saveAlbumReleaseVerification(scopeId, releaseId, decision, reviewToken = "", albumArtistIDs = "", trackScoped = false) {
   const res = await apiFetch('/api/ui/music/catalog/album-repair/verification', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ albumId, releaseId, decision, ...(reviewToken ? { reviewToken } : {}), ...(decision === "verified" && albumArtistIDs ? { albumArtistIds: albumArtistIDs } : {}) }),
+    body: JSON.stringify({ [trackScoped ? 'trackId' : 'albumId']: scopeId, releaseId, decision, ...(reviewToken ? { reviewToken } : {}), ...(decision === "verified" && albumArtistIDs ? { albumArtistIds: albumArtistIDs } : {}) }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not save release review decision')
-  // Newer servers return the evidence digest; tolerate older empty-success
-  // responses so a committed decision is never reported as a parse failure.
   const body = await res.text()
   return body.trim() ? JSON.parse(body) : { ok: true }
 }
