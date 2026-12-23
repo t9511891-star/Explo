@@ -2123,7 +2123,7 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - No catalogue reindex is part of rollout. The existing user constraint remains: do not reindex until all verification problems are fixed and validated.
 - No production deployment or automatic changes to the user's Navidrome configuration are authorized by this roadmap item.
 
-**Status:** approved scope is being implemented on `feature/navidrome-singles-collection` in draft PR #54. Core metadata, legacy repair, scan/reindex identity handling, and no-synthetic-album indexing are implemented; CI is being rerun after the latest safeguards. Navidrome 0.61.2 end-to-end grouping still requires runtime validation. The existing PR #53 test image remains a separate artifact.
+**Status:** implementation is on `feature/navidrome-singles-collection` in draft PR #54. Core metadata imprint, track-scoped legacy repair, standalone Singles indexing, reindex identity restoration, and Folder Integrity support are implemented. CI run #51366904154 passed Go tests, Go lint, Docker build, and ZimaOS multi-user Compose validation. Navidrome 0.61.2 end-to-end grouping still requires runtime validation. The existing PR #53 test image remains a separate artifact.
 
 
 ## 2026-12-23 — Navidrome Singles implementation started
