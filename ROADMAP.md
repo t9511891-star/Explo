@@ -1,3 +1,11 @@
+## 2026-12-23 — Verified-track revalidation safeguards
+
+- Fixed the Album Repair finalization path so durable snapshot synchronization is driven by the pending verified-evidence entries themselves, not by the current UI proposal tab. A successful Keep/Restore must refresh every expected track snapshot before the repair queue is reloaded.
+- Validate the server-reported refreshed-track count; retain failed evidence-sync entries for retry and avoid reloading the queue into a misleading revalidation state while the durable snapshot refresh is still pending. A successful retry now reloads the queue.
+- Block Album Repair scans while metadata proposals are awaiting Keep/Restore, preventing an intermediate metadata-only file rewrite from being audited against the pre-imprint snapshot.
+- Added regression coverage showing that a metadata-only file rewrite is correctly blocked against its old catalogue hash, then becomes stable/reviewable once the post-imprint snapshot is persisted. Existing path, regular-file, and hash safeguards remain in force.
+- Corrected the stray closing brace in the Review Release button label. No reindex, catalogue reset, or file mutation is part of this fix.
+
 ## 2026-12-23 — Release Classification routes by MusicBrainz release type
 
 **Implementation committed on `fix/release-classification-routing`; automated validation and runtime acceptance are pending.**

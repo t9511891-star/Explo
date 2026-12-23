@@ -255,6 +255,15 @@ func TestLiveReviewFileSnapshotComparesActualBytesWithCatalogueHash(t *testing.T
 	if got != "" || status != "catalogue-hash-stale" {
 		t.Fatalf("same-size live file mutation = (%q, %q), want empty hash and catalogue-hash-stale", got, status)
 	}
+
+	// Once the post-imprint snapshot is persisted, the exact same live file
+	// must become reviewable again. This models the metadata-only tag rewrite
+	// followed by the durable evidence/catalogue snapshot refresh.
+	refreshedHash := sha256.Sum256(changed)
+	got, status = liveReviewFileSnapshot(context.Background(), root, relative, hex.EncodeToString(refreshedHash[:]))
+	if status != "stable" || got != hex.EncodeToString(refreshedHash[:]) {
+		t.Fatalf("refreshed post-imprint snapshot = (%q, %q), want matching stable hash", got, status)
+	}
 }
 
 func TestLiveReviewFileSnapshotReportsUnsafeAndMissingPaths(t *testing.T) {
