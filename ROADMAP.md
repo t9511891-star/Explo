@@ -2102,13 +2102,12 @@ The user approved implementing a unified Navidrome Singles collection per primar
 4. **Navidrome PID configuration support and documentation:** document/provide the matching custom-tag configuration. Navidrome must import the custom tag as an album-level tag and evaluate it before MusicBrainz album ID for the Album PID, then fall back to MusicBrainz album ID and the ordinary album metadata composite. Candidate 0.61.2-compatible form to validate against the installed version:
 
    ```toml
-   [Tags."Explo Single Collection ID"]
+   [Tags.explo_single_collection_id
    Aliases = ["EXPLO_SINGLE_COLLECTION_ID"]
-   Type = "string"
    Album = true
 
    [PID]
-   Album = "explo single collection id|musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
+   Album = "explo_single_collection_id|musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
    ```
 
    The custom tag's declared normalized name (not its alias) is used in the PID expression. Validate this against Navidrome 0.61.2 before calling the configuration verified. Navidrome requires a full library scan after custom-tag/PID changes.
