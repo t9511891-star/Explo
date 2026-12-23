@@ -223,10 +223,10 @@ export default function AlbumRepair() {
       // A single release has no album title. Do not copy the single/track name
       // into ALBUM; keep its MusicBrainz release identity in the dedicated IDs.
       album: isSingleRelease ? '' : sourceReview.releaseTitle,
-      album_artist: sourceReview.releaseArtistCredit,
-      album_artist_credit: sourceReview.releaseArtistCredit,
+      album_artist: isSingleRelease ? '' : sourceReview.releaseArtistCredit,
+      album_artist_credit: isSingleRelease ? '' : sourceReview.releaseArtistCredit,
       musicbrainz_album_id: sourceReview.releaseId,
-      musicbrainz_album_artist_ids: artistIDs.map(id => id.toLowerCase()).join(';'),
+      ...(!isSingleRelease ? { musicbrainz_album_artist_ids: artistIDs.map(id => id.toLowerCase()).join(';') } : {}),
       explo_verified: '1',
       explo_verification_version: '1',
       explo_verification_method: 'musicbrainz-release-review',
@@ -240,6 +240,20 @@ export default function AlbumRepair() {
     if (sourceReview.originalDate) metadata.original_date = sourceReview.originalDate
     for (const track of sourceReview.tracks || []) {
       const trackMetadata = { ...metadata }
+      if (isSingleRelease) {
+        const primaryArtist = String(track.primaryArtist || '').trim()
+        const collectionID = String(track.singleCollectionId || '').trim()
+        if (!primaryArtist || !collectionID) {
+          failures.push({ trackId: track.trackId, message: (track.localTitle || 'Track') + ': no stable primary-artist Singles collection identity is available. Nothing will be imprinted.' })
+          continue
+        }
+        trackMetadata.album = 'Singles - ' + primaryArtist
+        trackMetadata.album_artist = primaryArtist
+        trackMetadata.album_artist_credit = primaryArtist
+        trackMetadata.explo_single_collection_id = collectionID
+        const primaryArtistID = String(track.primaryArtistMusicBrainzId || '').trim()
+        if (MUSICBRAINZ_ARTIST_UUID.test(primaryArtistID)) trackMetadata.musicbrainz_album_artist_id = primaryArtistID.toLowerCase()
+      }
       // Recording ID and release-track ID are distinct MusicBrainz identities.
       if (track.recordingId) trackMetadata.musicbrainz_track_id = track.recordingId
       if (track.releaseTrackId) trackMetadata.musicbrainz_release_track_id = track.releaseTrackId
