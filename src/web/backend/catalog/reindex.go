@@ -33,13 +33,14 @@ var reindexTables = []string{
 	"music_tracks",
 	"music_albums",
 	"music_artists",
+	"music_artist_single_collection_ids",
 	"music_playlists",
 	"music_deleted_tracks",
 	"music_catalog_scans",
 }
 
 var reindexRestoreOrder = []string{
-	"music_artists", "music_albums", "music_tracks", "music_track_artists",
+	"music_artists", "music_artist_single_collection_ids", "music_albums", "music_tracks", "music_track_artists",
 	"music_album_artists", "music_playlists", "music_playlist_tracks",
 	"music_deleted_tracks", "music_album_release_verifications", "music_catalog_scans",
 }
