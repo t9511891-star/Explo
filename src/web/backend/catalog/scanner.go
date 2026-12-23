@@ -347,7 +347,14 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		if strings.HasPrefix(collectionID, "mbid:") {
 			validCollectionID = releaseIDPattern.MatchString(strings.TrimPrefix(collectionID, "mbid:"))
 		} else if strings.HasPrefix(collectionID, "explo-artist:") {
-			validCollectionID = len(strings.TrimPrefix(collectionID, "explo-artist:")) == 32
+			suffix := strings.TrimPrefix(collectionID, "explo-artist:")
+			validCollectionID = len(suffix) == 32
+			for _, char := range suffix {
+				if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) {
+					validCollectionID = false
+					break
+				}
+			}
 		}
 		if !validCollectionID {
 			return fmt.Errorf("verified single has an invalid EXPLO_SINGLE_COLLECTION_ID")
