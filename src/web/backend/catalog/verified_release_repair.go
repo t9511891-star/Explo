@@ -221,17 +221,23 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		if err := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND is_missing=0", currentAlbumID).Scan(&currentAlbumTrackCount); err != nil {
 			http.Error(w, "could not validate current verified album track count", http.StatusInternalServerError); return
 		}
-		if currentAlbumTrackCount != len(review.Tracks) { snapshotsMatch = false }
+		trackSetMatches := currentAlbumTrackCount == len(review.Tracks)
 		var currentDecision int
-		decisionErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT 1 FROM music_album_release_verifications
-			WHERE album_id=? AND release_id=? AND decision='verified' LIMIT 1`,currentAlbumID,item.releaseID).Scan(&currentDecision)
-		status:="needs-revalidation"
-		reason:="The durable verification was not reattached to the current catalogue. Review the current MusicBrainz release and confirm it again before imprinting metadata."
-		if decisionErr==nil && snapshotsMatch {
-			status="verified"
-			reason="Explicit verification and every reviewed file snapshot still match. Open the release to check current MusicBrainz evidence and repair any missing metadata tags."
-		} else if decisionErr==nil && !snapshotsMatch {
-			reason="One or more file snapshots changed since verification. Re-review the live release and confirm it again before applying metadata."
+		decisionErr := env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT 1 FROM music_album_release_verifications
+			WHERE album_id=? AND release_id=? AND decision='verified' LIMIT 1`, currentAlbumID, item.releaseID).Scan(&currentDecision)
+		if decisionErr != nil && decisionErr != sql.ErrNoRows {
+			http.Error(w, "could not validate the current release verification row", http.StatusInternalServerError); return
+		}
+		status := "unresolved"
+		reason := "The durable verification maps to current files, but the current catalogue verification row is missing. Run the Album Repair scan to reconcile the catalogue record; do not re-verify unchanged files just to repair this database relationship."
+		if !trackSetMatches {
+			reason = "The current catalogue album contains a different number of tracks than the reviewed local set. This is a catalogue grouping/reconciliation issue, not proof that the audio changed. Review the grouping before restoring the verified status."
+		} else if decisionErr == nil && snapshotsMatch {
+			status = "verified"
+			reason = "Explicit verification and every freshly hashed reviewed file still match. Open the release to check current MusicBrainz evidence and repair any missing metadata tags."
+		} else if decisionErr == nil && !snapshotsMatch {
+			status = "needs-revalidation"
+			reason = "One or more live file SHA-256 snapshots changed since verification. Re-review the live release and confirm it again before applying metadata."
 		}
 		for _, track := range current {
 			candidate:=track.candidate
