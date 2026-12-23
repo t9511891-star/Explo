@@ -466,12 +466,12 @@ func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *ht
  err=tx.QueryRowContext(r.Context(),"SELECT verification_id,evidence_json FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE",trackID,releaseID).Scan(&verificationID,&evidenceJSON)
  if err!=nil{http.Error(w,"durable verified single evidence was not found",404);return}
  var review AlbumReleaseReview
- if json.Unmarshal([]byte(evidenceJSON),&review)!=nil||review.TrackID!=trackID||review.AlbumID!=0||!strings.EqualFold(review.ReleaseID,releaseID)||len(review.Tracks)!=1{http.Error(w,"durable verified single evidence is invalid",409);return}
- track:=review.Tracks[0];target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"verified single path is no longer safe",409);return}
- info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"verified single is missing or is no longer a regular file",409);return}
- file,err:=os.Open(target);if err!=nil{http.Error(w,"could not inspect verified single",409);return};hash:=sha256.New();_,copyErr:=io.Copy(hash,file);closeErr:=file.Close();if copyErr!=nil||closeErr!=nil{http.Error(w,"could not calculate verified single snapshot",500);return}
+ if json.Unmarshal([]byte(evidenceJSON),&review)!=nil||review.TrackID!=trackID||review.AlbumID!=0||!strings.EqualFold(review.ReleaseID,releaseID)||len(review.Tracks)!=1{http.Error(w,"durable verified single evidence is invalid",http.StatusConflict);return}
+ track:=review.Tracks[0];target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"verified single path is no longer safe",http.StatusConflict);return}
+ info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"verified single is missing or is no longer a regular file",http.StatusConflict);return}
+ file,err:=os.Open(target);if err!=nil{http.Error(w,"could not inspect verified single",http.StatusConflict);return};hash:=sha256.New();_,copyErr:=io.Copy(hash,file);closeErr:=file.Close();if copyErr!=nil||closeErr!=nil{http.Error(w,"could not calculate verified single snapshot",500);return}
  raw:=hash.Sum(nil);var currentPath string
- if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",trackID).Scan(&currentPath);err!=nil||currentPath!=track.RelativePath{http.Error(w,"verified single no longer matches its catalogue path",409);return}
+ if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",trackID).Scan(&currentPath);err!=nil||currentPath!=track.RelativePath{http.Error(w,"verified single no longer matches its catalogue path",http.StatusConflict);return}
  review.Tracks[0].FileHash=hex.EncodeToString(raw);review.SafeFileHashCount=1
  if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET file_hash=?,file_size=0 WHERE track_id=?",raw,trackID);err!=nil{http.Error(w,"could not refresh verified single catalogue snapshot",500);return}
  evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not serialize verified single evidence",500);return}
