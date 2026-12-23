@@ -2,7 +2,10 @@ package backend
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -126,4 +129,114 @@ func TestHistoricalVerifiedSinglesMigrateWithoutMergingDuplicateReleaseRows(t *t
 		identities[identity] = true
 	}
 	if len(identities) != 2 { t.Fatalf("duplicate release rows were merged or assigned the same identity: %#v", identities) }
+}
+
+
+func TestVerifiedReleaseRepairPrefersIdentityWhenOldPathIsReused(t *testing.T) {
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" { t.Skip("TEST_MARIADB_DSN is not configured") }
+	dsn = isolatedBackendTestDSN(t, dsn, "explo_test_verified_repair_identity")
+	db, err := sql.Open("mysql", dsn)
+	if err != nil { t.Fatal(err) }
+	defer func() { if err := db.Close(); err != nil { t.Errorf("close test database: %v", err) } }()
+	ctx := context.Background()
+	if err := db.PingContext(ctx); err != nil { t.Fatal(err) }
+	if err := tenant.ApplyMigrations(ctx, db); err != nil { t.Fatal(err) }
+
+	root := t.TempDir()
+	oldRelative := filepath.ToSlash(filepath.Join("Artist", "Old", "01 - Track.flac"))
+	newRelative := filepath.ToSlash(filepath.Join("Artist", "New", "01 - Track.flac"))
+	oldPath, newPath := filepath.Join(root, filepath.FromSlash(oldRelative)), filepath.Join(root, filepath.FromSlash(newRelative))
+	if err := os.MkdirAll(filepath.Dir(oldPath), 0755); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(newPath), 0755); err != nil { t.Fatal(err) }
+	wrongBytes := []byte("a different track now occupies the old path")
+	if err := os.WriteFile(oldPath, wrongBytes, 0600); err != nil { t.Fatal(err) }
+	verifiedBytes := []byte("the original verified track, moved without modification")
+	if err := os.WriteFile(newPath, verifiedBytes, 0600); err != nil { t.Fatal(err) }
+	verifiedHash := sha256.Sum256(verifiedBytes)
+
+	env := tenant.Environment{
+		UserID: "verified-repair-identity-user", Username: "verified-repair-identity",
+		DatabaseName: "verified_repair_identity", MusicRoot: root,
+		DataRoot: filepath.Join(root, "data"), WriteDB: db, ReadOnlyDB: db,
+	}
+	artistResult, err := db.ExecContext(ctx, "INSERT INTO music_artists (name,normalized_name) VALUES ('Artist','artist')")
+	if err != nil { t.Fatal(err) }
+	artistID, err := artistResult.LastInsertId()
+	if err != nil { t.Fatal(err) }
+
+	insertAlbum := func(title, relative, releaseID string, pathByte byte) int64 {
+		t.Helper()
+		pathHash := make([]byte, 32); pathHash[0] = pathByte
+		result, err := db.ExecContext(ctx, "INSERT INTO music_albums (title,normalized_title,album_artist_id,album_artist_credit,musicbrainz_release_id,relative_path,path_hash) VALUES (?,?,?,?,?,?,?)",
+			title, strings.ToLower(title), artistID, "Artist", releaseID, filepath.ToSlash(filepath.Dir(relative)), pathHash)
+		if err != nil { t.Fatal(err) }
+		id, err := result.LastInsertId()
+		if err != nil { t.Fatal(err) }
+		return id
+	}
+	const releaseID = "123e4567-e89b-42d3-a456-426614174000"
+	const unrelatedReleaseID = "223e4567-e89b-42d3-a456-426614174000"
+	const recordingID = "323e4567-e89b-42d3-a456-426614174000"
+	const releaseTrackID = "423e4567-e89b-42d3-a456-426614174000"
+	oldAlbumID := insertAlbum("Old Album", filepath.ToSlash(filepath.Dir(oldRelative)), unrelatedReleaseID, 1)
+	currentAlbumID := insertAlbum("Verified Album", filepath.ToSlash(filepath.Dir(newRelative)), releaseID, 2)
+
+	insertTrack := func(albumID int64, title, relative, recording, releaseTrack string, bytes []byte) int64 {
+		t.Helper()
+		digest := sha256.Sum256(bytes)
+		pathHash := sha256.Sum256([]byte(relative))
+		info, err := os.Stat(filepath.Join(root, filepath.FromSlash(relative)))
+		if err != nil { t.Fatal(err) }
+		result, err := db.ExecContext(ctx, "INSERT INTO music_tracks (title,normalized_title,album_id,main_artist_id,artist_credit,relative_path,path_hash,file_hash,file_size,file_modified_at,musicbrainz_recording_id,musicbrainz_release_track_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+			title, strings.ToLower(title), albumID, artistID, "Artist", relative,
+			pathHash[:], digest[:], info.Size(), info.ModTime().UTC().Format("2006-01-02 15:04:05.000000"), recording, releaseTrack)
+		if err != nil { t.Fatal(err) }
+		id, err := result.LastInsertId()
+		if err != nil { t.Fatal(err) }
+		return id
+	}
+	// The old path is now occupied by an unrelated track. The verified recording
+	// exists at its new path and retains the exact reviewed bytes and identities.
+	wrongTrackID := insertTrack(oldAlbumID, "Replacement Track", oldRelative,
+		"523e4567-e89b-42d3-a456-426614174000", "623e4567-e89b-42d3-a456-426614174000", wrongBytes)
+	currentTrackID := insertTrack(currentAlbumID, "Track", newRelative, recordingID, releaseTrackID, verifiedBytes)
+	if wrongTrackID == currentTrackID { t.Fatal("fixture track IDs unexpectedly collided") }
+
+	review := catalog.AlbumReleaseReview{
+		AlbumID: oldAlbumID, ReleaseID: releaseID, ReleaseTitle: "Verified Album",
+		ReleaseArtistCredit: "Artist", LocalTrackCount: 1, MatchedTrackCount: 1,
+		Tracks: []catalog.AlbumReleaseTrackReview{{
+			TrackID: 999, RelativePath: oldRelative, LocalTitle: "Track", LocalArtist: "Artist",
+			Matched: true, RecordingID: recordingID, MusicBrainzReleaseTrackID: releaseTrackID,
+			FileHash: hex.EncodeToString(verifiedHash[:]),
+		}},
+	}
+	evidence, err := json.Marshal(review)
+	if err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "INSERT INTO music_verified_album_releases (source_album_id,release_id,release_title,release_artist_credit,evidence_json,provenance,metadata_version,verified_at) VALUES (?,?,?,?,?,'explicit_review',1,NOW())",
+		oldAlbumID, releaseID, review.ReleaseTitle, review.ReleaseArtistCredit, string(evidence)); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "INSERT INTO music_album_release_verifications (album_id,release_id,decision,release_title,release_artist_credit,evidence_json,reviewed_at) VALUES (?,?,'verified',?,?,?,NOW())",
+		currentAlbumID, releaseID, review.ReleaseTitle, review.ReleaseArtistCredit, string(evidence)); err != nil { t.Fatal(err) }
+
+	manager := catalog.NewManager()
+	response := httptest.NewRecorder()
+	manager.HandleVerifiedReleaseRepairCandidates(response, httptest.NewRequest(http.MethodGet,
+		"/api/ui/music/catalog/album-repair/verified-candidates", nil), env)
+	if response.Code != http.StatusOK { t.Fatalf("verified repair queue returned %d: %s", response.Code, response.Body.String()) }
+	var payload struct { Candidates []struct {
+		TrackID int64 `json:"trackId"`
+		ReleaseVerification string `json:"releaseVerification"`
+		VerifiedReleaseID string `json:"verifiedReleaseId"`
+		RelativePath string `json:"relativePath"`
+	} `json:"candidates"` }
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil { t.Fatalf("decode repair queue: %v", err) }
+	if len(payload.Candidates) != 1 { t.Fatalf("repair queue returned %d candidates: %s", len(payload.Candidates), response.Body.String()) }
+	candidate := payload.Candidates[0]
+	if candidate.TrackID != currentTrackID || candidate.TrackID == wrongTrackID {
+		t.Fatalf("queue mapped reused old path to track %d; want moved verified track %d: %#v", candidate.TrackID, currentTrackID, candidate)
+	}
+	if candidate.ReleaseVerification != "verified" || candidate.VerifiedReleaseID != releaseID || candidate.RelativePath != newRelative {
+		t.Fatalf("moved verified track was not recognized as unchanged and verified: %#v", candidate)
+	}
 }
