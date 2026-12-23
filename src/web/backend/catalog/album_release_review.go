@@ -287,7 +287,6 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
  // actual regular file at the reviewed tenant-relative path. A catalogue hash
  // is not considered a stable review snapshot until it matches a fresh digest.
  func liveReviewFileSnapshot(ctx context.Context, musicRoot, relativePath, catalogueHash string) (string, string) {
-  if strings.TrimSpace(catalogueHash) == "" { return "", "catalogue-hash-missing" }
   target, err := tenant.ResolveWithinRoot(musicRoot, relativePath)
   if err != nil { return "", "unsafe-path" }
   info, err := os.Lstat(target)
@@ -296,6 +295,7 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
   digest, err := hashFile(ctx, target)
   if err != nil { return "", "hash-error" }
   liveHash := hex.EncodeToString(digest[:])
+  if strings.TrimSpace(catalogueHash) == "" { return "", "catalogue-hash-missing" }
   if !strings.EqualFold(liveHash, catalogueHash) { return "", "catalogue-hash-stale" }
   return liveHash, "stable"
  }
