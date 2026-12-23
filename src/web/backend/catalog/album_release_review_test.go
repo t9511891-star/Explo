@@ -295,3 +295,38 @@ func TestReleaseTrackArtistCreditUsesTrackRecordingThenReleaseFallback(t *testin
 		t.Fatalf("track-level credit precedence = %q", got)
 	}
 }
+
+
+func TestInheritVerifiedReleaseArtistIDsOnlyForMatchingOrderedTrackCredits(t *testing.T) {
+	review := AlbumReleaseReview{
+		ReleaseArtistCredits: []MusicBrainzArtistCredit{
+			{Name: "Aiobahn +81", ID: "123e4567-e89b-42d3-a456-426614174000", JoinPhrase: " & "},
+			{Name: "DEMONDICE", ID: "223e4567-e89b-42d3-a456-426614174000"},
+		},
+		Tracks: []AlbumReleaseTrackReview{
+			{ReleaseArtistCredits: []MusicBrainzArtistCredit{
+				{Name: "Aiobahn +81", JoinPhrase: " & "},
+				{Name: "DEMONDICE"},
+			}},
+			{ReleaseArtistCredits: []MusicBrainzArtistCredit{
+				{Name: "DEMONDICE"},
+				{Name: "Aiobahn +81"},
+			}},
+			{ReleaseArtistCredits: []MusicBrainzArtistCredit{
+				{Name: "Aiobahn +81", ID: "323e4567-e89b-42d3-a456-426614174000", JoinPhrase: " & "},
+				{Name: "DEMONDICE"},
+			}},
+		},
+	}
+	inheritVerifiedReleaseArtistIDs(&review)
+	want := "123e4567-e89b-42d3-a456-426614174000;223e4567-e89b-42d3-a456-426614174000"
+	if review.Tracks[0].ReleaseArtistIDs != want || review.Tracks[0].ReleaseArtistCredits[0].ID != "123e4567-e89b-42d3-a456-426614174000" {
+		t.Fatalf("matching ordered track credit did not inherit IDs: %#v", review.Tracks[0])
+	}
+	if review.Tracks[1].ReleaseArtistIDs != "" || review.Tracks[1].ReleaseArtistCredits[0].ID != "" {
+		t.Fatalf("reordered artist credit incorrectly inherited IDs: %#v", review.Tracks[1])
+	}
+	if review.Tracks[2].ReleaseArtistIDs != "" || review.Tracks[2].ReleaseArtistCredits[0].ID != "323e4567-e89b-42d3-a456-426614174000" {
+		t.Fatalf("conflicting non-empty artist ID was overwritten: %#v", review.Tracks[2])
+	}
+}
