@@ -5,7 +5,7 @@ const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const refreshVerifiedEvidence = async entry => {
-  const result = await refreshVerifiedEvidence(entry)
+  const result = await recordVerifiedMetadataImprint(entry.albumId || entry.trackId, entry.releaseId, entry.isTrack)
   const expectedTracks = entry.isTrack ? 1 : (entry.trackIds || []).length
   if (Number(result?.updatedTracks) !== expectedTracks) {
     throw new Error('The server refreshed ' + Number(result?.updatedTracks || 0) + ' of ' + expectedTracks + ' expected verified track snapshots.')
