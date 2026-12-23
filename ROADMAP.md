@@ -1,3 +1,38 @@
+## 2026-12-23 — Album Repair diagnostic scan and verified-release reconciliation (required)
+
+**Add to the same blocking repair effort as the verified-release consistency fixes above.** Album Repair should gain its own explicit, non-destructive **Scan** action, analogous in purpose to Music Management's scan but scoped to Album Repair's verification and repair responsibilities. This is a diagnostic/reconciliation scan, not another general library discovery scan.
+
+### Scan responsibilities
+
+- Refresh and inspect the current catalogue view for relevant tracks: stable track IDs, canonical relative paths, file existence/type, current tags (title, artist, album, album artist), catalogue album assignments, ordered artist-credit relationships, and embedded MusicBrainz release/recording/release-track/artist identities.
+- Audit every durable verified-release ledger entry and the current verification rows against the live library and rebuilt catalogue. Include both ordinary Album Repair candidates and the **Verified Metadata Repair** queue, including legacy records that could not be reattached during a scan or reindex.
+- Reconcile historical evidence to current files using the established safe identity order: unique release-track ID, then unique recording ID, then exact prior relative path with matching saved SHA-256 snapshot. Require a complete, unique mapping of the entire reviewed local track set to the current files; partial local copies of the MusicBrainz release remain valid, but every locally reviewed track must map safely.
+- Compare three distinct sources of truth per track: the durable verification snapshot, the current catalogue snapshot/hash, and a fresh live on-disk SHA-256. Report which values agree or diverge. Distinguish an expected Explo metadata imprint/Keep/Restore transition from a later external file modification, stale catalogue hash, stale queue result, moved/renamed path, or identity/album regrouping.
+- Diagnose album/artist relationship drift, including empty `ALBUM` tags for verified Singles, changed catalogue album IDs, unavailable primary artist IDs, unset album-artist tags, missing ordered artist-credit relationships, and files moved by Folder Integrity. Do not infer a relationship from title text alone.
+- Refresh the queue/status view after the scan so a completed safe reconciliation is reflected immediately. The scan must report the first failed invariant and an actionable next step for each unresolved item.
+
+### Results and safety contract
+
+Classify results clearly, for example: **Verified and consistent**; **Verified but catalogue reconciliation needed**; **Needs revalidation (live file changed)**; **Moved/renamed but uniquely identifiable**; **Missing file**; **Identity conflict or duplicate**; **Ambiguous mapping**; **Unsafe path or symlink**; and **Incomplete historical evidence / manual review required**.
+
+The scan is diagnostic by default. It must not write tags, move/delete files, invent missing IDs or artist relationships, change a saved verification decision, or silently replace a durable SHA-256 snapshot with the current file hash. A snapshot may be advanced only as part of the existing explicit, confirmed metadata Keep/Restore lifecycle after read-back and audio-integrity checks succeed. A genuinely changed file must remain in **Needs revalidation** until the user completes a fresh live MusicBrainz review and explicit confirmation. Missing, duplicate, conflicting, unsafe, or ambiguous files remain unresolved.
+
+Reuse the existing tenant-scoped scanner, catalogue reader, path-containment resolver, identity matcher, durable ledger and hash-validation infrastructure where appropriate; do not trigger a destructive full catalogue reindex as a side effect. Keep tenant-root containment, symlink rejection, regular-file checks, unique identity mapping, SHA-256 validation, backup/rollback and explicit user confirmation intact.
+
+### Required regression coverage
+
+- Scan a healthy verified album and a verified Single with an intentionally empty `ALBUM` tag; both remain verified and consistent after queue refresh and ordinary scan.
+- Scan multiple Singles by the same artist without merging them into one album or losing their individual release/recording/release-track identities.
+- Scan the two locally present tracks from the 11-track *Let me battle* release; validate the complete local reviewed set without requiring the other nine MusicBrainz tracks to exist locally.
+- Scan freshly verified and Kept `BLUE MOON`, `BALALAIKA`, and `DYNA MIND`; they must not immediately reappear as manual reconciliation cases when their files and evidence are unchanged.
+- Scan both *Let me battle* tracks and *Lone Digger*; distinguish a stale catalogue/queue snapshot from a real live-file change.
+- Cover unique moved/renamed tracks, missing paths, duplicate identities, conflicting releases, incomplete legacy evidence, artist/album-artist relationship loss, symlink escapes, traversal paths, and changed files. Only uniquely and completely mapped unchanged files may recover a consistent verified state.
+- Assert that running Album Repair Scan never mutates audio bytes, tags, paths, folder layout, durable verification decisions, or saved snapshots.
+
+**Priority:** blocking; implement alongside the existing verified-release snapshot, queue-state, partial-release and review-action fixes. The scan is part of the acceptance criteria for resolving the current Album Repair reliability issues, not a cosmetic follow-up.
+
+---
+
 ## 2026-12-23 — Critical: verified release review snapshot mismatch for partial local albums
 
 **Observed runtime failure; patch required.** The two locally owned tracks from the MusicBrainz release *Let me battle* by 9Lana both match their release recordings, but confirming the reviewed release fails with repeated diagnostics: `a reviewed audio file changed after review; run a catalogue scan and review the release again`.
