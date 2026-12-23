@@ -379,24 +379,37 @@ export default function AlbumRepair() {
     try {
       for (const row of verifiedRows) {
         const rowAlbum = String(row.album || '').trim().toLowerCase()
-        const isSingleCandidate = queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
-        const releaseId = (row.verifiedReleaseId || (isSingleCandidate ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || '').trim()
-        const trackScoped = isSingleCandidate && Number(row.trackId) > 0
+        const declaredSingle = String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
+        const knownNonSingle = !!String(row.releaseType || '').trim() && !declaredSingle
+        if (knownNonSingle) continue
+        const releaseId = (row.verifiedReleaseId || (declaredSingle ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || '').trim()
+        const trackScoped = Number(row.trackId) > 0
         const releaseKey = (trackScoped ? row.trackId : row.albumId || row.trackId || 'unknown') + ':' + releaseId
         if (seenReleases.has(releaseKey)) continue
         seenReleases.add(releaseKey)
-        if (row.releaseVerification !== 'verified') {
-          failures.push({ trackId: row.trackId || row.albumId, message: 'This verified record needs revalidation or reconciliation. Review it individually before batch metadata repair.' })
+        if (!releaseId) {
+          if (declaredSingle || !knownNonSingle) failures.push({ trackId: row.trackId || row.albumId, message: 'Verified release has no stored MusicBrainz release ID; it requires manual reconciliation.' })
           continue
         }
-        if (!releaseId) {
-          failures.push({ trackId: row.trackId || row.albumId, message: 'Verified release has no stored MusicBrainz release ID; it requires manual reconciliation.' })
+        if (!trackScoped) {
+          if (declaredSingle) failures.push({ trackId: row.trackId || row.albumId, message: 'This verified Single has no safely mapped track identity and requires manual reconciliation.' })
           continue
         }
         try {
-          const review = await fetchAlbumReleaseReview(trackScoped ? row.trackId : row.albumId || row.trackId, releaseId, trackScoped || !row.albumId)
+          let review
+          try {
+            review = await fetchAlbumReleaseReview(row.trackId, releaseId, true)
+          } catch (err) {
+            const notSingle = String(err.message || '').includes('standalone track review requires a MusicBrainz Single release')
+            if (!declaredSingle && notSingle) continue
+            throw err
+          }
           const isSingle = String(review.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single'
           if (!isSingle) continue
+          if (row.releaseVerification !== 'verified') {
+            failures.push({ trackId: row.trackId || row.albumId, message: 'This verified Single needs revalidation or reconciliation. Review it individually before batch metadata repair.' })
+            continue
+          }
           if (review.decision !== 'verified' || !review.eligible) {
             failures.push({ trackId: row.trackId, message: 'Previously verified Single no longer has a complete current file/release match. It was not changed; review it individually.' })
             continue
@@ -480,8 +493,8 @@ export default function AlbumRepair() {
 
   const reviewRelease = async row => {
     const rowAlbum = String(row.album || '').trim().toLowerCase()
-    const isSingleCandidate = queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
-    const currentID = row.verifiedReleaseId || (isSingleCandidate ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || ''
+    const declaredSingle = queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
+    const currentID = row.verifiedReleaseId || (declaredSingle ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
     setReviewRow(row); setReviewData(null); setManualAlbumArtistIDs('')
     setTrackDiagnostics(current => ({ ...current, [row.trackId]: [] }))
@@ -491,8 +504,22 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      const trackScoped = isSingleCandidate && Number(row.trackId) > 0
-      const result = await fetchAlbumReleaseReview(trackScoped ? row.trackId : row.albumId || row.trackId, releaseId, trackScoped || !row.albumId)
+      let result
+      const shouldTryTrack = (declaredSingle || queueView === 'verified') && Number(row.trackId) > 0
+      if (shouldTryTrack) {
+        try {
+          result = await fetchAlbumReleaseReview(row.trackId, releaseId, true)
+        } catch (err) {
+          const notSingle = String(err.message || '').includes('standalone track review requires a MusicBrainz Single release')
+          if (queueView === 'verified' && !declaredSingle && row.albumId && notSingle) {
+            result = await fetchAlbumReleaseReview(row.albumId, releaseId, false)
+          } else {
+            throw err
+          }
+        }
+      } else {
+        result = await fetchAlbumReleaseReview(row.albumId || row.trackId, releaseId, !row.albumId)
+      }
       setReviewData(result)
       setReleaseIds(current => ({ ...current, [row.trackId]: releaseId }))
       const perTrack = {}
