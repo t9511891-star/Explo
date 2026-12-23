@@ -335,6 +335,12 @@ export async function fetchVerifiedReleaseRepairCandidates({ limit = 100, offset
   return res.json()
 }
 
+export async function runAlbumRepairScan() {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/scan', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not scan Album Repair state')
+  return res.json()
+}
+
 export async function fetchAlbumRepairGroups() {
   const res = await apiFetch('/api/ui/music/catalog/album-repair/groups')
   if (!res.ok) throw new Error(await res.text() || 'Could not load album metadata consistency queue')
