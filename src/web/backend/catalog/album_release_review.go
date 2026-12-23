@@ -629,20 +629,78 @@ func mergeStoredTrackArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 	err := db.QueryRowContext(ctx, `SELECT evidence_json FROM music_verified_album_releases
 		WHERE source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified'
 		ORDER BY verified_at DESC,verification_id DESC LIMIT 1`, trackID, review.ReleaseID).Scan(&evidenceJSON)
-	if err == sql.ErrNoRows { return nil }
-	if err != nil { return fmt.Errorf("load previously verified single artist IDs: %w", err) }
 	var previous AlbumReleaseReview
-	if err := json.Unmarshal([]byte(evidenceJSON), &previous); err != nil { return nil }
-	if len(previous.ReleaseArtistCredits) == 0 || len(previous.ReleaseArtistCredits) != len(review.ReleaseArtistCredits) { return nil }
+	if err == nil {
+		if unmarshalErr := json.Unmarshal([]byte(evidenceJSON), &previous); unmarshalErr != nil {
+			return nil
+		}
+		review.Decision = "verified"
+	} else if err == sql.ErrNoRows {
+		// Older Explo versions stored a Single's verification at album scope.
+		// Reuse that evidence only when this exact file path and SHA-256 snapshot
+		// can be matched to one track in the saved review.
+		rows, queryErr := db.QueryContext(ctx, `SELECT evidence_json FROM music_verified_album_releases
+			WHERE source_track_id=0 AND release_id=? AND decision='verified'
+			ORDER BY verified_at DESC,verification_id DESC`, review.ReleaseID)
+		if queryErr != nil {
+			return fmt.Errorf("load legacy album-scoped Single artist IDs: %w", queryErr)
+		}
+		currentTrack := AlbumReleaseTrackReview{}
+		if len(review.Tracks) > 0 {
+			currentTrack = review.Tracks[0]
+		}
+		for rows.Next() {
+			var raw string
+			if scanErr := rows.Scan(&raw); scanErr != nil {
+				_ = rows.Close()
+				return fmt.Errorf("read legacy album-scoped Single evidence: %w", scanErr)
+			}
+			var candidate AlbumReleaseReview
+			if json.Unmarshal([]byte(raw), &candidate) != nil {
+				continue
+			}
+			for _, oldTrack := range candidate.Tracks {
+				pathMatches := strings.TrimSpace(oldTrack.RelativePath) != "" && oldTrack.RelativePath == currentTrack.RelativePath
+				hashMatches := strings.TrimSpace(oldTrack.FileHash) != "" && strings.EqualFold(oldTrack.FileHash, currentTrack.FileHash)
+				idMatches := oldTrack.TrackID == trackID && trackID > 0
+				if (idMatches || pathMatches) && hashMatches {
+					previous = candidate
+					review.Decision = "verified"
+					break
+				}
+			}
+			if review.Decision == "verified" {
+				break
+			}
+		}
+		if closeErr := rows.Close(); closeErr != nil {
+			return fmt.Errorf("close legacy Single evidence query: %w", closeErr)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate legacy Single evidence: %w", err)
+		}
+	} else {
+		return fmt.Errorf("load previously verified single artist IDs: %w", err)
+	}
+
+	if len(previous.ReleaseArtistCredits) == 0 || len(previous.ReleaseArtistCredits) != len(review.ReleaseArtistCredits) {
+		return nil
+	}
 	ids := make([]string, len(review.ReleaseArtistCredits))
 	for i, old := range previous.ReleaseArtistCredits {
 		current := review.ReleaseArtistCredits[i]
-		if !strings.EqualFold(strings.TrimSpace(old.Name), strings.TrimSpace(current.Name)) || old.JoinPhrase != current.JoinPhrase || !releaseIDPattern.MatchString(strings.TrimSpace(old.ID)) { return nil }
+		if !strings.EqualFold(strings.TrimSpace(old.Name), strings.TrimSpace(current.Name)) || old.JoinPhrase != current.JoinPhrase || !releaseIDPattern.MatchString(strings.TrimSpace(old.ID)) {
+			return nil
+		}
 		oldID, currentID := strings.ToLower(strings.TrimSpace(old.ID)), strings.ToLower(strings.TrimSpace(current.ID))
-		if currentID != "" && currentID != oldID { return nil }
+		if currentID != "" && currentID != oldID {
+			return nil
+		}
 		ids[i] = oldID
 	}
-	for i, id := range ids { review.ReleaseArtistCredits[i].ID = id }
+	for i, id := range ids {
+		review.ReleaseArtistCredits[i].ID = id
+	}
 	review.AlbumArtistMusicBrainzID = strings.Join(ids, ";")
 	inheritVerifiedReleaseArtistIDs(review)
 	return nil
