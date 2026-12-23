@@ -416,7 +416,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
   title=originalTitleForReleaseMatch(title,original,romanized)
   release,err:=fetchMBRelease(ctx,releaseID);if err!=nil{return AlbumReleaseReview{},err}
   primaryType:=strings.TrimSpace(release.ReleaseGroup.PrimaryType)
-  if !strings.EqualFold(primaryType,"Single"){return AlbumReleaseReview{},fmt.Errorf("standalone track review requires a MusicBrainz Single release")}
+  if primaryType=="" { return AlbumReleaseReview{},fmt.Errorf("MusicBrainz release has no primary release type; it cannot be classified safely") }
   releaseArtist:=creditText(release.Credit); candidates:=[]releaseTrackCandidate{}; releaseTracks:=[]MusicBrainzReleaseTrack{}; count:=0
   for mi,medium:=range release.Media {count+=medium.Count;discNo:=medium.Position;if discNo==0{discNo=mi+1};for ti,track:=range medium.Tracks{
    credits:=releaseTrackArtistCredits(track,release.Credit); credit:=creditText(credits); remoteTitle:=strings.TrimSpace(track.Recording.Title);if remoteTitle==""{remoteTitle=strings.TrimSpace(track.Title)}
@@ -426,6 +426,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
   }}
   liveHash,snapshot:=liveReviewFileSnapshot(ctx,musicRoot,path,fileHash)
   review:=AlbumReleaseReview{TrackID:trackID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseArtistCredits:releaseArtistCredits(release.Credit),ReleaseDate:release.Date,OriginalDate:release.ReleaseGroup.FirstReleaseDate,ReleaseStatus:release.Status,ReleaseType:primaryType,ReleaseGroupID:release.ReleaseGroup.ID,ReleaseTrackCount:count,LocalTrackCount:1,TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:artistCreditMatches(artist,release.Credit),ReleaseTracks:releaseTracks,Tracks:[]AlbumReleaseTrackReview{}}
+  if len(release.ReleaseGroup.SecondaryTypes)>0 { review.ReleaseType += " ("+strings.Join(release.ReleaseGroup.SecondaryTypes,", ")+")" }
   review.AlbumArtistMusicBrainzID=releaseArtistIDs(release.Credit)
   item:=AlbumReleaseTrackReview{TrackID:id,RelativePath:path,LocalTitle:title,LocalArtist:artist,FileHash:liveHash,FileSnapshotStatus:snapshot,PrimaryArtist:primaryArtist,PrimaryArtistMusicBrainzID:primaryArtistMBID,PrimaryArtistCatalogueID:primaryArtistID,SingleCollectionID:singleCollectionIdentity(primaryArtistMBID,primaryArtistID),ExistingSingleCollectionID:singleCollectionIDFromMetadataJSON(metadataJSON),DiscNumber:disc,TrackNumber:fmt.Sprint(number)}
   idx,matchedBy:=findReleaseTrack(title,artist,recordingID,disc,number,candidates,make([]bool,len(candidates)),releaseArtist)
@@ -867,7 +868,7 @@ func (m *Manager) handleTrackReleaseVerification(w http.ResponseWriter,r *http.R
  if len(input.ReviewToken)!=64 {http.Error(w,"a current server-issued release review token is required; review the single again",http.StatusConflict);return}
  err=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND track_id=? AND album_id IS NULL AND release_id=? AND expires_at>NOW() FOR UPDATE",input.ReviewToken,input.TrackID,input.ReleaseID).Scan(&evidenceJSON)
  if err!=nil{http.Error(w,"the single release review has expired or is no longer available; review it again",http.StatusConflict);return}
- if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || (input.Decision=="verified" && !review.Eligible) || len(review.Tracks)!=1 {http.Error(w,"stored single review evidence does not authorize this verification",http.StatusConflict);return}
+ if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !strings.EqualFold(strings.TrimSpace(strings.SplitN(review.ReleaseType," (",2)[0]),"Single") || (input.Decision=="verified" && !review.Eligible) || len(review.Tracks)!=1 {http.Error(w,"stored track review evidence is not a MusicBrainz Single or does not authorize this verification; review the release through its correct classification path",http.StatusConflict);return}
  if input.Decision=="verified" {
  for _,track:=range review.Tracks {
   if track.TrackID!=input.TrackID || track.FileHash=="" {http.Error(w,"single review is missing its stable file identity or SHA-256 snapshot",http.StatusConflict);return}

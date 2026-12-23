@@ -513,8 +513,8 @@ export default function AlbumRepair() {
 
   const reviewRelease = async row => {
     const rowAlbum = String(row.album || '').trim().toLowerCase()
-    const declaredSingle = queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
-    const currentID = row.verifiedReleaseId || (declaredSingle ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || row.releaseId || ''
+    const declaredSingle = String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || rowAlbum === 'single' || rowAlbum.startsWith('singles -')
+    const currentID = row.verifiedReleaseId || (declaredSingle ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || ''
     const releaseId = (releaseIds[row.trackId] || currentID).trim()
     setReviewRow(row); setReviewData(null); setManualAlbumArtistIDs('')
     setTrackDiagnostics(current => ({ ...current, [row.trackId]: [] }))
@@ -525,20 +525,27 @@ export default function AlbumRepair() {
     setReviewBusy(true)
     try {
       let result
-      const shouldTryTrack = (queueView === 'singles' || queueView === 'verified') && Number(row.trackId) > 0
-      if (shouldTryTrack) {
-        try {
-          result = await fetchAlbumReleaseReview(row.trackId, releaseId, true)
-        } catch (err) {
-          const notSingle = String(err.message || '').includes('standalone track review requires a MusicBrainz Single release')
-          if (queueView === 'verified' && !declaredSingle && row.albumId && notSingle) {
-            result = await fetchAlbumReleaseReview(row.albumId, releaseId, false)
-          } else {
-            throw err
-          }
+      const shouldDiscoverTypeFromTrack = (queueView === 'singles' || queueView === 'verified') && Number(row.trackId) > 0
+      if (shouldDiscoverTypeFromTrack) {
+        // First inspect the actual MusicBrainz release type. The queue name
+        // must never force a release into the Single-only verification path.
+        const trackReview = await fetchAlbumReleaseReview(row.trackId, releaseId, true)
+        const primaryType = String(trackReview.releaseType || '').split(' (')[0].trim().toLowerCase()
+        if (primaryType === 'single') {
+          result = trackReview
+        } else if (row.albumId > 0) {
+          // EPs and Albums share the album-scoped verification workflow. It
+          // validates the complete local album against the complete release.
+          result = await fetchAlbumReleaseReview(row.albumId, releaseId, false)
+        } else {
+          throw new Error('MusicBrainz identifies this as an ' + (primaryType || 'EP/Album') + ', but this track is not attached to a catalogue album group. Restore its album grouping before verifying the full release.')
         }
       } else {
         result = await fetchAlbumReleaseReview(row.albumId || row.trackId, releaseId, !row.albumId)
+        const primaryType = String(result.releaseType || '').split(' (')[0].trim().toLowerCase()
+        if (primaryType !== 'single' && !result.albumId) {
+          throw new Error('This EP/Album must be reviewed as a complete catalogue album, not as a standalone track.')
+        }
       }
       setReviewData(result)
       setReleaseIds(current => ({ ...current, [row.trackId]: releaseId }))
@@ -556,7 +563,7 @@ export default function AlbumRepair() {
             'unsafe-path': 'The stored track path failed tenant-root or symlink safety validation. Correct the path and run a catalogue scan before reviewing this release.',
             'missing-file': 'The indexed audio file is missing from its stored path. Restore or safely relocate it, then scan the library.',
             'not-a-regular-file': 'The indexed path is not a regular audio file. Correct the filesystem entry before reviewing this release.',
-            'hash-error': 'The live audio file could not be hashed. Check file access and run a catalogue scan before confirming.'
+            'hash-error': 'The live audio file could not be hashed. Check file access and run a successful catalogue scan before confirming.'
           }
           messages.push(snapshotMessages[track.fileSnapshotStatus] || 'No stable live SHA-256 snapshot is available. Run a successful catalogue scan before applying metadata to this file.')
         }
@@ -567,7 +574,7 @@ export default function AlbumRepair() {
         await imprintVerifiedMetadata(result, true, '')
       }
     } catch (err) {
-      setTrackDiagnostics(current => ({ ...current, [row.trackId]: [(err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; this is not evidence that the ID is invalid.'] }))
+      setTrackDiagnostics(current => ({ ...current, [row.trackId]: [(err.message || 'MusicBrainz release lookup failed') + '. The release remains pending review; no verification or metadata was changed.'] }))
     } finally { setReviewBusy(false) }
   }
   const saveReleaseDecision = async decision => {
@@ -646,10 +653,10 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
   return <section className="space-y-4 rounded-xl border border-white/10 bg-[#111] p-4">
     <div>
       <h2 className="text-lg font-semibold text-white">Album Repair</h2>
-      <p className="mt-1 text-sm text-white/55">Review tracks individually before classifying selected tracks as singles. Tracks carrying a MusicBrainz release ID can be reviewed against the live MusicBrainz release and track listing. Confirmed releases are protected; explicitly rejected IDs can proceed to Single review. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
+      <p className="mt-1 text-sm text-white/55">Classify releases using their actual MusicBrainz primary type. Review Release first identifies whether the release is a Single, EP or Album, then routes Singles through track-scoped verification and EPs/Albums through complete album-scoped verification. EPs and Albums share the same workflow. Manual Single classification remains available for tracks without a verified MusicBrainz Single. This workflow changes embedded metadata only; Folder Integrity remains responsible for moving files.</p>
     </div>
     <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={() => setQueueView('singles')} className={queueView === 'singles' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Single classification</button>
+      <button type="button" onClick={() => setQueueView('singles')} className={queueView === 'singles' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Release Classification</button>
       <button type="button" onClick={() => { setOffset(0); setQueueView('verified') }} className={queueView === 'verified' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Verified metadata repair</button>
       <button type="button" onClick={() => setQueueView('albums')} className={queueView === 'albums' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Album metadata review</button>
     </div>
@@ -690,8 +697,8 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         <tbody>{rows.map(row => <Fragment key={row.trackId}><tr className="border-t border-white/[0.07] align-top">
           <td className="p-3">{queueView === 'singles' && <input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} />}{queueView === 'verified' && <span className={row.releaseVerification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{row.releaseVerification === 'verified' ? 'Verified' : row.releaseVerification === 'needs-revalidation' ? 'Revalidation required' : 'Reconciliation required'}</span>}</td>
           <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div>{(trackDiagnostics[row.trackId] || []).length > 0 && <details className="mt-2 rounded border border-amber-300/20 bg-amber-300/[0.04] p-2"><summary className="cursor-pointer text-[10px] text-amber-100">Track diagnostics ({trackDiagnostics[row.trackId].length})</summary><div className="mt-2 flex justify-end"><button type="button" onClick={() => clearTrackDiagnostics(row.trackId)} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/65 hover:text-white" title="Clear the displayed diagnostics for this track only">Clear this track</button></div><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-amber-100/85">{trackDiagnostics[row.trackId].map((diagnostic, index) => <li key={index} className="break-words">{diagnostic}</li>)}</ul></details>}</div></div></td>
-          <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
-          <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : !row.albumId && queueView === 'singles' ? 'text-amber-200' : row.releaseVerification === 'needs-revalidation' || row.releaseVerification === 'unresolved' || row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : !row.albumId && queueView === 'singles' ? 'Standalone single · track review' : row.releaseVerification === 'needs-revalidation' ? 'Needs revalidation' : row.releaseVerification === 'unresolved' ? 'Manual reconciliation required' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || ((queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || '—'}</div>{row.repairReason && <div className="mt-2 text-[10px] leading-relaxed text-amber-100/70">{row.repairReason}</div>}<input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || ((queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" />{row.trackId > 0 ? <button type="button" onClick={() => reviewRelease(row)} disabled={busy || reviewBusy || appliedIds.length > 0} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">{queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -') || !row.albumId ? 'Review single release' : 'Review release'}</button> : <p className="mt-2 text-[10px] text-amber-100/70">This saved verification has no safely mapped current track. Reconcile its file identity before opening a review.</p>}</td>
+          <td className="p-3"><div className="text-white/80">{row.releaseVerification === 'verified' && (String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? 'Singles - ' + (row.mainArtist || row.albumArtistCredit || 'Unknown artist') : (row.album || 'No album tag')}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
+          <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : !row.albumId && queueView === 'singles' ? 'text-amber-200' : row.releaseVerification === 'needs-revalidation' || row.releaseVerification === 'unresolved' || row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : !row.albumId && queueView === 'singles' ? 'Standalone single · track review' : row.releaseVerification === 'needs-revalidation' ? 'Needs revalidation' : row.releaseVerification === 'unresolved' ? 'Manual reconciliation required' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || ((queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || '—'}</div>{row.repairReason && <div className="mt-2 text-[10px] leading-relaxed text-amber-100/70">{row.repairReason}</div>}<input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || ((queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" />{row.trackId > 0 ? <button type="button" onClick={() => reviewRelease(row)} disabled={busy || reviewBusy || appliedIds.length > 0} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review Release}</button> : <p className="mt-2 text-[10px] text-amber-100/70">This saved verification has no safely mapped current track. Reconcile its file identity before opening a review.</p>}</td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div><div className="mt-2 text-[10px] text-white/55"><span className="text-white/35">Last verified:</span> {row.verificationTagStatus === 'date' && row.lastVerifiedAt ? formatVerifiedAt(row.lastVerifiedAt) : row.verificationTagStatus === 'never' ? 'Never' : row.verificationTagStatus === 'date-missing' ? 'Date missing' : 'Unavailable'}</div></td>
         </tr>{reviewRow?.trackId === row.trackId && <tr><td colSpan={5} className="px-3 pb-3">{releaseReviewPanel}</td></tr>}</Fragment>)}</tbody>
       </table>
