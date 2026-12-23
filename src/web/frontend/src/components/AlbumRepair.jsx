@@ -251,29 +251,36 @@ export default function AlbumRepair() {
   const previewAlbumMetadata = async (sourceReview = reviewData, allowDuringReview = false, artistIDsOverride = manualAlbumArtistIDs) => {
     if (!sourceReview?.eligible || busy || (reviewBusy && !allowDuringReview)) return
     const diagnosticTrackId = sourceReview.tracks?.[0]?.trackId || reviewRow?.trackId
+    const isSingleRelease = String(sourceReview.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single'
     const artistIDSource = artistIDsOverride.trim() || sourceReview.albumArtistMusicBrainzId || ''
     const artistIDs = artistIDSource.split(/[;,]/).map(value => value.trim()).filter(Boolean)
-    if (!artistIDs.length) {
-      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
-      return
+    let resolvedArtistIDs = ''
+    // Album/EP imprinting needs the complete ordered release-level album
+    // artist ID set. A Single instead uses the track's primary artist and its
+    // Singles collection identity below; requiring release-level IDs here
+    // incorrectly blocks its automatic metadata imprint and snapshot refresh.
+    if (!isSingleRelease) {
+      if (!artistIDs.length) {
+        setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'MusicBrainz did not provide a complete album-artist ID set. Enter the correct UUIDs before applying album metadata.'] }))
+        return
+      }
+      if (artistIDs.some(id => !MUSICBRAINZ_ARTIST_UUID.test(id))) {
+        setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
+        return
+      }
+      if (artistIDs.length !== (sourceReview.releaseArtistCredits?.length || 0)) {
+        setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Provide exactly one album-artist UUID for each ordered MusicBrainz album artist credit.'] }))
+        return
+      }
+      if (new Set(artistIDs.map(id => id.toLowerCase())).size !== artistIDs.length) {
+        setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Album-artist UUIDs must be unique and follow the MusicBrainz credit order.'] }))
+        return
+      }
+      resolvedArtistIDs = artistIDs.map(id => id.toLowerCase()).join(';')
     }
-    if (artistIDs.some(id => !MUSICBRAINZ_ARTIST_UUID.test(id))) {
-      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Every album-artist MusicBrainz ID must be a valid UUID. Separate multiple IDs with semicolons or commas.'] }))
-      return
-    }
-    if (artistIDs.length !== (sourceReview.releaseArtistCredits?.length || 0)) {
-      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Provide exactly one album-artist UUID for each ordered MusicBrainz album artist credit.'] }))
-      return
-    }
-    if (new Set(artistIDs.map(id => id.toLowerCase())).size !== artistIDs.length) {
-      setTrackDiagnostics(current => ({ ...current, [diagnosticTrackId]: [...(current[diagnosticTrackId] || []), 'Album-artist UUIDs must be unique and follow the MusicBrainz credit order.'] }))
-      return
-    }
-    const resolvedArtistIDs = artistIDs.map(id => id.toLowerCase()).join(';')
-    setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified album…')
+    setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified release…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
-    const isSingleRelease = String(sourceReview.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single'
     const metadata = {
       // A single release has no album title. Do not copy the single/track name
       // into ALBUM; keep its MusicBrainz release identity in the dedicated IDs.

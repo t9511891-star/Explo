@@ -234,6 +234,22 @@ func TestSameVerifiedTrackPathSetRequiresExactAlbumTrackSet(t *testing.T) {
 }
 
 
+func TestReleaseReviewTrackCountsRequireValidatedLiveSnapshots(t *testing.T) {
+ tracks := []AlbumReleaseTrackReview{
+  {Matched: true, FileHash: strings.Repeat("a", 64)},
+  // A stale catalogue hash does not reach FileHash: liveReviewFileSnapshot
+  // returns an empty value when the on-disk bytes differ.
+  {Matched: true, FileHash: ""},
+  {Matched: false, FileHash: strings.Repeat("b", 64)},
+ }
+ matched, stable := releaseReviewTrackCounts(tracks)
+ if matched != 2 || stable != 1 {
+  t.Fatalf("release review track counts = (%d matched, %d stable), want (2, 1)", matched, stable)
+ }
+ eligible := matched == len(tracks) && stable == len(tracks)
+ if eligible { t.Fatal("album review with a stale live-file snapshot must not be eligible") }
+}
+
 func TestLiveReviewFileSnapshotComparesActualBytesWithCatalogueHash(t *testing.T) {
 	root := t.TempDir()
 	relative := filepath.ToSlash(filepath.Join("Artist", "Track.flac"))
