@@ -122,7 +122,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			oldTrack:=review.Tracks[0]
 			current,lookupErr:=findReindexedVerifiedTrack(r.Context(),env.ReadOnlyDB,oldTrack)
 			if lookupErr!=nil || current.trackID<=0 {
-				candidates=append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"This legacy single verification is retained, but its reviewed track could not be mapped safely. Locate the file and reconcile its identity before re-reviewing."})
+				candidates=append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,ReleaseType:releaseType,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"This legacy single verification is retained, but its reviewed track could not be mapped safely. Locate the file and reconcile its identity before re-reviewing."})
 				continue
 			}
 			var candidate AlbumRepairCandidate
