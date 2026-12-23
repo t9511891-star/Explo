@@ -662,7 +662,9 @@ func mergeStoredTrackArtistIDs(ctx context.Context, db *sql.DB, review *AlbumRel
 			for _, oldTrack := range candidate.Tracks {
 				pathMatches := strings.TrimSpace(oldTrack.RelativePath) != "" && oldTrack.RelativePath == currentTrack.RelativePath
 				hashMatches := strings.TrimSpace(oldTrack.FileHash) != "" && strings.EqualFold(oldTrack.FileHash, currentTrack.FileHash)
-				if pathMatches && hashMatches {
+				recordingMatches := strings.TrimSpace(oldTrack.RecordingID) != "" && strings.EqualFold(oldTrack.RecordingID, currentTrack.RecordingID)
+				releaseTrackMatches := strings.TrimSpace(oldTrack.ReleaseTrackID) != "" && strings.EqualFold(oldTrack.ReleaseTrackID, currentTrack.ReleaseTrackID)
+				if pathMatches && (hashMatches || recordingMatches || releaseTrackMatches) {
 					previous = candidate
 					review.Decision = "verified"
 					break
