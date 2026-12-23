@@ -466,7 +466,7 @@ func TestVerifiedSingleMovesDirectlyIntoArtistSinglesFolder(t *testing.T) {
 	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
 	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(source, []byte("single audio bytes"), 0644); err != nil { t.Fatal(err) }
-	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", AlbumTitle: "BALALAIKA", VerifiedSingle: true}}
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", AlbumTitle: "", VerifiedSingle: true}}
 
 	plan, err := s.Scan(context.Background())
 	if err != nil { t.Fatal(err) }
