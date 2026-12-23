@@ -562,7 +562,7 @@ func TestVerifiedReleaseMetadataTagMappings(t *testing.T) {
 		"musicbrainz_artist_id", "musicbrainz_artist_ids",
 		"musicbrainz_album_artist_id", "musicbrainz_album_artist_ids", "release_type", "release_status",
 		"explo_verified", "explo_verification_version",
-		"explo_verification_method", "explo_verified_at", "explo_evidence_hash",
+		"explo_verification_method", "explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
 	}
 	extensions := []string{".mp3", ".flac", ".opus", ".ogg", ".ape"}
 	for _, extension := range extensions {
