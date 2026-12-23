@@ -2125,3 +2125,11 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - No production deployment or automatic changes to the user's Navidrome configuration are authorized by this roadmap item.
 
 **Status:** approved scope recorded on `feature/navidrome-singles-collection`; implementation and automated/runtime validation have not yet started. The existing PR #53 test image remains a separate artifact.
+
+
+## 2026-12-23 — Navidrome Singles implementation started
+
+- Added the `EXPLO_SINGLE_COLLECTION_ID` custom metadata field to the existing metadata-repair preview/read-back pipeline.
+- Release reviews now expose each track's catalogue primary artist and a stable artist-scoped collection identity. Verified single metadata previews use `ALBUM=Singles - <Primary Artist>` and `ALBUMARTIST=<Primary Artist>`, while retaining the complete track artist credit and the original MusicBrainz release/recording/release-track identities.
+- Standalone verification and the verified-metadata Keep path recheck and persist fallback collection identities before finalizing the imprint.
+- Automated checks and end-to-end Navidrome 0.61.2 grouping validation are still pending. No production scan, reindex, or deployment is part of this change.
