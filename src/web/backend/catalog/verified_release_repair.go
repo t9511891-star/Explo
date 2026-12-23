@@ -112,6 +112,42 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			}
 			continue
 		}
+		if review.TrackID > 0 && len(review.Tracks) == 1 {
+			oldTrack := review.Tracks[0]
+			var candidate AlbumRepairCandidate
+			var storedHash string
+			err := env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT t.track_id,COALESCE(a.album_id,0),t.title,
+				t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),
+				t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),
+				COALESCE(LOWER(HEX(t.file_hash)),'')
+				FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
+				LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id
+				WHERE t.track_id=? AND t.is_missing=0`, review.TrackID).Scan(
+				&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,
+				&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,
+				&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,
+				&candidate.AlbumMusicBrainzReleaseID,&storedHash)
+			if err != nil {
+				candidates = append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"The durable standalone-single verification is retained, but its track identity could not be resolved after reindex. Reconcile the track before attempting another review."})
+				continue
+			}
+			target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,candidate.RelativePath)
+			if pathErr!=nil { candidate.ReleaseVerification="unresolved";candidate.RepairReason="The standalone single path is no longer safe. The durable verification is retained; resolve the path before reviewing it." } else {
+				info,statErr:=os.Lstat(target)
+				if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0 { candidate.ReleaseVerification="unresolved";candidate.RepairReason="The standalone single is missing or is no longer a regular file. The durable verification is retained." } else {
+					digest,hashErr:=hashFile(r.Context(),target)
+					if hashErr!=nil { candidate.ReleaseVerification="unresolved";candidate.RepairReason="The standalone single could not be hashed. The durable verification is retained." } else if oldTrack.FileHash!="" && strings.EqualFold(hex.EncodeToString(digest[:]),oldTrack.FileHash) {
+						candidate.ReleaseVerification="verified";candidate.RepairReason="The explicit single verification and live file snapshot still match. No catalogue album association is required."
+					} else {
+						candidate.ReleaseVerification="needs-revalidation";candidate.RepairReason="The standalone single file snapshot changed or is missing. Re-review the single against MusicBrainz before re-imprinting metadata."
+					}
+				}
+			}
+			candidate.VerifiedReleaseID=item.releaseID
+			key:=strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
+			if _,ok:=seen[key];!ok {seen[key]=struct{}{};candidates=append(candidates,candidate)}
+			continue
+		}
 		type currentTrack struct { candidate AlbumRepairCandidate }
 		current := make([]currentTrack,0,len(review.Tracks))
 		mappedTrackIDs := make(map[int64]struct{}, len(review.Tracks))
