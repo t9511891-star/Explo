@@ -152,6 +152,9 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 				if matches > 1 { validPaths = false; break }
 				if matches == 1 { err = loadCurrentTrack("t.musicbrainz_release_track_id=?", oldTrack.MusicBrainzReleaseTrackID) }
 			}
+			if err != nil && err != sql.ErrNoRows {
+				http.Error(w, "could not load the uniquely identified verified release track", http.StatusInternalServerError); return
+			}
 			if err != nil && oldTrack.RecordingID != "" {
 				var matches int
 				if countErr := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE musicbrainz_recording_id=? AND is_missing=0", oldTrack.RecordingID).Scan(&matches); countErr != nil {
@@ -159,11 +162,17 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 				}
 				if matches == 1 { err = loadCurrentTrack("t.musicbrainz_recording_id=?", oldTrack.RecordingID) }
 			}
+			if err != nil && err != sql.ErrNoRows {
+				http.Error(w, "could not load the uniquely identified verified recording", http.StatusInternalServerError); return
+			}
 			if err != nil {
 				// A path is only a fallback when its current embedded identities do
 				// not contradict the saved evidence. The live hash below is always
 				// recomputed, so a reused path cannot silently inherit verification.
 				err = loadCurrentTrack("t.relative_path=?", oldTrack.RelativePath)
+				if err != nil && err != sql.ErrNoRows {
+					http.Error(w, "could not load the prior verified track path", http.StatusInternalServerError); return
+				}
 				if err == nil &&
 					((oldTrack.MusicBrainzReleaseTrackID != "" && candidateReleaseTrackID != "" && !strings.EqualFold(candidateReleaseTrackID, oldTrack.MusicBrainzReleaseTrackID)) ||
 						(oldTrack.RecordingID != "" && candidateRecordingID != "" && !strings.EqualFold(candidateRecordingID, oldTrack.RecordingID))) {
