@@ -459,6 +459,27 @@ func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
 	return hex.EncodeToString(digest[:]), nil
 }
 
+
+func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *http.Request,env tenant.Environment,trackID int64,releaseID string) {
+ tx,err:=env.WriteDB.BeginTx(r.Context(),nil);if err!=nil{http.Error(w,"could not start verified single metadata reconciliation",500);return};defer func(){_=tx.Rollback()}()
+ var verificationID int64;var evidenceJSON string
+ err=tx.QueryRowContext(r.Context(),"SELECT verification_id,evidence_json FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE",trackID,releaseID).Scan(&verificationID,&evidenceJSON)
+ if err!=nil{http.Error(w,"durable verified single evidence was not found",404);return}
+ var review AlbumReleaseReview
+ if json.Unmarshal([]byte(evidenceJSON),&review)!=nil||review.TrackID!=trackID||review.AlbumID!=0||!strings.EqualFold(review.ReleaseID,releaseID)||len(review.Tracks)!=1{http.Error(w,"durable verified single evidence is invalid",409);return}
+ track:=review.Tracks[0];target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"verified single path is no longer safe",409);return}
+ info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"verified single is missing or is no longer a regular file",409);return}
+ file,err:=os.Open(target);if err!=nil{http.Error(w,"could not inspect verified single",409);return};hash:=sha256.New();_,copyErr:=io.Copy(hash,file);closeErr:=file.Close();if copyErr!=nil||closeErr!=nil{http.Error(w,"could not calculate verified single snapshot",500);return}
+ raw:=hash.Sum(nil);var currentPath string
+ if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",trackID).Scan(&currentPath);err!=nil||currentPath!=track.RelativePath{http.Error(w,"verified single no longer matches its catalogue path",409);return}
+ review.Tracks[0].FileHash=hex.EncodeToString(raw);review.SafeFileHashCount=1
+ if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET file_hash=?,file_size=0 WHERE track_id=?",raw,trackID);err!=nil{http.Error(w,"could not refresh verified single catalogue snapshot",500);return}
+ evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not serialize verified single evidence",500);return}
+ if _,err:=tx.ExecContext(r.Context(),"UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?",string(evidence),verificationID);err!=nil{http.Error(w,"could not save verified single snapshot",500);return}
+ if err:=tx.Commit();err!=nil{http.Error(w,"could not commit verified single snapshot",500);return}
+ writeJSON(w,200,map[string]any{"updatedTracks":1,"evidenceHash":review.EvidenceHash})
+}
+
 // HandleVerifiedMetadataImprint records the post-remux file snapshots after
 // the user explicitly keeps the verified metadata proposals. This keeps future
 // reindex reconciliation bound to the exact, now-imprinted files.
@@ -466,14 +487,16 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var input struct {
 		AlbumID int64 `json:"albumId"`
+		TrackID int64 `json:"trackId"`
 		ReleaseID string `json:"releaseId"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.AlbumID <= 0 || !releaseIDPattern.MatchString(input.ReleaseID) {
-		http.Error(w, "albumId and a valid MusicBrainz release UUID are required", http.StatusBadRequest)
+	if err := decoder.Decode(&input); err != nil || (input.AlbumID <= 0 && input.TrackID <= 0) || !releaseIDPattern.MatchString(input.ReleaseID) {
+		http.Error(w, "albumId or trackId and a valid MusicBrainz release UUID are required", http.StatusBadRequest)
 		return
 	}
+	if input.TrackID > 0 { m.handleTrackVerifiedMetadataImprint(w,r,env,input.TrackID,input.ReleaseID); return }
 	tx, err := env.WriteDB.BeginTx(r.Context(), nil)
 	if err != nil { http.Error(w, "could not start verified metadata reconciliation", http.StatusInternalServerError); return }
 	defer func() { _ = tx.Rollback() }()
