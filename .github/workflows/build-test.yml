@@ -10,6 +10,7 @@ on:
       - fix/ytmusic-romanization-integrity
       - fix/music-catalogue-and-filter-ux
       - feature/single-album-tag-and-singles-folder
+      - feature/navidrome-singles-collection
       - 'fix/**'
   pull_request:
     branches:
