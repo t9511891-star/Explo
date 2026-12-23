@@ -505,7 +505,7 @@ export default function AlbumRepair() {
     setReviewBusy(true)
     try {
       let result
-      const shouldTryTrack = (declaredSingle || queueView === 'verified') && Number(row.trackId) > 0
+      const shouldTryTrack = (queueView === 'singles' || queueView === 'verified') && Number(row.trackId) > 0
       if (shouldTryTrack) {
         try {
           result = await fetchAlbumReleaseReview(row.trackId, releaseId, true)
