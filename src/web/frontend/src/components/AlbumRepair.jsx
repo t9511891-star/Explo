@@ -110,7 +110,7 @@ export default function AlbumRepair() {
     const failures = []
     for (const row of selectedRows) {
       if (!row.mainArtist) {
-        failures.push({ trackId: row.trackId, message: row.title + ': no primary artist is available; review the artist credit first.' })
+        failures.push({ trackId: row.trackId || row.albumId, message: row.title + ': no primary artist is available; review the artist credit first.' })
         continue
       }
       try {
@@ -375,9 +375,13 @@ export default function AlbumRepair() {
     const syncEntries = []
     const failures = []
     let singleCount = 0
+    const seenReleases = new Set()
     try {
       for (const row of verifiedRows) {
         const releaseId = (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || row.releaseId || '').trim()
+        const releaseKey = (row.albumId || row.trackId || 'unknown') + ':' + releaseId
+        if (seenReleases.has(releaseKey)) continue
+        seenReleases.add(releaseKey)
         if (!releaseId) {
           failures.push({ trackId: row.trackId, message: 'Verified release has no stored MusicBrainz release ID; it requires manual reconciliation.' })
           continue
