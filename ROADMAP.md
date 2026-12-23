@@ -6,7 +6,7 @@
 - Review now discovers the actual MusicBrainz release type before choosing the verification scope. A genuine **Single** remains track-scoped; **EPs and Albums** use the same album-scoped workflow and must match the complete local album track set.
 - Removed the premature Single-only rejection from track-scoped *lookup* so the UI can inspect the release type first. The backend still enforces that only a MusicBrainz Single can be *confirmed* through the track-scoped verification endpoint.
 - Track-scoped review now includes MusicBrainz secondary release types (for example, Album (EP)) so EP classification is visible even though EPs and Albums share the album workflow.
-- In the Current album column, verified Singles display `Singles - Primary Artist`; verified EPs and Albums retain their actual release title from the album metadata.
+- In the Current album column, verified Singles display `Singles - Primary Artist`; verified EPs and Albums display the saved MusicBrainz release title from the verification evidence (falling back to the catalogue album title only when no saved title exists). The queue also restores the saved release type from durable evidence when the catalogue field is empty, so older verified releases are routed correctly.
 - No existing verification decisions, file tags, file paths, or catalogue rows were rewritten by these code changes. No catalogue reindex was run.
 
 **Validation required:** Go tests/lint, frontend checks, Docker build and ZimaOS Compose validation must pass before publishing or installing a test image. Runtime checks must cover one Single, one EP and one Album, including track matching, confirmation, metadata preview, and rollback. Do not reindex the live catalogue as part of this test.
