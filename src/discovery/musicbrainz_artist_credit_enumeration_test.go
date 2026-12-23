@@ -106,3 +106,31 @@ func TestEnumerateArtistCreditKeepsCompactPlusSuffixInArtistName(t *testing.T) {
 		}
 	}
 }
+
+
+func TestEnumerateArtistCreditHasStrictLookupBudget(t *testing.T) {
+	calls := 0
+	lookup := func(_ context.Context, name string) (*ArtistCreditMember, error) {
+		calls++
+		return nil, nil
+	}
+	credit := "A & B & C & D & E & F & G"
+	candidates, complete, reason := enumerateArtistCreditWithLookup(context.Background(), credit, lookup)
+	if complete || len(candidates) != 0 || !strings.Contains(reason, "safe automatic limit") {
+		t.Fatalf("expected over-limit credit to be rejected safely: candidates=%#v complete=%v reason=%q", candidates, complete, reason)
+	}
+	if calls != 0 {
+		t.Fatalf("over-limit credit issued %d provider lookups before rejection", calls)
+	}
+}
+
+func TestEnumerateArtistCreditDoesNotExceedLookupBudget(t *testing.T) {
+	calls := 0
+	lookup := func(_ context.Context, name string) (*ArtistCreditMember, error) {
+		calls++
+		return nil, nil
+	}
+	_, complete, _ := enumerateArtistCreditWithLookup(context.Background(), "A & B & C & D & E & F", lookup)
+	if !complete { t.Fatal("six-segment credit should complete within the bounded budget") }
+	if calls > 24 { t.Fatalf("issued %d lookups; budget is 24", calls) }
+}

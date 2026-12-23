@@ -1,10 +1,10 @@
-## 2026-12-23 — Verified-track revalidation safeguards
+## 2026-12-23 — MusicBrainz request pacing and cache reliability
 
-- Fixed the Album Repair finalization path so durable snapshot synchronization is driven by the pending verified-evidence entries themselves, not by the current UI proposal tab. A successful Keep/Restore must refresh every expected track snapshot before the repair queue is reloaded.
-- Validate the server-reported refreshed-track count; retain failed evidence-sync entries for retry and avoid reloading the queue into a misleading revalidation state while the durable snapshot refresh is still pending. A successful retry now reloads the queue.
-- Block Album Repair scans while metadata proposals are awaiting Keep/Restore, preventing an intermediate metadata-only file rewrite from being audited against the pre-imprint snapshot.
-- Added regression coverage showing that a metadata-only file rewrite is correctly blocked against its old catalogue hash, then becomes stable/reviewable once the post-imprint snapshot is persisted. Existing path, regular-file, and hash safeguards remain in force.
-- Corrected the stray closing brace in the Review Release button label. No reindex, catalogue reset, or file mutation is part of this fix.
+- Consolidated MusicBrainz web-service traffic behind one process-wide serialized request queue with a strict minimum interval of 1.5 seconds between outbound request starts. Artist-credit enumeration no longer adds a second independent pacing lock; artist, recording, and release lookups all share the same limiter.
+- Added a bounded 512-entry, 15-minute response cache for successful MusicBrainz WS responses. Identical concurrent lookups are coalesced by the shared queue, and cached byte slices are copied to prevent caller mutation. Successful empty search responses are cached too, preventing repeated no-match searches; errors and 503 responses are never cached.
+- Retries for 429/503/502/504 remain serialized through the same queue, respect Retry-After, and log structured warning details. Debug diagnostics record sanitized endpoint, queue wait, request duration, cache hit/miss, and cache size without logging search query text or user metadata.
+- Cover Art Archive requests remain outside the MusicBrainz WS limiter/cache and cannot block release/artist verification through this queue.
+- Added tests for the 1.5-second interval, cache copy/expiry/bounds, and retained retry/backoff coverage. CI and runtime validation are required before publishing an updated test image. No catalogue reindex, metadata write, verification decision, or deployment is part of this change.
 
 ## 2026-12-23 — Release Classification routes by MusicBrainz release type
 
@@ -2205,4 +2205,11 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Tracks with no Explo verification tags display **Never**; a verified flag without a date displays **Date missing**; files whose tags cannot safely be read display **Unavailable** rather than incorrectly claiming they were never verified.
 - The backend reads only the current page's files, validates each path against the tenant music root, rejects symlinks/non-regular files, and limits concurrent ffprobe reads. No audio files or metadata are modified.
 
-- PR #57 merged as `7578504295d34bc24e5af5cc22ec4a4bbbc780ff`; Go tests, Go lint, Docker build, and ZimaOS Compose validation passed on the reviewed PR head. The merged-branch image publication workflow is being run separately.
+
+## 2026-12-24 — MusicBrainz request-amplification safeguards (PR #56)
+
+- Reduced automatic transient-error retries to one retry (two total attempts) and applied conservative status-specific backoff: 30 seconds for HTTP 429, 15 seconds for 503, and 5 seconds for 502/504, always honoring a longer Retry-After.
+- Added a process-wide circuit-breaker cooldown after exhausted transient failures. During the cooldown, successful cached responses remain usable but new outbound lookups fail fast with a clear retry-after message instead of adding more pressure to MusicBrainz.
+- Bounded artist-credit segmentation to six source segments and 24 distinct candidate lookups. Over-limit credits are rejected before any provider request; common multi-artist credits and the Aiobahn +81 / MYTH & ROID safeguards remain supported.
+- Fixed cache expiry bookkeeping so an expired key cannot remain in the FIFO order and prematurely evict a refreshed cache entry.
+- Added regression coverage for bounded artist-credit requests, retry/backoff policy, and provider-status classification. All changes remain read-only with respect to the music catalogue and audio files.

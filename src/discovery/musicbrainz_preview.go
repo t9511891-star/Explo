@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,18 +17,76 @@ import (
 	"explo/src/util"
 )
 
-const musicBrainzRequestInterval = 1100 * time.Millisecond
-const musicBrainzMaxAttempts = 4
+const musicBrainzRequestInterval = 1500 * time.Millisecond
+const musicBrainzMaxAttempts = 2
+const musicBrainzCooldownDuration = 30 * time.Second
+const musicBrainzCacheTTL = 15 * time.Minute
+const musicBrainzCacheMaxEntries = 512
 
 var musicBrainzRequestMu sync.Mutex
 var musicBrainzLastRequest time.Time
+var musicBrainzCooldownUntil time.Time
+var musicBrainzCooldownStatus int
 
-// makeMusicBrainzRequest serializes all MusicBrainz calls in this process,
-// leaves a small margin below the one-request-per-second limit, and retries
-// temporary upstream throttling/availability failures.
+type musicBrainzCacheEntry struct {
+	body      []byte
+	expiresAt time.Time
+}
+
+// The cache is protected by musicBrainzRequestMu. Keeping it under the same
+// lock as the outbound queue also provides request coalescing: concurrent
+// identical lookups wait for the first request and then reuse its response.
+var musicBrainzResponseCache = make(map[string]musicBrainzCacheEntry)
+var musicBrainzCacheOrder []string
+
+func cachedMusicBrainzResponse(endpoint string, now time.Time) ([]byte, bool) {
+	entry, ok := musicBrainzResponseCache[endpoint]
+	if !ok { return nil, false }
+	if !now.Before(entry.expiresAt) {
+		delete(musicBrainzResponseCache, endpoint)
+		for i := 0; i < len(musicBrainzCacheOrder); i++ {
+			if musicBrainzCacheOrder[i] == endpoint {
+				musicBrainzCacheOrder = append(musicBrainzCacheOrder[:i], musicBrainzCacheOrder[i+1:]...)
+				break
+			}
+		}
+		return nil, false
+	}
+	return append([]byte(nil), entry.body...), true
+}
+
+func cacheMusicBrainzResponse(endpoint string, body []byte, now time.Time) {
+	if _, exists := musicBrainzResponseCache[endpoint]; !exists {
+		musicBrainzCacheOrder = append(musicBrainzCacheOrder, endpoint)
+	}
+	musicBrainzResponseCache[endpoint] = musicBrainzCacheEntry{
+		body: append([]byte(nil), body...), expiresAt: now.Add(musicBrainzCacheTTL),
+	}
+	for len(musicBrainzResponseCache) > musicBrainzCacheMaxEntries && len(musicBrainzCacheOrder) > 0 {
+		oldest := musicBrainzCacheOrder[0]
+		musicBrainzCacheOrder = musicBrainzCacheOrder[1:]
+		delete(musicBrainzResponseCache, oldest)
+	}
+}
+
+// makeMusicBrainzRequest is the single outbound gateway for MusicBrainz WS
+// requests. It serializes every lookup, enforces a 1.5-second minimum between
+// request starts, caches successful responses, and coalesces identical calls.
 func makeMusicBrainzRequest(ctx context.Context, client *util.HttpClient, endpoint string) ([]byte, error) {
+	queuedAt := time.Now()
 	musicBrainzRequestMu.Lock()
 	defer musicBrainzRequestMu.Unlock()
+	queueWait := time.Since(queuedAt)
+	now := time.Now()
+	if body, ok := cachedMusicBrainzResponse(endpoint, now); ok {
+		slog.Debug("MusicBrainz response cache hit", "endpoint", requestEndpointForMusicBrainz(endpoint),
+			"queue_wait_ms", queueWait.Milliseconds(), "cache_entries", len(musicBrainzResponseCache))
+		return body, nil
+	}
+	if now.Before(musicBrainzCooldownUntil) {
+		remaining := time.Until(musicBrainzCooldownUntil).Round(time.Second)
+		return nil, fmt.Errorf("MusicBrainz is temporarily cooling down after HTTP %d; retry in about %s", musicBrainzCooldownStatus, remaining)
+	}
 	waitForSlot := func(ctx context.Context) error {
 		if !musicBrainzLastRequest.IsZero() {
 			wait := musicBrainzRequestInterval - time.Since(musicBrainzLastRequest)
@@ -38,7 +97,19 @@ func makeMusicBrainzRequest(ctx context.Context, client *util.HttpClient, endpoi
 		musicBrainzLastRequest = time.Now()
 		return nil
 	}
-	return makeMusicBrainzRequestWithRetry(ctx, client, endpoint, waitForSlot, sleepMusicBrainzContext)
+	started := time.Now()
+	body, err := makeMusicBrainzRequestWithRetry(ctx, client, endpoint, waitForSlot, sleepMusicBrainzContext)
+	if err == nil {
+		cacheMusicBrainzResponse(endpoint, body, time.Now())
+	} else if status := musicBrainzStatusFromError(err); status != 0 {
+		musicBrainzCooldownStatus = status
+		musicBrainzCooldownUntil = time.Now().Add(musicBrainzCooldownDuration)
+		slog.Warn("MusicBrainz circuit breaker activated", "status", status, "cooldown_seconds", int(musicBrainzCooldownDuration.Seconds()))
+	}
+	slog.Debug("MusicBrainz request completed", "endpoint", requestEndpointForMusicBrainz(endpoint),
+		"queue_wait_ms", queueWait.Milliseconds(), "request_duration_ms", time.Since(started).Milliseconds(),
+		"cache_hit", false, "success", err == nil, "cache_entries", len(musicBrainzResponseCache))
+	return body, err
 }
 
 func sleepMusicBrainzContext(ctx context.Context, delay time.Duration) error {
@@ -76,11 +147,37 @@ func makeMusicBrainzRequestWithRetry(
 		if !isRetryableMusicBrainzStatus(resp.StatusCode) || attempt == musicBrainzMaxAttempts {
 			return nil, fmt.Errorf("MusicBrainz returned HTTP %d from %s", resp.StatusCode, requestEndpointForMusicBrainz(endpoint))
 		}
-		delay := time.Duration(1<<uint(attempt)) * time.Second
-		if retryAfter := musicBrainzRetryAfter(resp.Header.Get("Retry-After"), time.Now()); retryAfter > delay { delay = retryAfter }
+		delay := musicBrainzRetryDelay(resp.StatusCode)
+		retryAfter := musicBrainzRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		if retryAfter > delay { delay = retryAfter }
+		slog.Warn("MusicBrainz temporary response; retrying through shared request queue",
+			"endpoint", requestEndpointForMusicBrainz(endpoint), "status", resp.StatusCode,
+			"attempt", attempt, "max_attempts", musicBrainzMaxAttempts,
+			"retry_after_ms", retryAfter.Milliseconds(), "backoff_ms", delay.Milliseconds())
 		if err := sleep(ctx, delay); err != nil { return nil, err }
 	}
 	return nil, fmt.Errorf("MusicBrainz request attempts exhausted")
+}
+
+func musicBrainzRetryDelay(status int) time.Duration {
+	switch status {
+	case http.StatusTooManyRequests:
+		return 30 * time.Second
+	case http.StatusServiceUnavailable:
+		return 15 * time.Second
+	case http.StatusBadGateway, http.StatusGatewayTimeout:
+		return 5 * time.Second
+	default:
+		return 0
+	}
+}
+
+func musicBrainzStatusFromError(err error) int {
+	if err == nil { return 0 }
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusGatewayTimeout} {
+		if strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", status)) { return status }
+	}
+	return 0
 }
 
 func isRetryableMusicBrainzStatus(status int) bool {
