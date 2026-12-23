@@ -184,9 +184,7 @@ export default function AlbumRepair() {
         for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), keep ? 'Metadata changes were kept after review; the rollback backup was finalized.' : 'Original metadata was restored from the rollback backup.']
         return next
       })
-      const syncEntries = proposalMode === 'albums'
-        ? (imprintSyncEntries.length ? imprintSyncEntries : (reviewData?.releaseId ? [{ albumId: reviewData.albumId || 0, trackId: reviewData.trackId || 0, releaseId: reviewData.releaseId, isTrack: !reviewData.albumId, trackIds: (reviewData.tracks || []).map(track => track.trackId) }] : []))
-        : []
+      const syncEntries = proposalMode === 'albums' ? imprintSyncEntries : []
       if (syncEntries.length > 0) {
         const failedSyncs = []
         for (const entry of syncEntries) {
@@ -275,7 +273,9 @@ export default function AlbumRepair() {
         trackMetadata.album_artist = primaryArtist
         trackMetadata.album_artist_credit = primaryArtist
         trackMetadata.explo_single_collection_id = collectionID
-        const primaryArtistID = String(track.primaryArtistMusicBrainzId || '').trim()
+        const primaryCredit = (sourceReview.releaseArtistCredits || [])[0]
+        const primaryCreditName = String(primaryCredit?.name || '').trim().toLowerCase()
+        const primaryArtistID = String(track.primaryArtistMusicBrainzId || (primaryCreditName === primaryArtist.toLowerCase() ? primaryCredit?.id : '') || '').trim()
         if (MUSICBRAINZ_ARTIST_UUID.test(primaryArtistID)) trackMetadata.musicbrainz_album_artist_id = primaryArtistID.toLowerCase()
       }
       // Recording ID and release-track ID are distinct MusicBrainz identities.
