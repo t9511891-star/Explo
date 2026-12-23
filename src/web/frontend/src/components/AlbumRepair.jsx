@@ -174,7 +174,7 @@ export default function AlbumRepair() {
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), keep ? 'Metadata changes were kept after review; the rollback backup was finalized.' : 'Original metadata was restored from the rollback backup.']; return next })
       if (proposalMode === 'albums' && reviewData?.albumId && reviewData?.releaseId) {
         try {
-          await recordVerifiedMetadataImprint(reviewData.albumId, reviewData.releaseId)
+          await recordVerifiedMetadataImprint(reviewData.albumId || reviewData.trackId, reviewData.releaseId, !reviewData.albumId)
           setImprintSyncPending(false)
           setMessage(keep ? 'Verified metadata was imprinted and its new file snapshots were saved. Run a catalogue scan before reviewing Folder Integrity.' : 'Original metadata was restored and the durable verification snapshots were refreshed.')
         } catch (err) {
@@ -292,7 +292,7 @@ export default function AlbumRepair() {
       // would keep treating this successfully reconciled release as stale.
       setBusy(true)
       try {
-        await recordVerifiedMetadataImprint(sourceReview.albumId, sourceReview.releaseId)
+        await recordVerifiedMetadataImprint(sourceReview.albumId || sourceReview.trackId, sourceReview.releaseId, !sourceReview.albumId)
         setImprintSyncPending(false)
         setMessage('All verified metadata tags already match. Durable file snapshots were refreshed; run a catalogue scan before reindexing.')
         if (queueView === 'albums') await loadGroups(); else await load()
@@ -330,7 +330,7 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      const result = await fetchAlbumReleaseReview(row.albumId, releaseId)
+      const result = await fetchAlbumReleaseReview(row.albumId || row.trackId, releaseId, !row.albumId)
       setReviewData(result)
       setReleaseIds(current => ({ ...current, [row.trackId]: releaseId }))
       const perTrack = {}
@@ -370,7 +370,7 @@ export default function AlbumRepair() {
     }
     setReviewBusy(true)
     try {
-      const savedDecision = await saveAlbumReleaseVerification(reviewRow.albumId, releaseId, decision, reviewData?.reviewToken, decision === 'verified' ? manualAlbumArtistIDs : '')
+      const savedDecision = await saveAlbumReleaseVerification(reviewRow.albumId || reviewRow.trackId, releaseId, decision, reviewData?.reviewToken, decision === 'verified' ? manualAlbumArtistIDs : '', !reviewRow.albumId)
       if (decision === 'verified' && reviewData?.eligible) {
         const approvedArtistIDs = manualAlbumArtistIDs.split(/[;,]/).map(id => id.trim().toLowerCase()).filter(Boolean)
         const approvedReview = {
@@ -482,7 +482,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
           <td className="p-3">{queueView === 'singles' && <input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} />}{queueView === 'verified' && <span className={row.releaseVerification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{row.releaseVerification === 'verified' ? 'Verified' : row.releaseVerification === 'needs-revalidation' ? 'Revalidation required' : 'Reconciliation required'}</span>}</td>
           <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div>{(trackDiagnostics[row.trackId] || []).length > 0 && <details className="mt-2 rounded border border-amber-300/20 bg-amber-300/[0.04] p-2"><summary className="cursor-pointer text-[10px] text-amber-100">Track diagnostics ({trackDiagnostics[row.trackId].length})</summary><div className="mt-2 flex justify-end"><button type="button" onClick={() => clearTrackDiagnostics(row.trackId)} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/65 hover:text-white" title="Clear the displayed diagnostics for this track only">Clear this track</button></div><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-amber-100/85">{trackDiagnostics[row.trackId].map((diagnostic, index) => <li key={index} className="break-words">{diagnostic}</li>)}</ul></details>}</div></div></td>
           <td className="p-3"><div className="text-white/80">{row.album || 'No album tag'}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
-          <td className="p-3"><div className={!row.albumId && queueView === 'singles' ? 'text-amber-200' : row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'needs-revalidation' || row.releaseVerification === 'unresolved' || row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{!row.albumId && queueView === 'singles' ? 'Needs catalogue scan' : row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'needs-revalidation' ? 'Needs revalidation' : row.releaseVerification === 'unresolved' ? 'Manual reconciliation required' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div>{row.repairReason && <div className="mt-2 text-[10px] leading-relaxed text-amber-100/70">{row.repairReason}</div>}<input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" />{row.albumId ? <button type="button" onClick={() => reviewRelease(row)} disabled={busy || reviewBusy || appliedIds.length > 0} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button> : <p className="mt-2 text-[10px] text-amber-100/70">{queueView === 'verified' ? 'No unique current album has been mapped. Locate the track or resolve its album grouping before opening a release review.' : 'No catalogue album is assigned to this track. Run a catalogue scan before reviewing a release.'}</p>}</td>
+          <td className="p-3"><div className={!row.albumId && queueView === 'singles' ? 'text-amber-200' : row.releaseVerification === 'verified' ? 'text-emerald-200' : row.releaseVerification === 'needs-revalidation' || row.releaseVerification === 'unresolved' || row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{!row.albumId && queueView === 'singles' ? 'Needs catalogue scan' : row.releaseVerification === 'verified' ? 'Verified release' : row.releaseVerification === 'needs-revalidation' ? 'Needs revalidation' : row.releaseVerification === 'unresolved' ? 'Manual reconciliation required' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '—'}</div>{row.repairReason && <div className="mt-2 text-[10px] leading-relaxed text-amber-100/70">{row.repairReason}</div>}<input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease(row)} disabled={busy || reviewBusy || appliedIds.length > 0} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">{row.albumId ? 'Review release' : 'Review single release'}</button></td>
           <td className="p-3"><div className="text-white/60">{row.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{row.relativePath}</div></td>
         </tr>{reviewRow?.trackId === row.trackId && <tr><td colSpan={5} className="px-3 pb-3">{releaseReviewPanel}</td></tr>}</Fragment>)}</tbody>
       </table>
