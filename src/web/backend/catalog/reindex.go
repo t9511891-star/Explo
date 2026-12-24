@@ -358,7 +358,7 @@ func findReindexedVerifiedTrack(ctx context.Context, db *sql.DB, old AlbumReleas
 }
 
 
-func restoreVerifiedSingleAfterReindex(ctx context.Context, env tenant.Environment, recordID int64, review AlbumReleaseReview) error {
+func restoreVerifiedSingleAfterReindex(ctx context.Context, env tenant.Environment, recordID int64, review AlbumReleaseReview, originalEvidence string) error {
  if review.TrackID<=0 || len(review.Tracks)!=1 { return nil }
  old:=review.Tracks[0]
  if !old.Matched || (old.RelativePath=="" && old.RecordingID=="" && old.MusicBrainzReleaseTrackID=="") { return nil }
@@ -376,7 +376,11 @@ func restoreVerifiedSingleAfterReindex(ctx context.Context, env tenant.Environme
  review.Tracks[0].TrackID=current.trackID
  review.Tracks[0].RelativePath=current.relativePath
  evidence,err:=json.Marshal(review);if err!=nil{return fmt.Errorf("serialize reindexed standalone single evidence: %w",err)}
- if _,err:=env.WriteDB.ExecContext(ctx,"UPDATE music_verified_album_releases SET source_track_id=?,evidence_json=? WHERE verification_id=? AND source_album_id=0",current.trackID,string(evidence),recordID);err!=nil{return fmt.Errorf("rebind durable standalone single verification after reindex: %w",err)}
+ result,updateErr:=env.WriteDB.ExecContext(ctx,"UPDATE music_verified_album_releases SET source_track_id=?,evidence_json=? WHERE verification_id=? AND source_album_id=0 AND decision='verified' AND evidence_json=?",current.trackID,string(evidence),recordID,originalEvidence)
+ if updateErr!=nil{return fmt.Errorf("rebind durable standalone single verification after reindex: %w",updateErr)}
+ affected,affectedErr:=result.RowsAffected()
+ if affectedErr!=nil{return fmt.Errorf("check standalone single evidence compare-and-swap: %w",affectedErr)}
+ if affected!=1{slog.Info("skipped stale standalone-single reconciliation because durable evidence changed during scan","verification_id",recordID);return nil}
  return nil
 }
 
@@ -417,7 +421,7 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			continue
 		}
 		if record.sourceAlbumID == 0 && review.TrackID > 0 {
-			if err := restoreVerifiedSingleAfterReindex(ctx, env, record.id, review); err != nil { return err }
+			if err := restoreVerifiedSingleAfterReindex(ctx, env, record.id, review, record.evidence); err != nil { return err }
 			continue
 		}
 		var activeForAlbum int
@@ -473,8 +477,15 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			// against the current files and current MusicBrainz release.
 			evidence, marshalErr := json.Marshal(review)
 			if marshalErr != nil { return fmt.Errorf("refresh mapped verified evidence for repair: %w", marshalErr) }
-			if _, err := env.WriteDB.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?", string(evidence), record.id); err != nil {
-				return fmt.Errorf("retain mapped verified evidence for repair: %w", err)
+			result, updateErr := env.WriteDB.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=? AND decision='verified' AND evidence_json=?", string(evidence), record.id, record.evidence)
+			if updateErr != nil {
+				return fmt.Errorf("retain mapped verified evidence for repair: %w", updateErr)
+			}
+			affected, affectedErr := result.RowsAffected()
+			if affectedErr != nil { return fmt.Errorf("check mapped verified evidence compare-and-swap: %w", affectedErr) }
+			if affected == 0 {
+				slog.Info("skipped stale verified-release repair write because durable evidence changed during scan", "verification_id", record.id, "release_id", record.releaseID)
+				continue
 			}
 			slog.Warn("verified release requires revalidation after reindex; mapped evidence retained for repair", "verification_id", record.id, "release_id", record.releaseID, "snapshots_match", snapshotsMatch, "recording_identities_match", identitiesMatch, "rebuilt_track_count", rebuiltTrackCount)
 			continue
@@ -573,9 +584,20 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			_ = tx.Rollback()
 			return fmt.Errorf("restore verified release decision on rebuilt album: %w", err)
 		}
-		if _, err = tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?", string(evidence), record.id); err != nil {
+		result, updateErr := tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=? AND decision='verified' AND evidence_json=?", string(evidence), record.id, record.evidence)
+		if updateErr != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("refresh durable verified release snapshot: %w", err)
+			return fmt.Errorf("refresh durable verified release snapshot: %w", updateErr)
+		}
+		affected, affectedErr := result.RowsAffected()
+		if affectedErr != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("check restored verified release evidence compare-and-swap: %w", affectedErr)
+		}
+		if affected != 1 {
+			_ = tx.Rollback()
+			slog.Info("skipped stale verified-release reconciliation transaction because durable evidence changed during scan", "verification_id", record.id, "release_id", record.releaseID)
+			continue
 		}
 		if err := tx.Commit(); err != nil { return fmt.Errorf("commit verified release reconciliation: %w", err) }
 	}
