@@ -2258,3 +2258,19 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - No further release-review reliability work is currently required based on this runtime feedback. Keep the existing throttling protections in place while addressing the separate Album Repair queue-refresh and legacy-Single snapshot defects below.
 
 This acceptance applies to MusicBrainz release lookup/review itself. It does **not** close the outstanding post-verification UI refresh or legacy SHA-256 reconciliation issues.
+
+
+## 2026-12-24 — Folder Repair catalogue-path update failure for Unicode album paths
+
+**Observed during runtime testing; investigate and fix before relying on this move operation.**
+
+- Folder Structure Repair attempted to move `curated/Hakos Baelz/Pandæmonium/PSYCHO-Hakos_Baelz.mp3` to its indexed album folder, but reported `could not update the moved track catalogue path; folder moves were rolled back`. The operation reported one available move, zero artwork conflicts, and zero path collisions. The UI also stated that the containing folder did not match the indexed artist and/or album title, while preserving the original filename/disc subfolder and curated partition.
+- Determine whether the mismatch originates in artist/album folder-name comparison (including Unicode normalization/case handling for `Pandæmonium`) or in the subsequent catalogue update. Do not assume the album title itself is invalid; preserve the exact Unicode metadata and intended folder name unless evidence demonstrates a genuine mismatch.
+- The current handler updates `music_tracks.relative_path` and `path_hash` after the filesystem move. The schema enforces a unique constraint on `music_tracks.path_hash`; investigate whether a stale or missing catalogue row already owns the destination hash and causes the SQL update to fail. Also inspect any album-path update and transaction failure conditions.
+- Stop hiding the underlying database error behind the generic `could not update the moved track catalogue path` message. Add safe, actionable diagnostics that identify the failing operation and database constraint/error without leaking secrets or sensitive connection details.
+- Detect destination-path/hash conflicts before performing filesystem moves wherever possible. If a stale catalogue row is involved, reconcile it only when its identity and relationship to the moved track are conclusively established; never delete or overwrite an unrelated row merely to make the move succeed.
+- Preserve the existing transaction and rollback safeguards: if catalogue updates cannot be committed, restore the original filesystem location. Retain path containment, symlink rejection, exact-one-row checks, curated/non-curated partition boundaries, original filename/disc-subfolder preservation, and file-integrity checks.
+- Add regression coverage for Unicode album names (including `æ`), artist/album folder mismatch, destination path-hash already owned by a stale/missing row, destination hash owned by an unrelated live row, and catalogue update/commit failure after a filesystem move. Verify that safe conflicts are diagnosed before moving and every failed apply leaves both filesystem and catalogue consistent.
+- Do not ask the user to rename `Pandæmonium`, alter its metadata, manually move the file, or reindex the catalogue as a workaround. Keep the existing file and catalogue state intact while investigating.
+
+**Priority:** high — Folder Structure Repair currently cannot complete this valid-looking move and only reports a generic catalogue update failure.
