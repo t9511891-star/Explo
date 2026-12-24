@@ -306,6 +306,24 @@ func (s *Server) handleMetadataRepairApply(w http.ResponseWriter, r *http.Reques
 	_ = json.NewEncoder(w).Encode(publicMetadataRepair(proposal))
 }
 
+// shouldStartMetadataRepairCatalogueScan uses the actual changed fields,
+// not the full proposed metadata map. Verified-release imprints defer scans
+// until their durable post-Keep/Restore snapshot has committed.
+func shouldStartMetadataRepairCatalogueScan(proposal metadatarepair.Proposal) bool {
+	verifiedReleaseImprint := strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_verification_method"]), "musicbrainz-release-review") &&
+		strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_verified"]), "1")
+	if verifiedReleaseImprint {
+		return false
+	}
+	for _, change := range proposal.Changes {
+		field := strings.ToLower(strings.TrimSpace(change.Field))
+		if field == "artist" || field == "album_artist" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
@@ -367,23 +385,10 @@ func (s *Server) handleMetadataRepairAccept(w http.ResponseWriter, r *http.Reque
 			if err != nil { http.Error(w, "repair accepted but catalogue translated title could not be refreshed", http.StatusInternalServerError); return }
 		}
 	}
-	hasChangedField := func(field string) bool {
-		for _, change := range proposal.Changes {
-			if strings.EqualFold(strings.TrimSpace(change.Field), field) {
-				return true
-			}
-		}
-		return false
-	}
-	artistCreditChanged := hasChangedField("artist")
-	albumArtistChanged := hasChangedField("album_artist")
-	verifiedReleaseImprint := strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_verification_method"]), "musicbrainz-release-review") &&
-		strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_verified"]), "1")
 	// Verified-release proposals are finalized as a group. Their post-Keep/
 	// Restore endpoint refreshes the durable SHA-256 evidence first and starts
-	// the catalogue scan only after that commit. Starting it here would let the
-	// scan's ledger reconciliation race with and overwrite the fresh snapshot.
-	if (artistCreditChanged || albumArtistChanged) && !verifiedReleaseImprint && s.catalogManager != nil {
+	// the catalogue scan only after that commit.
+	if shouldStartMetadataRepairCatalogueScan(proposal) && s.catalogManager != nil {
 		if _, scanErr := s.catalogManager.StartScan(env); scanErr != nil && !errors.Is(scanErr, catalog.ErrScanAlreadyRunning) {
 			slog.Warn("artist credit accepted but catalogue rescan could not be started", "err", scanErr)
 		}
