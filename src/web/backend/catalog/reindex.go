@@ -584,20 +584,23 @@ func restoreVerifiedReleasesAfterReindex(ctx context.Context, env tenant.Environ
 			_ = tx.Rollback()
 			return fmt.Errorf("restore verified release decision on rebuilt album: %w", err)
 		}
-		result, updateErr := tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=? AND decision='verified' AND evidence_json=?", string(evidence), record.id, record.evidence)
-		if updateErr != nil {
+		// Lock and compare the exact ledger version loaded before reconciliation.
+		// If Keep/Restore refreshed it while this scan was running, do not commit
+		// catalogue relationships derived from the stale evidence snapshot.
+		var currentEvidence string
+		if err := tx.QueryRowContext(ctx, "SELECT evidence_json FROM music_verified_album_releases WHERE verification_id=? AND decision='verified' FOR UPDATE", record.id).Scan(&currentEvidence); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("refresh durable verified release snapshot: %w", updateErr)
+			if err == sql.ErrNoRows { continue }
+			return fmt.Errorf("lock durable verified release evidence: %w", err)
 		}
-		affected, affectedErr := result.RowsAffected()
-		if affectedErr != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("check restored verified release evidence compare-and-swap: %w", affectedErr)
-		}
-		if affected != 1 {
+		if currentEvidence != record.evidence {
 			_ = tx.Rollback()
 			slog.Info("skipped stale verified-release reconciliation transaction because durable evidence changed during scan", "verification_id", record.id, "release_id", record.releaseID)
 			continue
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=? AND decision='verified'", string(evidence), record.id); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("refresh durable verified release snapshot: %w", err)
 		}
 		if err := tx.Commit(); err != nil { return fmt.Errorf("commit verified release reconciliation: %w", err) }
 	}
