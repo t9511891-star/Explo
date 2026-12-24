@@ -511,6 +511,16 @@ func verifiedSinglePathMayFollowCatalogueRename(track AlbumReleaseTrackReview, c
 	return hasImmutableIdentity
 }
 
+// startVerifiedMetadataReconciliationScan runs only after the refreshed
+// durable file snapshots have committed. A scan reconciles verified ledger
+// entries, so starting it before this point can race with and overwrite the
+// post-imprint SHA-256 evidence.
+func (m *Manager) startVerifiedMetadataReconciliationScan(env tenant.Environment, releaseID string) {
+	if _, err := m.StartScan(env); err != nil && err != ErrScanAlreadyRunning {
+		slog.Warn("verified metadata was saved but the follow-up catalogue scan could not be started", "release_id", releaseID, "err", err)
+	}
+}
+
 func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *http.Request,env tenant.Environment,trackID int64,releaseID string) {
  tx,err:=env.WriteDB.BeginTx(r.Context(),nil);if err!=nil{http.Error(w,"could not start verified single metadata reconciliation",500);return};defer func(){_=tx.Rollback()}()
  var verificationID int64;var evidenceJSON string
@@ -538,6 +548,7 @@ func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *ht
  result,err:=tx.ExecContext(r.Context(),"UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=? AND source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified'",string(evidence),verificationID,trackID,releaseID);if err!=nil{http.Error(w,"could not save verified single snapshot",500);return}
  affected,err:=result.RowsAffected();if err!=nil||affected!=1{http.Error(w,"verified single evidence changed before its snapshot could be saved",http.StatusConflict);return}
  if err:=tx.Commit();err!=nil{http.Error(w,"could not commit verified single snapshot",500);return}
+ m.startVerifiedMetadataReconciliationScan(env, releaseID)
  writeJSON(w,200,map[string]any{"updatedTracks":1,"evidenceHash":review.EvidenceHash})
 }
 
@@ -620,6 +631,7 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 		http.Error(w, "could not refresh current verification evidence", http.StatusInternalServerError); return
 	}
 	if err := tx.Commit(); err != nil { http.Error(w, "could not commit imprinted file snapshots", http.StatusInternalServerError); return }
+	m.startVerifiedMetadataReconciliationScan(env, input.ReleaseID)
 	writeJSON(w, http.StatusOK, map[string]any{"updatedTracks": len(review.Tracks), "evidenceHash": review.EvidenceHash})
 }
 
