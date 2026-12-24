@@ -2278,7 +2278,7 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 
 ## 2026-12-24 — Preferred artist display names and Folder Repair path safety
 
-**Implementation in progress on `feat/preferred-artist-names-and-folder-repair-safety`; do not publish or deploy until CI passes.**
+**Merged from PR #59 into `feature/navidrome-singles-collection` on 2026-12-24 (merge commit `7ce5a3e7a01f59b7d60b5337407dc3ce3607930b`). Pre-merge CI passed; post-merge image publication is being validated.**
 
 - Add persistent, tenant-scoped preferred artist display names keyed by the MusicBrainz Artist ID. The canonical MusicBrainz identity and ordered credit remain authoritative; a preferred name is an explicit opt-in display/tag override, not an artist merge or replacement of the MBID.
 - Expose preferred-name editing from Music Management track details for artist-credit entries that already have MusicBrainz IDs. Resetting a preference restores the canonical MusicBrainz name.
@@ -2290,7 +2290,7 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 - No catalogue reindex, music-file edit, metadata rewrite, or deployment is part of this implementation.
 
 
-### 2026-12-24 — Album Repair post-verification refresh race (fix in progress)
+### 2026-12-24 — Album Repair post-verification refresh race (merged; runtime acceptance pending)
 
 - Investigation found that Album Repair can have overlapping candidate/group fetches. A request started before a verification action can finish after the post-verification refresh and overwrite the newer React state with an older response. This matches the reported symptom where a manual browser refresh finally shows the correct state.
 - Added monotonically increasing request generations for both the track queues and album-group queue. Only the newest request may update rows, totals, errors, or loading state; stale successes and failures are ignored. This also prevents an earlier tab/filter/page request from overwriting the currently requested view.
@@ -2298,3 +2298,12 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 - Verification remains non-optimistic: the row is not promoted or removed based only on the button click. The existing post-save metadata workflow and durable evidence snapshot synchronization must succeed before the final queue refresh is considered complete. Failed evidence sync continues to block completion and retains its retry path.
 - Frontend package currently has a production build script but no component-test runner. CI frontend build plus manual runtime acceptance is required for Single and Album/EP flows: no-tag-change path, Keep path, both display-verified toggle states, and deliberately delayed/out-of-order requests. Confirm the latest result wins, outstanding rows disappear, visible verified rows show green status, and selection/filter/page/scroll remain intact.
 - This is a UI request-ordering fix only. It does not alter verification ledger data, file contents, metadata, or reindex behavior.
+
+
+### 2026-12-24 — PR #59 merged
+
+- Preferred artist display-name overrides, Unicode NFC folder comparisons, folder-repair path-hash preflight/locking and diagnostics, and Album Repair latest-request-wins refresh protection are merged in `7ce5a3e7a01f59b7d60b5337407dc3ce3607930b`.
+- Pre-merge validation run #51547517877 passed Go tests, Go lint, Docker build, and ZimaOS Compose validation/bootstrap.
+- No catalogue reindex, ZimaOS deployment, or automatic rewrite of existing music files/metadata was performed.
+- Manual runtime acceptance remains required for preferred-name imprinting, the Pandæmonium/PSYCHO folder-repair case, and Album Repair Single plus Album/EP refresh flows. Keep legacy Single SHA mismatch reconciliation as a separate unresolved priority.
+- The post-merge Actions run must publish `ghcr.io/t9511891-star/explo:navidrome-singles-test`; confirm the registry image exists before telling the user it is ready to deploy.
