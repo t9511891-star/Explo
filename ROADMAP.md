@@ -2246,3 +2246,15 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Add regression cases for (a) legacy verified Single with an expected metadata-only hash change and independently unchanged audio, (b) genuine audio/content modification, (c) tag-only modification, (d) moved but uniquely identifiable file, and (e) ambiguous/duplicate identity. Only the safely reconciled metadata-only case may recover without a fresh review.
 
 **Priority:** blocking for reliable Album Repair acceptance. Do not run a catalogue reindex as a workaround; preserve the current catalogue and files while diagnosing both issues.
+
+
+## 2026-12-24 — Runtime acceptance: MusicBrainz release review and request pacing
+
+**User-confirmed working behaviour.** Release review can now be considered fully working for normal use:
+
+- The user has performed release reviews without encountering a single HTTP 503 since the shared MusicBrainz pacing/cache safeguards were introduced.
+- The resulting wait is approximately five seconds, which the user explicitly considers acceptable.
+- Treat the current request pacing, caching, and retry behaviour as accepted; do not optimize away the protective delay merely to make reviews faster.
+- No further release-review reliability work is currently required based on this runtime feedback. Keep the existing throttling protections in place while addressing the separate Album Repair queue-refresh and legacy-Single snapshot defects below.
+
+This acceptance applies to MusicBrainz release lookup/review itself. It does **not** close the outstanding post-verification UI refresh or legacy SHA-256 reconciliation issues.
