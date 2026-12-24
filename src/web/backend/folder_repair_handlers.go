@@ -181,7 +181,6 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 			http.Error(w, message+"; folder moves were rolled back", http.StatusInternalServerError)
 		}
 	}
-	updatedAlbums := make(map[int64]bool)
 	for _, op := range result.Operations {
 		if op.Kind != "move_misplaced_track" { continue }
 		oldPath := filepath.ToSlash(op.Source)
@@ -204,20 +203,13 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		}
 		newAlbumDir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(newPath)))
 		newParts := strings.Split(newAlbumDir, "/")
-		if identity.albumID.Valid && len(newParts) >= 3 && !updatedAlbums[identity.albumID.Int64] {
+		if identity.albumID.Valid && len(newParts) >= 3 {
 			albumHash := sha256.Sum256([]byte(newAlbumDir))
-			var albumUpdate sql.Result
-			albumUpdate, updateErr = tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?, path_hash=? WHERE album_id=?", newAlbumDir, albumHash[:], identity.albumID.Int64)
-			if updateErr != nil {
+			if _, updateErr = tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?, path_hash=? WHERE album_id=?", newAlbumDir, albumHash[:], identity.albumID.Int64); updateErr != nil {
 				slog.Error("folder repair album catalogue path update failed", "album_id", identity.albumID.Int64, "destination", newAlbumDir, "err", updateErr)
 				rollbackCatalogueAndFiles("could not update the moved album catalogue path")
 				return
 			}
-			if affected, _ := albumUpdate.RowsAffected(); affected != 1 {
-				rollbackCatalogueAndFiles("the moved album no longer matches exactly one catalogue row")
-				return
-			}
-			updatedAlbums[identity.albumID.Int64] = true
 		}
 	}
 	if err := tx.Commit(); err != nil {
