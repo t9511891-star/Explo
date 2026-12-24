@@ -494,6 +494,23 @@ func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
 }
 
 
+// verifiedSinglePathMayFollowCatalogueRename permits a changed relative path
+// only when the reviewed MusicBrainz recording/release-track identity still
+// matches the same locked catalogue track. Without immutable IDs, the old path
+// must remain exact; a path alone is never used to bless a renamed file.
+func verifiedSinglePathMayFollowCatalogueRename(track AlbumReleaseTrackReview, currentRecordingID, currentReleaseTrackID string) bool {
+	hasImmutableIdentity := false
+	if expected := strings.TrimSpace(track.RecordingID); expected != "" {
+		hasImmutableIdentity = true
+		if currentRecordingID == "" || !strings.EqualFold(expected, currentRecordingID) { return false }
+	}
+	if expected := strings.TrimSpace(track.MusicBrainzReleaseTrackID); expected != "" {
+		hasImmutableIdentity = true
+		if currentReleaseTrackID == "" || !strings.EqualFold(expected, currentReleaseTrackID) { return false }
+	}
+	return hasImmutableIdentity
+}
+
 func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *http.Request,env tenant.Environment,trackID int64,releaseID string) {
  tx,err:=env.WriteDB.BeginTx(r.Context(),nil);if err!=nil{http.Error(w,"could not start verified single metadata reconciliation",500);return};defer func(){_=tx.Rollback()}()
  var verificationID int64;var evidenceJSON string
@@ -502,15 +519,24 @@ func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *ht
  var review AlbumReleaseReview
  if json.Unmarshal([]byte(evidenceJSON),&review)!=nil||review.TrackID!=trackID||review.AlbumID!=0||!strings.EqualFold(review.ReleaseID,releaseID)||len(review.Tracks)!=1{http.Error(w,"durable verified single evidence is invalid",http.StatusConflict);return}
  if strings.EqualFold(strings.SplitN(review.ReleaseType," (",2)[0],"Single") { if err:=persistSingleCollectionIdentities(r.Context(),tx,review);err!=nil{http.Error(w,"could not persist the verified primary-artist Singles identity: "+err.Error(),http.StatusConflict);return} }
- track:=review.Tracks[0];target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,track.RelativePath);if pathErr!=nil{http.Error(w,"verified single path is no longer safe",http.StatusConflict);return}
+ track:=review.Tracks[0]
+ var currentPath,currentRecordingID,currentReleaseTrackID string
+ if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path,COALESCE(musicbrainz_recording_id,''),COALESCE(musicbrainz_release_track_id,'') FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",trackID).Scan(&currentPath,&currentRecordingID,&currentReleaseTrackID);err!=nil{http.Error(w,"verified single no longer matches a current catalogue track",http.StatusConflict);return}
+ if currentPath!=track.RelativePath && !verifiedSinglePathMayFollowCatalogueRename(track,currentRecordingID,currentReleaseTrackID) {
+  http.Error(w,"verified single path changed without a matching immutable MusicBrainz track identity; review and reconcile the track again",http.StatusConflict);return
+ }
+ target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,currentPath);if pathErr!=nil{http.Error(w,"verified single path is no longer safe",http.StatusConflict);return}
  info,statErr:=os.Lstat(target);if statErr!=nil||!info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0{http.Error(w,"verified single is missing or is no longer a regular file",http.StatusConflict);return}
  file,err:=os.Open(target);if err!=nil{http.Error(w,"could not inspect verified single",http.StatusConflict);return};hash:=sha256.New();_,copyErr:=io.Copy(hash,file);closeErr:=file.Close();if copyErr!=nil||closeErr!=nil{http.Error(w,"could not calculate verified single snapshot",500);return}
- raw:=hash.Sum(nil);var currentPath string
- if err:=tx.QueryRowContext(r.Context(),"SELECT relative_path FROM music_tracks WHERE track_id=? AND is_missing=0 FOR UPDATE",trackID).Scan(&currentPath);err!=nil||currentPath!=track.RelativePath{http.Error(w,"verified single no longer matches its catalogue path",http.StatusConflict);return}
+ raw:=hash.Sum(nil)
+ // Keep durable path evidence synchronized when the accepted metadata repair
+ // safely renamed the file (for example, a romanised-title filename update).
+ review.Tracks[0].RelativePath=currentPath
  review.Tracks[0].FileHash=hex.EncodeToString(raw);review.SafeFileHashCount=1
  if _,err:=tx.ExecContext(r.Context(),"UPDATE music_tracks SET file_hash=?,file_size=0 WHERE track_id=?",raw,trackID);err!=nil{http.Error(w,"could not refresh verified single catalogue snapshot",500);return}
  evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not serialize verified single evidence",500);return}
- if _,err:=tx.ExecContext(r.Context(),"UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=?",string(evidence),verificationID);err!=nil{http.Error(w,"could not save verified single snapshot",500);return}
+ result,err:=tx.ExecContext(r.Context(),"UPDATE music_verified_album_releases SET evidence_json=? WHERE verification_id=? AND source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified'",string(evidence),verificationID,trackID,releaseID);if err!=nil{http.Error(w,"could not save verified single snapshot",500);return}
+ affected,err:=result.RowsAffected();if err!=nil||affected!=1{http.Error(w,"verified single evidence changed before its snapshot could be saved",http.StatusConflict);return}
  if err:=tx.Commit();err!=nil{http.Error(w,"could not commit verified single snapshot",500);return}
  writeJSON(w,200,map[string]any{"updatedTracks":1,"evidenceHash":review.EvidenceHash})
 }
