@@ -2223,3 +2223,26 @@ The user approved implementing a unified Navidrome Singles collection per primar
 - Added regression coverage for matched Album tracks where one live snapshot is stale: the track remains matched, but the release is not eligible.
 - Verified Single metadata preview no longer requires a complete release-level album-artist ID set. A Single uses its track's primary artist and stable Singles collection identity; missing release-level IDs must not block writing `Singles - Artistname` or the post-imprint evidence refresh. Album/EP reviews retain the strict complete ordered-ID validation.
 - No existing verification decisions, catalogue rows, files, or tags were changed by this patch. No catalogue scan, reindex, or deployment was run.
+
+
+## 2026-12-24 — Outstanding Album Repair refresh and legacy-Single snapshot defects
+
+**Observed during runtime testing; investigation and fixes required. These are separate from the earlier Keep/Restore list-refresh improvement and must be validated against the actual verification lifecycle.**
+
+### Verified entries do not leave the outstanding list immediately
+
+- After a release is verified, its row remains in the Album Repair list until the user manually refreshes the page.
+- The row also fails to display the green **Verified** status immediately, despite the verification having completed.
+- Expected behaviour: once verification and its metadata/evidence finalization succeed, refresh the affected row/group in place from the authoritative server response. The row must show the green **Verified** indicator and be removed from any outstanding/unverified queue immediately, without a full page reload. Preserve list position and unrelated selections where possible.
+- Trace the full post-confirmation path (verification result, metadata preview, Keep/Restore if applicable, evidence snapshot synchronization, queue reload/state update). Do not optimistically mark a track verified or remove it before the server confirms the durable verification decision and required snapshot synchronization. On partial failure, keep an accurate pending/error state and allow retry.
+- Add regression coverage for Single and Album/EP verification, including the no-metadata-change path and the Keep path. Assert that the UI updates without browser refresh, the green status is correct, and the verified item no longer appears in outstanding results. Also assert failed evidence synchronization does not falsely mark the item complete.
+
+### Legacy verified Singles report live SHA-256 mismatch
+
+- During **Scan Album Repair**, multiple legacy Single tracks report: `This legacy single is safely mapped, but its live SHA-256 differs from the saved verification snapshot. Open a fresh MusicBrainz review before re-imprinting metadata.`
+- These entries are already mapped to a unique current file, but the live file hash differs from the saved verification snapshot. The warning currently directs the user to a fresh MusicBrainz review; determine why these legacy files have diverged and whether the difference is an expected prior Explo metadata imprint, a previous Keep/Restore snapshot that was not synchronized, a path/evidence reconciliation issue, or a genuine later file modification.
+- Compare durable ledger evidence, saved review snapshot, catalogue hash, current live SHA-256, current path, track/release/recording/release-track IDs, and embedded Explo/MusicBrainz tags. Identify the first point at which the hashes diverge. Do not assume that a unique identity match proves the audio file is unchanged.
+- Provide a safe legacy reconciliation path only when the evidence establishes that the difference is an expected metadata-only transition and audio integrity can be independently verified. Otherwise retain **Needs revalidation** and require a fresh MusicBrainz review. Never silently replace the saved SHA-256, auto-approve a changed file, or weaken path containment, symlink rejection, unique identity matching, and snapshot checks.
+- Add regression cases for (a) legacy verified Single with an expected metadata-only hash change and independently unchanged audio, (b) genuine audio/content modification, (c) tag-only modification, (d) moved but uniquely identifiable file, and (e) ambiguous/duplicate identity. Only the safely reconciled metadata-only case may recover without a fresh review.
+
+**Priority:** blocking for reliable Album Repair acceptance. Do not run a catalogue reindex as a workaround; preserve the current catalogue and files while diagnosing both issues.
