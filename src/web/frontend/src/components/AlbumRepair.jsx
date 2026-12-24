@@ -13,6 +13,15 @@ const refreshVerifiedEvidence = async entry => {
   return result
 }
 
+function preferredArtistCredit(credits, preferences) {
+  if (!Array.isArray(credits) || !credits.length) return ''
+  return credits.map(credit => {
+    const id = String(credit.id || '').toLowerCase()
+    const preferred = id ? preferences?.[id] : ''
+    return String(preferred || credit.name || '') + String(credit.joinPhrase || '')
+  }).join('')
+}
+
 function formatVerifiedAt(value) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return value
@@ -281,12 +290,14 @@ export default function AlbumRepair() {
     setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified release…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
+    const preferredNames = sourceReview.preferredArtistNames || {}
+    const preferredReleaseArtistCredit = preferredArtistCredit(sourceReview.releaseArtistCredits, preferredNames) || sourceReview.releaseArtistCredit
     const metadata = {
       // A single release has no album title. Do not copy the single/track name
       // into ALBUM; keep its MusicBrainz release identity in the dedicated IDs.
       album: isSingleRelease ? '' : sourceReview.releaseTitle,
-      album_artist: isSingleRelease ? '' : sourceReview.releaseArtistCredit,
-      album_artist_credit: isSingleRelease ? '' : sourceReview.releaseArtistCredit,
+      album_artist: isSingleRelease ? '' : preferredReleaseArtistCredit,
+      album_artist_credit: isSingleRelease ? '' : preferredReleaseArtistCredit,
       musicbrainz_album_id: sourceReview.releaseId,
       ...(!isSingleRelease ? { musicbrainz_album_artist_ids: artistIDs.map(id => id.toLowerCase()).join(';') } : {}),
       explo_verified: '1',
@@ -304,18 +315,20 @@ export default function AlbumRepair() {
       const trackMetadata = { ...metadata }
       if (isSingleRelease) {
         const primaryArtist = String(track.primaryArtist || '').trim()
+        const primaryCredit = (track.releaseArtistCredits || []).find(credit => String(credit.name || '').trim().toLowerCase() === primaryArtist.toLowerCase())
+          || (sourceReview.releaseArtistCredits || []).find(credit => String(credit.name || '').trim().toLowerCase() === primaryArtist.toLowerCase())
+        const primaryArtistID = String(track.primaryArtistMusicBrainzId || primaryCredit?.id || '').trim()
+        const primaryArtistIDForName = primaryArtistID.toLowerCase()
+        const preferredPrimaryArtist = preferredNames[primaryArtistIDForName] || primaryArtist
         const collectionID = String(track.singleCollectionId || '').trim()
         if (!primaryArtist || !collectionID) {
           failures.push({ trackId: track.trackId, message: (track.localTitle || 'Track') + ': no stable primary-artist Singles collection identity is available. Nothing will be imprinted.' })
           continue
         }
-        trackMetadata.album = 'Singles - ' + primaryArtist
-        trackMetadata.album_artist = primaryArtist
-        trackMetadata.album_artist_credit = primaryArtist
+        trackMetadata.album = 'Singles - ' + preferredPrimaryArtist
+        trackMetadata.album_artist = preferredPrimaryArtist
+        trackMetadata.album_artist_credit = preferredPrimaryArtist
         trackMetadata.explo_single_collection_id = collectionID
-        const primaryCredit = (sourceReview.releaseArtistCredits || [])[0]
-        const primaryCreditName = String(primaryCredit?.name || '').trim().toLowerCase()
-        const primaryArtistID = String(track.primaryArtistMusicBrainzId || (primaryCreditName === primaryArtist.toLowerCase() ? primaryCredit?.id : '') || '').trim()
         if (MUSICBRAINZ_ARTIST_UUID.test(primaryArtistID)) trackMetadata.musicbrainz_album_artist_id = primaryArtistID.toLowerCase()
       }
       // Recording ID and release-track ID are distinct MusicBrainz identities.
@@ -323,9 +336,10 @@ export default function AlbumRepair() {
       if (track.releaseTrackId) trackMetadata.musicbrainz_release_track_id = track.releaseTrackId
       // Only verified release artist credits are used. The complete display
       // credit and ordered artist IDs are preserved; no separators are parsed.
-      if (track.releaseArtistCredit) {
-        trackMetadata.artist = track.releaseArtistCredit
-        trackMetadata.artist_credit = track.releaseArtistCredit
+      const preferredTrackArtistCredit = preferredArtistCredit(track.releaseArtistCredits, preferredNames) || track.releaseArtistCredit
+      if (preferredTrackArtistCredit) {
+        trackMetadata.artist = preferredTrackArtistCredit
+        trackMetadata.artist_credit = preferredTrackArtistCredit
       }
       if (track.releaseArtistIds) {
         const ids = track.releaseArtistIds.split(';').filter(Boolean)
@@ -715,7 +729,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <table className="w-full min-w-[760px] text-left text-xs">
         <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Select</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
         <tbody>{rows.map(row => <Fragment key={row.trackId}><tr className="border-t border-white/[0.07] align-top">
-          <td className="p-3">{queueView === 'singles' && <input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} />}{queueView === 'verified' && <span className={row.releaseVerification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{row.releaseVerification === 'verified' ? 'Verified' : row.releaseVerification === 'needs-revalidation' ? 'Revalidation required' : 'Reconciliation required'}</span>}</td>
+          <td className="p-3">{queueView === 'singles' && (row.releaseVerification === 'verified' ? <span className="rounded bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-200">Verified</span> : <input type="checkbox" checked={!!selected[row.trackId]} disabled={!selectableRows.some(item => item.trackId === row.trackId)} onChange={() => toggle(row.trackId)} aria-label={'Select ' + row.title} />)}{queueView === 'verified' && <span className={row.releaseVerification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{row.releaseVerification === 'verified' ? 'Verified' : row.releaseVerification === 'needs-revalidation' ? 'Revalidation required' : 'Reconciliation required'}</span>}</td>
           <td className="p-3"><div className="flex items-start gap-3"><EmbeddedArtwork path={row.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{row.title}</div><div className="mt-1 text-white/65">{row.artistCredit || row.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {row.mainArtist || 'Unavailable'}</div>{(trackDiagnostics[row.trackId] || []).length > 0 && <details className="mt-2 rounded border border-amber-300/20 bg-amber-300/[0.04] p-2"><summary className="cursor-pointer text-[10px] text-amber-100">Track diagnostics ({trackDiagnostics[row.trackId].length})</summary><div className="mt-2 flex justify-end"><button type="button" onClick={() => clearTrackDiagnostics(row.trackId)} className="rounded border border-white/15 px-2 py-1 text-[10px] text-white/65 hover:text-white" title="Clear the displayed diagnostics for this track only">Clear this track</button></div><ul className="mt-2 list-disc space-y-1 pl-4 text-[10px] text-amber-100/85">{trackDiagnostics[row.trackId].map((diagnostic, index) => <li key={index} className="break-words">{diagnostic}</li>)}</ul></details>}</div></div></td>
           <td className="p-3"><div className="text-white/80">{row.releaseVerification === 'verified' && (String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? 'Singles - ' + (row.mainArtist || row.albumArtistCredit || 'Unknown artist') : (row.album || 'No album tag')}</div><div className="mt-1 text-white/40">Album artist: {row.albumArtistCredit || 'Not set'}</div></td>
           <td className="p-3"><div className={row.releaseVerification === 'verified' ? 'text-emerald-200' : !row.albumId && queueView === 'singles' ? 'text-amber-200' : row.releaseVerification === 'needs-revalidation' || row.releaseVerification === 'unresolved' || row.releaseVerification === 'rejected' ? 'text-amber-200' : 'text-white/65'}>{row.releaseVerification === 'verified' ? 'Verified release' : !row.albumId && queueView === 'singles' ? 'Standalone single · track review' : row.releaseVerification === 'needs-revalidation' ? 'Needs revalidation' : row.releaseVerification === 'unresolved' ? 'Manual reconciliation required' : row.releaseVerification === 'rejected' ? 'ID rejected' : (row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) ? 'Needs release review' : 'No release ID'}</div><div className="mt-1 break-all text-white/40">{row.verifiedReleaseId || ((queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || '—'}</div>{row.repairReason && <div className="mt-2 text-[10px] leading-relaxed text-amber-100/70">{row.repairReason}</div>}<input value={releaseIds[row.trackId] ?? (row.verifiedReleaseId || ((queueView === 'singles' || String(row.releaseType || '').split(' (')[0].trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase() === 'single' || String(row.album || '').trim().toLowerCase().startsWith('singles -')) ? row.trackMusicBrainzAlbumId : row.albumMusicBrainzReleaseId) || row.trackMusicBrainzAlbumId || row.albumMusicBrainzReleaseId || '')} onChange={event => setReleaseIds(current => ({ ...current, [row.trackId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-2 w-full min-w-[180px] rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" />{row.trackId > 0 ? <button type="button" onClick={() => reviewRelease(row)} disabled={busy || reviewBusy || appliedIds.length > 0} className="mt-2 rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review Release</button> : <p className="mt-2 text-[10px] text-amber-100/70">This saved verification has no safely mapped current track. Reconcile its file identity before opening a review.</p>}</td>
