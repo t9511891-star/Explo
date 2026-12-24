@@ -407,3 +407,52 @@ func TestTrackScopedReleaseEvidenceHashIgnoresCatalogueTrackID(t *testing.T) {
 	if first != second { t.Fatalf("evidence digest changed with catalogue-local track IDs: %s != %s", first, second) }
 }
 
+
+
+func TestVerifiedEvidenceLookupsUseDurableScopeColumns(t *testing.T) {
+	// Album and track confirmations are inserted with distinct relational
+	// source scopes. Snapshot refresh must query those same keys rather than
+	// infer scope from a JSON payload that may have been written by older
+	// Explo versions.
+	if !strings.Contains(verifiedTrackEvidenceForUpdateSQL, "source_album_id=0 AND source_track_id=? AND release_id=?") {
+		t.Fatalf("track evidence lookup does not use its durable source scope: %s", verifiedTrackEvidenceForUpdateSQL)
+	}
+	if !strings.Contains(verifiedAlbumEvidenceForUpdateSQL, "source_album_id=? AND source_track_id=0 AND release_id=?") {
+		t.Fatalf("album evidence lookup does not use its durable source scope: %s", verifiedAlbumEvidenceForUpdateSQL)
+	}
+	if strings.Contains(verifiedAlbumEvidenceForUpdateSQL, "JSON_EXTRACT") || strings.Contains(verifiedTrackEvidenceForUpdateSQL, "JSON_EXTRACT") {
+		t.Fatal("durable evidence lookup must not depend on fields inside evidence_json")
+	}
+}
+
+
+func TestVerifiedSinglePathMayFollowOnlyMatchingImmutableIdentity(t *testing.T) {
+	track := AlbumReleaseTrackReview{
+		RelativePath: "Artist/Singles/Old Title.mp3",
+		RecordingID: "123e4567-e89b-12d3-a456-426614174000",
+		MusicBrainzReleaseTrackID: "223e4567-e89b-12d3-a456-426614174000",
+	}
+	if !verifiedSinglePathMayFollowCatalogueRename(track, track.RecordingID, track.MusicBrainzReleaseTrackID) {
+		t.Fatal("matching recording and release-track IDs should permit following a catalogue rename")
+	}
+	if verifiedSinglePathMayFollowCatalogueRename(track, track.RecordingID, "323e4567-e89b-12d3-a456-426614174000") {
+		t.Fatal("a conflicting release-track ID must block path reconciliation")
+	}
+	if verifiedSinglePathMayFollowCatalogueRename(track, "", "") {
+		t.Fatal("missing current immutable IDs must block path reconciliation")
+	}
+	legacy := AlbumReleaseTrackReview{RelativePath: "Artist/Singles/Old Title.mp3"}
+	if verifiedSinglePathMayFollowCatalogueRename(legacy, "", "") {
+		t.Fatal("legacy evidence without immutable IDs must not follow a changed path")
+	}
+}
+
+func TestVerifiedSinglePathRenameRequiresAtLeastOneSavedImmutableID(t *testing.T) {
+	track := AlbumReleaseTrackReview{RecordingID: "123e4567-e89b-12d3-a456-426614174000"}
+	if !verifiedSinglePathMayFollowCatalogueRename(track, track.RecordingID, "") {
+		t.Fatal("a matching saved recording ID is sufficient to follow a safe rename")
+	}
+	if verifiedSinglePathMayFollowCatalogueRename(track, "223e4567-e89b-12d3-a456-426614174000", "") {
+		t.Fatal("a changed recording ID must block path reconciliation")
+	}
+}

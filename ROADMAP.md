@@ -2323,3 +2323,24 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 - **No user action is required until investigation resumes.** The user is currently unavailable to test or provide additional runtime evidence; keep the issue documented and do not deploy, reindex, or modify existing music files/catalogue records as part of this deferred note.
 
 **Priority:** blocking for verification reliability across Singles, EPs, and Albums. Catalogue reindex remains deferred until this and the other verification defects are resolved and validated.
+
+
+### 2026-12-24 — Verification snapshot reconciliation: durable scope lookup hardening
+
+- Investigation found an inconsistency in the album/EP post-imprint snapshot refresh path: confirmation writes durable evidence using the relational `source_album_id` / `source_track_id` scope, but the refresh endpoint located album evidence by extracting `albumId` from `evidence_json`. The track-scoped Single path already used the relational scope columns.
+- Changed the album/EP refresh lookup to use `source_album_id = albumId` and `source_track_id = 0`, matching the durable ledger's unique scope key and the original confirmation write. This avoids making successful reconciliation depend on the shape of historical JSON payloads.
+- Added a regression guard that asserts both Single and Album/EP refresh lookups use their respective durable scope columns and never use JSON payload fields as lookup keys.
+- This is a targeted hardening fix, not yet proof that every reported cross-release revalidation case is resolved. Continue tracing Keep/Restore finalization, exact ledger row selection, and subsequent queue reads; add end-to-end coverage for Single, EP, Album, duplicate/superseded evidence and genuine file changes.
+- No verification decisions are rewritten, no saved SHA-256 values are advanced automatically, and no files or catalogue data are changed by this code change. Existing path containment, symlink checks, and actual-byte SHA-256 comparisons remain required.
+- Do not deploy or reindex until CI passes and the remaining cross-release lifecycle is validated. Catalogue reindex remains deferred.
+
+
+### 2026-12-24 — Single snapshot reconciliation after accepted filename changes
+
+- Continued the Single-specific investigation and found a second concrete lifecycle gap: accepting a metadata repair can safely rename a track file when a romanised title is applied. The metadata-repair accept handler updates the catalogue path, but the durable Single evidence still contains the pre-rename path.
+- The Single snapshot refresh previously required the current catalogue path to equal the saved review path exactly. As a result, a successful Keep operation could leave the durable evidence snapshot stale even though the same catalogue track had only been renamed by the accepted repair.
+- Updated the Single refresh path to lock and load the current catalogue track path and its MusicBrainz recording/release-track IDs. A changed path is followed only when at least one immutable ID was saved in the reviewed evidence and every saved immutable ID matches the current catalogue row. Legacy evidence without immutable IDs, missing IDs, conflicting IDs, unsafe paths, symlinks, missing files, and non-regular files remain blocked.
+- When that identity check succeeds, the handler hashes the current file at its safely resolved catalogue path and atomically updates the evidence path, whole-file SHA-256, catalogue hash, and durable ledger row. The ledger update is constrained again by verification ID, source scope, release ID and verified decision, and must affect exactly one row.
+- Added regression tests for matching IDs, mismatched IDs, missing IDs, and legacy evidence without immutable IDs.
+- This addresses the accepted-romanised-filename path specifically. Continue validating the wider Single lifecycle and compare against EP/Album behaviour; do not infer that every reported case has this cause.
+- No existing verification record or media file is rewritten by the code change itself. No reindex or deployment; preserve all path containment, symlink, regular-file, SHA-256 and explicit Keep/Restore safeguards.
