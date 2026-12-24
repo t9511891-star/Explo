@@ -36,7 +36,7 @@ type MusicBrainzArtistCredit struct {
 }
 type AlbumReleaseReview struct {
  AlbumID int64 `json:"albumId"`; TrackID int64 `json:"trackId,omitempty"`; ReleaseID string `json:"releaseId"`; ReleaseTitle string `json:"releaseTitle"`
- ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseArtistCredits []MusicBrainzArtistCredit `json:"releaseArtistCredits"`; ReleaseDate string `json:"releaseDate,omitempty"`; OriginalDate string `json:"originalDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseType string `json:"releaseType,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
+ ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseArtistCredits []MusicBrainzArtistCredit `json:"releaseArtistCredits"`; PreferredArtistNames map[string]string `json:"preferredArtistNames,omitempty"`; ReleaseDate string `json:"releaseDate,omitempty"`; OriginalDate string `json:"originalDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseType string `json:"releaseType,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
  ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`; SafeFileHashCount int `json:"safeFileHashCount"`; EvidenceHash string `json:"evidenceHash,omitempty"`
  TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`
  Tracks []AlbumReleaseTrackReview `json:"tracks"`; ReleaseTracks []MusicBrainzReleaseTrack `json:"releaseTracks"`; Decision string `json:"decision,omitempty"`; ReviewToken string `json:"reviewToken,omitempty"`
@@ -807,7 +807,13 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
   _,err=env.WriteDB.ExecContext(r.Context(),"INSERT INTO music_album_release_review_sessions (review_token,album_id,track_id,release_id,evidence_json,expires_at) VALUES (?,?,NULL,?,?,DATE_ADD(NOW(), INTERVAL 20 MINUTE))",token,albumID,id,string(evidence))
  }
  if err!=nil{http.Error(w,"could not store release review evidence",500);return}
- review.ReviewToken=token;writeJSON(w,http.StatusOK,review)
+ review.ReviewToken=token
+ artistIDs := make([]string, 0)
+ for _, credit := range review.ReleaseArtistCredits { artistIDs = append(artistIDs, credit.ID) }
+ for _, track := range review.Tracks { for _, credit := range track.ReleaseArtistCredits { artistIDs = append(artistIDs, credit.ID) }; artistIDs = append(artistIDs, track.PrimaryArtistMusicBrainzID) }
+ review.PreferredArtistNames, err = loadPreferredArtistNames(r.Context(), env.ReadOnlyDB, artistIDs)
+ if err != nil { http.Error(w,"could not load preferred artist names for release review",500); return }
+ writeJSON(w,http.StatusOK,review)
 }
 
 func validateAlbumReleaseReviewSnapshot(ctx context.Context, tx *sql.Tx, review AlbumReleaseReview) error {

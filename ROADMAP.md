@@ -2274,3 +2274,17 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 - Do not ask the user to rename `Pandæmonium`, alter its metadata, manually move the file, or reindex the catalogue as a workaround. Keep the existing file and catalogue state intact while investigating.
 
 **Priority:** high — Folder Structure Repair currently cannot complete this valid-looking move and only reports a generic catalogue update failure.
+
+
+## 2026-12-24 — Preferred artist display names and Folder Repair path safety
+
+**Implementation in progress on `feat/preferred-artist-names-and-folder-repair-safety`; do not publish or deploy until CI passes.**
+
+- Add persistent, tenant-scoped preferred artist display names keyed by the MusicBrainz Artist ID. The canonical MusicBrainz identity and ordered credit remain authoritative; a preferred name is an explicit opt-in display/tag override, not an artist merge or replacement of the MBID.
+- Expose preferred-name editing from Music Management track details for artist-credit entries that already have MusicBrainz IDs. Resetting a preference restores the canonical MusicBrainz name.
+- Apply saved names individually when preparing verified release tags, including track ARTIST credits and album artist tags. Preserve every MusicBrainz Artist ID, role, ordering, and join phrase. For verified Singles, use the preferred primary artist for the `Singles - Artist` album/album-artist text while keeping the stable MBID-based collection identity.
+- Add a tenant migration and regression coverage for preferred-name formatting and multi-artist credits. Existing metadata is not rewritten automatically; the existing verified-release repair/review workflow remains the explicit path for re-imprinting older verified files.
+- Folder Structure Repair: compare artist and album folder components using Unicode NFC normalization plus case/whitespace normalization. This is comparison-only; it does not transliterate names (for example, `æ` remains distinct from `ae`) or rename existing folders.
+- Before moving files, preflight each selected destination against the unique track and album `path_hash` indexes while locking the corresponding catalogue rows. A stale catalogue owner is reported with its row/path before any filesystem move. Preserve the existing journal, hash validation, symlink rejection, and rollback behavior; never delete or silently overwrite a conflicting catalogue row.
+- Log the underlying database error for any unexpected catalogue-path update failure instead of returning only the generic message. Add regression tests for canonical Unicode comparisons and the `Pandæmonium/PSYCHO-Hakos_Baelz.mp3` no-op folder case, plus plan-selection validation.
+- No catalogue reindex, music-file edit, metadata rewrite, or deployment is part of this implementation.

@@ -633,6 +633,30 @@ export async function scanLibraryIntegrity() {
   return res.json()
 }
 
+export async function fetchArtistNamePreferences(ids) {
+  const unique = [...new Set((ids || []).filter(Boolean).map(id => String(id).toLowerCase()))]
+  if (!unique.length) return { preferences: {} }
+  const res = await apiFetch('/api/ui/music/catalog/artist-name-preferences?ids=' + encodeURIComponent(unique.join(',')))
+  if (!res.ok) throw new Error(await res.text() || 'Could not load preferred artist names')
+  return res.json()
+}
+
+export async function saveArtistNamePreference(musicBrainzArtistId, preferredName) {
+  const res = await apiFetch('/api/ui/music/catalog/artist-name-preferences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ musicBrainzArtistId, preferredName }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save preferred artist name')
+  return res.json()
+}
+
+export async function deleteArtistNamePreference(musicBrainzArtistId) {
+  const res = await apiFetch('/api/ui/music/catalog/artist-name-preferences?musicBrainzArtistId=' + encodeURIComponent(musicBrainzArtistId), { method: 'DELETE' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not remove preferred artist name')
+  return res.json()
+}
+
 export async function researchTrackArtistCredits(path) {
   const res = await apiFetch('/api/ui/metadata/repair/artist-credits/research', {
     method: 'POST',

@@ -13,6 +13,15 @@ const refreshVerifiedEvidence = async entry => {
   return result
 }
 
+function preferredArtistCredit(credits, preferences) {
+  if (!Array.isArray(credits) || !credits.length) return ''
+  return credits.map(credit => {
+    const id = String(credit.id || '').toLowerCase()
+    const preferred = id ? preferences?.[id] : ''
+    return String(preferred || credit.name || '') + String(credit.joinPhrase || '')
+  }).join('')
+}
+
 function formatVerifiedAt(value) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return value
@@ -281,12 +290,14 @@ export default function AlbumRepair() {
     setBusy(true); setError(''); setMessage('Preparing metadata-only previews for every track in this verified release…')
     setProposals([]); setProposalMode('albums'); setAppliedIds([])
     const prepared = []; const failures = []
+    const preferredNames = sourceReview.preferredArtistNames || {}
+    const preferredReleaseArtistCredit = preferredArtistCredit(sourceReview.releaseArtistCredits, preferredNames) || sourceReview.releaseArtistCredit
     const metadata = {
       // A single release has no album title. Do not copy the single/track name
       // into ALBUM; keep its MusicBrainz release identity in the dedicated IDs.
       album: isSingleRelease ? '' : sourceReview.releaseTitle,
-      album_artist: isSingleRelease ? '' : sourceReview.releaseArtistCredit,
-      album_artist_credit: isSingleRelease ? '' : sourceReview.releaseArtistCredit,
+      album_artist: isSingleRelease ? '' : preferredReleaseArtistCredit,
+      album_artist_credit: isSingleRelease ? '' : preferredReleaseArtistCredit,
       musicbrainz_album_id: sourceReview.releaseId,
       ...(!isSingleRelease ? { musicbrainz_album_artist_ids: artistIDs.map(id => id.toLowerCase()).join(';') } : {}),
       explo_verified: '1',
@@ -304,18 +315,20 @@ export default function AlbumRepair() {
       const trackMetadata = { ...metadata }
       if (isSingleRelease) {
         const primaryArtist = String(track.primaryArtist || '').trim()
+        const primaryCredit = (track.releaseArtistCredits || []).find(credit => String(credit.name || '').trim().toLowerCase() === primaryArtist.toLowerCase())
+          || (sourceReview.releaseArtistCredits || []).find(credit => String(credit.name || '').trim().toLowerCase() === primaryArtist.toLowerCase())
+        const primaryArtistID = String(track.primaryArtistMusicBrainzId || primaryCredit?.id || '').trim()
+        const primaryArtistIDForName = primaryArtistID.toLowerCase()
+        const preferredPrimaryArtist = preferredNames[primaryArtistIDForName] || primaryArtist
         const collectionID = String(track.singleCollectionId || '').trim()
         if (!primaryArtist || !collectionID) {
           failures.push({ trackId: track.trackId, message: (track.localTitle || 'Track') + ': no stable primary-artist Singles collection identity is available. Nothing will be imprinted.' })
           continue
         }
-        trackMetadata.album = 'Singles - ' + primaryArtist
-        trackMetadata.album_artist = primaryArtist
-        trackMetadata.album_artist_credit = primaryArtist
+        trackMetadata.album = 'Singles - ' + preferredPrimaryArtist
+        trackMetadata.album_artist = preferredPrimaryArtist
+        trackMetadata.album_artist_credit = preferredPrimaryArtist
         trackMetadata.explo_single_collection_id = collectionID
-        const primaryCredit = (sourceReview.releaseArtistCredits || [])[0]
-        const primaryCreditName = String(primaryCredit?.name || '').trim().toLowerCase()
-        const primaryArtistID = String(track.primaryArtistMusicBrainzId || (primaryCreditName === primaryArtist.toLowerCase() ? primaryCredit?.id : '') || '').trim()
         if (MUSICBRAINZ_ARTIST_UUID.test(primaryArtistID)) trackMetadata.musicbrainz_album_artist_id = primaryArtistID.toLowerCase()
       }
       // Recording ID and release-track ID are distinct MusicBrainz identities.
@@ -323,9 +336,10 @@ export default function AlbumRepair() {
       if (track.releaseTrackId) trackMetadata.musicbrainz_release_track_id = track.releaseTrackId
       // Only verified release artist credits are used. The complete display
       // credit and ordered artist IDs are preserved; no separators are parsed.
-      if (track.releaseArtistCredit) {
-        trackMetadata.artist = track.releaseArtistCredit
-        trackMetadata.artist_credit = track.releaseArtistCredit
+      const preferredTrackArtistCredit = preferredArtistCredit(track.releaseArtistCredits, preferredNames) || track.releaseArtistCredit
+      if (preferredTrackArtistCredit) {
+        trackMetadata.artist = preferredTrackArtistCredit
+        trackMetadata.artist_credit = preferredTrackArtistCredit
       }
       if (track.releaseArtistIds) {
         const ids = track.releaseArtistIds.split(';').filter(Boolean)
