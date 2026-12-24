@@ -22,6 +22,12 @@ import (
  "explo/src/web/backend/tenant"
 )
 
+// Durable verification rows are scoped by their relational source IDs. Keep
+// these lookups aligned with the INSERT paths; evidence_json is payload, not
+// the authoritative key for locating a verification decision.
+const verifiedTrackEvidenceForUpdateSQL = "SELECT verification_id,evidence_json FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE"
+const verifiedAlbumEvidenceForUpdateSQL = "SELECT verification_id,evidence_json FROM music_verified_album_releases WHERE source_album_id=? AND source_track_id=0 AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE"
+
 var releaseIDPattern=regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 type mbArtist struct { ID string `json:"id"`; Name string `json:"name"` }
 type mbCredit struct { Name string `json:"name"`; Join string `json:"joinphrase"`; Artist mbArtist `json:"artist"` }
@@ -491,7 +497,7 @@ func albumReleaseEvidenceHash(review AlbumReleaseReview) (string, error) {
 func (m *Manager) handleTrackVerifiedMetadataImprint(w http.ResponseWriter,r *http.Request,env tenant.Environment,trackID int64,releaseID string) {
  tx,err:=env.WriteDB.BeginTx(r.Context(),nil);if err!=nil{http.Error(w,"could not start verified single metadata reconciliation",500);return};defer func(){_=tx.Rollback()}()
  var verificationID int64;var evidenceJSON string
- err=tx.QueryRowContext(r.Context(),"SELECT verification_id,evidence_json FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE",trackID,releaseID).Scan(&verificationID,&evidenceJSON)
+ err=tx.QueryRowContext(r.Context(),verifiedTrackEvidenceForUpdateSQL,trackID,releaseID).Scan(&verificationID,&evidenceJSON)
  if err!=nil{http.Error(w,"durable verified single evidence was not found",404);return}
  var review AlbumReleaseReview
  if json.Unmarshal([]byte(evidenceJSON),&review)!=nil||review.TrackID!=trackID||review.AlbumID!=0||!strings.EqualFold(review.ReleaseID,releaseID)||len(review.Tracks)!=1{http.Error(w,"durable verified single evidence is invalid",http.StatusConflict);return}
@@ -531,8 +537,7 @@ func (m *Manager) HandleVerifiedMetadataImprint(w http.ResponseWriter, r *http.R
 	defer func() { _ = tx.Rollback() }()
 	var verificationID int64
 	var evidenceJSON string
-	err = tx.QueryRowContext(r.Context(), `SELECT verification_id,evidence_json FROM music_verified_album_releases
-		WHERE release_id=? AND decision='verified' AND CAST(JSON_UNQUOTE(JSON_EXTRACT(evidence_json,'$.albumId')) AS UNSIGNED)=? ORDER BY verified_at DESC,verification_id DESC LIMIT 1 FOR UPDATE`, input.ReleaseID, input.AlbumID).Scan(&verificationID, &evidenceJSON)
+	err = tx.QueryRowContext(r.Context(), verifiedAlbumEvidenceForUpdateSQL, input.AlbumID, input.ReleaseID).Scan(&verificationID, &evidenceJSON)
 	if err != nil { http.Error(w, "durable verified release evidence was not found", http.StatusNotFound); return }
 	var review AlbumReleaseReview
 	if err := json.Unmarshal([]byte(evidenceJSON), &review); err != nil || review.AlbumID != input.AlbumID || !strings.EqualFold(review.ReleaseID, input.ReleaseID) || len(review.Tracks) == 0 {
