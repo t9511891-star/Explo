@@ -24,9 +24,12 @@ type AlbumRepairCandidate struct {
 	Curated bool `json:"curated"`
 	TrackMusicBrainzAlbumID string `json:"trackMusicBrainzAlbumId,omitempty"`
 	AlbumMusicBrainzReleaseID string `json:"albumMusicBrainzReleaseId,omitempty"`
+	ReleaseType string `json:"releaseType,omitempty"`
 	ReleaseVerification string `json:"releaseVerification"`
 	VerifiedReleaseID string `json:"verifiedReleaseId,omitempty"`
 	RepairReason string `json:"repairReason,omitempty"`
+	LastVerifiedAt string `json:"lastVerifiedAt,omitempty"`
+	VerificationTagStatus string `json:"verificationTagStatus"`
 }
 
 func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
@@ -57,7 +60,7 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 		slog.Error("Album Repair candidate count failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err)
 		http.Error(w, "could not count Album Repair candidates", http.StatusInternalServerError); return
 	}
-	query := "SELECT t.track_id,COALESCE(a.album_id,0),t.title,t.artist_credit,COALESCE(ma.name,''),COALESCE(a.title,''),COALESCE(a.album_artist_credit,''),t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),CASE WHEN EXISTS (SELECT 1 FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified') OR EXISTS (SELECT 1 FROM music_verified_album_releases single_vv WHERE single_vv.source_album_id=0 AND single_vv.source_track_id=t.track_id AND single_vv.decision='verified') THEN 'verified' WHEN COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,''))='' THEN 'no-release-id' ELSE COALESCE(v.decision,'unverified') END,COALESCE((SELECT vv.release_id FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified' ORDER BY vv.reviewed_at DESC LIMIT 1),(SELECT single_vv.release_id FROM music_verified_album_releases single_vv WHERE single_vv.source_album_id=0 AND single_vv.source_track_id=t.track_id AND single_vv.decision='verified' ORDER BY single_vv.verified_at DESC LIMIT 1),'') FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id LEFT JOIN music_album_release_verifications v ON v.album_id=a.album_id AND v.release_id=COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,'')) WHERE "+where+" ORDER BY COALESCE(ma.name,''),t.title,t.track_id LIMIT ? OFFSET ?"
+	query := "SELECT t.track_id,COALESCE(a.album_id,0),t.title,t.artist_credit,COALESCE(ma.name,''),COALESCE(NULLIF((SELECT vv.release_title FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified' ORDER BY vv.reviewed_at DESC LIMIT 1),''),NULLIF((SELECT durable.release_title FROM music_verified_album_releases durable WHERE durable.source_album_id=a.album_id AND durable.decision='verified' ORDER BY durable.verified_at DESC LIMIT 1),''),COALESCE(a.title,'')),COALESCE(a.album_artist_credit,''),t.relative_path,t.curated,COALESCE(t.musicbrainz_album_id,''),COALESCE(a.musicbrainz_release_id,''),COALESCE(NULLIF((SELECT JSON_UNQUOTE(JSON_EXTRACT(vv.evidence_json,'$.releaseType')) FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified' ORDER BY vv.reviewed_at DESC LIMIT 1),''),NULLIF((SELECT JSON_UNQUOTE(JSON_EXTRACT(durable.evidence_json,'$.releaseType')) FROM music_verified_album_releases durable WHERE durable.source_album_id=a.album_id AND durable.decision='verified' ORDER BY durable.verified_at DESC LIMIT 1),''),NULLIF((SELECT JSON_UNQUOTE(JSON_EXTRACT(single_durable.evidence_json,'$.releaseType')) FROM music_verified_album_releases single_durable WHERE single_durable.source_album_id=0 AND single_durable.source_track_id=t.track_id AND single_durable.decision='verified' ORDER BY single_durable.verified_at DESC LIMIT 1),''),COALESCE(NULLIF(a.release_type,''),'')),CASE WHEN EXISTS (SELECT 1 FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified') OR EXISTS (SELECT 1 FROM music_verified_album_releases single_vv WHERE single_vv.source_album_id=0 AND single_vv.source_track_id=t.track_id AND single_vv.decision='verified') THEN 'verified' WHEN COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,''))='' THEN 'no-release-id' ELSE COALESCE(v.decision,'unverified') END,COALESCE((SELECT vv.release_id FROM music_album_release_verifications vv WHERE vv.album_id=a.album_id AND vv.decision='verified' ORDER BY vv.reviewed_at DESC LIMIT 1),(SELECT single_vv.release_id FROM music_verified_album_releases single_vv WHERE single_vv.source_album_id=0 AND single_vv.source_track_id=t.track_id AND single_vv.decision='verified' ORDER BY single_vv.verified_at DESC LIMIT 1),'') FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id LEFT JOIN music_album_release_verifications v ON v.album_id=a.album_id AND v.release_id=COALESCE(NULLIF(a.musicbrainz_release_id,''),NULLIF(t.musicbrainz_album_id,'')) WHERE "+where+" ORDER BY COALESCE(ma.name,''),t.title,t.track_id LIMIT ? OFFSET ?"
 	queryArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, queryArgs...)
 	if err != nil { slog.Error("Album Repair candidate query failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err); http.Error(w, "could not load Album Repair candidates", http.StatusInternalServerError); return }
@@ -65,12 +68,13 @@ func (m *Manager) HandleAlbumRepairCandidates(w http.ResponseWriter, r *http.Req
 	candidates := make([]AlbumRepairCandidate, 0)
 	for rows.Next() {
 		var candidate AlbumRepairCandidate
-		if err := rows.Scan(&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,&candidate.AlbumMusicBrainzReleaseID,&candidate.ReleaseVerification,&candidate.VerifiedReleaseID); err != nil {
+		if err := rows.Scan(&candidate.TrackID,&candidate.AlbumID,&candidate.Title,&candidate.ArtistCredit,&candidate.MainArtist,&candidate.Album,&candidate.AlbumArtistCredit,&candidate.RelativePath,&candidate.Curated,&candidate.TrackMusicBrainzAlbumID,&candidate.AlbumMusicBrainzReleaseID,&candidate.ReleaseType,&candidate.ReleaseVerification,&candidate.VerifiedReleaseID); err != nil {
 			slog.Error("Album Repair candidate row scan failed", "user_id", env.UserID, "database", env.DatabaseName, "track_id", candidate.TrackID, "err", err)
 			http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return
 		}
 		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil { slog.Error("Album Repair candidate row iteration failed", "user_id", env.UserID, "database", env.DatabaseName, "err", err); http.Error(w, "could not read Album Repair candidates", http.StatusInternalServerError); return }
+	populateLastVerifiedMetadata(r.Context(), env, candidates)
 	writeJSON(w, http.StatusOK, map[string]any{"candidates": candidates, "total": total, "limit": limit, "offset": offset})
 }

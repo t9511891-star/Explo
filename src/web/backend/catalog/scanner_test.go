@@ -224,6 +224,10 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 		"albumartist": "Artist One; Artist Two",
 		"musicbrainz_albumartistid": "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
 		"musicbrainz_albumid": "release-mbid",
+		"releasetype": "Single",
+		"explo_verified": "1",
+		"explo_verification_method": "musicbrainz-release-review",
+		"explo_single_collection_id": "mbid:123e4567-e89b-12d3-a456-426614174000",
 	}, "うっせぇわ-Ado.mp3", probe)
 	if got.TitleTranslated != "Usseewa" || got.AlbumTranslated != "Kyogen" || got.ArtistTranslated != "Ado" {
 		t.Fatalf("translated metadata was not retained: %+v", got)
@@ -239,6 +243,10 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 	}
 	if got.RawMetadata != probe.RawMetadata {
 		t.Fatalf("complete ffprobe metadata was not preserved: %q", got.RawMetadata)
+	}
+	if got.ReleaseType != "Single" || got.ExploVerified != "1" || got.ExploVerificationMethod != "musicbrainz-release-review" ||
+		got.ExploSingleCollectionID != "mbid:123e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("verified Singles grouping metadata was not retained: %+v", got)
 	}
 	if got.MusicBrainzAlbumArtistID != "123e4567-e89b-12d3-a456-426614174000" ||
 		got.MusicBrainzAlbumArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" ||

@@ -54,6 +54,10 @@ type indexedAudio struct {
 	AlbumRomanized string
 	AlbumArtistCredit    string
 	AlbumArtists         []artistCredit
+	ReleaseType string
+	ExploVerified string
+	ExploVerificationMethod string
+	ExploSingleCollectionID string
 	ReleaseYear          int
 	DurationMS           int64
 	TrackNumber          int
@@ -264,6 +268,14 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		slog.Warn("artist credit may contain mistakes; manual repair or a follow-up integrity check is recommended", "path", relative, "artist_credit", indexed.ArtistCredit, "reason", indexed.ArtistCreditReviewReason)
 	}
 
+	collectionID, isVerifiedSingleCollection, collectionErr := verifiedSingleCollectionID(indexed)
+	if collectionErr != nil {
+		return collectionErr
+	}
+	if isVerifiedSingleCollection && len(indexed.Artists) == 0 {
+		return fmt.Errorf("verified Single has no primary artist to own its Navidrome collection")
+	}
+
 	artistIDs := make([]int64, 0, len(indexed.Artists))
 	artistMBIDs := strings.Split(indexed.MusicBrainzArtistIDs, ";")
 	for index, artist := range indexed.Artists {
@@ -297,7 +309,10 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 
 	var albumID any
-	if indexed.Album != "" {
+	// A verified Single keeps its real release ID on the track, but does not
+	// create or attach to a synthetic Explo catalogue album. Navidrome reads
+	// the embedded ALBUM/ALBUMARTIST and custom PID tags directly from the file.
+	if indexed.Album != "" && !isVerifiedSingleCollection {
 		id, err := upsertAlbum(ctx, env, scanID, relative, indexed, albumArtistIDs, curated, existingAlbumID)
 		if err != nil {
 			return err
@@ -329,6 +344,22 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 		}
 		if _, err := env.WriteDB.ExecContext(ctx, "INSERT INTO music_track_artists (track_id, artist_id, artist_role, position) VALUES (?, ?, ?, ?)", trackID, artistID, role, position); err != nil {
 			return fmt.Errorf("save track artist relationship: %w", err)
+		}
+	}
+	// Rebuild the stable artist-to-Singles mapping from embedded metadata during
+	// ordinary scans and full reindexes. Only Explo-verified MusicBrainz Singles
+	// are allowed to seed this identity table.
+	if len(artistIDs) > 0 && isVerifiedSingleCollection {
+		primaryArtistID := artistIDs[0]
+		if _, err := env.WriteDB.ExecContext(ctx, "INSERT IGNORE INTO music_artist_single_collection_ids (artist_id,collection_id) VALUES (?,?)", primaryArtistID, collectionID); err != nil {
+			return fmt.Errorf("restore verified Singles collection identity: %w", err)
+		}
+		var persisted string
+		if err := env.WriteDB.QueryRowContext(ctx, "SELECT collection_id FROM music_artist_single_collection_ids WHERE artist_id=?", primaryArtistID).Scan(&persisted); err != nil {
+			return fmt.Errorf("verify restored Singles collection identity: %w", err)
+		}
+		if persisted != collectionID {
+			return fmt.Errorf("verified single collection IDs conflict for the primary artist")
 		}
 	}
 	return nil
@@ -472,6 +503,10 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		Album: tagValue(tags, "album"),
 		AlbumArtistCredit: albumArtistCredit,
 		AlbumArtists: albumArtists,
+		ReleaseType: tagValue(tags, "releasetype", "musicbrainz_album_type", "musicbrainz album type"),
+		ExploVerified: tagValue(tags, "explo_verified"),
+		ExploVerificationMethod: tagValue(tags, "explo_verification_method"),
+		ExploSingleCollectionID: tagValue(tags, "explo_single_collection_id"),
 		ReleaseYear: parseYear(tagValue(tags, "date", "year", "originalyear")),
 		DurationMS: int64(math.Round(durationSeconds * 1000)),
 		TrackNumber: parseNumber(tagValue(tags, "track", "tracknumber", "track_number")),

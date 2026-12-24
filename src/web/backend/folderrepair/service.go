@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"explo/src/web/backend/tenant"
 )
 
@@ -90,6 +92,13 @@ type ApplyResult struct {
 	Applied []string `json:"applied"`
 	Operations []Operation `json:"operations,omitempty"`
 	Failed  string   `json:"failed,omitempty"`
+}
+
+func folderComponentMatches(left, right string) bool {
+	normalize := func(value string) string {
+		return norm.NFC.String(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
+	}
+	return strings.EqualFold(normalize(left), normalize(right))
 }
 
 func (s Service) resolveNoSymlink(root,relative string)(string,error){
@@ -319,9 +328,11 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		albumTitle:=strings.TrimSpace(track.AlbumTitle)
 		artistTitle:=strings.TrimSpace(track.ArtistTitle)
 		validComponent:=func(value string)bool{return value!=""&&value!="."&&value!=".."&&filepath.Base(value)==value&&!strings.ContainsAny(value,"/\\")}
-		if !validComponent(albumTitle) { continue }
+		if !track.VerifiedSingle && !validComponent(albumTitle) { continue }
 		sourceParts:=strings.Split(sourceRel,"/")
-		if len(sourceParts)<4 || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") || s.isExcluded(sourceRel) { continue }
+		minimumParts:=4
+		if track.VerifiedSingle { minimumParts=3 }
+		if len(sourceParts)<minimumParts || (sourceParts[0]!="curated" && sourceParts[0]!="non-curated") || sourceRel=="." || strings.HasPrefix(sourceRel,"../") || s.isExcluded(sourceRel) { continue }
 		source,sourceErr:=s.resolveNoSymlink(s.MusicRoot,sourceRel)
 		if sourceErr!=nil { continue }
 		sourceInfo,statErr:=os.Lstat(source)
@@ -338,8 +349,8 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if artistTitle=="" { artistTitle=currentArtist }
 		if !validComponent(artistTitle) { continue }
 		currentAlbum:=filepath.Base(filepath.FromSlash(currentAlbumDir))
-		artistMatches:=strings.EqualFold(strings.Join(strings.Fields(currentArtist)," "),strings.Join(strings.Fields(artistTitle)," "))
-		albumMatches:=strings.EqualFold(strings.Join(strings.Fields(currentAlbum)," "),strings.Join(strings.Fields(albumTitle)," "))
+		artistMatches:=folderComponentMatches(currentArtist,artistTitle)
+		albumMatches:=folderComponentMatches(currentAlbum,albumTitle)
 		destinationRel := ""
 		collisionRenamed := false
 		if track.VerifiedSingle {
@@ -552,6 +563,40 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	if err := os.Rename(tmpName, filepath.Join(dir, plan.ID+".json")); err != nil { return Plan{}, err }
 	if err:=syncDirectory(dir);err!=nil{return Plan{},err}
 	return plan, nil
+}
+
+// SelectedOperations reads and validates the immutable operation selection before
+// filesystem changes begin. The catalogue handler uses this to preflight unique
+// path hashes while the database rows are locked.
+func (s Service) SelectedOperations(planID string, selected []string) ([]Operation, error) {
+	if err := s.validateRoots(); err != nil { return nil, err }
+	if len(planID) != 32 || strings.Trim(planID, "0123456789abcdef") != "" { return nil, errors.New("invalid folder repair plan ID") }
+	if len(selected) == 0 || len(selected) > 10000 { return nil, errors.New("select at least one folder repair operation") }
+	selectedSet := make(map[string]bool, len(selected))
+	for _, id := range selected {
+		if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" || selectedSet[id] { return nil, errors.New("invalid or duplicate folder repair operation ID") }
+		selectedSet[id] = true
+	}
+	dir, err := s.planDir()
+	if err != nil { return nil, err }
+	planPath := filepath.Join(dir, planID+".json")
+	info, err := os.Lstat(planPath)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 { return nil, ErrStalePlan }
+	data, err := os.ReadFile(planPath)
+	if err != nil { return nil, err }
+	var plan Plan
+	if err := json.Unmarshal(data, &plan); err != nil || plan.ID != planID { return nil, ErrStalePlan }
+	operations := make(map[string]Operation, len(plan.Operations))
+	for _, op := range plan.Operations { operations[op.ID] = op }
+	for id := range selectedSet {
+		if _, ok := operations[id]; !ok { return nil, errors.New("selected operation does not belong to this repair plan") }
+	}
+	out := make([]Operation, 0, len(selectedSet))
+	for _, op := range plan.Operations {
+		if selectedSet[op.ID] { out = append(out, op) }
+	}
+	if len(out) != len(selectedSet) { return nil, ErrStalePlan }
+	return out, nil
 }
 
 func (s Service) Apply(ctx context.Context, planID string, selected []string) (ApplyResult, error) {

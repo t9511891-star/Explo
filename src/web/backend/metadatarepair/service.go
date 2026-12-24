@@ -112,6 +112,7 @@ var allowedFields = map[string]string{
 	"explo_verification_method": "EXPLO_VERIFICATION_METHOD",
 	"explo_verified_at": "EXPLO_VERIFIED_AT",
 	"explo_evidence_hash": "EXPLO_EVIDENCE_HASH",
+	"explo_single_collection_id": "EXPLO_SINGLE_COLLECTION_ID",
 	"composer": "composer", "performer": "performer", "conductor": "conductor", "lyricist": "lyricist", "arranger": "arranger", "remixer": "remixer", "producer": "producer", "engineer": "engineer", "writer": "writer", "orchestra": "orchestra", "ensemble": "ensemble", "soloist": "soloist", "comment": "comment",
 }
 
@@ -161,7 +162,7 @@ func requiresMetadataReadback(field string) bool {
 		"musicbrainz_artist_ids", "musicbrainz_album_artist_id", "musicbrainz_album_artist_ids",
 		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
 		"explo_verified", "explo_verification_version", "explo_verification_method",
-		"explo_verified_at", "explo_evidence_hash":
+		"explo_verified_at", "explo_evidence_hash", "explo_single_collection_id":
 		return true
 	default:
 		return false
@@ -203,6 +204,7 @@ func metadataTagAliases(field string) []string {
 	case "explo_verification_method": return []string{"explo_verification_method"}
 	case "explo_verified_at": return []string{"explo_verified_at"}
 	case "explo_evidence_hash": return []string{"explo_evidence_hash"}
+	case "explo_single_collection_id": return []string{"explo_single_collection_id", "explo single collection id"}
 	default: return []string{allowedFields[field]}
 	}
 }

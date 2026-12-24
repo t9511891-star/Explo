@@ -33,17 +33,17 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 	}
 	search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT verification_id,release_id,release_title,
-		release_artist_credit,evidence_json FROM music_verified_album_releases WHERE decision='verified'
+		release_artist_credit,COALESCE(release_type,''),evidence_json FROM music_verified_album_releases WHERE decision='verified'
 		ORDER BY verified_at DESC,verification_id DESC`)
 	if err != nil { http.Error(w, "could not load durable verified release evidence", http.StatusInternalServerError); return }
 	type ledgerRow struct {
 		id int64
-		releaseID, title, artist, evidence string
+		releaseID, title, artist, releaseType, evidence string
 	}
 	var ledger []ledgerRow
 	for rows.Next() {
 		var item ledgerRow
-		if err := rows.Scan(&item.id,&item.releaseID,&item.title,&item.artist,&item.evidence); err != nil {
+		if err := rows.Scan(&item.id,&item.releaseID,&item.title,&item.artist,&item.releaseType,&item.evidence); err != nil {
 			_ = rows.Close()
 			http.Error(w, "could not read durable verified release evidence", http.StatusInternalServerError)
 			return
@@ -56,6 +56,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 	candidates := make([]AlbumRepairCandidate,0)
 	seen := make(map[string]struct{})
 	for _, item := range ledger {
+		releaseType := strings.TrimSpace(item.releaseType)
 		var review AlbumReleaseReview
 		if err := json.Unmarshal([]byte(item.evidence),&review); err != nil || len(review.Tracks)==0 {
 			// Legacy Explo versions did not always retain per-track evidence.
@@ -88,6 +89,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 						continue
 					}
 					candidate.VerifiedReleaseID = item.releaseID
+					candidate.ReleaseType = releaseType
 					candidate.ReleaseVerification = "unresolved"
 					candidate.RepairReason = "Possible legacy match based on exact album title and ordered artist-credit text only. This is not an automatic reattachment. Review the current release and verify every current track before confirming."
 					key := strconv.FormatInt(candidate.AlbumID,10)+":"+strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
@@ -112,6 +114,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			}
 			continue
 		}
+		if strings.TrimSpace(review.ReleaseType) != "" { releaseType = strings.TrimSpace(review.ReleaseType) }
 		if review.TrackID == 0 && review.AlbumID > 0 && len(review.Tracks) == 1 {
 			// Older Explo versions stored a Single as an album-scoped review.
 			// If its ALBUM tag was later intentionally cleared, recover the
@@ -119,7 +122,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			oldTrack:=review.Tracks[0]
 			current,lookupErr:=findReindexedVerifiedTrack(r.Context(),env.ReadOnlyDB,oldTrack)
 			if lookupErr!=nil || current.trackID<=0 {
-				candidates=append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"This legacy single verification is retained, but its reviewed track could not be mapped safely. Locate the file and reconcile its identity before re-reviewing."})
+				candidates=append(candidates,AlbumRepairCandidate{TrackID:-item.id,Title:item.title,ArtistCredit:item.artist,ReleaseType:releaseType,VerifiedReleaseID:item.releaseID,ReleaseVerification:"unresolved",RepairReason:"This legacy single verification is retained, but its reviewed track could not be mapped safely. Locate the file and reconcile its identity before re-reviewing."})
 				continue
 			}
 			var candidate AlbumRepairCandidate
@@ -136,6 +139,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 				continue
 			}
 			candidate.VerifiedReleaseID=item.releaseID
+			candidate.ReleaseType=releaseType
 			target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,candidate.RelativePath)
 			if pathErr!=nil {
 				candidate.ReleaseVerification="unresolved";candidate.RepairReason="The legacy single maps to a path that is no longer safe. The saved verification is retained; resolve the path before review."
@@ -188,6 +192,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 				}
 			}
 			candidate.VerifiedReleaseID=item.releaseID
+			candidate.ReleaseType=releaseType
 			key:=strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
 			if _,ok:=seen[key];!ok {seen[key]=struct{}{};candidates=append(candidates,candidate)}
 			continue
@@ -292,7 +297,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		if !validPaths || len(current)!=len(review.Tracks) {
 			candidates=append(candidates,AlbumRepairCandidate{
 				TrackID:-item.id, Title:item.title, ArtistCredit:item.artist, Album:item.title,
-				VerifiedReleaseID:item.releaseID, ReleaseVerification:"unresolved",
+				ReleaseType:releaseType, VerifiedReleaseID:item.releaseID, ReleaseVerification:"unresolved",
 				RepairReason:"One or more previously verified track paths are missing or now belong to different albums. The saved verification is retained, but automatic repair is blocked until the tracks are reconciled.",
 			})
 			continue
@@ -322,6 +327,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		for _, track := range current {
 			candidate:=track.candidate
 			candidate.VerifiedReleaseID=item.releaseID
+			candidate.ReleaseType=releaseType
 			candidate.ReleaseVerification=status
 			candidate.RepairReason=reason
 			key:=strconv.FormatInt(candidate.TrackID,10)+":"+strings.ToLower(item.releaseID)
@@ -347,5 +353,6 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		if end>total { end=total }
 		filtered=filtered[offset:end]
 	}
+	populateLastVerifiedMetadata(r.Context(), env, filtered)
 	writeJSON(w,http.StatusOK,map[string]any{"candidates":filtered,"total":total,"limit":limit,"offset":offset})
 }

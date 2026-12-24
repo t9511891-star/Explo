@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import PlaylistManagement from './PlaylistManagement'
-import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, metadataRepairArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchAlbumMetadataTargets, suggestTrackRomanisation } from '../lib/api'
+import { fetchMusicCatalog, fetchMusicCatalogDetail, fetchMusicCatalogScan, startMusicCatalogScan, previewManualTrackMetadataRepair, getTrackMetadataRepair, applyTrackMetadataRepair, acceptTrackMetadataRepair, restoreTrackMetadataRepair, deleteMusicCatalogTrack, musicCatalogArtworkURL, metadataRepairArtworkURL, fetchNonCuratedPurgePreview, purgeNonCuratedMusic, fetchDeletedMusicHistory, curateMusicTrack, uncurateMusicTrack, researchTrackArtistCredits, fetchArtistNamePreferences, saveArtistNamePreference, deleteArtistNamePreference, fetchAlbumMetadataTargets, suggestTrackRomanisation } from '../lib/api'
 
 const PAGE_SIZE = 50
 
@@ -17,6 +17,23 @@ function buttonClass(active) {
     ? 'border-white/20 bg-white/15 text-white'
     : 'border-transparent text-white/60 hover:bg-white/5 hover:text-white'}`
 }
+function trackPreferenceCredits(item) {
+  const credits = [...(item.artistCredits || []), ...(item.albumArtistCredits || [])]
+  const byID = new Map()
+  for (const credit of credits) {
+    const id = String(credit.musicBrainzArtistId || '').toLowerCase()
+    if (id && !byID.has(id)) byID.set(id, { ...credit, musicBrainzArtistId: id })
+  }
+  for (const [rawID, name] of [
+    [item.musicBrainzArtistId, item.mainArtist || item.artistCredit],
+    [item.musicBrainzAlbumArtistId, item.albumArtistCredit],
+  ]) {
+    const id = String(rawID || '').toLowerCase()
+    if (id && !byID.has(id)) byID.set(id, { name: name || 'MusicBrainz artist', musicBrainzArtistId: id })
+  }
+  return [...byID.values()]
+}
+
 function DetailField({ label, value }) {
   if (value === undefined || value === null || value === '') return null
   return <div className="min-w-0 rounded-lg border border-white/[0.07] bg-white/[0.025] px-3 py-2">
@@ -71,6 +88,10 @@ function MusicLibraryManagement({ enabled = true }) {
   const [artistCreditProposal, setArtistCreditProposal] = useState(null)
   const [artistCreditBusy, setArtistCreditBusy] = useState(false)
   const [artistCreditMessage, setArtistCreditMessage] = useState('')
+  const [preferredArtistNames, setPreferredArtistNames] = useState({})
+  const [preferredArtistNameDrafts, setPreferredArtistNameDrafts] = useState({})
+  const [preferredArtistNameBusy, setPreferredArtistNameBusy] = useState({})
+  const [preferredArtistNameMessage, setPreferredArtistNameMessage] = useState('')
   const [titleVariantDraft, setTitleVariantDraft] = useState({ romanized: '', translated: '' })
   const [titleVariantProposal, setTitleVariantProposal] = useState(null)
   const [titleVariantBusy, setTitleVariantBusy] = useState(false)
@@ -366,6 +387,29 @@ function MusicLibraryManagement({ enabled = true }) {
   useEffect(() => {
     if (activeDetail?.kind !== 'track' || !activeDetail.data?.item) return
     const item = activeDetail.data.item
+    const ids = trackPreferenceCredits(item).map(credit => credit.musicBrainzArtistId)
+    if (!ids.length) {
+      setPreferredArtistNames({})
+      setPreferredArtistNameDrafts({})
+      setPreferredArtistNameMessage('')
+      return
+    }
+    let cancelled = false
+    fetchArtistNamePreferences(ids).then(result => {
+      if (cancelled) return
+      const preferences = result.preferences || {}
+      setPreferredArtistNames(preferences)
+      setPreferredArtistNameDrafts(preferences)
+      setPreferredArtistNameMessage('')
+    }).catch(err => {
+      if (!cancelled) setPreferredArtistNameMessage(err.message || 'Could not load preferred artist names')
+    })
+    return () => { cancelled = true }
+  }, [activeDetail?.kind, activeDetail?.item?.id, activeDetail?.data?.item?.id])
+
+  useEffect(() => {
+    if (activeDetail?.kind !== 'track' || !activeDetail.data?.item) return
+    const item = activeDetail.data.item
     setIdentifierDraft({
       track: item.musicBrainzTrackId || item.musicBrainzRecordingId || '',
       artist: item.musicBrainzArtistId || '',
@@ -591,6 +635,41 @@ function MusicLibraryManagement({ enabled = true }) {
       setArtistCreditMessage('Original artist-credit tags restored and the catalogue refreshed.')
     } catch (err) { setArtistCreditMessage(err.message || 'Could not restore the original artist credit') }
     finally { setArtistCreditBusy(false) }
+  }
+
+  const savePreferredArtistName = async (musicBrainzArtistId) => {
+    const id = String(musicBrainzArtistId || '').toLowerCase()
+    const preferredName = String(preferredArtistNameDrafts[id] || '').trim()
+    if (!id || !preferredName || preferredArtistNameBusy[id]) return
+    setPreferredArtistNameBusy(current => ({ ...current, [id]: true }))
+    setPreferredArtistNameMessage('')
+    try {
+      await saveArtistNamePreference(id, preferredName)
+      setPreferredArtistNames(current => ({ ...current, [id]: preferredName }))
+      setPreferredArtistNameDrafts(current => ({ ...current, [id]: preferredName }))
+      setPreferredArtistNameMessage('Preferred name saved. Future verified-release metadata previews will use it while preserving the MusicBrainz ID.')
+    } catch (err) {
+      setPreferredArtistNameMessage(err.message || 'Could not save preferred artist name')
+    } finally {
+      setPreferredArtistNameBusy(current => ({ ...current, [id]: false }))
+    }
+  }
+
+  const clearPreferredArtistName = async (musicBrainzArtistId) => {
+    const id = String(musicBrainzArtistId || '').toLowerCase()
+    if (!id || preferredArtistNameBusy[id]) return
+    setPreferredArtistNameBusy(current => ({ ...current, [id]: true }))
+    setPreferredArtistNameMessage('')
+    try {
+      await deleteArtistNamePreference(id)
+      setPreferredArtistNames(current => { const next = { ...current }; delete next[id]; return next })
+      setPreferredArtistNameDrafts(current => { const next = { ...current }; delete next[id]; return next })
+      setPreferredArtistNameMessage('Preferred name removed. Future verified releases will use the MusicBrainz artist name.')
+    } catch (err) {
+      setPreferredArtistNameMessage(err.message || 'Could not remove preferred artist name')
+    } finally {
+      setPreferredArtistNameBusy(current => ({ ...current, [id]: false }))
+    }
   }
 
   const previewIdentifierRepair = async () => {
@@ -1106,6 +1185,31 @@ function MusicLibraryManagement({ enabled = true }) {
                 <DetailField label="MusicBrainz recording ID" value={item.musicBrainzRecordingId} />
                 <DetailField label="MusicBrainz track ID" value={item.musicBrainzTrackId} />
                 <DetailField label="MusicBrainz artist ID" value={item.musicBrainzArtistId} />
+                <div className="sm:col-span-2 space-y-3 rounded-xl border border-violet-300/20 bg-violet-300/[0.035] p-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Preferred artist names for Navidrome</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-white/55">Optional, persistent display-name overrides keyed by MusicBrainz Artist ID. They affect future verified-release artist tags only; the original MusicBrainz IDs and ordered artist credits remain unchanged.</p>
+                  </div>
+                  {trackPreferenceCredits(item).length === 0
+                    ? <p className="text-xs text-white/45">No MusicBrainz artist IDs are attached to this track's artist credits yet.</p>
+                    : trackPreferenceCredits(item).map(credit => {
+                      const id = String(credit.musicBrainzArtistId).toLowerCase()
+                      const saved = preferredArtistNames[id] || ''
+                      return <div key={id} className="grid gap-2 rounded-lg border border-white/[0.07] p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-center">
+                        <div className="min-w-0">
+                          <div className="text-sm text-white/85">{credit.name}</div>
+                          <div className="mt-1 break-all text-[10px] text-white/35">{id}</div>
+                          {saved && <div className="mt-1 text-[10px] text-violet-200/80">Preferred: {saved}</div>}
+                        </div>
+                        <input value={preferredArtistNameDrafts[id] ?? saved} onChange={event => setPreferredArtistNameDrafts(current => ({ ...current, [id]: event.target.value }))} placeholder="Use MusicBrainz name by default" className="min-w-0 rounded border border-white/10 bg-black/30 px-2 py-2 text-xs text-white" />
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => savePreferredArtistName(id)} disabled={!!preferredArtistNameBusy[id] || !String(preferredArtistNameDrafts[id] ?? saved).trim()} className="rounded border border-violet-300/30 px-3 py-2 text-xs text-violet-100 disabled:opacity-40">{preferredArtistNameBusy[id] ? 'Saving…' : 'Save'}</button>
+                          {saved && <button type="button" onClick={() => clearPreferredArtistName(id)} disabled={!!preferredArtistNameBusy[id]} className="rounded border border-white/15 px-3 py-2 text-xs text-white/65 disabled:opacity-40">Reset</button>}
+                        </div>
+                      </div>
+                    })}
+                  {preferredArtistNameMessage && <p className="text-xs text-white/65">{preferredArtistNameMessage}</p>}
+                </div>
                 <div className="sm:col-span-2 space-y-3 rounded-xl border border-sky-300/20 bg-sky-300/[0.04] p-4">
                   <div>
                     <h3 className="text-sm font-semibold text-white">Manual MusicBrainz identifiers</h3>

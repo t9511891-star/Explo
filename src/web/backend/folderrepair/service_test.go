@@ -466,7 +466,7 @@ func TestVerifiedSingleMovesDirectlyIntoArtistSinglesFolder(t *testing.T) {
 	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
 	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
 	if err := os.WriteFile(source, []byte("single audio bytes"), 0644); err != nil { t.Fatal(err) }
-	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", AlbumTitle: "BALALAIKA", VerifiedSingle: true}}
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", AlbumTitle: "", VerifiedSingle: true}}
 
 	plan, err := s.Scan(context.Background())
 	if err != nil { t.Fatal(err) }
@@ -582,5 +582,66 @@ func TestUnverifiedTrackIsNotGroupedAsSingle(t *testing.T) {
 		if op.Kind == "move_misplaced_track" && strings.Contains(op.Reason, "verified as a Single") {
 			t.Fatalf("unverified track was incorrectly classified as a Single: %#v", op)
 		}
+	}
+}
+
+
+func TestVerifiedSingleDirectlyUnderArtistRootMovesIntoSinglesFolder(t *testing.T) {
+	s := testService(t)
+	sourceRel := "curated/Example Artist/01 - BALALAIKA.flac"
+	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("single audio bytes"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, ArtistTitle: "Example Artist", VerifiedSingle: true}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(plan.Operations) != 1 || plan.Operations[0].Destination != "curated/Example Artist/Singles/01 - BALALAIKA.flac" {
+		t.Fatalf("standalone artist-root single was not planned for Singles: %#v", plan.Operations)
+	}
+}
+
+func TestFolderComponentMatchesCanonicalUnicodeAndPandæmonium(t *testing.T) {
+	if !folderComponentMatches("Cafe\u0301", "Café") {
+		t.Fatal("canonically equivalent Unicode folder names should match")
+	}
+	if !folderComponentMatches("Pandæmonium", "Pandæmonium") {
+		t.Fatal("the literal Pandæmonium album folder should match its indexed title")
+	}
+	if folderComponentMatches("Pandaemonium", "Pandæmonium") {
+		t.Fatal("folder comparison must not transliterate æ into ae")
+	}
+}
+
+func TestScanDoesNotMovePandæmoniumTrackWhenAlbumFolderAlreadyMatches(t *testing.T) {
+	s := testService(t)
+	relative := "curated/Example Artist/Pandæmonium/PSYCHO-Hakos_Baelz.mp3"
+	target := filepath.Join(s.MusicRoot, filepath.FromSlash(relative))
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(target, []byte("audio fixture"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: relative, ArtistTitle: "Example Artist", AlbumTitle: "Pandæmonium"}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	for _, op := range plan.Operations {
+		if op.Kind == "move_misplaced_track" && op.Source == relative {
+			t.Fatalf("matching Pandæmonium folder should not produce a move: %#v", op)
+		}
+	}
+}
+
+func TestSelectedOperationsReturnsOnlyValidatedPlanSelection(t *testing.T) {
+	s := testService(t)
+	sourceRel := "curated/Example Artist/Wrong Album/01 - Track.flac"
+	source := filepath.Join(s.MusicRoot, filepath.FromSlash(sourceRel))
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(source, []byte("audio fixture"), 0644); err != nil { t.Fatal(err) }
+	s.Tracks = []TrackLocation{{RelativePath: sourceRel, AlbumTitle: "Correct Album"}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(plan.Operations) != 1 { t.Fatalf("expected one operation, got %#v", plan.Operations) }
+	selected, err := s.SelectedOperations(plan.ID, []string{plan.Operations[0].ID})
+	if err != nil { t.Fatal(err) }
+	if len(selected) != 1 || selected[0].ID != plan.Operations[0].ID { t.Fatalf("unexpected selected operations: %#v", selected) }
+	if _, err := s.SelectedOperations(plan.ID, []string{"00000000000000000000000000000000"}); err == nil {
+		t.Fatal("operation outside the plan should be rejected")
 	}
 }

@@ -1,3 +1,26 @@
+## 2026-12-23 — MusicBrainz request pacing and cache reliability
+
+- Consolidated MusicBrainz web-service traffic behind one process-wide serialized request queue with a strict minimum interval of 1.5 seconds between outbound request starts. Artist-credit enumeration no longer adds a second independent pacing lock; artist, recording, and release lookups all share the same limiter.
+- Added a bounded 512-entry, 15-minute response cache for successful MusicBrainz WS responses. Identical concurrent lookups are coalesced by the shared queue, and cached byte slices are copied to prevent caller mutation. Successful empty search responses are cached too, preventing repeated no-match searches; errors and 503 responses are never cached.
+- Retries for 429/503/502/504 remain serialized through the same queue, respect Retry-After, and log structured warning details. Debug diagnostics record sanitized endpoint, queue wait, request duration, cache hit/miss, and cache size without logging search query text or user metadata.
+- Cover Art Archive requests remain outside the MusicBrainz WS limiter/cache and cannot block release/artist verification through this queue.
+- Added tests for the 1.5-second interval, cache copy/expiry/bounds, and retained retry/backoff coverage. CI and runtime validation are required before publishing an updated test image. No catalogue reindex, metadata write, verification decision, or deployment is part of this change.
+
+## 2026-12-23 — Release Classification routes by MusicBrainz release type
+
+**Implementation committed on `fix/release-classification-routing`; automated validation and runtime acceptance are pending.**
+
+- Renamed the Album Repair queue from **Single classification** to **Release Classification** and every review action to **Review Release**.
+- Review now discovers the actual MusicBrainz release type before choosing the verification scope. A genuine **Single** remains track-scoped; **EPs and Albums** use the same album-scoped workflow and must match the complete local album track set.
+- Removed the premature Single-only rejection from track-scoped *lookup* so the UI can inspect the release type first. The backend still enforces that only a MusicBrainz Single can be *confirmed* through the track-scoped verification endpoint.
+- Track-scoped review now includes MusicBrainz secondary release types (for example, Album (EP)) so EP classification is visible even though EPs and Albums share the album workflow.
+- In the Current album column, verified Singles display `Singles - Primary Artist`; verified EPs and Albums display the saved MusicBrainz release title from the verification evidence (falling back to the catalogue album title only when no saved title exists). The queue also restores the saved release type from durable evidence when the catalogue field is empty, so older verified releases are routed correctly.
+- No existing verification decisions, file tags, file paths, or catalogue rows were rewritten by these code changes. No catalogue reindex was run.
+
+**Validation required:** Go tests/lint, frontend checks, Docker build and ZimaOS Compose validation must pass before publishing or installing a test image. Runtime checks must cover one Single, one EP and one Album, including track matching, confirmation, metadata preview, and rollback. Do not reindex the live catalogue as part of this test.
+
+---
+
 ## 2026-12-23 — Standalone single release review without catalogue albums
 
 **Implementation committed on PR #53; automated validation and runtime acceptance are pending.** A verified MusicBrainz Single is a track-scoped release identity. An empty `ALBUM` tag and a missing catalogue `album_id` must not disable review or require a synthetic album row.
@@ -2088,3 +2111,236 @@ The three requested parts are being implemented as one workflow:
 - A track-scoped verified ledger entry is now shown as **Verified release** ahead of the generic standalone-single review label; the status no longer incorrectly suggests that a successfully confirmed single remains pending.
 - Finalizing metadata imprint now refreshes durable SHA-256 snapshots for track-scoped reviews as well as album-scoped reviews. The retry action also passes the track ID and track-scoped flag when no catalogue album exists.
 - This closes a UI/snapshot-sync gap found during live acceptance testing. Automated validation and a fresh test-image publication are still required. No catalogue reindex should be run until the standalone-single lifecycle is confirmed end-to-end.
+
+
+## 2026-12-23 — Navidrome verified-Singles collection grouping (approved; implementation in progress)
+
+The user approved implementing a unified Navidrome Singles collection per primary artist. This is a separate follow-up to the current PR #53 verification-reliability work. Keep PR #53 open and do not weaken its verification or file-integrity safeguards.
+
+### Approved behavior
+
+1. **Stable artist-scoped collection identity:** every explicitly verified MusicBrainz Single receives a stable `EXPLO_SINGLE_COLLECTION_ID` shared by that primary artist's verified Singles. Prefer the primary artist's MusicBrainz artist UUID as the identity basis; use a deterministic persisted fallback when no UUID exists. Do not derive identity solely from the display name, because artist renames must not split a collection.
+2. **Consistent Navidrome display tags:** write `ALBUM=Singles - <Primary Artist>` and `ALBUMARTIST=<Primary Artist>`. For a multi-artist track, `ARTIST` retains the complete ordered artist credit. Example: `ALBUM=Singles - Aiobahn +81`, `ALBUMARTIST=Aiobahn +81`, while `ARTIST` retains `Aiobahn +81; DEMONDICE` (with the original ordered credit/join phrase preserved by the existing Explo evidence/catalogue model).
+3. **Preserve real MusicBrainz identities:** the collection ID is an additional grouping key, never a replacement for `MUSICBRAINZ_ALBUMID`, recording ID, release-track ID, release-group ID, or verified artist-credit evidence. Keep each track's actual release identity and Explo's durable verified-release ledger intact; do not create synthetic catalogue albums just to obtain a Navidrome grouping.
+4. **Navidrome PID configuration support and documentation:** document/provide the matching custom-tag configuration. Navidrome must import the custom tag as an album-level tag and evaluate it before MusicBrainz album ID for the Album PID, then fall back to MusicBrainz album ID and the ordinary album metadata composite. Candidate 0.61.2-compatible form to validate against the installed version:
+
+   ```toml
+   [Tags.explo_single_collection_id]
+   Aliases = ["EXPLO_SINGLE_COLLECTION_ID"]
+   Album = true
+
+   [PID]
+   Album = "explo_single_collection_id|musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
+   ```
+
+   The custom tag's declared normalized name (not its alias) is used in the PID expression. Validate this against Navidrome 0.61.2 before calling the configuration verified. Navidrome requires a full library scan after custom-tag/PID changes.
+5. **Legacy verified-Single migration:** offer a safe, explicit repair path for already verified Singles from older Explo versions. Build candidates from durable verification evidence, require unique track/file identity and current SHA-256 consistency, preview the exact proposed tag changes, and use the existing Keep/Restore workflow. Never bulk-tag unverified or ambiguous tracks and never silently advance a changed snapshot.
+6. **Keep Folder Integrity separate:** Explo's metadata imprint establishes the Navidrome album grouping; Folder Integrity remains responsible for physical placement under the artist's `Singles/` folder. Do not move files as a side effect of metadata tagging or verification.
+7. **Regression and runtime validation:** cover single-artist collections, multi-artist singles assigned to only the primary artist's collection, different release IDs grouped into one artist collection without losing their individual identities, ordinary album grouping unchanged, stable identity across artist display-name changes, legacy repair, full scan/reindex reconciliation, and metadata read-back/audio-integrity checks across supported formats. Verify that a full Navidrome scan groups all verified Singles by primary artist while ordinary albums remain separated by their MusicBrainz release IDs.
+
+### Non-negotiable safeguards
+
+- This feature is opt-in/configuration-dependent until the user's Navidrome instance has the custom tag and PID configuration.
+- Never overwrite the original release/recording/release-track IDs with the collection identifier.
+- Never split a single primary artist name such as `Aiobahn +81` or `MYTH & ROID`; never promote a featured/secondary artist into the Singles collection owner.
+- No catalogue reindex is part of rollout. The existing user constraint remains: do not reindex until all verification problems are fixed and validated.
+- No production deployment or automatic changes to the user's Navidrome configuration are authorized by this roadmap item.
+
+**Status:** implementation is on `feature/navidrome-singles-collection` in draft PR #54. Core metadata imprint, track-scoped legacy repair, standalone Singles indexing, reindex identity restoration, and Folder Integrity support are implemented. CI run #51366904154 passed Go tests, Go lint, Docker build, and ZimaOS multi-user Compose validation. Navidrome 0.61.2 end-to-end grouping still requires runtime validation. The existing PR #53 test image remains a separate artifact.
+
+
+## 2026-12-23 — Navidrome Singles implementation started
+
+- Added the `EXPLO_SINGLE_COLLECTION_ID` custom metadata field to the existing metadata-repair preview/read-back pipeline.
+- Release reviews now expose each track's catalogue primary artist and a stable artist-scoped collection identity. Verified single metadata previews use `ALBUM=Singles - <Primary Artist>` and `ALBUMARTIST=<Primary Artist>`, while retaining the complete track artist credit and the original MusicBrainz release/recording/release-track identities.
+- Standalone verification and the verified-metadata Keep path recheck and persist fallback collection identities before finalizing the imprint.
+- The verified-release review restores previously confirmed artist IDs for legacy track-scoped and album-scoped Singles. Album-scoped evidence is reused only when the current track matches the saved path plus a stable SHA-256, MusicBrainz recording ID, or MusicBrainz release-track ID. Existing collection tags are read from ffprobe metadata and preserved on re-review.
+- The verified-release queue now has a page-level legacy repair action: it re-reviews all verified rows on the page, builds every eligible Single metadata preview first, and applies the combined proposals as one rollback-protected batch. Any ambiguous, stale, or failed preview aborts the batch before file changes; Keep/Restore then refreshes evidence snapshots for every release.
+- Catalogue scans rebuild the artist-to-collection map only from files carrying the Explo verification flag, the MusicBrainz release-review method, a Single release type, and a valid release ID. The map is included in reindex reset and rollback snapshots so it can be rebuilt from embedded tags after a reindex.
+- Verified Singles with a valid collection tag remain standalone in Explo (`music_tracks.album_id` is left unset); their `ALBUM=Singles - <Primary Artist>` tag is for Navidrome's file-tag grouping, not a synthetic Explo catalogue album. The track-level MusicBrainz release ID remains stored on the track.
+- Folder Integrity now includes album-less tracks and identifies verified Singles through track-scoped verified release evidence. It can move a verified Single directly from the artist root or an old album directory into `curated/<Primary Artist>/Singles/` or `non-curated/<Primary Artist>/Singles/` without requiring an Explo album association.
+- Automated checks and end-to-end Navidrome 0.61.2 grouping validation are still pending. No production scan, reindex, or deployment is part of this change.
+
+
+## 2026-12-23 — In-app Settings Guides
+
+**Implementation added to the Navidrome Singles collection branch; automated validation pending.**
+
+- Added a Guides subsection inside the Settings page so users can find operational setup instructions in the app rather than relying on external notes.
+- Added the Navidrome verified-Singles guide with the complete `navidrome.toml` snippet, copy action, host/container path explanation, restart and full-scan steps, and explanation of the Explo custom collection ID.
+- The guide distinguishes a Navidrome library scan from Explo's destructive catalogue reindex and explicitly warns users not to reindex merely to apply the Navidrome configuration.
+- Future guides should cover other integrations and workflows that require external configuration, explain why each step matters, and be kept in sync with supported app behaviour.
+
+
+## 2026-12-23 — Expand Guides into an operational user handbook
+
+**Implemented on the Navidrome Singles branch; automated validation pending.**
+
+- Guides is a first-class subsection inside Settings, intended to document user-visible workflows and dependencies that require action outside Explo.
+- Added separate guides for YouTube/YouTube Music downloading, Soulseek via Slskd, and Lidarr, including external prerequisites, API credentials, container volume/path sharing, what each provider is suited for, provider fallback order, and operational trade-offs.
+- Added manual-run guidance for Normal versus Skip mode, playlist selection, output monitoring, stop behaviour, library matching, and playlist replacement.
+- Added automatic scheduling guidance covering per-playlist schedules, day/time setup, the need for Explo to remain running, and when manual runs are preferable.
+- Added discovery-source guidance distinguishing ListenBrainz from authenticated YouTube Music recommendations and explicitly separating discovery configuration from download-provider configuration.
+- Navidrome Singles guide remains available with its complete TOML configuration, copy action, host/container path, restart/full-scan instructions, and warning not to run an Explo catalogue reindex for a Navidrome configuration change.
+- Ongoing policy: every feature with an external prerequisite, setup step, recurring workflow, data/library consequence, or important limitation must have a user-facing guide. Keep guides aligned with actual implementation and clearly mark optional integrations versus required setup.
+
+- Added a general external-service and storage guide covering media-server reachability/authentication, ListenBrainz tokens, YouTube Music browser authentication (distinct from downloader credentials), Docker shared-volume requirements, and a troubleshooting order for external connections.
+
+
+## 2026-12-23 — Preserve Album Repair list position after Keep/Restore
+
+**Implemented as a UI-only change on `feature/navidrome-singles-collection`.**
+
+- Post-finalization refreshes for Keep changes and Restore changes now update the existing Album Repair rows/groups in place without replacing the list with a loading placeholder.
+- Stable row keys keep the current list mounted, preserving the user's scroll position, active queue, page, search filter, and current selection while refreshed data is applied.
+- Refresh failures retain the currently displayed list and report the error instead of clearing the UI state.
+- No verification decisions, MusicBrainz matching, file hashing, metadata preview/apply, rollback, snapshot synchronization, or file/folder operations were changed.
+- Validation still required through frontend/build CI; this is intentionally limited to refresh/render behaviour.
+
+
+## 2026-12-23 — Show metadata-tag verification date in Album Repair
+
+- Added a Last verified line beneath Partition / Path in the Album Repair track queues.
+- The displayed date is read from the audio file's `EXPLO_VERIFIED_AT` metadata tag, not inferred from the database ledger timestamp.
+- Tracks with no Explo verification tags display **Never**; a verified flag without a date displays **Date missing**; files whose tags cannot safely be read display **Unavailable** rather than incorrectly claiming they were never verified.
+- The backend reads only the current page's files, validates each path against the tenant music root, rejects symlinks/non-regular files, and limits concurrent ffprobe reads. No audio files or metadata are modified.
+
+
+## 2026-12-24 — MusicBrainz request-amplification safeguards (PR #56)
+
+- Reduced automatic transient-error retries to one retry (two total attempts) and applied conservative status-specific backoff: 30 seconds for HTTP 429, 15 seconds for 503, and 5 seconds for 502/504, always honoring a longer Retry-After.
+- Added a process-wide circuit-breaker cooldown after exhausted transient failures. During the cooldown, successful cached responses remain usable but new outbound lookups fail fast with a clear retry-after message instead of adding more pressure to MusicBrainz.
+- Bounded artist-credit segmentation to six source segments and 24 distinct candidate lookups. Over-limit credits are rejected before any provider request; common multi-artist credits and the Aiobahn +81 / MYTH & ROID safeguards remain supported.
+- Fixed cache expiry bookkeeping so an expired key cannot remain in the FIFO order and prematurely evict a refreshed cache entry.
+- Added regression coverage for bounded artist-credit requests, retry/backoff policy, and provider-status classification. All changes remain read-only with respect to the music catalogue and audio files.
+
+
+## 2026-12-24 — Album snapshot eligibility and verified Single auto-refresh
+
+**Fix in progress on `fix/album-snapshot-and-single-refresh`; validation required before publication.**
+
+- Album release review now counts a track as having a stable snapshot only when the live file hash was successfully checked against the catalogue hash. A non-empty but stale catalogue hash can no longer make an Album appear eligible and then fail at confirmation.
+- Added regression coverage for matched Album tracks where one live snapshot is stale: the track remains matched, but the release is not eligible.
+- Verified Single metadata preview no longer requires a complete release-level album-artist ID set. A Single uses its track's primary artist and stable Singles collection identity; missing release-level IDs must not block writing `Singles - Artistname` or the post-imprint evidence refresh. Album/EP reviews retain the strict complete ordered-ID validation.
+- No existing verification decisions, catalogue rows, files, or tags were changed by this patch. No catalogue scan, reindex, or deployment was run.
+
+
+## 2026-12-24 — Outstanding Album Repair refresh and legacy-Single snapshot defects
+
+**Observed during runtime testing; investigation and fixes required. These are separate from the earlier Keep/Restore list-refresh improvement and must be validated against the actual verification lifecycle.**
+
+### Verified entries do not leave the outstanding list immediately
+
+- After a release is verified, its row remains in the Album Repair list until the user manually refreshes the page.
+- The row also fails to display the green **Verified** status immediately, despite the verification having completed.
+- Expected behaviour: once verification and its metadata/evidence finalization succeed, refresh the affected row/group in place from the authoritative server response. The row must show the green **Verified** indicator and be removed from any outstanding/unverified queue immediately, without a full page reload. Preserve list position and unrelated selections where possible.
+- Trace the full post-confirmation path (verification result, metadata preview, Keep/Restore if applicable, evidence snapshot synchronization, queue reload/state update). Do not optimistically mark a track verified or remove it before the server confirms the durable verification decision and required snapshot synchronization. On partial failure, keep an accurate pending/error state and allow retry.
+- Add regression coverage for Single and Album/EP verification, including the no-metadata-change path and the Keep path. Assert that the UI updates without browser refresh, the green status is correct, and the verified item no longer appears in outstanding results. Also assert failed evidence synchronization does not falsely mark the item complete.
+
+### Legacy verified Singles report live SHA-256 mismatch
+
+- During **Scan Album Repair**, multiple legacy Single tracks report: `This legacy single is safely mapped, but its live SHA-256 differs from the saved verification snapshot. Open a fresh MusicBrainz review before re-imprinting metadata.`
+- These entries are already mapped to a unique current file, but the live file hash differs from the saved verification snapshot. The warning currently directs the user to a fresh MusicBrainz review; determine why these legacy files have diverged and whether the difference is an expected prior Explo metadata imprint, a previous Keep/Restore snapshot that was not synchronized, a path/evidence reconciliation issue, or a genuine later file modification.
+- Compare durable ledger evidence, saved review snapshot, catalogue hash, current live SHA-256, current path, track/release/recording/release-track IDs, and embedded Explo/MusicBrainz tags. Identify the first point at which the hashes diverge. Do not assume that a unique identity match proves the audio file is unchanged.
+- Provide a safe legacy reconciliation path only when the evidence establishes that the difference is an expected metadata-only transition and audio integrity can be independently verified. Otherwise retain **Needs revalidation** and require a fresh MusicBrainz review. Never silently replace the saved SHA-256, auto-approve a changed file, or weaken path containment, symlink rejection, unique identity matching, and snapshot checks.
+- Add regression cases for (a) legacy verified Single with an expected metadata-only hash change and independently unchanged audio, (b) genuine audio/content modification, (c) tag-only modification, (d) moved but uniquely identifiable file, and (e) ambiguous/duplicate identity. Only the safely reconciled metadata-only case may recover without a fresh review.
+
+**Priority:** blocking for reliable Album Repair acceptance. Do not run a catalogue reindex as a workaround; preserve the current catalogue and files while diagnosing both issues.
+
+
+## 2026-12-24 — Runtime acceptance: MusicBrainz release review and request pacing
+
+**User-confirmed working behaviour.** Release review can now be considered fully working for normal use:
+
+- The user has performed release reviews without encountering a single HTTP 503 since the shared MusicBrainz pacing/cache safeguards were introduced.
+- The resulting wait is approximately five seconds, which the user explicitly considers acceptable.
+- Treat the current request pacing, caching, and retry behaviour as accepted; do not optimize away the protective delay merely to make reviews faster.
+- No further release-review reliability work is currently required based on this runtime feedback. Keep the existing throttling protections in place while addressing the separate Album Repair queue-refresh and legacy-Single snapshot defects below.
+
+This acceptance applies to MusicBrainz release lookup/review itself. It does **not** close the outstanding post-verification UI refresh or legacy SHA-256 reconciliation issues.
+
+
+## 2026-12-24 — Folder Repair catalogue-path update failure for Unicode album paths
+
+**Observed during runtime testing; investigate and fix before relying on this move operation.**
+
+- Folder Structure Repair attempted to move `curated/Hakos Baelz/Pandæmonium/PSYCHO-Hakos_Baelz.mp3` to its indexed album folder, but reported `could not update the moved track catalogue path; folder moves were rolled back`. The operation reported one available move, zero artwork conflicts, and zero path collisions. The UI also stated that the containing folder did not match the indexed artist and/or album title, while preserving the original filename/disc subfolder and curated partition.
+- Determine whether the mismatch originates in artist/album folder-name comparison (including Unicode normalization/case handling for `Pandæmonium`) or in the subsequent catalogue update. Do not assume the album title itself is invalid; preserve the exact Unicode metadata and intended folder name unless evidence demonstrates a genuine mismatch.
+- The current handler updates `music_tracks.relative_path` and `path_hash` after the filesystem move. The schema enforces a unique constraint on `music_tracks.path_hash`; investigate whether a stale or missing catalogue row already owns the destination hash and causes the SQL update to fail. Also inspect any album-path update and transaction failure conditions.
+- Stop hiding the underlying database error behind the generic `could not update the moved track catalogue path` message. Add safe, actionable diagnostics that identify the failing operation and database constraint/error without leaking secrets or sensitive connection details.
+- Detect destination-path/hash conflicts before performing filesystem moves wherever possible. If a stale catalogue row is involved, reconcile it only when its identity and relationship to the moved track are conclusively established; never delete or overwrite an unrelated row merely to make the move succeed.
+- Preserve the existing transaction and rollback safeguards: if catalogue updates cannot be committed, restore the original filesystem location. Retain path containment, symlink rejection, exact-one-row checks, curated/non-curated partition boundaries, original filename/disc-subfolder preservation, and file-integrity checks.
+- Add regression coverage for Unicode album names (including `æ`), artist/album folder mismatch, destination path-hash already owned by a stale/missing row, destination hash owned by an unrelated live row, and catalogue update/commit failure after a filesystem move. Verify that safe conflicts are diagnosed before moving and every failed apply leaves both filesystem and catalogue consistent.
+- Do not ask the user to rename `Pandæmonium`, alter its metadata, manually move the file, or reindex the catalogue as a workaround. Keep the existing file and catalogue state intact while investigating.
+
+**Priority:** high — Folder Structure Repair currently cannot complete this valid-looking move and only reports a generic catalogue update failure.
+
+
+## 2026-12-24 — Preferred artist display names and Folder Repair path safety
+
+**Merged from PR #59 into `feature/navidrome-singles-collection` on 2026-12-24 (merge commit `7ce5a3e7a01f59b7d60b5337407dc3ce3607930b`). Pre-merge CI passed; post-merge image publication is being validated.**
+
+- Add persistent, tenant-scoped preferred artist display names keyed by the MusicBrainz Artist ID. The canonical MusicBrainz identity and ordered credit remain authoritative; a preferred name is an explicit opt-in display/tag override, not an artist merge or replacement of the MBID.
+- Expose preferred-name editing from Music Management track details for artist-credit entries that already have MusicBrainz IDs. Resetting a preference restores the canonical MusicBrainz name.
+- Apply saved names individually when preparing verified release tags, including track ARTIST credits and album artist tags. Preserve every MusicBrainz Artist ID, role, ordering, and join phrase. For verified Singles, use the preferred primary artist for the `Singles - Artist` album/album-artist text while keeping the stable MBID-based collection identity.
+- Add a tenant migration and regression coverage for preferred-name formatting and multi-artist credits. Existing metadata is not rewritten automatically; the existing verified-release repair/review workflow remains the explicit path for re-imprinting older verified files.
+- Folder Structure Repair: compare artist and album folder components using Unicode NFC normalization plus case/whitespace normalization. This is comparison-only; it does not transliterate names (for example, `æ` remains distinct from `ae`) or rename existing folders.
+- Before moving files, preflight each selected destination against the unique track and album `path_hash` indexes while locking the corresponding catalogue rows. A stale catalogue owner is reported with its row/path before any filesystem move. Preserve the existing journal, hash validation, symlink rejection, and rollback behavior; never delete or silently overwrite a conflicting catalogue row.
+- Log the underlying database error for any unexpected catalogue-path update failure instead of returning only the generic message. Add regression tests for canonical Unicode comparisons and the `Pandæmonium/PSYCHO-Hakos_Baelz.mp3` no-op folder case, plus plan-selection validation.
+- No catalogue reindex, music-file edit, metadata rewrite, or deployment is part of this implementation.
+
+
+### 2026-12-24 — Album Repair post-verification refresh race (merged; runtime acceptance pending)
+
+- Investigation found that Album Repair can have overlapping candidate/group fetches. A request started before a verification action can finish after the post-verification refresh and overwrite the newer React state with an older response. This matches the reported symptom where a manual browser refresh finally shows the correct state.
+- Added monotonically increasing request generations for both the track queues and album-group queue. Only the newest request may update rows, totals, errors, or loading state; stale successes and failures are ignored. This also prevents an earlier tab/filter/page request from overwriting the currently requested view.
+- When **Display Verified Releases** is enabled, verified rows now receive an explicit green **Verified** label in the first column rather than appearing as an unlabelled, non-selectable row. When it is disabled, the server-filtered outstanding queue should remove verified rows after the authoritative refresh.
+- Verification remains non-optimistic: the row is not promoted or removed based only on the button click. The existing post-save metadata workflow and durable evidence snapshot synchronization must succeed before the final queue refresh is considered complete. Failed evidence sync continues to block completion and retains its retry path.
+- Frontend package currently has a production build script but no component-test runner. CI frontend build plus manual runtime acceptance is required for Single and Album/EP flows: no-tag-change path, Keep path, both display-verified toggle states, and deliberately delayed/out-of-order requests. Confirm the latest result wins, outstanding rows disappear, visible verified rows show green status, and selection/filter/page/scroll remain intact.
+- This is a UI request-ordering fix only. It does not alter verification ledger data, file contents, metadata, or reindex behavior.
+
+
+### 2026-12-24 — PR #59 merged
+
+- Preferred artist display-name overrides, Unicode NFC folder comparisons, folder-repair path-hash preflight/locking and diagnostics, and Album Repair latest-request-wins refresh protection are merged in `7ce5a3e7a01f59b7d60b5337407dc3ce3607930b`.
+- Pre-merge validation run #51547517877 passed Go tests, Go lint, Docker build, and ZimaOS Compose validation/bootstrap.
+- No catalogue reindex, ZimaOS deployment, or automatic rewrite of existing music files/metadata was performed.
+- Manual runtime acceptance remains required for preferred-name imprinting, the Pandæmonium/PSYCHO folder-repair case, and Album Repair Single plus Album/EP refresh flows. Keep legacy Single SHA mismatch reconciliation as a separate unresolved priority.
+- The post-merge Actions run must publish `ghcr.io/t9511891-star/explo:navidrome-singles-test`; confirm the registry image exists before telling the user it is ready to deploy.
+
+
+## 2026-12-24 — Cross-release verification snapshot reconciliation failure (blocking; investigation deferred)
+
+**User reports that the revalidation problem affects verified Singles, EPs, and Albums, not only BALALAIKA or legacy Singles.** Within each release type, some records remain correctly verified while others are reported as requiring revalidation. The user has confirmed that they selected **Keep changes** after metadata imprinting, yet the affected entries continue to require revalidation even after a hard browser refresh.
+
+- Treat this as a shared verification/evidence lifecycle defect across all release types. Do not assume a Single-specific or Album-specific root cause, and do not close this based on the earlier UI latest-request-wins refresh fix.
+- Investigate the complete lifecycle for both track-scoped Single verification and album-scoped EP/Album verification: review-time evidence and live/catalogue hashes; durable verification ledger insertion/update; metadata preview/apply; Keep/Restore finalization; post-finalization snapshot synchronization; and the subsequent Verified Metadata Repair queue/Album Repair scan read path.
+- Compare successful and failing records within each release type. Capture verification IDs, source scope (track/album), release IDs/types, track IDs, album IDs, ordered track paths, review evidence JSON/hash, saved per-track SHA-256, current catalogue SHA-256, fresh on-disk SHA-256, and the exact ledger rows selected by the queue. Identify the first lifecycle transition where successful and failing records diverge.
+- Audit the track-scoped and album-scoped snapshot-refresh handlers independently, including request scope/IDs, SQL lookup predicates, rows affected, transaction commit, evidence JSON replacement, and whether later queue reconstruction reads the same updated record or a stale/legacy record takes precedence. A successful HTTP response alone is not sufficient; verify the persisted state by reading it back and then running the ordinary queue/scan path.
+- Determine whether metadata-only tag writes, Keep/Restore backup finalization, catalogue scan timing, duplicate/superseded ledger entries, or reindex-era evidence formats explain why some records of every release type remain valid while others become stale. Do not assume a whole-file hash change is safe merely because audio playback appears unchanged.
+- Add end-to-end regression coverage for freshly verified and Kept Singles, EPs, and Albums, including cases with no metadata changes, metadata changes followed by Keep, Restore, duplicate/superseded verification records, and a deliberately modified file after verification. Successful unchanged files must remain verified after queue refresh and ordinary scan; genuine file modifications must still require revalidation.
+- Preserve all current safeguards: tenant path containment, symlink rejection, regular-file checks, unique track/release identity mapping, SHA-256 validation, backup/rollback, explicit confirmation, and durable verification decisions. Never silently advance a saved hash, auto-approve a changed file, delete a conflicting ledger row, or weaken checks to suppress warnings.
+- **No user action is required until investigation resumes.** The user is currently unavailable to test or provide additional runtime evidence; keep the issue documented and do not deploy, reindex, or modify existing music files/catalogue records as part of this deferred note.
+
+**Priority:** blocking for verification reliability across Singles, EPs, and Albums. Catalogue reindex remains deferred until this and the other verification defects are resolved and validated.
+
+
+### 2026-12-24 — Verification snapshot reconciliation: durable scope lookup hardening
+
+- Investigation found an inconsistency in the album/EP post-imprint snapshot refresh path: confirmation writes durable evidence using the relational `source_album_id` / `source_track_id` scope, but the refresh endpoint located album evidence by extracting `albumId` from `evidence_json`. The track-scoped Single path already used the relational scope columns.
+- Changed the album/EP refresh lookup to use `source_album_id = albumId` and `source_track_id = 0`, matching the durable ledger's unique scope key and the original confirmation write. This avoids making successful reconciliation depend on the shape of historical JSON payloads.
+- Added a regression guard that asserts both Single and Album/EP refresh lookups use their respective durable scope columns and never use JSON payload fields as lookup keys.
+- This is a targeted hardening fix, not yet proof that every reported cross-release revalidation case is resolved. Continue tracing Keep/Restore finalization, exact ledger row selection, and subsequent queue reads; add end-to-end coverage for Single, EP, Album, duplicate/superseded evidence and genuine file changes.
+- No verification decisions are rewritten, no saved SHA-256 values are advanced automatically, and no files or catalogue data are changed by this code change. Existing path containment, symlink checks, and actual-byte SHA-256 comparisons remain required.
+- Do not deploy or reindex until CI passes and the remaining cross-release lifecycle is validated. Catalogue reindex remains deferred.
+
+
+### 2026-12-24 — Single snapshot reconciliation after accepted filename changes
+
+- Continued the Single-specific investigation and found a second concrete lifecycle gap: accepting a metadata repair can safely rename a track file when a romanised title is applied. The metadata-repair accept handler updates the catalogue path, but the durable Single evidence still contains the pre-rename path.
+- The Single snapshot refresh previously required the current catalogue path to equal the saved review path exactly. As a result, a successful Keep operation could leave the durable evidence snapshot stale even though the same catalogue track had only been renamed by the accepted repair.
+- Updated the Single refresh path to lock and load the current catalogue track path and its MusicBrainz recording/release-track IDs. A changed path is followed only when at least one immutable ID was saved in the reviewed evidence and every saved immutable ID matches the current catalogue row. Legacy evidence without immutable IDs, missing IDs, conflicting IDs, unsafe paths, symlinks, missing files, and non-regular files remain blocked.
+- When that identity check succeeds, the handler hashes the current file at its safely resolved catalogue path and atomically updates the evidence path, whole-file SHA-256, catalogue hash, and durable ledger row. The ledger update is constrained again by verification ID, source scope, release ID and verified decision, and must affect exactly one row.
+- Added regression tests for matching IDs, mismatched IDs, missing IDs, and legacy evidence without immutable IDs.
+- This addresses the accepted-romanised-filename path specifically. Continue validating the wider Single lifecycle and compare against EP/Album behaviour; do not infer that every reported case has this cause.
+- No existing verification record or media file is rewritten by the code change itself. No reindex or deployment; preserve all path containment, symlink, regular-file, SHA-256 and explicit Keep/Restore safeguards.
