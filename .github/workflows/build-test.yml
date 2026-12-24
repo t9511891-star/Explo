@@ -12,6 +12,7 @@ on:
       - feature/single-album-tag-and-singles-folder
       - feature/navidrome-singles-collection
       - 'fix/**'
+      - 'feat/**'
   pull_request:
     branches:
       - dev
