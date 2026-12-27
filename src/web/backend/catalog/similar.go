@@ -309,9 +309,13 @@ func FindExactTrackMatches(ctx context.Context, db *sql.DB, selected []SimilarTr
 	return matches, nil
 }
 
+func compactName(value string) string {
+	return strings.Join(strings.Fields(normalizeName(value)), "")
+}
+
 func isKanaRomanizationPair(a, b string) bool {
 	matches := func(source, target string) bool {
-		target = normalizeName(target)
+		target = compactName(target)
 		for _, variant := range kanaRomanizedVariants(source) {
 			if variant == target || (len(variant) >= 5 && strings.Contains(target, variant)) { return true }
 		}
