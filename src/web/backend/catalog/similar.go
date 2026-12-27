@@ -139,6 +139,71 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 	return matches, nil
 }
 
+// FindExactTrackMatches identifies tracks already present in the tenant catalogue
+// using the same normalized title and primary-artist identity used by the scanner.
+// It intentionally ignores album, duration and curation partition.
+func FindExactTrackMatches(ctx context.Context, db *sql.DB, selected []SimilarTrackQuery) (map[string]bool, error) {
+	if db == nil {
+		return nil, fmt.Errorf("music catalogue database is unavailable")
+	}
+	matches := make(map[string]bool)
+	byTitle := make(map[string][]SimilarTrackQuery)
+	titles := make([]string, 0)
+	for _, track := range selected {
+		title := normalizeName(track.Title)
+		if title == "" {
+			continue
+		}
+		if _, exists := byTitle[title]; !exists {
+			titles = append(titles, title)
+		}
+		byTitle[title] = append(byTitle[title], track)
+	}
+	for start := 0; start < len(titles); start += 200 {
+		end := min(start+200, len(titles))
+		batch := titles[start:end]
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(batch)), ",")
+		args := make([]any, len(batch))
+		for i, title := range batch {
+			args[i] = title
+		}
+		query := `SELECT t.normalized_title, COALESCE(a.normalized_name, ''), t.artist_credit
+			FROM music_tracks t
+			LEFT JOIN music_artists a ON a.artist_id = t.main_artist_id
+			WHERE t.is_missing = 0 AND t.normalized_title IN (` + placeholders + `)`
+		rows, err := db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, fmt.Errorf("query exact existing library tracks: %w", err)
+		}
+		for rows.Next() {
+			var title, mainArtist, artistCredit string
+			if err := rows.Scan(&title, &mainArtist, &artistCredit); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("read exact existing library track: %w", err)
+			}
+			for _, track := range byTitle[title] {
+				selectedMain := normalizeName(track.MainArtist)
+				if selectedMain == "" {
+					selectedMain = normalizeName(track.Artist)
+				}
+				existingMain := normalizeName(mainArtist)
+				existingCredit := normalizeName(artistCredit)
+				if selectedMain != "" && (selectedMain == existingMain || selectedMain == existingCredit || normalizeName(track.Artist) == existingCredit) {
+					matches[normalizeName(track.Title)+"\x00"+normalizeName(track.Artist)] = true
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("iterate exact existing library tracks: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, fmt.Errorf("close exact existing library tracks: %w", err)
+		}
+	}
+	return matches, nil
+}
+
 func compareSimilarTrack(selected SimilarTrackQuery, existing similarTrackCandidate) (float64, string, bool) {
 	selectedTitle := normalizeName(selected.Title)
 	existingTitle := normalizeName(existing.Title)

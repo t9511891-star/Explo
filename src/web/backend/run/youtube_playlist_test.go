@@ -1,0 +1,41 @@
+package run
+
+import "testing"
+
+func TestYouTubePlaylistIDFromURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw string
+		want string
+		wantErr bool
+	}{
+		{name: "music playlist", raw: "https://music.youtube.com/playlist?list=PLabc_123", want: "PLabc_123"},
+		{name: "youtube playlist", raw: "https://www.youtube.com/playlist?list=PLabc_123&si=ignored", want: "PLabc_123"},
+		{name: "watch URL with playlist", raw: "https://youtube.com/watch?v=abcdefghijk&list=PLabc_123", want: "PLabc_123"},
+		{name: "missing list", raw: "https://music.youtube.com/playlist", wantErr: true},
+		{name: "video only", raw: "https://music.youtube.com/watch?v=abcdefghijk", wantErr: true},
+		{name: "foreign host", raw: "https://example.com/playlist?list=PLabc", wantErr: true},
+		{name: "http rejected", raw: "http://music.youtube.com/playlist?list=PLabc", wantErr: true},
+		{name: "credentials rejected", raw: "https://user:pass@music.youtube.com/playlist?list=PLabc", wantErr: true},
+		{name: "port rejected", raw: "https://music.youtube.com:8443/playlist?list=PLabc", wantErr: true},
+		{name: "path traversal rejected", raw: "https://music.youtube.com/playlist?list=../etc/passwd", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := youtubePlaylistIDFromURL(test.raw)
+			if test.wantErr {
+				if err == nil { t.Fatalf("expected error, got playlist ID %q", got) }
+				return
+			}
+			if err != nil { t.Fatal(err) }
+			if got != test.want { t.Fatalf("got %q, want %q", got, test.want) }
+		})
+	}
+}
+
+func TestPlaylistTrackKeyNormalizesWhitespaceAndCase(t *testing.T) {
+	left := playlistTrackKey("  PSYCHO  ", "Hakos   Baelz")
+	right := playlistTrackKey("psycho", "hakos baelz")
+	if left != right { t.Fatalf("equivalent title/artist keys differ: %q != %q", left, right) }
+	if left == playlistTrackKey("PSYCHO", "Another Artist") { t.Fatal("different artists must not share a duplicate key") }
+}
