@@ -2396,13 +2396,15 @@ export default function MusicSearch({ initialPage = 'find' }) {
                   <div className="truncate text-[10px] text-white/55">{track.artist || 'Artist unavailable'}{track.album ? ' · ' + track.album : ''}</div>
                   {track.potentialMatch && <div className="truncate text-[9px] text-amber-200/80">Similar library track: {track.potentialMatchTitle}{track.potentialMatchArtist ? ' — ' + track.potentialMatchArtist : ''}</div>}
                 </div>
-                {track.alreadyDownloaded
-                  ? <span className="shrink-0 text-[9px] text-emerald-300">Already downloaded</span>
-                  : track.potentialMatch
-                    ? <span className="shrink-0 text-[9px] text-amber-200">Possible match</span>
-                    : !track.metadataComplete
-                      ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
-                      : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
+                {progress[track.videoId]
+                  ? <span className={`shrink-0 text-[9px] ${progress[track.videoId] === 'Failed' ? 'text-red-300' : ['Downloaded','Already in library'].includes(progress[track.videoId]) ? 'text-emerald-300' : progress[track.videoId] === 'Downloading' || progress[track.videoId] === 'Enriching metadata' ? 'text-sky-200' : 'text-white/55'}`}>{progress[track.videoId]}</span>
+                  : track.alreadyDownloaded
+                    ? <span className="shrink-0 text-[9px] text-emerald-300">Already downloaded</span>
+                    : track.potentialMatch
+                      ? <span className="shrink-0 text-[9px] text-amber-200">Possible match</span>
+                      : !track.metadataComplete
+                        ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
+                        : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
               </label>)}
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
