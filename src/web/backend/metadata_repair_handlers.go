@@ -97,7 +97,8 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 		strings.Contains(err.Error(), "invalid value"),
 		strings.Contains(err.Error(), "invalid track path"),
 		strings.Contains(err.Error(), "track must be"),
-		strings.Contains(err.Error(), "track needs a title and artist"):
+		strings.Contains(err.Error(), "track needs a title and artist"),
+		strings.Contains(err.Error(), "unsupported artist-credit research field"):
 		status = http.StatusBadRequest
 	}
 	http.Error(w, err.Error(), status)
