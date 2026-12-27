@@ -389,6 +389,7 @@ export default function AlbumRepair() {
     const originalTitle = String(draft.originalTitle || '').trim()
     const originalArtistCredit = String(draft.originalArtistCredit || '').trim()
     const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
+    const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
     if (!originalTitle || !originalArtistCredit) { setError('Enter the original song title and original artist before marking this recording as a cover.'); return }
     if (!coveringArtist) { setError('The selected recording has no performing artist to use as its cover artist.'); return }
     const relationId = candidate.coverRelationId || crypto.randomUUID()
@@ -396,7 +397,7 @@ export default function AlbumRepair() {
     const metadata = {
       title: originalTitle,
       original_title: originalTitle,
-      artist: coveringArtist,
+      artist: coveringArtistCredit,
       album: coverAlbumTitle,
       album_artist: coveringArtist,
       explo_preferred_album_id: '',
@@ -1254,7 +1255,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
             </label>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
-            <div className="text-[10px] text-white/45">Covering artist: {coveringArtist} · Resulting album: Covers - {coveringArtist}</div>
+            <div className="text-[10px] text-white/45">Covering artist: {candidate.artistCredit || coveringArtist} · Resulting album: Covers - {coveringArtist}</div>
             <button type="button" onClick={() => previewCoverSong(candidate)} disabled={busy || reviewBusy || proposals.length > 0 || appliedIds.length > 0 || !candidate.fileHash} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">{candidate.isCover ? 'Review cover metadata changes' : 'Preview cover marking'}</button>
           </div>
           {candidate.isCover && <div className="space-y-2 rounded border border-white/10 bg-black/20 p-3">
