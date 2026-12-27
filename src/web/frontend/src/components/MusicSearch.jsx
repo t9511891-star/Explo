@@ -686,12 +686,17 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], fields: { ...(current[path]?.fields || {}), [field]: value }, proposal: null, message: '' } }))
   }
 
-  async function researchArtistCreditIssue(track) {
+  async function researchArtistCreditIssue(track, field) {
     const path = track.path
     setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: true, message: '' } }))
     try {
-      const research = await researchTrackArtistCredits(path)
-      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], research, loading: false, message: Object.values(research.credits || {}).some(credit => !credit.complete) ? 'Some MusicBrainz lookups were incomplete. No partial suggestions were applied.' : 'Research completed. Choose an alternative only if it matches the recording.' } }))
+      const result = await researchTrackArtistCredits(path, field)
+      setArtistRepairByPath(current => {
+        const previous = current[path] || {}
+        const credits = { ...(previous.research?.credits || {}), ...(result.credits || {}) }
+        const incomplete = Object.values(result.credits || {}).some(credit => !credit.complete)
+        return { ...current, [path]: { ...previous, research: { ...result, credits }, loading: false, message: incomplete ? 'MusicBrainz lookup was incomplete. No suggestion was applied.' : 'Research completed for ' + (field === 'artist' ? 'primary artist' : 'album artist') + '. Choose a suggestion explicitly if it matches.' } }
+      })
     } catch (err) {
       setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Artist-credit research failed.' } }))
     }
@@ -2151,7 +2156,8 @@ export default function MusicSearch({ initialPage = 'find' }) {
                             <ArtistCreditComposer label="Album artist credit" value={editor.fields.album_artist || ''} secondary={false} onChange={value => { updateArtistRepairField(track.path, 'album_artist', value); updateArtistRepairField(track.path, 'album_artist_credit', value) }} />
                           </div>
                           <div className="mt-3 flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={() => researchArtistCreditIssue(track)} disabled={busy} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">{busy ? 'Researching…' : 'Research MusicBrainz alternatives'}</button>
+                            <button type="button" onClick={() => researchArtistCreditIssue(track, 'artist')} disabled={editor.loading} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">Research primary artist suggestions</button>
+                            <button type="button" onClick={() => researchArtistCreditIssue(track, 'album_artist')} disabled={editor.loading} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">Research album artist suggestions</button>
                           </div>
                           {editor.research && <div className="mt-3 space-y-2">
                             {['artist','album_artist'].map(field => {
@@ -2168,7 +2174,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                               </div>
                             })}
                           </div>}
-                          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Secondary artist and contributor credits</div>
+                          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Secondary artist and contributor credits</div><p className="mt-1 text-[10px] text-[#888]">Each contributor field is independent. MusicBrainz does not alter these credits; all manual edits still require preview, backup-backed apply, and explicit accept or restore.</p>
                           <div className="mt-2 grid gap-2 sm:grid-cols-2">
                             {secondaryFields.map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#999]">{field.replaceAll('_',' ')} · multiple names supported
                               <textarea rows={1} value={editor.fields[field] || ''} onChange={event => updateArtistRepairField(track.path, field, event.target.value)} className="mt-1 w-full resize-y rounded border border-[#444] bg-[#181818] px-2 py-2 text-[10px] normal-case text-white" />
