@@ -2499,6 +2499,15 @@ The following issues are the next coordinated work items. Implement them with th
 - Make artwork lookup and embedding outcomes observable. A failed or unavailable artwork lookup must be reported accurately; do not silently claim artwork was saved.
 - Add regression coverage proving that a playlist download follows the normal enrichment path and that successfully found artwork is embedded and persisted without corrupting the audio file or overwriting valid existing artwork unexpectedly.
 
+**Initial code-path investigation (read-only; no enrichment code changed):**
+
+- Playlist entries copy yt-dlp's `thumbnail` field into `SearchTrackResult.CoverURL`. The selected entry is serialized into the private temporary download queue, and `loadCustomTracks` maps that value back to `models.Track.CoverURL`.
+- The playlist endpoint delegates to `HandleDownloadSearchedTracks`; that handler starts the normal CLI run with `DISCOVERY_SERVICE=ytmusic`. The CLI loads the custom queue and calls `discovery.EnrichYTMusicMetadata` for custom playlist tracks as well as ordinary YouTube Music discovery results. This includes the existing MusicBrainz recording/release lookup and Cover Art Archive lookup.
+- Individual-video URL downloads also delegate to `HandleDownloadSearchedTracks`, so playlist and direct-video downloads share the same queue and enrichment entry point.
+- The YouTube downloader embeds `CoverURL`/`CoverPath` when `EMBED_COVER_ART` is enabled (default: true). It downloads the cover image before passing it to FFmpeg; missing or unavailable artwork is logged and the audio is still saved without an embedded cover.
+- **Not yet established:** whether the live playlist response supplies a usable `thumbnail` for each affected entry, whether the image download succeeds, and whether the resulting audio file contains the embedded picture. Also, the enrichment function short-circuits MusicBrainz work when its metadata-completeness predicate is already satisfied, so a track with complete MB tags but no cover may not trigger a fresh Cover Art Archive lookup.
+- Next investigation: compare one affected playlist entry's preview/cache fields, worker logs (including artwork warnings), the effective `EMBED_COVER_ART` setting, and the resulting file's embedded-picture stream against a successful direct-video or ordinary YouTube Music download. Do not modify the enrichment pipeline while isolating the cause.
+
 ### 3. Folder Repair: safely reconcile stale catalogue ownership of destination paths
 
 - Continue the unresolved curated/Hakos Baelz/Pandæmonium conflict: the destination is reported as already claimed by catalogue album 19 at the same path, preventing the move of PSYCHO-Hakos_Baelz.mp3.
