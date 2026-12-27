@@ -379,6 +379,113 @@ export default function AlbumRepair() {
     } finally { setBusy(false) }
   }
 
+  const updateCoverDraft = (trackId, field, value) => {
+    setCoverDrafts(current => ({ ...current, [trackId]: { ...(current[trackId] || {}), [field]: value } }))
+  }
+
+  const previewCoverSong = async candidate => {
+    if (busy || proposals.length || appliedIds.length) return
+    const draft = coverDrafts[candidate.trackId] || {}
+    const originalTitle = String(draft.originalTitle || '').trim()
+    const originalArtistCredit = String(draft.originalArtistCredit || '').trim()
+    const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
+    if (!originalTitle || !originalArtistCredit) { setError('Enter the original song title and original artist before marking this recording as a cover.'); return }
+    if (!coveringArtist) { setError('The selected recording has no performing artist to use as its cover artist.'); return }
+    const relationId = candidate.coverRelationId || crypto.randomUUID()
+    const coverAlbumTitle = 'Covers - ' + coveringArtist
+    const metadata = {
+      title: originalTitle,
+      original_title: originalTitle,
+      artist: coveringArtist,
+      album: coverAlbumTitle,
+      album_artist: coveringArtist,
+      explo_cover_relation_id: relationId,
+      explo_cover_approved: '1',
+      explo_cover_original_title: originalTitle,
+      explo_cover_original_artist: originalArtistCredit,
+      explo_cover_original_artist_ids: String(draft.originalArtistIDs || '').trim(),
+      explo_cover_original_recording_id: String(draft.originalRecordingID || '').trim(),
+    }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing cover metadata. The covering artist remains the performing artist; original-song information is stored separately.')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
+      setPendingCoverRelation({
+        trackId: candidate.trackId,
+        expectedFileHash: candidate.fileHash,
+        coverRelationId: relationId,
+        originalTitle,
+        originalArtistCredit,
+        originalArtistIDs: metadata.explo_cover_original_artist_ids,
+        originalRecordingID: metadata.explo_cover_original_recording_id,
+        evidence: { source: 'album-repair-cover-review', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+      })
+      setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: candidate.relativePath, proposal }])
+      setProposalMode('albums')
+      setAppliedIds([])
+      setMessage('Cover metadata preview ready. Apply it and choose Keep changes to save the cover relationship. Release verification remains a separate action.')
+    } catch (err) {
+      if (String(err.message || '').includes('does not change the existing tags')) {
+        const pending = {
+          trackId: candidate.trackId,
+          expectedFileHash: candidate.fileHash,
+          coverRelationId: relationId,
+          originalTitle,
+          originalArtistCredit,
+          originalArtistIDs: metadata.explo_cover_original_artist_ids,
+          originalRecordingID: metadata.explo_cover_original_recording_id,
+          evidence: { source: 'album-repair-cover-review', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+        }
+        setPendingCoverRelation(pending)
+        try {
+          await saveCoverSongRelation(pending)
+          setPendingCoverRelation(null)
+          setMessage('This track already contains the approved cover tags. The durable cover relationship has been saved.')
+          await loadCoverCandidates({ preserveView: true })
+        } catch (saveError) {
+          setError('The cover tags already match, but saving the durable cover relationship failed. Retry before reindexing. ' + (saveError.message || ''))
+        }
+      } else {
+        setError(err.message || 'Could not preview cover metadata.')
+      }
+    } finally { setBusy(false) }
+  }
+
+  const retryCoverRelationSave = async () => {
+    if (!pendingCoverRelation || busy) return
+    setBusy(true)
+    try {
+      await saveCoverSongRelation(pendingCoverRelation)
+      setPendingCoverRelation(null)
+      setMessage('Cover relationship saved. Cover approval remains separate from release verification.')
+      await loadCoverCandidates({ preserveView: true })
+    } catch (err) {
+      setError('Cover metadata tags were kept, but the durable cover relationship is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
+  const verifyCoverRelease = async candidate => {
+    const draft = coverDrafts[candidate.trackId] || {}
+    if (!candidate.coverRelationId) { setError('Mark and approve the cover relationship before verifying its release.'); return }
+    const notes = String(draft.verificationEvidence || '').trim()
+    if (!notes) { setError('Enter the evidence supporting this cover release verification. MusicBrainz is optional; manual evidence is accepted.'); return }
+    setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
+    setError('')
+    try {
+      await saveCoverSongVerification({
+        coverRelationId: candidate.coverRelationId,
+        releaseId: String(draft.releaseId || '').trim(),
+        decision: 'verified',
+        evidence: { source: 'manual-review', notes },
+      })
+      setMessage('Cover release verification saved independently from the approved cover-song relationship.')
+      await loadCoverCandidates({ preserveView: true })
+    } catch (err) {
+      setError(err.message || 'Could not verify the cover release.')
+    } finally { setCoverBusy(current => ({ ...current, [candidate.trackId]: false })) }
+  }
+
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
     setSelected(current => {
