@@ -214,6 +214,15 @@ func normalizedTitleVariants(primary string, alternates []string) []string {
 			seen[romanized] = struct{}{}
 			result = append(result, romanized)
 		}
+		for _, segment := range kanaTextSegments(value) {
+			for _, romanized := range kanaRomanizedVariants(segment) {
+				if _, exists := seen[romanized]; exists {
+					continue
+				}
+				seen[romanized] = struct{}{}
+				result = append(result, romanized)
+			}
+		}
 	}
 	return result
 }
@@ -301,11 +310,13 @@ func FindExactTrackMatches(ctx context.Context, db *sql.DB, selected []SimilarTr
 }
 
 func isKanaRomanizationPair(a, b string) bool {
+	bNormalized := normalizeName(b)
+	aNormalized := normalizeName(a)
 	for _, variant := range kanaRomanizedVariants(a) {
-		if variant == b { return true }
+		if variant == bNormalized { return true }
 	}
 	for _, variant := range kanaRomanizedVariants(b) {
-		if variant == a { return true }
+		if variant == aNormalized { return true }
 	}
 	return false
 }
@@ -343,6 +354,15 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 	bestTitleScore := 0.0
 	selectedTitleIndex, existingTitleIndex := 0, 0
 	kanaRomanizationMatch := false
+	selectedRawTitles := append([]string{selected.Title}, selected.AlternateTitles...)
+	existingRawTitles := []string{existing.Title, existing.TitleOriginal, existing.TitleTranslated, existing.TitleRomanized}
+	for _, selectedRaw := range selectedRawTitles {
+		for _, existingRaw := range existingRawTitles {
+			if isKanaRomanizationPair(selectedRaw, existingRaw) {
+				kanaRomanizationMatch = true
+			}
+		}
+	}
 	for selectedIndex, selectedTitle := range selectedTitles {
 		for existingIndex, existingTitle := range existingTitles {
 			score := textSimilarity(selectedTitle, existingTitle)
@@ -350,7 +370,6 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 				bestTitleScore = score
 				selectedTitleIndex = selectedIndex
 				existingTitleIndex = existingIndex
-				kanaRomanizationMatch = isKanaRomanizationPair(selectedTitle, existingTitle)
 			}
 		}
 	}
