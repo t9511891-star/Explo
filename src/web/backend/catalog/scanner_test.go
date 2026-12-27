@@ -568,3 +568,24 @@ func TestParseAudioTagsPreservesExplicitOriginalTitleAndCompleteArtistIDs(t *tes
   t.Fatalf("complete artist IDs = %q", got.MusicBrainzArtistIDs)
  }
 }
+
+func TestParseAudioTagsRequiresCompleteCoverIdentityBeforeApproval(t *testing.T) {
+	probe := audioProbe{}
+	incomplete := parseAudioTags(map[string]string{
+		"explo_cover_relation_id": "823e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_approved": "1",
+		"explo_cover_original_title": "Original Song",
+	}, "Cover Artist - Original Song.mp3", probe)
+	if incomplete.CoverApproved {
+		t.Fatal("cover with no original artist must not be indexed as approved")
+	}
+	complete := parseAudioTags(map[string]string{
+		"explo_cover_relation_id": "823e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_approved": "1",
+		"explo_cover_original_title": "Original Song",
+		"explo_cover_original_artist": "Original Artist",
+	}, "Cover Artist - Original Song.mp3", probe)
+	if !complete.CoverApproved {
+		t.Fatal("complete, explicitly approved cover identity was not recognized")
+	}
+}
