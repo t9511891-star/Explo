@@ -341,8 +341,9 @@ export async function runAlbumRepairScan() {
   return res.json()
 }
 
-export async function fetchAlbumRepairGroups() {
-  const res = await apiFetch('/api/ui/music/catalog/album-repair/groups')
+export async function fetchAlbumRepairGroups({ includeVerified = false } = {}) {
+  const params = new URLSearchParams({ includeVerified: String(includeVerified) })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/groups?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not load album metadata consistency queue')
   return res.json()
 }
