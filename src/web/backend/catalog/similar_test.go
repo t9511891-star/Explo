@@ -95,6 +95,7 @@ func TestKanaRomanizedVariants(t *testing.T) {
 		{input: "オトノケ", want: "otonoke"},
 		{input: "けっかおーらい", want: "kekkaorai"},
 		{input: "こっちのけんと", want: "kocchinokento"},
+		{input: "キャット", want: "kyatto"},
 	}
 	for _, test := range tests {
 		t.Run(test.input, func(t *testing.T) {
