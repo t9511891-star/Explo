@@ -2304,6 +2304,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
+            <label className="mt-3 flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
             <div className="mt-4 border-t border-[#2b2b2b] pt-4">
               <div className="text-[11px] font-semibold text-[#ddd]">Editable download metadata</div>
               <label className="mt-3 block text-[12px] text-[#aaa]">Track title
@@ -2379,14 +2380,15 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 <div className="text-[13px] font-semibold text-white">{playlistPreview.title || 'YouTube Music playlist'}</div>
                 <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded; possible matches stay unselected until you choose them</div>
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && !track.potentialMatch).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-[10px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
+                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && (!track.potentialMatch || allowCoverDownloads)).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
                 <button type="button" onClick={() => setPlaylistSelectedById({})} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Deselect all</button>
               </div>
             </div>
             <div className="mt-3 max-h-[440px] space-y-1 overflow-y-auto">
               {playlistPreview.tracks.map((track, index) => <label key={track.videoId || index} className="flex items-center gap-3 rounded-lg border border-white/[0.06] bg-black/15 px-3 py-2">
-                <input type="checkbox" checked={!!playlistSelectedById[track.videoId]} disabled={!track.videoId || !track.metadataComplete || track.alreadyDownloaded || downloading || directURLLoading}
+                <input type="checkbox" checked={!!playlistSelectedById[track.videoId]} disabled={!track.videoId || !track.metadataComplete || track.alreadyDownloaded || (track.potentialMatch && !allowCoverDownloads) || downloading || directURLLoading}
                   onChange={event => setPlaylistSelectedById(current => ({ ...current, [track.videoId]: event.target.checked }))} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[11px] font-medium text-white">{track.title || 'Untitled playlist entry'}</div>
