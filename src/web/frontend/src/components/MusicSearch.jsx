@@ -2473,6 +2473,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                       {match.existingRelativePath && <div className="mt-1 break-all text-[10px] text-white/35">{match.existingRelativePath}</div>}
                     </div>
                   </div>
+                  {coverDownloadOverrideRequired && <p className="mt-2 text-[11px] font-medium text-amber-100">Are you sure you want to download a cover of “{match.existingTitle}” by {match.existingArtist}? The existing original will not be modified.</p>}
                   <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 text-[10px]">
                     <span className="rounded-full bg-amber-300/10 px-2 py-1 text-amber-100">{match.confidence} · {Math.round(match.similarity * 100)}%</span>
                     <span className="text-white/55">{match.reason}</span>
