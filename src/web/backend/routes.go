@@ -99,6 +99,8 @@ func (s *Server) registerRoutes() {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtwork(w, r, env) }
 		})))
 		s.mux.Handle("GET /api/ui/music/catalog/artist-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistNamePreferences(w, r, env) } })))
+		s.mux.Handle("GET /api/ui/music/catalog/album-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumNamePreferences(w, r, env) } })))
+		s.mux.Handle("POST /api/ui/music/catalog/album-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumNamePreferences(w, r, env) } })))
 		s.mux.Handle("POST /api/ui/music/catalog/artist-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistNamePreferences(w, r, env) } })))
 		s.mux.Handle("DELETE /api/ui/music/catalog/artist-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistNamePreferences(w, r, env) } })))
 		s.mux.Handle("GET /api/ui/music/catalog/artist-duplicates", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistDuplicateList(w, r, env) } })))
