@@ -21,6 +21,40 @@ User feedback from the current Metadata Repair / Album Repair test pass:
 
 Status: implementation is in progress on a branch stacked on PR #62. Full Go tests, lint, frontend build, Docker build, ZimaOS Compose validation, and test-image publication are still required. Live runtime acceptance is also required. No reindex, production deployment, or direct file/database cleanup is part of this work.
 
+## 2026-12-27 — Verified-release repair filtering and independent artist-credit review (in progress)
+
+User feedback from the current Metadata Repair / Album Repair test pass:
+
+### Artist-credit review
+
+- Review track primary artist, album artist, and each secondary contributor tag independently. Primary and album artist MusicBrainz research have separate explicit controls; suggestions are read-only and are copied into the editor only after the user chooses a candidate. No MusicBrainz result is automatically applied.
+- Secondary contributor fields (composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist, and related tags) remain individually editable and independent of MusicBrainz suggestions.
+- All changes continue through the existing proposal lifecycle: preview field-by-field, apply only after a verified backup, then explicitly accept or restore. No direct tag writes are introduced.
+
+### Verified releases and repair placement
+
+- The general Metadata Repair integrity scan excludes verified album releases and verified single-track releases from routine artist-credit findings by default. It has no Display Verified Releases toggle; verified-release visibility controls belong in Repair → Album Repair.
+- Album Repair diagnostic scans continue to report verification/revalidation/reconciliation state, but do not report missing primary-artist or album-artist metadata for rows sourced from the verified-release ledger. Verified singles such as Aimai, BALALAIKA, and BLUE MOON must not reappear as ordinary missing-album-artist findings.
+- Release Classification retains its own independent Display Verified Releases checkbox.
+- Verified Metadata Repair now has a separate Display Verified Releases checkbox. Consistent verified records are hidden by default; revalidation/reconciliation findings remain visible. Enabling the checkbox includes consistent verified records.
+- Album Metadata Review has a third, independent Display Verified Releases checkbox. Its default query includes every non-verified non-Single catalogue album with live tracks, even when all metadata fields are complete; it hides verified albums. Enabling the checkbox includes all eligible verified catalogue albums too. This complete-nonverified behavior was already present and is preserved.
+- Album Metadata Review is a catalogue consistency/release-review queue, not a raw folder inventory. It groups catalogue album identities by normalized title and album-artist identity and does not fabricate entries for files that have not been indexed.
+
+### YouTube Music playlist matching
+
+- Possible-match selection behavior is already correct and must remain unchanged: possible matches are unchecked on initial load and by Select All, but remain manually selectable. Deselect All clears selection; already-downloaded tracks remain disabled.
+- Partial matching now compares the YouTube track title and the full title supplied by YouTube against each catalogue track's main, original, translated, and romanised title tags.
+- A match that depends on a translated/romanised/original/full-YouTube title remains a Possible match for user review; it is not silently promoted to Already downloaded. Existing high-confidence primary-title matching and version-marker safeguards remain intact.
+- Exact title + artist matching remains the first pass, and playlist downloads continue through the existing enrichment/retry pipeline.
+
+### Explicit exclusions
+
+- Do not change the album-verification flow; the user confirmed it now works as intended.
+- Do not change the playlist possible-match selection behavior; the user confirmed it now works as intended.
+- No reindex, production deployment, manual catalogue cleanup, or destructive media operation is part of this work.
+
+Status: implementation updates are committed to the open PR #63 branch. The current PR-head checks passed before these follow-up changes; the new commits require a fresh full CI run and test-image publication. Live ZimaOS runtime acceptance remains required.
+
 ---
 
 ## 2026-12-27 — Playlist duplicate matching and stale folder-path owner follow-up (in progress)
