@@ -198,11 +198,17 @@ func normalizedTitleVariants(primary string, alternates []string) []string {
 		if normalized == "" {
 			continue
 		}
-		if _, exists := seen[normalized]; exists {
-			continue
+		if _, exists := seen[normalized]; !exists {
+			seen[normalized] = struct{}{}
+			result = append(result, normalized)
 		}
-		seen[normalized] = struct{}{}
-		result = append(result, normalized)
+		for _, romanized := range kanaRomanizedVariants(value) {
+			if _, exists := seen[romanized]; exists {
+				continue
+			}
+			seen[romanized] = struct{}{}
+			result = append(result, romanized)
+		}
 	}
 	return result
 }
@@ -289,6 +295,28 @@ func FindExactTrackMatches(ctx context.Context, db *sql.DB, selected []SimilarTr
 	return matches, nil
 }
 
+func bestNameSimilarity(selected string, existingMain string, existingCredit string) float64 {
+	selectedVariants := normalizedTitleVariants(selected, nil)
+	existingVariants := normalizedTitleVariants(existingMain, []string{existingCredit})
+	best := 0.0
+	for _, a := range selectedVariants {
+		for _, b := range existingVariants {
+			if a == b && a != "" {
+				return 1
+			}
+			if a != "" && b != "" && (strings.Contains(a, b) || strings.Contains(b, a)) {
+				best = max(best, 0.85)
+				continue
+			}
+			best = max(best, textSimilarity(a, b))
+		}
+	}
+	if best >= 0.85 {
+		return 0.85
+	}
+	return best
+}
+
 func compareSimilarTrack(selected SimilarTrackQuery, existing similarTrackCandidate) (float64, string, bool) {
 	score, reason, relevant, _ := compareSimilarTrackDetails(selected, existing)
 	return score, reason, relevant
@@ -315,23 +343,17 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 	}
 	alternateTitleMatch := selectedTitleIndex > 0 || existingTitleIndex > 0
 
-	selectedArtist := normalizeName(selected.MainArtist)
+	selectedArtist := strings.TrimSpace(selected.MainArtist)
 	if selectedArtist == "" {
-		selectedArtist = normalizeName(selected.Artist)
+		selectedArtist = strings.TrimSpace(selected.Artist)
 	}
-	existingMainArtist := normalizeName(existing.MainArtist)
-	existingCredit := normalizeName(existing.Artist)
-	artistScore := 0.0
-	if selectedArtist != "" && (selectedArtist == existingMainArtist || selectedArtist == existingCredit) {
-		artistScore = 1
-	} else if selectedArtist != "" && (strings.Contains(existingCredit, selectedArtist) || (existingMainArtist != "" && strings.Contains(selectedArtist, existingMainArtist))) {
-		artistScore = 0.85
-	} else {
+	existingMainArtist := strings.TrimSpace(existing.MainArtist)
+	existingCredit := strings.TrimSpace(existing.Artist)
+	artistScore := bestNameSimilarity(selectedArtist, existingMainArtist, existingCredit)
+	if artistScore < 0.6 {
 		for _, name := range selected.Artists {
-			normalized := normalizeName(name)
-			if normalized != "" && (normalized == existingMainArtist || strings.Contains(existingCredit, normalized)) {
-				artistScore = 0.85
-				break
+			if score := bestNameSimilarity(name, existingMainArtist, existingCredit); score > artistScore {
+				artistScore = score
 			}
 		}
 	}
