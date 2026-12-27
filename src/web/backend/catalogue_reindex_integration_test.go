@@ -120,6 +120,18 @@ func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *t
 		VALUES (?,?,?,?,?,?,?,?,?,'explicit_review',1,NOW())`,albumID,releaseID,groupID,
 		review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseStatus,
 		"Single",string(evidence));err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_artist_name_preferences (musicbrainz_artist_id,preferred_name) VALUES (?,?)`,artistID,"Preferred Example Artist");err!=nil { t.Fatal(err) }
+	albumPreferenceID := "723e4567-e89b-12d3-a456-426614174000"
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_album_name_preferences
+		(preference_id,musicbrainz_release_id,canonical_album_title,canonical_album_artist_credit,preferred_name,evidence_json)
+		VALUES (?,?,?,?,?,?)`,albumPreferenceID,releaseID,"Example Album","Example Artist & Guest Artist","Preferred Example Album",`{"releaseId":"`+releaseID+`"}`);err!=nil { t.Fatal(err) }
+	coverRelationID := "823e4567-e89b-12d3-a456-426614174000"
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_cover_song_relations
+		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,original_title,original_artist_credit,original_artist_ids,cover_album_title,evidence_json)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)`,coverRelationID,trackID,recordingID,"923e4567-e89b-12d3-a456-426614174000","Cover Artist",artistID,"Original Song","Original Artist",guestID,"Covers - Cover Artist",`{"approved":true}`);err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_cover_song_verifications
+		(cover_relation_id,release_id,decision,evidence_json,provenance)
+		VALUES (?,?, 'verified', ?, 'manual_review')`,coverRelationID,releaseID,`{"manualEvidence":"reviewed"}`);err!=nil { t.Fatal(err) }
 
 	// The second reindex deletes/rebuilds the ordinary catalogue tables. The
 	// independent ledger must restore the exact verified relationship and ordered
@@ -155,6 +167,18 @@ func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *t
 	var durableCount int
 	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_verified_album_releases WHERE release_id=? AND decision='verified'",releaseID).Scan(&durableCount);err!=nil { t.Fatal(err) }
 	if durableCount!=1 { t.Fatalf("durable verified ledger count=%d; want 1",durableCount) }
+	var preferredName string
+	if err:=db.QueryRowContext(ctx,"SELECT preferred_name FROM music_artist_name_preferences WHERE musicbrainz_artist_id=?",artistID).Scan(&preferredName);err!=nil { t.Fatalf("preferred artist name did not survive reindex: %v",err) }
+	if preferredName!="Preferred Example Artist" { t.Fatalf("preferred artist name after reindex=%q",preferredName) }
+	var preferredAlbum string
+	if err:=db.QueryRowContext(ctx,"SELECT preferred_name FROM music_album_name_preferences WHERE preference_id=?",albumPreferenceID).Scan(&preferredAlbum);err!=nil { t.Fatalf("preferred album name did not survive reindex: %v",err) }
+	if preferredAlbum!="Preferred Example Album" { t.Fatalf("preferred album name after reindex=%q",preferredAlbum) }
+	var coverOriginalTitle,coverAlbum string
+	if err:=db.QueryRowContext(ctx,"SELECT original_title,cover_album_title FROM music_cover_song_relations WHERE cover_relation_id=?",coverRelationID).Scan(&coverOriginalTitle,&coverAlbum);err!=nil { t.Fatalf("cover relationship did not survive reindex: %v",err) }
+	if coverOriginalTitle!="Original Song" || coverAlbum!="Covers - Cover Artist" { t.Fatalf("cover relationship after reindex=(%q,%q)",coverOriginalTitle,coverAlbum) }
+	var coverVerificationCount int
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND decision='verified'",coverRelationID).Scan(&coverVerificationCount);err!=nil { t.Fatal(err) }
+	if coverVerificationCount!=1 { t.Fatalf("cover verification records after reindex=%d; want 1",coverVerificationCount) }
 }
 
 func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
@@ -176,6 +200,14 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	if _, err := db.ExecContext(ctx,`INSERT INTO music_verified_album_releases
 		(source_album_id,release_id,release_title,release_artist_credit,evidence_json,provenance)
 		VALUES (99,'123e4567-e89b-12d3-a456-426614174000','Keep Verified','Keep Artist',?,'legacy_database')`,ledgerEvidence); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx,`INSERT INTO music_artist_name_preferences (musicbrainz_artist_id,preferred_name) VALUES (?,?)`,"223e4567-e89b-12d3-a456-426614174000","Rollback Preferred Artist"); err != nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_album_name_preferences
+		(preference_id,preferred_name,evidence_json) VALUES (?,?,?)`,"323e4567-e89b-12d3-a456-426614174000","Rollback Album",`{"identity":"rollback"}`);err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_cover_song_relations
+		(cover_relation_id,covering_artist_ids,original_title,original_artist_credit,original_artist_ids,evidence_json)
+		VALUES (?,?,?,?,?,?)`,"423e4567-e89b-12d3-a456-426614174000","","Rollback Original","Rollback Artist","",`{"rollback":true}`);err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_cover_song_verifications
+		(cover_relation_id,decision,evidence_json) VALUES (?,'verified',?)`,"423e4567-e89b-12d3-a456-426614174000",`{"verified":true}`);err!=nil { t.Fatal(err) }
 	manager := catalog.NewManager()
 	if err := manager.StartReindex(env); err != nil { t.Fatalf("start reindex: %v", err) }
 	status := waitForReindexStatus(t, manager, env.UserID, "failed")
@@ -190,8 +222,19 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	if ledgerCount != 1 || restoredEvidence != ledgerEvidence {
 		t.Fatalf("failed reindex did not restore the durable verification ledger: count=%d evidence=%q",ledgerCount,restoredEvidence)
 	}
+	var preferredName string
+	if err := db.QueryRowContext(ctx,"SELECT preferred_name FROM music_artist_name_preferences WHERE musicbrainz_artist_id=?","223e4567-e89b-12d3-a456-426614174000").Scan(&preferredName); err != nil { t.Fatalf("failed reindex did not restore preferred artist name: %v",err) }
+	if preferredName != "Rollback Preferred Artist" { t.Fatalf("preferred artist name after failed reindex=%q",preferredName) }
+	var restoredPreferredAlbum string
+	if err:=db.QueryRowContext(ctx,"SELECT preferred_name FROM music_album_name_preferences WHERE preference_id=?","323e4567-e89b-12d3-a456-426614174000").Scan(&restoredPreferredAlbum);err!=nil { t.Fatalf("failed reindex did not restore preferred album name: %v",err) }
+	if restoredPreferredAlbum!="Rollback Album" { t.Fatalf("preferred album name after failed reindex=%q",restoredPreferredAlbum) }
+	var restoredCoverTitle string
+	if err:=db.QueryRowContext(ctx,"SELECT original_title FROM music_cover_song_relations WHERE cover_relation_id=?","423e4567-e89b-12d3-a456-426614174000").Scan(&restoredCoverTitle);err!=nil { t.Fatalf("failed reindex did not restore cover relationship: %v",err) }
+	if restoredCoverTitle!="Rollback Original" { t.Fatalf("cover relationship after failed reindex=%q",restoredCoverTitle) }
+	var restoredCoverVerifications int
+	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND decision='verified'","423e4567-e89b-12d3-a456-426614174000").Scan(&restoredCoverVerifications);err!=nil { t.Fatal(err) }
+	if restoredCoverVerifications!=1 { t.Fatalf("cover verification records after failed reindex=%d; want 1",restoredCoverVerifications) }
 }
-
 
 func writeTaggedIntegrationTestWAV(t *testing.T, path, title, artist, album string) {
 	t.Helper()
