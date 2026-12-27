@@ -74,6 +74,11 @@ func TestPlaylistAlternateTitleMatchesRemainPossible(t *testing.T) {
 	if !playlistCandidateIsAutomaticDuplicate(candidate, "Song (Live)", "Song Live") {
 		t.Fatal("a high-confidence primary-title match with compatible version markers should retain existing auto-skip behavior")
 	}
+	candidate.MatchedByAlternateTitle = true
+	candidate.MatchedByKanaRomanization = true
+	if !playlistCandidateIsAutomaticDuplicate(candidate, "Kekka Orai", "けっかおーらい") {
+		t.Fatal("a high-confidence deterministic kana romanisation match should be auto-skipped")
+	}
 }
 
 func TestPlaylistAlternateTitlesPreservesFullYouTubeTitle(t *testing.T) {
