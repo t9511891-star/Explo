@@ -11,6 +11,7 @@ on:
       - fix/music-catalogue-and-filter-ux
       - feature/single-album-tag-and-singles-folder
       - feature/navidrome-singles-collection
+      - feature/ytmusic-playlist-download-and-folder-repair-reconciliation
       - 'fix/**'
       - 'feat/**'
   pull_request:
