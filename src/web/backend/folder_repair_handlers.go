@@ -30,6 +30,15 @@ func mustDecodeSHA256(value string) []byte {
 	return decoded
 }
 
+func staleTrackPathOwnerIsProvenMissing(staleMissing bool, stalePath, destinationPath string, staleFileHash, sourceCatalogueHash, sourceSnapshot []byte, destinationErr error) bool {
+	return staleMissing &&
+		stalePath == destinationPath &&
+		len(staleFileHash) == sha256.Size &&
+		bytes.Equal(staleFileHash, sourceCatalogueHash) &&
+		bytes.Equal(sourceCatalogueHash, sourceSnapshot) &&
+		os.IsNotExist(destinationErr)
+}
+
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
 	if err!=nil{return folderrepair.Service{},err}
@@ -152,11 +161,10 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 				return
 			}
 			_, destinationErr := os.Lstat(destinationPath)
-			safeStaleOwner := conflictMissing && conflictPath == newPath &&
-				len(conflictFileHash) == sha256.Size &&
-				bytes.Equal(conflictFileHash, identity.fileHash) &&
-				bytes.Equal(identity.fileHash, mustDecodeSHA256(op.SourceSHA)) &&
-				os.IsNotExist(destinationErr)
+			safeStaleOwner := staleTrackPathOwnerIsProvenMissing(
+				conflictMissing, conflictPath, newPath, conflictFileHash, identity.fileHash,
+				mustDecodeSHA256(op.SourceSHA), destinationErr,
+			)
 			if !safeStaleOwner {
 				preflightFailure(http.StatusConflict, fmt.Sprintf("destination track path %q is already claimed by catalogue track %d at %q; its ownership could not be proven stale, so no files were moved", newPath, conflictID, conflictPath))
 				return
