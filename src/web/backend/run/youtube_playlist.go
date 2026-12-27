@@ -221,7 +221,7 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 						track.PotentialMatchConfidence = candidate.Confidence
 						continue
 					}
-					if !track.PotentialMatch || candidate.Similarity > 0 {
+					if !track.PotentialMatch {
 						track.PotentialMatch = true
 						track.PotentialMatchTitle = candidate.ExistingTitle
 						track.PotentialMatchArtist = candidate.ExistingArtist
