@@ -54,8 +54,8 @@ func (m *Manager) HandleAlbumNamePreferences(w http.ResponseWriter, r *http.Requ
 		result := albumNamePreference{AlbumID:albumID,MusicBrainzReleaseID:releaseID,CanonicalAlbumTitle:title,CanonicalAlbumArtistCredit:artist}
 		if preferenceID != "" {
 			var evidence string
-			err = env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT preference_id,preferred_name,artwork_source,artwork_reference,artwork_sha256,artwork_relative_path,evidence_json
-				FROM music_album_name_preferences WHERE preference_id=?`, preferenceID).Scan(&result.PreferenceID,&result.PreferredName,&result.ArtworkSource,&result.ArtworkReference,&result.ArtworkSHA256,&result.ArtworkRelativePath,&evidence)
+			err = env.ReadOnlyDB.QueryRowContext(r.Context(), `SELECT preference_id,canonical_album_title,canonical_album_artist_credit,preferred_name,artwork_source,artwork_reference,artwork_sha256,artwork_relative_path,evidence_json
+				FROM music_album_name_preferences WHERE preference_id=?`, preferenceID).Scan(&result.PreferenceID,&result.CanonicalAlbumTitle,&result.CanonicalAlbumArtistCredit,&result.PreferredName,&result.ArtworkSource,&result.ArtworkReference,&result.ArtworkSHA256,&result.ArtworkRelativePath,&evidence)
 			if err != nil && err != sql.ErrNoRows { http.Error(w, "could not load preferred album name", http.StatusInternalServerError); return }
 			if err == nil { result.Evidence = json.RawMessage(evidence) }
 		}
@@ -70,13 +70,7 @@ func (m *Manager) HandleAlbumNamePreferences(w http.ResponseWriter, r *http.Requ
 		input.PreferredName = strings.TrimSpace(input.PreferredName)
 		if input.PreferredName == "" || len([]rune(input.PreferredName)) > 512 { http.Error(w,"preferred album name must contain 1–512 characters",http.StatusBadRequest); return }
 		for _, char := range input.PreferredName { if unicode.IsControl(char) { http.Error(w,"preferred album name cannot contain control characters",http.StatusBadRequest); return } }
-		if input.PreferenceID == "" {
-			var err error
-			input.PreferenceID, err = newAlbumPreferenceUUID()
-			if err != nil { http.Error(w,"could not create preferred album identity",http.StatusInternalServerError); return }
-		}
-		if !albumPreferenceUUIDPattern.MatchString(input.PreferenceID) { http.Error(w,"preferenceId must be a UUID",http.StatusBadRequest); return }
-		input.PreferenceID = strings.ToLower(input.PreferenceID)
+		input.PreferenceID = strings.ToLower(strings.TrimSpace(input.PreferenceID))
 		input.MusicBrainzReleaseID = strings.ToLower(strings.TrimSpace(input.MusicBrainzReleaseID))
 		if input.MusicBrainzReleaseID != "" && !albumPreferenceUUIDPattern.MatchString(input.MusicBrainzReleaseID) { http.Error(w,"musicBrainzReleaseId must be a UUID when supplied",http.StatusBadRequest); return }
 		if input.ArtworkSource != "" && input.ArtworkSource != "custom" && input.ArtworkSource != "musicbrainz" && input.ArtworkSource != "ytmusic" { http.Error(w,"artworkSource must be custom, musicbrainz, or ytmusic",http.StatusBadRequest); return }
@@ -84,15 +78,26 @@ func (m *Manager) HandleAlbumNamePreferences(w http.ResponseWriter, r *http.Requ
 		if input.ArtworkSHA256 != "" && !albumPreferenceSHA256Pattern.MatchString(input.ArtworkSHA256) { http.Error(w,"artworkSha256 must be a SHA-256 hex digest",http.StatusBadRequest); return }
 		if len(input.Evidence) == 0 { input.Evidence = json.RawMessage(`{"source":"album-metadata-review"}`) }
 		if !json.Valid(input.Evidence) { http.Error(w,"evidence must be valid JSON",http.StatusBadRequest); return }
-		var currentTitle,currentArtist,currentRelease string
-		err := env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT title,COALESCE(album_artist_credit,''),COALESCE(musicbrainz_release_id,'')
-			FROM music_albums WHERE album_id=? AND is_missing=0`,input.AlbumID).Scan(&currentTitle,&currentArtist,&currentRelease)
+		var currentTitle,currentArtist,currentRelease,currentPreferenceID string
+		err := env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT title,COALESCE(album_artist_credit,''),COALESCE(musicbrainz_release_id,''),COALESCE(preferred_name_preference_id,'')
+			FROM music_albums WHERE album_id=? AND is_missing=0`,input.AlbumID).Scan(&currentTitle,&currentArtist,&currentRelease,&currentPreferenceID)
 		if err == sql.ErrNoRows { http.Error(w,"album was not found",http.StatusNotFound); return }
 		if err != nil { http.Error(w,"could not verify album identity",http.StatusInternalServerError); return }
+		if input.PreferenceID == "" {
+			if currentPreferenceID != "" { input.PreferenceID = currentPreferenceID } else {
+				input.PreferenceID, err = newAlbumPreferenceUUID()
+				if err != nil { http.Error(w,"could not create preferred album identity",http.StatusInternalServerError); return }
+			}
+		} else if currentPreferenceID != "" && !strings.EqualFold(currentPreferenceID,input.PreferenceID) {
+			http.Error(w,"album already has a different preferred-name identity; reload the review before saving",http.StatusConflict); return
+		}
+		if !albumPreferenceUUIDPattern.MatchString(input.PreferenceID) { http.Error(w,"preferenceId must be a UUID",http.StatusBadRequest); return }
 		if input.CanonicalAlbumTitle == "" { input.CanonicalAlbumTitle = currentTitle }
 		if input.CanonicalAlbumArtistCredit == "" { input.CanonicalAlbumArtistCredit = currentArtist }
 		if input.MusicBrainzReleaseID == "" { input.MusicBrainzReleaseID = currentRelease }
-		if input.CanonicalAlbumTitle != currentTitle && input.PreferenceID == "" { http.Error(w,"canonical album identity changed; reload the review before saving",http.StatusConflict); return }
+		if input.MusicBrainzReleaseID != "" && currentRelease != "" && !strings.EqualFold(input.MusicBrainzReleaseID,currentRelease) {
+			http.Error(w,"MusicBrainz release identity changed; reload the review before saving",http.StatusConflict); return
+		}
 		if _,err := env.WriteDB.ExecContext(r.Context(),`INSERT INTO music_album_name_preferences
 			(preference_id,musicbrainz_release_id,canonical_album_title,canonical_album_artist_credit,preferred_name,artwork_source,artwork_reference,artwork_sha256,artwork_relative_path,evidence_json)
 			VALUES (?,?,?,?,?,?,?,?,?,?)
