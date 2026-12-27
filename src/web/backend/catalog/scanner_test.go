@@ -616,3 +616,38 @@ func TestApplyPreferredArtistNamesDuringReindex(t *testing.T) {
 		t.Fatalf("preferred name restoration changed artist roles: %+v",indexed.Artists)
 	}
 }
+
+func TestApplyPreferredAlbumNameDuringReindex(t *testing.T) {
+	preferences := []preferredAlbumNameRecord{
+		{PreferenceID:"723e4567-e89b-12d3-a456-426614174000",MusicBrainzReleaseID:"123e4567-e89b-12d3-a456-426614174000",CanonicalAlbumTitle:"Canonical Album",CanonicalAlbumArtistCredit:"Canonical Artist",PreferredName:"Preferred Album"},
+		{PreferenceID:"823e4567-e89b-12d3-a456-426614174000",CanonicalAlbumTitle:"Legacy Album",CanonicalAlbumArtistCredit:"Legacy Artist",PreferredName:"Preferred Legacy Album"},
+	}
+	byID := indexedAudio{Album:"Old Tag Name",PreferredAlbumPreferenceID:"723e4567-e89b-12d3-a456-426614174000"}
+	applyPreferredAlbumName(&byID,preferences)
+	if byID.Album!="Preferred Album" { t.Fatalf("preferred album name by embedded ID=%q",byID.Album) }
+
+	byRelease := indexedAudio{Album:"Canonical Album",AlbumArtistCredit:"Canonical Artist",MusicBrainzAlbumID:"123e4567-e89b-12d3-a456-426614174000"}
+	applyPreferredAlbumName(&byRelease,preferences)
+	if byRelease.Album!="Preferred Album" || byRelease.PreferredAlbumPreferenceID!="723e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("preferred album name by MusicBrainz release was not restored: %+v",byRelease)
+	}
+
+	byLegacyIdentity := indexedAudio{Album:"Legacy Album",AlbumArtistCredit:"Legacy Artist"}
+	applyPreferredAlbumName(&byLegacyIdentity,preferences)
+	if byLegacyIdentity.Album!="Preferred Legacy Album" || byLegacyIdentity.PreferredAlbumPreferenceID!="823e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("preferred album name by canonical fallback was not restored: %+v",byLegacyIdentity)
+	}
+
+	ambiguous := append(preferences,preferredAlbumNameRecord{PreferenceID:"923e4567-e89b-12d3-a456-426614174000",CanonicalAlbumTitle:"Legacy Album",CanonicalAlbumArtistCredit:"Legacy Artist",PreferredName:"Ambiguous"})
+	unchanged := indexedAudio{Album:"Legacy Album",AlbumArtistCredit:"Legacy Artist"}
+	applyPreferredAlbumName(&unchanged,ambiguous)
+	if unchanged.Album!="Legacy Album" || unchanged.PreferredAlbumPreferenceID!="" {
+		t.Fatalf("ambiguous preferred album identity was guessed: %+v",unchanged)
+	}
+
+	cover := indexedAudio{Album:"Covers - Covering Artist",PreferredAlbumPreferenceID:"723e4567-e89b-12d3-a456-426614174000",CoverApproved:true}
+	applyPreferredAlbumName(&cover,preferences)
+	if cover.Album!="Covers - Covering Artist" || cover.PreferredAlbumPreferenceID!="" {
+		t.Fatalf("cover album was incorrectly overridden by a preferred album name: %+v",cover)
+	}
+}
