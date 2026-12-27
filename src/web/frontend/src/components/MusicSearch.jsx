@@ -1275,6 +1275,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setError('')
     setMessage('')
     setPotentialMatches([])
+    setCoverDownloadOverrideRequired(false)
     try {
       const preview = await previewYouTubeMusicPlaylist(directVideoURL)
       setPlaylistPreview(preview)
