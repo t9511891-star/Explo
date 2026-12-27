@@ -1301,10 +1301,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     }
     setDirectURLLoading(true)
     setError('')
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     try {
-      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches)
+      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       const skipped = Number(response.already_downloaded_skipped || 0)
       if (response.status === 'skipped' || !response.selected) {
         setMessage('Nothing new needed downloading. Skipped ' + skipped + ' track(s) already in your library.')
@@ -1317,10 +1318,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setDownloading(true)
       setMessage('Queued ' + response.selected + ' track(s) for download.' + (skipped ? ' Skipped ' + skipped + ' already-downloaded track(s).' : ''))
     } catch (err) {
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('playlist')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the playlist download.')
@@ -2387,7 +2391,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
               </label>)}
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-              <div className="text-[10px] text-[#999]">{playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length} selected · {playlistPreview.tracks.filter(track => track.alreadyDownloaded).length} already downloaded</div>
+              <div className="flex flex-wrap items-center gap-3 text-[10px] text-[#999]"><span>{playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length} selected · {playlistPreview.tracks.filter(track => track.alreadyDownloaded).length} already downloaded</span><label className="flex items-center gap-1.5 text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label></div>
               <button type="button" onClick={() => handleDownloadYouTubePlaylist(false)} disabled={downloading || directURLLoading || playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length === 0 || playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length > 100}
                 className="rounded-full bg-accent px-4 py-2.5 text-[11px] font-semibold text-black disabled:opacity-40">
                 {directURLLoading ? 'Preparing download…' : 'Download selected (' + playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length + ')'}
