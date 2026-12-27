@@ -268,7 +268,7 @@ export default function AlbumRepair() {
       return
     }
     setProposals(prepared)
-    setProposalMode('albums')
+    setProposalMode('album-preference')
     setAppliedIds([])
     setTrackDiagnostics(current => {
       const next = { ...current }
@@ -356,7 +356,7 @@ export default function AlbumRepair() {
       setPendingAlbumPreference(pending)
       setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
       setProposals(combined)
-      setProposalMode('albums')
+      setProposalMode('album-preference')
       setAppliedIds([])
       setMessage('Album artwork and preferred album identity previews are ready. Apply the complete batch, then choose Keep changes to make them durable.')
     } catch (err) {
@@ -609,7 +609,7 @@ export default function AlbumRepair() {
           ? 'The file operation completed, but durable verification snapshots could not be refreshed for every release. Do not run a database reindex until you retry the remaining evidence syncs.'
           : (keep ? 'Verified metadata was kept and durable file snapshots were refreshed for every repaired release. Run a catalogue scan before reindexing.' : 'Original metadata was restored and durable verification snapshots were refreshed for every repaired release.'))
       } else {
-        setMessage(keep ? (proposalMode === 'albums' ? 'The album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : proposalMode === 'covers' ? 'The cover metadata changes were kept. The durable cover relationship is being saved separately from release verification.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : proposalMode === 'album-preference' ? 'The preferred album name and/or artwork metadata changes were kept. The durable preference is being saved for reindex recovery.' : proposalMode === 'covers' ? 'The cover metadata changes were kept. The durable cover relationship is being saved separately from release verification.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       }
       if (keep && pendingAlbumPreference) {
         try {
