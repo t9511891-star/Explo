@@ -1,3 +1,36 @@
+## 2026-12-28 — Reindex durability is a release-blocking invariant; next five workstreams
+
+### Critical invariant: reindex must never destroy user-approved metadata or verification
+
+A catalogue reindex is a rebuild of derived catalogue state, **not** a reset of user decisions. Reindex must preserve and safely reattach all of the following:
+
+- Explicitly verified MusicBrainz releases, including Single/track-scoped and Album/EP/release-scoped verification, their release/recording/release-track identities, ordered artist-credit relationships, evidence, and verification state.
+- Explicitly verified cover-song relationships, including the original song/original artist identity and the separate covering recording/performing artist identity, plus any independent release-verification evidence.
+- Persistent preferred artist names.
+- Persistent preferred album names.
+
+These records must live in durable storage and/or be recoverable from deliberately maintained embedded metadata where applicable; they must not depend solely on rebuildable catalogue album/track rows. Reindex must reconcile them to rebuilt tracks using safe, unambiguous identity evidence and preserve unresolved records for manual repair when a mapping is ambiguous, conflicting, missing, or has changed file snapshots. It must never silently discard, downgrade, detach, or overwrite a verified decision or preferred name.
+
+**Reindex acceptance criteria:** before any reindex is considered safe, automated tests must prove round-trip preservation of all four data classes across successful reindex, interrupted/failed reindex and rollback, duplicate/superseded ledger records, renamed paths, missing/ambiguous mappings, and changed-file snapshots. Unresolved data must remain durable and visible for repair. A failed reconciliation must block completion or roll back the reindex; it must not produce a seemingly successful rebuild with lost user decisions. No production reindex is authorized until these tests and the existing verification lifecycle defects are resolved and validated.
+
+### Next workstreams
+
+1. **Playlist per-track progress:** expose Queued, Downloading, Downloaded, Failed, and Already downloaded states for each playlist item. Keep state attached to the correct track through partial failures, retries, and cancellation; add backend/frontend regression tests.
+2. **Playlist enrichment/artwork investigation (no pipeline changes):** verify that playlist items traverse the same established enrichment/retry path as other download methods. Reproduce and trace missing playlist thumbnails, artwork retrieval failures, MusicBrainz/Cover Art Archive lookup short-circuits, and FFmpeg embedding. This work is diagnostic only: do not modify the existing enrichment pipeline.
+3. **Pandæmonium stale catalogue ownership:** finish safe reconciliation of the stale destination-path owner blocking `curated/Hakos Baelz/Pandæmonium/PSYCHO-Hakos_Baelz.mp3`. Retire ownership only when the exact recorded destination is safely resolved and physically absent; retain the old row as a missing tombstone and preserve relationships, path containment, locks, collision checks, journaling, and rollback. Add MariaDB-backed relationship-preservation coverage and validate the exact case in the test instance. No manual row deletion or reindex workaround.
+4. **Preferred album names and artwork management:** in Repair → Album Repair → Album Metadata Review, make the existing release/album entries expandable/clickable. The expanded controls must support a persistent preferred album name that is written to the tags Navidrome actually uses, manual custom cover art, and preview/selection of artwork found through MusicBrainz or YouTube Music. Preserve canonical MusicBrainz release identity and original metadata; use safe backup/read-back/rollback and verify the resulting display in Navidrome clients. Preferred album names and selected artwork must survive reindex.
+5. **Cover-song management and controlled cover downloads:** add a fourth Album Repair category for covers. A user must be able to mark and verify a cover even when the covering artist or recording is absent from MusicBrainz; store original song/original artist separately from the actual recording and covering/performing artist. On approval, the performing artist remains the artist and the album is `Covers - <Covering Artist>`; preserve the source/original-song metadata without conflating the cover recording with the original recording. Cover approval and release verification are separate decisions, and cover verification must be possible with manual evidence when MusicBrainz has no match. Add an `Allow Cover Downloads` checkbox to every Find Tracks category. When enabled, a would-be duplicate may proceed only after an explicit warning naming the existing song; the override applies only to that selected cover download and must not weaken normal duplicate protection. Original and cover recordings must coexist as separate tracks and both remain independently downloadable/manageable. Cover relationships and verification must survive reindex.
+
+### Shared implementation safeguards
+
+- Preserve current MusicBrainz verification flow and durable evidence; do not weaken snapshot, identity, path-containment, symlink, backup, read-back, or rollback checks.
+- Do not change the established enrichment pipeline while investigating playlist behaviour.
+- Do not modify production data, deploy a production image, or run a catalogue reindex as part of these workstreams.
+- Validate changes on the existing development/test path with focused regression tests, full Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and a published test image before requesting runtime acceptance.
+- Keep the reindex invariant above as a blocking prerequisite: implementation of the other features must not make any of these durable records dependent on transient catalogue rows.
+
+---
+
 ## 2026-12-27 — Playlist duplicate matching and stale folder-path owner follow-up (in progress)
 
 User runtime-tested the combined playlist/folder-repair image and reported two gaps:
