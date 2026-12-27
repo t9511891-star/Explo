@@ -93,3 +93,16 @@ func (m *Manager) HandleArtistNamePreferences(w http.ResponseWriter, r *http.Req
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+func loadAllPreferredArtistNames(ctx context.Context, db *sql.DB) (map[string]string, error) {
+	out := make(map[string]string)
+	rows, err := db.QueryContext(ctx, "SELECT musicbrainz_artist_id, preferred_name FROM music_artist_name_preferences")
+	if err != nil { return nil, err }
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil { return nil, err }
+		out[strings.ToLower(strings.TrimSpace(id))] = strings.TrimSpace(name)
+	}
+	return out, rows.Err()
+}
