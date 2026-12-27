@@ -127,11 +127,13 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 	failedFiles := 0
 	preferredArtistNames, err := loadAllPreferredArtistNames(ctx, env.ReadOnlyDB)
 	if err != nil { return fmt.Errorf("load preferred artist names for catalogue rebuild: %w", err) }
+	preferredAlbumNames, err := loadAllPreferredAlbumNames(ctx, env.ReadOnlyDB)
+	if err != nil { return fmt.Errorf("load preferred album names for catalogue rebuild: %w", err) }
 	for index, path := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := indexAudioFileWithPreferences(ctx, env, scanID, path, preferredArtistNames); err != nil {
+		if err := indexAudioFileWithPreferences(ctx, env, scanID, path, preferredArtistNames, preferredAlbumNames); err != nil {
 			failedFiles++
 			if firstFileError == "" {
 				firstFileError = fmt.Sprintf("%s: %v", path, err)
@@ -219,6 +221,53 @@ const (
 )
 
 
+
+func applyPreferredAlbumName(indexed *indexedAudio, preferences []preferredAlbumNameRecord) {
+	if indexed == nil { return }
+	if indexed.CoverApproved {
+		indexed.PreferredAlbumPreferenceID = ""
+		return
+	}
+	preferenceID := strings.ToLower(strings.TrimSpace(indexed.PreferredAlbumPreferenceID))
+	if preferenceID != "" {
+		for _, preference := range preferences {
+			if preference.PreferenceID == preferenceID && strings.TrimSpace(preference.PreferredName) != "" {
+				indexed.Album = preference.PreferredName
+				return
+			}
+		}
+	}
+	releaseID := strings.ToLower(strings.TrimSpace(indexed.MusicBrainzAlbumID))
+	if releaseID != "" {
+		var match *preferredAlbumNameRecord
+		for index := range preferences {
+			preference := &preferences[index]
+			if preference.MusicBrainzReleaseID != releaseID { continue }
+			if match != nil { return } // Ambiguous durable mapping: preserve it for manual repair.
+			match = preference
+		}
+		if match != nil {
+			indexed.PreferredAlbumPreferenceID = match.PreferenceID
+			indexed.Album = match.PreferredName
+			return
+		}
+	}
+	canonicalTitle := normalizeName(indexed.Album)
+	canonicalArtist := normalizeName(indexed.AlbumArtistCredit)
+	if canonicalTitle == "" || canonicalArtist == "" { return }
+	var match *preferredAlbumNameRecord
+	for index := range preferences {
+		preference := &preferences[index]
+		if normalizeName(preference.CanonicalAlbumTitle) != canonicalTitle || normalizeName(preference.CanonicalAlbumArtistCredit) != canonicalArtist { continue }
+		if match != nil { return } // Do not guess when two albums share the same fallback identity.
+		match = preference
+	}
+	if match != nil {
+		indexed.PreferredAlbumPreferenceID = match.PreferenceID
+		indexed.Album = match.PreferredName
+	}
+}
+
 func applyPreferredArtistNames(indexed *indexedAudio, preferences map[string]string) {
 	if indexed == nil || len(preferences) == 0 { return }
 	artistIDs := strings.Split(indexed.MusicBrainzArtistIDs, ";")
@@ -238,12 +287,14 @@ func applyPreferredArtistNames(indexed *indexedAudio, preferences map[string]str
 }
 
 func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, path string) error {
-	preferences, err := loadAllPreferredArtistNames(ctx, env.ReadOnlyDB)
+	artistPreferences, err := loadAllPreferredArtistNames(ctx, env.ReadOnlyDB)
 	if err != nil { return fmt.Errorf("load preferred artist names: %w", err) }
-	return indexAudioFileWithPreferences(ctx, env, scanID, path, preferences)
+	albumPreferences, err := loadAllPreferredAlbumNames(ctx, env.ReadOnlyDB)
+	if err != nil { return fmt.Errorf("load preferred album names: %w", err) }
+	return indexAudioFileWithPreferences(ctx, env, scanID, path, artistPreferences, albumPreferences)
 }
 
-func indexAudioFileWithPreferences(ctx context.Context, env tenant.Environment, scanID int64, path string, preferredArtistNames map[string]string) error {
+func indexAudioFileWithPreferences(ctx context.Context, env tenant.Environment, scanID int64, path string, preferredArtistNames map[string]string, preferredAlbumNames []preferredAlbumNameRecord) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("stat audio file: %w", err)
@@ -294,6 +345,7 @@ func indexAudioFileWithPreferences(ctx context.Context, env tenant.Environment, 
 	var albumArtistReviewReason string
 	indexed.AlbumArtists, albumArtistNeedsReview, albumArtistReviewReason = parseArtistCreditVerified(ctx, albumArtistCreditSource, indexed.AlbumArtistCredit, musicBrainzArtistExists)
 	applyPreferredArtistNames(&indexed, preferredArtistNames)
+	applyPreferredAlbumName(&indexed, preferredAlbumNames)
 	if albumArtistNeedsReview {
 		indexed.ArtistCreditNeedsReview = true
 		if indexed.ArtistCreditReviewReason != "" { indexed.ArtistCreditReviewReason += "; " }
