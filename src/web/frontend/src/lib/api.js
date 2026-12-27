@@ -655,8 +655,9 @@ export async function startReplayGain() {
 }
 
 
-export async function scanLibraryIntegrity() {
-  const res = await apiFetch('/api/ui/library/integrity/scan', { method: 'POST' })
+export async function scanLibraryIntegrity({ includeVerified = false } = {}) {
+  const params = new URLSearchParams({ includeVerified: String(includeVerified) })
+  const res = await apiFetch('/api/ui/library/integrity/scan?' + params.toString(), { method: 'POST' })
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
