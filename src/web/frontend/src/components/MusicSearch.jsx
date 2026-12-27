@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, autoRomaniseTitle, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity, fetchDuplicateAlbumIdentities, reconcileDuplicateAlbumIdentity } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, previewYouTubeMusicPlaylist, downloadYouTubeMusicPlaylist, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, autoRomaniseTitle, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity, fetchDuplicateAlbumIdentities, reconcileDuplicateAlbumIdentity } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -154,6 +154,9 @@ export default function MusicSearch({ initialPage = 'find' }) {
   const [directURLLookupMessage, setDirectURLLookupMessage] = useState('')
   const [directURLAdvancedOpen, setDirectURLAdvancedOpen] = useState(false)
   const [directURLLoading, setDirectURLLoading] = useState(false)
+  const [playlistPreview, setPlaylistPreview] = useState(null)
+  const [playlistSelectedById, setPlaylistSelectedById] = useState({})
+  const [playlistLoading, setPlaylistLoading] = useState(false)
   const [potentialMatchSource, setPotentialMatchSource] = useState('search')
   const [results, setResults] = useState([])
   const [selectedTracksById, setSelectedTracksById] = useState({})
@@ -1255,6 +1258,72 @@ export default function MusicSearch({ initialPage = 'find' }) {
     }
   }
 
+  async function handleLoadYouTubePlaylist() {
+    if (downloading || playlistLoading || !directVideoURL.trim()) return
+    setPlaylistLoading(true)
+    setError('')
+    setMessage('')
+    setPotentialMatches([])
+    try {
+      const preview = await previewYouTubeMusicPlaylist(directVideoURL)
+      setPlaylistPreview(preview)
+      setPlaylistSelectedById(Object.fromEntries((preview.tracks || [])
+        .filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded)
+        .map(track => [track.videoId, true])))
+      const available = (preview.tracks || []).filter(track => !track.alreadyDownloaded && track.metadataComplete).length
+      const skipped = (preview.tracks || []).filter(track => track.alreadyDownloaded).length
+      setMessage('Loaded ' + (preview.tracks || []).length + ' playlist entries. ' + available + ' are available to download; ' + skipped + ' already exist in your library.')
+    } catch (err) {
+      setPlaylistPreview(null)
+      setPlaylistSelectedById({})
+      setError(err.message || 'Could not load the YouTube Music playlist.')
+    } finally {
+      setPlaylistLoading(false)
+    }
+  }
+
+  async function handleDownloadYouTubePlaylist(confirmPotentialMatches = false) {
+    if (!playlistPreview || downloading || directURLLoading) return
+    const selected = (playlistPreview.tracks || []).filter(track => playlistSelectedById[track.videoId] && track.videoId)
+    if (!selected.length) {
+      setError('Select at least one available playlist track.')
+      return
+    }
+    if (selected.length > 100) {
+      setError('Select no more than 100 tracks for one download batch.')
+      return
+    }
+    setDirectURLLoading(true)
+    setError('')
+    if (!confirmPotentialMatches) setPotentialMatches([])
+    try {
+      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches)
+      setPotentialMatches([])
+      const skipped = Number(response.already_downloaded_skipped || 0)
+      if (response.status === 'skipped' || !response.selected) {
+        setMessage('Nothing new needed downloading. Skipped ' + skipped + ' track(s) already in your library.')
+        return
+      }
+      setRunKind('playlist-download')
+      setActiveTracks(selected)
+      setProgress(Object.fromEntries(selected.map(track => [track.videoId, 'Queued'])))
+      setOutputLines(current => [...current, 'Queueing ' + response.selected + ' selected YouTube Music playlist track(s).'].slice(-500))
+      setDownloading(true)
+      setMessage('Queued ' + response.selected + ' track(s) for download.' + (skipped ? ' Skipped ' + skipped + ' already-downloaded track(s).' : ''))
+    } catch (err) {
+      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+        setPotentialMatchSource('playlist')
+        setPotentialMatches(err.potentialMatches)
+        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        return
+      }
+      setError(err.message || 'Could not start the playlist download.')
+      setOutputLines(current => [...current, 'Could not start playlist download: ' + (err.message || 'unknown error')].slice(-500))
+    } finally {
+      setDirectURLLoading(false)
+    }
+  }
+
   async function handleDownloadFromVideoURL(confirmPotentialMatches = false) {
     if (downloading || directURLLoading) return
     setDirectURLLoading(true)
@@ -2202,7 +2271,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
           <form onSubmit={event => { event.preventDefault(); handleDownloadFromVideoURL(false) }} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
             <label className="block text-[12px] text-[#aaa]">
               YouTube or YouTube Music video URL
-              <input value={directVideoURL} onChange={event => setDirectVideoURL(event.target.value)} maxLength={2048} type="url" required
+              <input value={directVideoURL} onChange={event => { setDirectVideoURL(event.target.value); setPlaylistPreview(null); setPlaylistSelectedById({}) }} maxLength={2048} type="url" required
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
@@ -2263,13 +2332,53 @@ export default function MusicSearch({ initialPage = 'find' }) {
               </details>
               <p className="mt-2 text-[10px] text-[#777]">Every edited value is applied to the downloaded file. The artist and album values also determine its managed artist and album folders. Blank fields retain the detected or discovered values.</p>
             </div>
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <p className="text-[11px] text-[#777]">Downloads the exact video in the pasted link. Playlists and other sites are not supported.</p>
-              <button type="submit" disabled={downloading || directURLLoading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
-                {directURLLoading ? 'Checking video…' : downloading ? 'Downloading…' : 'Download exact video'}
-              </button>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[11px] text-[#777]">Use Load playlist for a YouTube Music playlist, or Download exact video for one video.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={handleLoadYouTubePlaylist} disabled={downloading || playlistLoading || !directVideoURL.trim()} className="rounded-full border border-accent/50 px-4 py-2.5 text-[11px] font-semibold text-accent disabled:opacity-40">
+                  {playlistLoading ? 'Loading playlist…' : 'Load playlist'}
+                </button>
+                <button type="submit" disabled={downloading || directURLLoading || !directVideoURL.trim()} className="shrink-0 rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
+                  {directURLLoading ? 'Checking video…' : downloading ? 'Downloading…' : 'Download exact video'}
+                </button>
+              </div>
             </div>
           </form>
+          {playlistPreview && <section className="rounded-xl border border-[#292929] bg-[#171717] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-white">{playlistPreview.title || 'YouTube Music playlist'}</div>
+                <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded from selection</div>
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
+                <button type="button" onClick={() => setPlaylistSelectedById({})} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Deselect all</button>
+              </div>
+            </div>
+            <div className="mt-3 max-h-[440px] space-y-1 overflow-y-auto">
+              {playlistPreview.tracks.map((track, index) => <label key={track.videoId || index} className="flex items-center gap-3 rounded-lg border border-white/[0.06] bg-black/15 px-3 py-2">
+                <input type="checkbox" checked={!!playlistSelectedById[track.videoId]} disabled={!track.videoId || !track.metadataComplete || track.alreadyDownloaded || downloading || directURLLoading}
+                  onChange={event => setPlaylistSelectedById(current => ({ ...current, [track.videoId]: event.target.checked }))} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[11px] font-medium text-white">{track.title || 'Untitled playlist entry'}</div>
+                  <div className="truncate text-[10px] text-white/55">{track.artist || 'Artist unavailable'}{track.album ? ' · ' + track.album : ''}</div>
+                </div>
+                {track.alreadyDownloaded
+                  ? <span className="shrink-0 text-[9px] text-emerald-300">Already downloaded</span>
+                  : !track.metadataComplete
+                    ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
+                    : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
+              </label>)}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+              <div className="text-[10px] text-[#999]">{playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length} selected · {playlistPreview.tracks.filter(track => track.alreadyDownloaded).length} already downloaded</div>
+              <button type="button" onClick={() => handleDownloadYouTubePlaylist(false)} disabled={downloading || directURLLoading || playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length === 0 || playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length > 100}
+                className="rounded-full bg-accent px-4 py-2.5 text-[11px] font-semibold text-black disabled:opacity-40">
+                {directURLLoading ? 'Preparing download…' : 'Download selected (' + playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length + ')'}
+              </button>
+            </div>
+            {playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length > 100 && <p className="mt-2 text-[10px] text-amber-200">The existing download pipeline accepts up to 100 tracks per batch. Deselect some tracks to continue.</p>}
+          </section>}
                 ) : (
         <form onSubmit={handleSearch} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
           {mode === 'single' ? (
@@ -2354,7 +2463,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
-              <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
+              <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : potentialMatchSource === 'playlist' ? handleDownloadYouTubePlaylist(true) : handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
             </div>
           </section>
         )}
