@@ -330,7 +330,35 @@ func isKanaRomanizationPair(a, b string) bool {
 	return matches(a, b) || matches(b, a)
 }
 
+func stripNumericArtistQualifier(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.HasSuffix(value, ")") {
+		if open := strings.LastIndex(value, "("); open >= 0 {
+			qualifier := strings.TrimSpace(value[open+1 : len(value)-1])
+			if qualifier != "" {
+				numeric := true
+				for _, r := range qualifier {
+					if r < '0' || r > '9' {
+						numeric = false
+						break
+					}
+				}
+				if numeric {
+					value = strings.TrimSpace(value[:open])
+				}
+			}
+		}
+	}
+	return value
+}
+
 func bestNameSimilarity(selected string, existingMain string, existingCredit string) float64 {
+	selected = stripNumericArtistQualifier(selected)
+	existingMain = stripNumericArtistQualifier(existingMain)
+	existingCredit = stripNumericArtistQualifier(existingCredit)
+	if isKanaRomanizationPair(selected, existingMain) || isKanaRomanizationPair(selected, existingCredit) {
+		return 1
+	}
 	selectedVariants := normalizedTitleVariants(selected, nil)
 	existingVariants := normalizedTitleVariants(existingMain, []string{existingCredit})
 	best := 0.0
@@ -384,11 +412,18 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 			}
 		}
 	}
+	// A deterministic kana/romanisation pair is a title identity even when
+	// neither file has a romanised/original title tag. Keep it marked as an
+	// alternate comparison so the playlist path applies the stricter
+	// artist-identity and version-marker checks before auto-skipping.
+	if kanaRomanizationMatch {
+		bestTitleScore = 1
+	}
 	titleScore := bestTitleScore
 	if titleScore < 0.55 {
 		return 0, "", false, false, false, false
 	}
-	alternateTitleMatch := selectedTitleIndex > 0 || existingTitleIndex > 0
+	alternateTitleMatch := selectedTitleIndex > 0 || existingTitleIndex > 0 || kanaRomanizationMatch
 
 	selectedArtist := strings.TrimSpace(selected.MainArtist)
 	if selectedArtist == "" {
