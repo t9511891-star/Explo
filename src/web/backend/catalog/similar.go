@@ -100,6 +100,11 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 				args = append(args, title)
 			}
 		}
+		minimum, maximum := int64(0), int64(0)
+		if track.DurationMS > 0 {
+			minimum = track.DurationMS * 80 / 100
+			maximum = track.DurationMS * 120 / 100
+		}
 		query := `SELECT t.track_id, t.title, t.artist_credit, COALESCE(ma.name, ''),
 			COALESCE(al.title, ''), t.duration_ms, t.relative_path,
 			COALESCE(t.title_original,''), COALESCE(t.title_translated,''), COALESCE(t.title_romanized,'')
@@ -108,11 +113,10 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 			LEFT JOIN music_albums al ON al.album_id = t.album_id
 			WHERE t.is_missing = 0
 			  AND ((` + strings.Join(titleConditions, " OR ") + `)
-			       OR (? <> '' AND (LOWER(COALESCE(ma.name, '')) LIKE ? OR LOWER(t.artist_credit) LIKE ?)))`
-		args = append(args, artist, artistLike, artistLike)
+			       OR (? <> '' AND (LOWER(COALESCE(ma.name, '')) LIKE ? OR LOWER(t.artist_credit) LIKE ?))
+			       OR (? > 0 AND t.duration_ms BETWEEN ? AND ?))`
+		args = append(args, artist, artistLike, artistLike, track.DurationMS, minimum, maximum)
 		if track.DurationMS > 0 {
-			minimum := track.DurationMS * 80 / 100
-			maximum := track.DurationMS * 120 / 100
 			exactConditions := make([]string, 0, len(selectedTitles)*len(titleExpressions))
 			for _, title := range selectedTitles {
 				exactConditions = append(exactConditions, "t.normalized_title = ?")
@@ -129,8 +133,8 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 			prefix := len(args) - len(exactConditions)
 			args = append(args[:prefix], append([]any{minimum, maximum}, args[prefix:]...)...)
 		}
-		query += " ORDER BY CASE WHEN t.normalized_title = ? THEN 0 ELSE 1 END, t.track_id DESC LIMIT 200"
-		args = append(args, selectedTitles[0])
+		query += " ORDER BY CASE WHEN t.normalized_title = ? THEN 0 ELSE 1 END, CASE WHEN ? > 0 THEN ABS(t.duration_ms - ?) ELSE 0 END, t.track_id DESC LIMIT 500"
+		args = append(args, selectedTitles[0], track.DurationMS, track.DurationMS)
 
 		rows, err := db.QueryContext(ctx, query, args...)
 		if err != nil {
