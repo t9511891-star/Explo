@@ -239,7 +239,7 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 
 
 func playlistCandidateIsAutomaticDuplicate(candidate catalog.PotentialTrackMatch, selectedTitle, existingTitle string) bool {
-	return candidate.Confidence == "High" && !candidate.MatchedByAlternateTitle &&
+	return candidate.Confidence == "High" && (!candidate.MatchedByAlternateTitle || candidate.MatchedByKanaRomanization) &&
 		playlistVersionMarkersCompatible(selectedTitle, existingTitle)
 }
 

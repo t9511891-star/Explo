@@ -76,12 +76,78 @@ func TestCompareSimilarTrackUsesTranslatedRomanisedAndFullTitleVariants(t *testi
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			score, _, relevant, alternate := compareSimilarTrackDetails(test.selected, test.existing)
+			score, _, relevant, alternate, _ := compareSimilarTrackDetails(test.selected, test.existing)
 			if !relevant {
 				t.Fatalf("expected a partial match, got score %.3f", score)
 			}
 			if !alternate {
 				t.Fatal("expected the match to be identified as an alternate-title match")
+			}
+		})
+	}
+}
+
+func TestKanaRomanizedVariants(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{input: "オトノケ", want: "otonoke"},
+		{input: "けっかおーらい", want: "kekkaorai"},
+		{input: "こっちのけんと", want: "kocchinokento"},
+		{input: "キャット", want: "kyatto"},
+	}
+	for _, test := range tests {
+		t.Run(test.input, func(t *testing.T) {
+			variants := kanaRomanizedVariants(test.input)
+			found := false
+			for _, variant := range variants {
+				if variant == test.want {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("romanisation variants %#v do not include %q", variants, test.want)
+			}
+		})
+	}
+}
+
+func TestCompareSimilarTrackMatchesKanaAndRomanizedTitlesAndArtists(t *testing.T) {
+	tests := []struct {
+		name     string
+		selected SimilarTrackQuery
+		existing similarTrackCandidate
+	}{
+		{
+			name: "Kekka Orai with kana-only title and artist",
+			selected: SimilarTrackQuery{Title: "Kekka Orai", Artist: "Kocchi no Kento", MainArtist: "Kocchi no Kento", DurationMS: 180000},
+			existing: similarTrackCandidate{Title: "けっかおーらい", Artist: "こっちのけんと", MainArtist: "こっちのけんと", DurationMS: 181000},
+		},
+		{
+			name: "Otonoke with katakana-only title",
+			selected: SimilarTrackQuery{Title: "Otonoke", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 175000},
+			existing: similarTrackCandidate{Title: "オトノケ", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 176000},
+		},
+		{
+			name: "Otonoke embedded in a mixed-script playlist title",
+			selected: SimilarTrackQuery{Title: "オトノケ(Otonoke)", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 175000},
+			existing: similarTrackCandidate{Title: "オトノケ", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 176000},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			score, _, relevant, alternate, _ := compareSimilarTrackDetails(test.selected, test.existing)
+			if !relevant {
+				t.Fatalf("expected a cross-script partial match, got score %.3f", score)
+			}
+			if !alternate {
+				t.Fatal("cross-script match must be marked as an alternate-title match")
+			}
+			_, _, _, _, kanaMatch := compareSimilarTrackDetails(test.selected, test.existing)
+			if !kanaMatch {
+				t.Fatal("expected deterministic kana romanisation to be identified")
 			}
 		})
 	}
