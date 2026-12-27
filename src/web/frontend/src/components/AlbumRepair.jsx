@@ -622,6 +622,18 @@ export default function AlbumRepair() {
       } else if (!keep) {
         setPendingAlbumPreference(null)
       }
+      if (keep && pendingCoverRelation) {
+        try {
+          await saveCoverSongRelation(pendingCoverRelation)
+          setPendingCoverRelation(null)
+          setMessage('Cover metadata was kept and its original-song relationship was saved. Release verification remains separate.')
+          await loadCoverCandidates({ preserveView: true })
+        } catch (err) {
+          setError('Cover metadata tags were kept, but the durable cover relationship could not be saved. Use Retry cover relationship save before reindexing. ' + (err.message || ''))
+        }
+      } else if (!keep) {
+        setPendingCoverRelation(null)
+      }
       setAppliedIds([])
       setProposals([])
       // Refresh data in place without unmounting the list or clearing the
