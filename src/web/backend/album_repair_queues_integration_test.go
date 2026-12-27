@@ -222,7 +222,7 @@ func TestVerifiedReleaseRepairPrefersIdentityWhenOldPathIsReused(t *testing.T) {
 	manager := catalog.NewManager()
 	response := httptest.NewRecorder()
 	manager.HandleVerifiedReleaseRepairCandidates(response, httptest.NewRequest(http.MethodGet,
-		"/api/ui/music/catalog/album-repair/verified-candidates", nil), env)
+		"/api/ui/music/catalog/album-repair/verified-candidates?includeVerified=true", nil), env)
 	if response.Code != http.StatusOK { t.Fatalf("verified repair queue returned %d: %s", response.Code, response.Body.String()) }
 	var payload struct { Candidates []struct {
 		TrackID int64 `json:"trackId"`
