@@ -17,3 +17,6 @@ CREATE TABLE IF NOT EXISTS music_album_name_preferences (
     PRIMARY KEY (preference_id),
     KEY idx_album_name_preference_release (musicbrainz_release_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE music_albums
+    ADD COLUMN preferred_name_preference_id CHAR(36) NOT NULL DEFAULT '' AFTER musicbrainz_album_artist_id;
