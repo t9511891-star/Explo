@@ -12,6 +12,7 @@ on:
       - feature/single-album-tag-and-singles-folder
       - feature/navidrome-singles-collection
       - feature/ytmusic-playlist-download-and-folder-repair-reconciliation
+      - feature/playlist-fuzzy-duplicates-and-stale-path-retirement
       - 'fix/**'
       - 'feat/**'
   pull_request:
@@ -269,7 +270,7 @@ jobs:
     name: Publish combined YouTube playlist and folder-repair test image
     runs-on: ubuntu-latest
     needs: [go-tests, lint, docker-build, zimaos-compose]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/ytmusic-playlist-download-and-folder-repair-reconciliation'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/playlist-fuzzy-duplicates-and-stale-path-retirement'
     permissions:
       contents: read
       packages: write
@@ -291,8 +292,8 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           tags: |
-            ghcr.io/t9511891-star/explo:ytmusic-playlist-folder-repair-test
-            ghcr.io/t9511891-star/explo:ytmusic-playlist-folder-repair-${{ github.sha }}
+            ghcr.io/t9511891-star/explo:playlist-fuzzy-folder-repair-test
+            ghcr.io/t9511891-star/explo:playlist-fuzzy-folder-repair-${{ github.sha }}
 
   diagnostic-image:
     name: Build and publish reviewed-track path diagnostic image

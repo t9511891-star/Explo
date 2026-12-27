@@ -1,3 +1,27 @@
+## 2026-12-27 — Playlist duplicate matching and stale folder-path owner follow-up (in progress)
+
+User runtime-tested the combined playlist/folder-repair image and reported two gaps:
+
+### Folder Structure Repair — stale PSYCHO path owner
+
+- The attempted curated/Hakos Baelz/Pandæmonium/PSYCHO-Hakos_Baelz.mp3 move still fails because catalogue track 19 claims the exact destination path, but the prior implementation's content-hash proof rejects the row.
+- The user confirmed the Pandæmonium folder is empty. The path claim itself is stale when the exact, safely resolved destination is physically absent; metadata-only edits and older catalogue snapshots can make stored file hashes differ even though the row's recorded path is no longer present.
+- Updated reconciliation to retire only a row whose recorded relative path exactly equals the planned destination and whose resolved destination returns ENOENT. The row is retained as a __stale_catalogue__/track-<id> missing tombstone, preserving playlist/artist relationships; no catalogue row or media file is deleted. Existing transaction, row locks, path containment, no-overwrite checks, and filesystem rollback remain.
+- The destination must be physically absent. Existing files, permission/I/O errors, path mismatch, and path resolution failures remain hard blocks.
+- Added predicate tests for exact absent path and all blocked conditions. Still required: MariaDB-backed handler/relationship-preservation coverage and a live test move on the ZimaOS test instance.
+
+### YouTube Music playlist — broaden existing-track recognition
+
+- User reports that some tracks already present in the library are not flagged because playlist title/artist text differs from local tags (for example, artist prefixes, punctuation, and alternate title formatting). Exact title + artist matching alone is too strict.
+- Keep exact matching as the first pass, then run the existing ranked similar-track matcher for unmatched entries. High-confidence matches are automatically marked Already downloaded only when version markers (Live, Remix, Acoustic, Instrumental, etc.) agree. This avoids silently suppressing a distinct live/remix recording just because its base title is similar.
+- Medium-confidence or version-conflicting candidates remain selectable and are shown as Possible match, including the matching library title/artist, so the user can decide.
+- Recheck duplicate status at submission using the same playlist preview path. Selected tracks still flow through the existing enrichment/retry pipeline.
+- Added tests for version-marker compatibility. Still required: tests covering the actual fuzzy catalogue lookup and live acceptance with the user's playlist, including Saitei Kaiwai, HYURIRAPAPPA (Live), Bully, DEMON'S SHOT, Gambling, Kekka Orai, and IRIS OUT.
+
+Status: follow-up implementation in progress; no production image, reindex, manual database cleanup, or destructive media operation. Keep the existing catalogue and files intact until the updated test image passes CI and both runtime cases are accepted.
+
+---
+
 ## 2026-12-27 — PSYCHO folder-repair ownership reconciliation and YouTube Music playlist downloads (in progress)
 
 This combined work is being developed on `feature/ytmusic-playlist-download-and-folder-repair-reconciliation`, based on the latest open Singles work (PR #54 head, including PR #53). Both changes must pass the same integrated Go tests, lint, Docker build and ZimaOS Compose validation before a combined test image is published.

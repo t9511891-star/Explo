@@ -39,3 +39,24 @@ func TestPlaylistTrackKeyNormalizesWhitespaceAndCase(t *testing.T) {
 	if left != right { t.Fatalf("equivalent title/artist keys differ: %q != %q", left, right) }
 	if left == playlistTrackKey("PSYCHO", "Another Artist") { t.Fatal("different artists must not share a duplicate key") }
 }
+
+func TestPlaylistVersionMarkersPreventUnsafeAutomaticSkip(t *testing.T) {
+	tests := []struct {
+		name string
+		selected string
+		existing string
+		want bool
+	}{
+		{name: "same live version", selected: "HYURIRAPAPPA (Live)", existing: "HYURIRAPAPPA Live", want: true},
+		{name: "live differs from studio", selected: "HYURIRAPAPPA (Live)", existing: "HYURIRAPAPPA", want: false},
+		{name: "plain title variants", selected: "syudou - Gambling", existing: "Gambling", want: true},
+		{name: "remix differs from original", selected: "Song Remix", existing: "Song", want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := playlistVersionMarkersCompatible(test.selected, test.existing); got != test.want {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+}

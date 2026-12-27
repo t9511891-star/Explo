@@ -2369,12 +2369,15 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[11px] font-medium text-white">{track.title || 'Untitled playlist entry'}</div>
                   <div className="truncate text-[10px] text-white/55">{track.artist || 'Artist unavailable'}{track.album ? ' · ' + track.album : ''}</div>
+                  {track.potentialMatch && <div className="truncate text-[9px] text-amber-200/80">Similar library track: {track.potentialMatchTitle}{track.potentialMatchArtist ? ' — ' + track.potentialMatchArtist : ''}</div>}
                 </div>
                 {track.alreadyDownloaded
                   ? <span className="shrink-0 text-[9px] text-emerald-300">Already downloaded</span>
-                  : !track.metadataComplete
-                    ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
-                    : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
+                  : track.potentialMatch
+                    ? <span className="shrink-0 text-[9px] text-amber-200">Possible match</span>
+                    : !track.metadataComplete
+                      ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
+                      : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
               </label>)}
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
