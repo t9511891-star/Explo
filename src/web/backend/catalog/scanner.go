@@ -517,7 +517,10 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		ExploSingleCollectionID: tagValue(tags, "explo_single_collection_id"),
 		PreferredAlbumPreferenceID: tagValue(tags, "explo_preferred_album_id"),
 		CoverRelationID: tagValue(tags, "explo_cover_relation_id"),
-		CoverApproved: tagValue(tags, "explo_cover_approved") == "1",
+		CoverApproved: tagValue(tags, "explo_cover_approved") == "1" &&
+			tagValue(tags, "explo_cover_relation_id") != "" &&
+			tagValue(tags, "explo_cover_original_title") != "" &&
+			tagValue(tags, "explo_cover_original_artist") != "",
 		CoverOriginalTitle: tagValue(tags, "explo_cover_original_title"),
 		CoverOriginalArtistCredit: tagValue(tags, "explo_cover_original_artist"),
 		CoverOriginalArtistIDs: tagValue(tags, "explo_cover_original_artist_ids"),
