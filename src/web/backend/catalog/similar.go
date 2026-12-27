@@ -310,15 +310,19 @@ func FindExactTrackMatches(ctx context.Context, db *sql.DB, selected []SimilarTr
 }
 
 func isKanaRomanizationPair(a, b string) bool {
-	bNormalized := normalizeName(b)
-	aNormalized := normalizeName(a)
-	for _, variant := range kanaRomanizedVariants(a) {
-		if variant == bNormalized { return true }
+	matches := func(source, target string) bool {
+		target = normalizeName(target)
+		for _, variant := range kanaRomanizedVariants(source) {
+			if variant == target { return true }
+		}
+		for _, segment := range kanaTextSegments(source) {
+			for _, variant := range kanaRomanizedVariants(segment) {
+				if variant == target { return true }
+			}
+		}
+		return false
 	}
-	for _, variant := range kanaRomanizedVariants(b) {
-		if variant == aNormalized { return true }
-	}
-	return false
+	return matches(a, b) || matches(b, a)
 }
 
 func bestNameSimilarity(selected string, existingMain string, existingCredit string) float64 {
