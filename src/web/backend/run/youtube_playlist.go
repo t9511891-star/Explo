@@ -214,7 +214,7 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 					if playlistTrackKey(track.Title, track.Artist) != key || track.AlreadyDownloaded {
 						continue
 					}
-					if candidate.Confidence == "High" && !candidate.MatchedByAlternateTitle && playlistVersionMarkersCompatible(track.Title, candidate.ExistingTitle) {
+					if playlistCandidateIsAutomaticDuplicate(candidate, track.Title, candidate.ExistingTitle) {
 						track.AlreadyDownloaded = true
 						track.PotentialMatch = false
 						track.PotentialMatchTitle = candidate.ExistingTitle
@@ -237,6 +237,11 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 	return preview, nil
 }
 
+
+func playlistCandidateIsAutomaticDuplicate(candidate catalog.PotentialTrackMatch, selectedTitle, existingTitle string) bool {
+	return candidate.Confidence == "High" && !candidate.MatchedByAlternateTitle &&
+		playlistVersionMarkersCompatible(selectedTitle, existingTitle)
+}
 
 func playlistAlternateTitles(trackTitle, fullTitle string) []string {
 	fullTitle = strings.TrimSpace(fullTitle)
