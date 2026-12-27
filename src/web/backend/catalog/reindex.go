@@ -45,11 +45,14 @@ var reindexRestoreOrder = []string{
 	"music_deleted_tracks", "music_album_release_verifications", "music_catalog_scans",
 }
 
-// The durable verification ledger is not cleared during reindex, but the
-// reconciliation pass updates its evidence snapshots. Keep a recovery copy so
-// a later reindex failure cannot leave the ledger pointing at a rolled-back
-// catalogue.
-var reindexPreservedTables = []string{"music_verified_album_releases"}
+// These tenant-owned decisions are not rebuildable catalogue data. The
+// verified-release ledger is reconciled after the catalogue is rebuilt; artist
+// name preferences remain untouched on success. Snapshot both so rollback
+// restores the exact pre-reindex state if any later reconciliation fails.
+var reindexPreservedTables = []string{
+	"music_verified_album_releases",
+	"music_artist_name_preferences",
+}
 
 func reindexSnapshotTables() []string {
 	tables := append([]string{}, reindexPreservedTables...)
