@@ -1274,7 +1274,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
       const preview = await previewYouTubeMusicPlaylist(directVideoURL)
       setPlaylistPreview(preview)
       setPlaylistSelectedById(Object.fromEntries((preview.tracks || [])
-        .filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded)
+        .filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && (allowCoverDownloads || !track.potentialMatch))
         .map(track => [track.videoId, true])))
       const available = (preview.tracks || []).filter(track => !track.alreadyDownloaded && track.metadataComplete).length
       const skipped = (preview.tracks || []).filter(track => track.alreadyDownloaded).length
