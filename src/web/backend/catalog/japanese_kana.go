@@ -30,7 +30,7 @@ func kanaRomanizedVariants(value string) []string {
 			continue
 		}
 		if i+1 < len(runes) {
-			if combined, ok := kanaDigraph[runes[i:i+2][0:2]]; ok {
+			if combined, ok := kanaDigraph[string(runes[i:i+2])]; ok {
 				roman.WriteString(combined)
 				lastVowel = finalVowel(combined, lastVowel)
 				i++
