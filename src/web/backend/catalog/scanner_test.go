@@ -228,6 +228,13 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 		"explo_verified": "1",
 		"explo_verification_method": "musicbrainz-release-review",
 		"explo_single_collection_id": "mbid:123e4567-e89b-12d3-a456-426614174000",
+		"explo_preferred_album_id": "723e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_relation_id": "823e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_approved": "1",
+		"explo_cover_original_title": "Original Song",
+		"explo_cover_original_artist": "Original Artist",
+		"explo_cover_original_artist_ids": "923e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_original_recording_id": "a23e4567-e89b-12d3-a456-426614174000",
 	}, "うっせぇわ-Ado.mp3", probe)
 	if got.TitleTranslated != "Usseewa" || got.AlbumTranslated != "Kyogen" || got.ArtistTranslated != "Ado" {
 		t.Fatalf("translated metadata was not retained: %+v", got)
@@ -247,6 +254,13 @@ func TestParseAudioTagsPreservesExpandedMetadataFields(t *testing.T) {
 	if got.ReleaseType != "Single" || got.ExploVerified != "1" || got.ExploVerificationMethod != "musicbrainz-release-review" ||
 		got.ExploSingleCollectionID != "mbid:123e4567-e89b-12d3-a456-426614174000" {
 		t.Fatalf("verified Singles grouping metadata was not retained: %+v", got)
+	}
+	if got.PreferredAlbumPreferenceID != "723e4567-e89b-12d3-a456-426614174000" ||
+		got.CoverRelationID != "823e4567-e89b-12d3-a456-426614174000" || !got.CoverApproved ||
+		got.CoverOriginalTitle != "Original Song" || got.CoverOriginalArtistCredit != "Original Artist" ||
+		got.CoverOriginalArtistIDs != "923e4567-e89b-12d3-a456-426614174000" ||
+		got.CoverOriginalRecordingID != "a23e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("preferred album/cover-song metadata was not retained: %+v", got)
 	}
 	if got.MusicBrainzAlbumArtistID != "123e4567-e89b-12d3-a456-426614174000" ||
 		got.MusicBrainzAlbumArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" ||
@@ -286,9 +300,9 @@ func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
 			if strings.HasSuffix(statement, "'") {
 				t.Fatalf("%s upsert SQL ends with an unexpected quote", name)
 			}
-			if name == "track" && !strings.HasSuffix(statement, "VALUES(musicbrainz_artist_ids)") { t.Fatalf("%s upsert SQL does not end at the final artist-ID assignment", name) }
-			if name == "album" && !strings.HasSuffix(statement, "VALUES(metadata_json)") {
-				t.Fatalf("%s upsert SQL does not end at the final metadata assignment", name)
+			if name == "track" && !strings.HasSuffix(statement, "VALUES(cover_original_recording_id)") { t.Fatalf("%s upsert SQL does not end at the final cover identity assignment", name) }
+			if name == "album" && !strings.Contains(statement, "preferred_name_preference_id=IF(VALUES(preferred_name_preference_id)=''") {
+				t.Fatalf("%s upsert SQL does not preserve the preferred album identity tag", name)
 			}
 		})
 	}
