@@ -1775,7 +1775,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
               <p className="mt-1 text-[10px] text-[#888]">Scan your private music folder for missing tags or artwork and duplicate candidates. Nothing is changed or deleted by a scan.</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-[10px] text-[#aaa]"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { const checked = event.target.checked; setDisplayVerifiedReleases(checked); if (integrityReport) handleIntegrityScan(checked) }} /> Display Verified Releases</label>
+              <label className="flex items-center gap-2 text-[10px] text-[#aaa]"><input type="checkbox" checked={displayVerifiedReleases} disabled={integrityLoading} onChange={event => { const checked = event.target.checked; setDisplayVerifiedReleases(checked); if (integrityReport) handleIntegrityScan(checked) }} /> Display Verified Releases</label>
               <button type="button" onClick={() => handleIntegrityScan()} disabled={integrityLoading}
                 className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
                 {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
@@ -2365,7 +2365,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-white">{playlistPreview.title || 'YouTube Music playlist'}</div>
-                <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded from selection</div>
+                <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded; possible matches stay unselected until you choose them</div>
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && !track.potentialMatch).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
