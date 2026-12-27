@@ -34,6 +34,7 @@ type PotentialTrackMatch struct {
 	Reason               string  `json:"reason"`
 	MatchedByAlternateTitle bool `json:"matchedByAlternateTitle,omitempty"`
 	MatchedByKanaRomanization bool `json:"-"`
+	MatchedByStrongArtist bool `json:"-"`
 }
 
 type similarTrackCandidate struct {
@@ -166,7 +167,7 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 				ExistingTitle: candidate.Title, ExistingArtist: candidate.Artist,
 				ExistingAlbum: candidate.Album, ExistingDurationMS: candidate.DurationMS,
 				ExistingRelativePath: candidate.Path, Similarity: similarity,
-				Confidence: confidence, Reason: reason, MatchedByAlternateTitle: alternateTitleMatch, MatchedByKanaRomanization: kanaRomanizationMatch,
+				Confidence: confidence, Reason: reason, MatchedByAlternateTitle: alternateTitleMatch, MatchedByKanaRomanization: kanaRomanizationMatch, MatchedByStrongArtist: artistScore >= 0.99,
 			})
 		}
 		if err := rows.Err(); err != nil {
@@ -334,7 +335,9 @@ func bestNameSimilarity(selected string, existingMain string, existingCredit str
 	existingVariants := normalizedTitleVariants(existingMain, []string{existingCredit})
 	best := 0.0
 	for _, a := range selectedVariants {
+		a = compactName(a)
 		for _, b := range existingVariants {
+			b = compactName(b)
 			if a == b && a != "" {
 				return 1
 			}
