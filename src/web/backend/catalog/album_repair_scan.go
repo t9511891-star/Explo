@@ -49,7 +49,14 @@ func (m *Manager) collectAlbumRepairQueuePages(ctx context.Context, env tenant.E
 	const pageSize = 100
 	all := make([]AlbumRepairCandidate, 0)
 	for offset := 0; ; offset += pageSize {
-		request := httptest.NewRequest(http.MethodGet, endpoint+"?limit="+strconv.Itoa(pageSize)+"&offset="+strconv.Itoa(offset), nil).WithContext(ctx)
+		query := endpoint + "?limit=" + strconv.Itoa(pageSize) + "&offset=" + strconv.Itoa(offset)
+		if strings.Contains(endpoint, "verified-ledger") {
+			// The diagnostic scan must audit the complete durable ledger even
+			// though the interactive Verified Metadata Repair queue hides
+			// consistent verified entries by default.
+			query += "&includeVerified=true"
+		}
+		request := httptest.NewRequest(http.MethodGet, query, nil).WithContext(ctx)
 		response := httptest.NewRecorder()
 		if strings.Contains(endpoint, "verified-ledger") {
 			m.HandleVerifiedReleaseRepairCandidates(response, request, env)
