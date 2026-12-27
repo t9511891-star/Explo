@@ -76,7 +76,7 @@ func TestCompareSimilarTrackUsesTranslatedRomanisedAndFullTitleVariants(t *testi
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			score, _, relevant, alternate, _ := compareSimilarTrackDetails(test.selected, test.existing)
+			score, _, relevant, alternate, _, _ := compareSimilarTrackDetails(test.selected, test.existing)
 			if !relevant {
 				t.Fatalf("expected a partial match, got score %.3f", score)
 			}
@@ -145,7 +145,7 @@ func TestCompareSimilarTrackMatchesKanaAndRomanizedTitlesAndArtists(t *testing.T
 			if !alternate {
 				t.Fatal("cross-script match must be marked as an alternate-title match")
 			}
-			_, _, _, _, kanaMatch := compareSimilarTrackDetails(test.selected, test.existing)
+			_, _, _, _, kanaMatch, _ := compareSimilarTrackDetails(test.selected, test.existing)
 			if !kanaMatch {
 				t.Fatal("expected deterministic kana romanisation to be identified")
 			}
