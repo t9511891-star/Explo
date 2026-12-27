@@ -151,7 +151,7 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 				}
 				return nil, fmt.Errorf("read possible library match: %w", err)
 			}
-			similarity, reason, relevant, alternateTitleMatch, kanaRomanizationMatch := compareSimilarTrackDetails(track, candidate)
+			similarity, reason, relevant, alternateTitleMatch, kanaRomanizationMatch, strongArtistMatch := compareSimilarTrackDetails(track, candidate)
 			if !relevant {
 				continue
 			}
@@ -167,7 +167,7 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 				ExistingTitle: candidate.Title, ExistingArtist: candidate.Artist,
 				ExistingAlbum: candidate.Album, ExistingDurationMS: candidate.DurationMS,
 				ExistingRelativePath: candidate.Path, Similarity: similarity,
-				Confidence: confidence, Reason: reason, MatchedByAlternateTitle: alternateTitleMatch, MatchedByKanaRomanization: kanaRomanizationMatch, MatchedByStrongArtist: artistScore >= 0.99,
+				Confidence: confidence, Reason: reason, MatchedByAlternateTitle: alternateTitleMatch, MatchedByKanaRomanization: kanaRomanizationMatch, MatchedByStrongArtist: strongArtistMatch,
 			})
 		}
 		if err := rows.Err(); err != nil {
@@ -355,11 +355,11 @@ func bestNameSimilarity(selected string, existingMain string, existingCredit str
 }
 
 func compareSimilarTrack(selected SimilarTrackQuery, existing similarTrackCandidate) (float64, string, bool) {
-	score, reason, relevant, _, _ := compareSimilarTrackDetails(selected, existing)
+	score, reason, relevant, _, _, _ := compareSimilarTrackDetails(selected, existing)
 	return score, reason, relevant
 }
 
-func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrackCandidate) (float64, string, bool, bool, bool) {
+func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrackCandidate) (float64, string, bool, bool, bool, bool) {
 	selectedTitles := normalizedTitleVariants(selected.Title, selected.AlternateTitles)
 	existingTitles := normalizedTitleVariants(existing.Title, []string{existing.TitleOriginal, existing.TitleTranslated, existing.TitleRomanized})
 	bestTitleScore := 0.0
@@ -386,7 +386,7 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 	}
 	titleScore := bestTitleScore
 	if titleScore < 0.55 {
-		return 0, "", false, false, false
+		return 0, "", false, false, false, false
 	}
 	alternateTitleMatch := selectedTitleIndex > 0 || existingTitleIndex > 0
 
@@ -404,8 +404,9 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 			}
 		}
 	}
+	strongArtistMatch := artistScore >= 0.99
 	if artistScore < 0.6 && titleScore < 0.9 {
-		return 0, "", false, alternateTitleMatch, kanaRomanizationMatch
+		return 0, "", false, alternateTitleMatch, kanaRomanizationMatch, strongArtistMatch
 	}
 
 	durationScore := 0.5
@@ -443,7 +444,7 @@ func compareSimilarTrackDetails(selected SimilarTrackQuery, existing similarTrac
 		artistReason = "artist credit overlaps"
 	}
 	reason := titleReason + "; " + artistReason + "; " + durationReason
-	return score, reason, score >= 0.68, alternateTitleMatch, kanaRomanizationMatch
+	return score, reason, score >= 0.68, alternateTitleMatch, kanaRomanizationMatch, strongArtistMatch
 }
 
 func textSimilarity(a, b string) float64 {
