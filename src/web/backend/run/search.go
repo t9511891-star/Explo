@@ -175,11 +175,24 @@ func normalizeSearchQueries(queries []string) ([]string, error) {
 
 // HandleDownloadSearchedTracks queues reviewed search results through the same
 // CLI download and MusicBrainz enrichment path used by YouTube Music discovery.
+func normalizeCoverMatchText(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
+}
+
+func isCoverPotentialMatch(selectedTitle, selectedArtist, existingTitle, existingArtist string) bool {
+	selectedTitle = normalizeCoverMatchText(selectedTitle)
+	existingTitle = normalizeCoverMatchText(existingTitle)
+	selectedArtist = normalizeCoverMatchText(selectedArtist)
+	existingArtist = normalizeCoverMatchText(existingArtist)
+	return selectedTitle != "" && selectedTitle == existingTitle && selectedArtist != "" && existingArtist != "" && selectedArtist != existingArtist
+}
+
 func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var body struct {
 		Tracks []SearchTrackResult `json:"tracks"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches"`
+		AllowCoverDownloads bool `json:"allowCoverDownloads"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "invalid download request", http.StatusBadRequest)
@@ -224,6 +237,25 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		if matchErr != nil {
 			slog.Error("search download: duplicate check failed", "err", matchErr)
 			http.Error(w, "could not check the existing music library for similar tracks", http.StatusInternalServerError)
+			return
+		}
+		coverMatchFound := false
+		for _, candidate := range potentialMatches {
+			if isCoverPotentialMatch(candidate.SelectedTitle,candidate.SelectedArtist,candidate.ExistingTitle,candidate.ExistingArtist) {
+				coverMatchFound = true
+				break
+			}
+		}
+		if coverMatchFound && !body.AllowCoverDownloads {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "a possible cover of a song already in your library was found; enable Allow Cover Downloads and confirm explicitly", "potentialMatches": potentialMatches, "requiresCoverDownloadOverride": true})
+			return
+		}
+		if coverMatchFound && !body.ConfirmPotentialMatches {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "confirm that you want to download a cover of the existing song", "potentialMatches": potentialMatches, "requiresCoverDownloadOverride": true})
 			return
 		}
 		if len(potentialMatches) > 0 && !body.ConfirmPotentialMatches {
