@@ -30,7 +30,8 @@ func kanaRomanizedVariants(value string) []string {
 			continue
 		}
 		if i+1 < len(runes) {
-			if combined, ok := kanaDigraph[string(runes[i:i+2])]; ok {
+			pair := []rune{toHiragana(runes[i]), toHiragana(runes[i+1])}
+			if combined, ok := kanaDigraph[string(pair)]; ok {
 				roman.WriteString(combined)
 				lastVowel = finalVowel(combined, lastVowel)
 				i++
@@ -105,11 +106,15 @@ func collapseRepeatedVowels(value string) string {
 	return out.String()
 }
 
-func kanaSyllable(r rune) string {
+func toHiragana(r rune) rune {
 	if r >= 'ァ' && r <= 'ヶ' {
-		r -= 0x60
+		return r - 0x60
 	}
-	return kanaBasic[r]
+	return r
+}
+
+func kanaSyllable(r rune) string {
+	return kanaBasic[toHiragana(r)]
 }
 
 var kanaBasic = map[rune]string{
