@@ -1,3 +1,30 @@
+## 2026-12-27 — PSYCHO folder-repair ownership reconciliation and YouTube Music playlist downloads (in progress)
+
+This combined work is being developed on `feature/ytmusic-playlist-download-and-folder-repair-reconciliation`, based on the latest open Singles work (PR #54 head, including PR #53). Both changes must pass the same integrated Go tests, lint, Docker build and ZimaOS Compose validation before a combined test image is published.
+
+### PSYCHO / Pandæmonium folder-repair failure
+
+- The reported destination is `curated/Hakos Baelz/Pandæmonium/PSYCHO-Hakos_Baelz.mp3`. The user confirmed the `Pandæmonium` folder is empty, so the existing physical destination-file collision is not the cause.
+- The current preflight rejected any catalogue row with the destination `path_hash`, even when that row represented a stale path and the actual destination file no longer existed.
+- **Implementation in progress:** a stale owner is eligible for reconciliation only when its recorded relative path exactly equals the planned destination, its stored SHA-256 file hash matches both the live source catalogue hash and the current source-file snapshot, and an `Lstat` check proves the destination file is absent. The old catalogue row is retained as a missing tombstone with a deterministic non-file path/hash; it is not deleted, so playlist and artist relationships are preserved. The transaction still locks rows before moving files and the existing filesystem rollback remains mandatory.
+- If any identity/hash/path proof fails, or destination inspection returns anything other than “not found”, the move remains blocked. Never bypass a live collision, delete the MP3, manually delete catalogue records, or use a full reindex as a workaround.
+- Added predicate tests for exact identity/hash proof, changed source bytes, existing destination, and failed destination inspection. **Still required:** MariaDB-backed handler coverage for retiring a stale owner and preserving its relationships; run Go tests/lint and validate the exact PSYCHO move in the test deployment.
+
+### YouTube Music playlist downloader
+
+- Extend the existing **Download from URL** section with a playlist preview action while retaining the individual-video workflow.
+- Resolve and display the playlist entries with title, artist, duration and artwork where available. Entries without a usable video ID/title/artist remain visible but cannot be selected for download.
+- Provide per-track checkboxes plus **Select all** and **Deselect all**. Already-downloaded tracks are identified and excluded from the initial selection.
+- Duplicate detection uses exact normalized title + primary-artist identity against the tenant catalogue across both `curated/` and `non-curated/`; it is checked again when the selected playlist is submitted. The existing CLI download path retains its own runtime duplicate checks.
+- Selected entries are queued through the existing reviewed-search download pipeline, preserving managed storage, metadata enrichment, retry behavior, file-integrity safeguards and run locking. Playlist handling is not a separate downloader.
+- Report skipped already-present tracks and use the existing potential-match confirmation for non-exact matches. The existing download pipeline currently accepts up to 100 tracks per batch; playlist previews support up to 1000 entries.
+- Added playlist URL validation tests and MariaDB-backed exact-duplicate lookup coverage across curated/non-curated tracks, including rejection of missing rows and near-title matches.
+- **Still required:** full Go tests, lint, frontend build, Docker build, ZimaOS Compose validation, a published combined test image, and live testing with a real YouTube Music playlist containing existing and new tracks. Verify partial failures and that retries do not redownload successful audio.
+
+**Status:** implementation is in progress. Neither feature is marked runtime-verified or release-ready. Do not merge to the integrated branch or publish the production image until all checks and user acceptance tests pass.
+
+---
+
 ## 2026-12-23 — MusicBrainz request pacing and cache reliability
 
 - Consolidated MusicBrainz web-service traffic behind one process-wide serialized request queue with a strict minimum interval of 1.5 seconds between outbound request starts. Artist-credit enumeration no longer adds a second independent pacing lock; artist, recording, and release lookups all share the same limiter.
