@@ -2514,12 +2514,16 @@ The following issues are the next coordinated work items. Implement them with th
 - Apply an explicitly saved preferred album name only in the intended display/tag/folder-name workflows. Preserve canonical release identity and verification evidence; do not silently rewrite existing files. Existing tracks should be updated only through an explicit preview/backup-backed apply workflow with Keep/Restore safeguards.
 - Ensure preferred album names survive catalogue rebuild/reindex and are tenant-scoped. Add tests for persistence, reset to canonical name, Unicode names, and interaction with verified Single/EP/Album metadata and folder repair.
 
-### 5. User-curated and verifiable cover artwork
+### 5. Cover-song identification, original-song matching, and approval
 
-- Add an easy way to accept, select, or manually assign cover artwork to a song, and explicitly mark the chosen cover as user-approved/curated so automated enrichment or later scans do not silently replace it.
-- Support reviewing the artwork source and associating the selected cover with the relevant track and, where appropriate, its album/release. Preserve existing embedded artwork until the user explicitly accepts a replacement.
-- Add a way to verify the release associated with a cover/track artwork selection, using the existing MusicBrainz release-review safeguards where possible. The UI must distinguish **artwork approved** from **release verified**; approving an image must never automatically verify a MusicBrainz release.
-- For release verification, retain the existing requirements for matching release identity, artist credits, track/recording relationships, and durable evidence. Any artwork-to-release association must be explicit and reviewable.
-- Preserve original image data and media-file integrity, use preview before applying embedded-art changes, and provide backup/restore. Add regression tests for user-approved art surviving enrichment, replacing it only after explicit approval, and artwork approval remaining independent from release verification.
+- Treat a **cover** as a song performed by an artist different from the artist who originally performed/released the song. This work is about musical cover versions, not cover artwork.
+- Detect likely cover recordings and identify the original song and original performing artist using MusicBrainz relationships and other reliable matching evidence. Surface the evidence and confidence so uncertain matches are not presented as facts.
+- Provide a review flow to inspect the proposed original song/artist, compare it with the current recording, and manually search for or assign the correct original when automatic matching is inconclusive.
+- Let the user explicitly approve or reject the cover relationship and mark an approved relationship as curated. Preserve the covering artist as the actual performing artist; store the original artist/song as a separate relationship and never replace the recording's artist credit with the original artist.
+- Keep cover approval independent from MusicBrainz release verification. Approving a cover relationship must not verify a release, alter release identity, or bypass artist-credit, recording, track, and durable-evidence checks.
+- Persist approved relationships with stable identity and tenant isolation so they survive catalogue rebuild/reindex and ordinary metadata repair. Do not infer or overwrite relationships solely from title similarity.
+- Add regression coverage for confirmed covers, original recordings (not covers), ambiguous matches, multiple cover versions, artist-name collisions, manual correction, persistence/reindex, and ensuring the performing artist and release-verification state remain unchanged.
+
+
 
 **Priority:** these five workstreams are the next coordinated priorities. Keep the existing verification and reindex blockers in force: do not reindex, deploy to production, or rewrite existing media/catalogue data as part of planning these items. Validate each change with CI and the dedicated explo-test runtime before considering it complete.
