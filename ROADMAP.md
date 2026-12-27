@@ -1,3 +1,17 @@
+## 2026-12-27 — Playlist duplicate follow-up: kana-only tags and artist suffixes (in progress)
+
+Further real-playlist testing shows Otonoke is now treated as a possible match (unchecked by default), but Kekka Orai and tuki. — HYURIRAPAPPA (Live) can still appear as selectable even when already present in the library.
+
+- Root cause found: kana/romanisation detection was being calculated, but it did not contribute to title similarity when the local file lacked a romanised/original title tag. In addition, artist matching compared normalized text only and did not equate kana artist credits with their romanised form.
+- Added deterministic kana/romanisation title identity even when no alternate title metadata tag exists. It remains marked as a guarded cross-script match, requiring a strong artist identity and compatible version markers before automatic duplicate exclusion.
+- Added comparison-only handling for trailing numeric artist qualifiers such as `tuki.(17)`, so they can match the canonical artist `tuki.` without changing stored metadata.
+- Added regression cases for kana-only Kekka Orai/Kocchi no Kento tags and HYURIRAPAPPA (Live)/tuki.(17).
+- **Not yet validated:** CI is running; runtime behavior still needs checking with the user's full playlist. The Live marker safeguard remains in place: a live/non-live mismatch must not be silently treated as the same recording.
+
+No metadata tags, audio files, or catalogue rows are modified by matching. No reindex, production deployment, or merge.
+
+---
+
 ## 2026-12-27 — Japanese cross-script playlist duplicate detection (in progress)
 
 Runtime testing of the combined playlist test image found that Japanese-title tracks can still slip through duplicate detection, including **Kekka Orai / けっかおーらい — Kocchi no Kento / こっちのけんと** and **Otonoke / オトノケ — Creepy Nuts**.
