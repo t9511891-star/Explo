@@ -172,14 +172,20 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 	if mr.cfg.MusicRoot != "" && len(queries) > 0 {
 		env, err := tenantEnvironmentFromContext(ctx)
 		if err == nil {
-			matches, matchErr := catalog.FindPotentialMatches(ctx, env.ReadOnlyDB, queries)
-			if matchErr != nil {
-				return youtubePlaylistPreview{}, fmt.Errorf("could not check the existing music library for playlist duplicates")
-			}
 			exact := make(map[string]bool)
-			for _, match := range matches {
-				if match.Similarity >= 0.90 && strings.Contains(match.Reason, "matching title") && strings.Contains(match.Reason, "matching artist") {
-					exact[playlistTrackKey(match.SelectedTitle, match.SelectedArtist)] = true
+			// FindPotentialMatches caps its response at 25 rows. Keep each
+			// lookup batch small enough that the cap cannot hide later exact
+			// matches in a large playlist.
+			for start := 0; start < len(queries); start += 8 {
+				end := min(start+8, len(queries))
+				matches, matchErr := catalog.FindPotentialMatches(ctx, env.ReadOnlyDB, queries[start:end])
+				if matchErr != nil {
+					return youtubePlaylistPreview{}, fmt.Errorf("could not check the existing music library for playlist duplicates")
+				}
+				for _, match := range matches {
+					if match.Similarity >= 0.90 && strings.Contains(match.Reason, "matching title") && strings.Contains(match.Reason, "matching artist") {
+						exact[playlistTrackKey(match.SelectedTitle, match.SelectedArtist)] = true
+					}
 				}
 			}
 			for i := range preview.Tracks {
