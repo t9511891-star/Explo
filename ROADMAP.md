@@ -1,6 +1,6 @@
 # Explo Development Roadmap
 
-> **Last reviewed:** 2026-12-20
+> **Last reviewed:** 2026-12-27
 > **Repository:** t9511891-star/Explo  
 > **Current integrated branch:** `release/integrated-phase3-music-management`  
 > **Integrated commit:** `6a7ae867f8c67c4b723cc6cc24603ebad668d370`  
@@ -60,6 +60,20 @@ Added MariaDB integration coverage for both indexing orders (name-only first, th
 - Added a Metadata Repair review-and-confirm panel for selecting a canonical identity and merging one source identity at a time.
 - Added MariaDB integration tests for successful reference transfer/MBID carry-over, conflicting MBIDs and ordered-credit collisions. They require CI's TEST_MARIADB_DSN; no successful run is recorded yet.
 - **Still required:** run Go/frontend/lint/Docker CI; expand preview to show affected track and album records (not only counts); exercise the workflow against existing duplicate catalogue data; verify the subsequent scan retries failed files such as BALALAIKA. The implementation is not yet release-ready.
+
+## 2026-12-27 — YouTube Music playlist downloads (planned)
+
+Extend the existing **Download from YouTube Link** workflow to accept YouTube Music playlist URLs as well as individual track/video links. This is a playlist-oriented entry point to the existing download system, not a separate downloader or parallel processing pipeline.
+
+- **Playlist import and review:** resolve the playlist and display its complete track list before downloading. Retrieve at least each entry's basic title and artist metadata.
+- **Per-track selection:** allow users to select or deselect individual entries, with explicit **Select all** and **Deselect all** actions. Show already-downloaded entries clearly and exclude them from the default download selection.
+- **Duplicate protection:** before any download starts, compare playlist entries against the existing library across both `curated/` and `non-curated/`. Never download a track that is already present; use the available title-and-artist identity and existing library matching safeguards rather than playlist position or URL alone. Recheck immediately before download to avoid races or duplicates introduced after playlist review.
+- **Shared download pipeline:** every selected, not-yet-present track must use the same download, processing, metadata-enrichment and storage workflow as the existing individual-link and other download options. Do not create a weaker playlist-specific path.
+- **Enrichment and retries:** pass each downloaded track through the existing metadata-enrichment pipeline. Preserve its retry behavior and retry failed enrichment steps/tracks afterward without needlessly downloading successful audio again.
+- **Per-track outcomes:** report downloaded, already-present/skipped, deselected and failed entries separately. Permit retrying failed entries without repeating successful downloads or overwriting existing files.
+- **Safeguards and tests:** retain path validation, no-overwrite behavior, file-integrity checks, catalogue synchronization and rollback guarantees. Add coverage for playlist parsing, incomplete/missing basic metadata, select/deselect and bulk selection, duplicates in both partitions, duplicate recheck at execution time, partial failures, enrichment retries, and retrying only failed tracks.
+
+**Status:** planned; not implemented or runtime-verified. Provider/API compatibility with YouTube Music playlist URLs must be validated during implementation.
 
 ## Current repository and release baseline
 
