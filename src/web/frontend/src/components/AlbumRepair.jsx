@@ -130,6 +130,130 @@ export default function AlbumRepair() {
 
   useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
 
+  const openAlbumPreferencePanel = async (album, group) => {
+    if (expandedAlbumId === album.albumId) { setExpandedAlbumId(null); return }
+    setExpandedAlbumId(album.albumId)
+    if (albumPreferenceTracks[album.albumId] && albumPreferenceData[album.albumId]) return
+    setAlbumPreferenceLoading(current => ({ ...current, [album.albumId]: true }))
+    setError('')
+    try {
+      const [preferenceResult, trackResult] = await Promise.all([
+        fetchAlbumNamePreference(album.albumId),
+        fetchAlbumRepairTracks(album.albumId),
+      ])
+      const preference = preferenceResult.preference || {}
+      setAlbumPreferenceData(current => ({ ...current, [album.albumId]: preference }))
+      setAlbumPreferenceTracks(current => ({ ...current, [album.albumId]: trackResult.tracks || [] }))
+      setAlbumPreferenceDrafts(current => ({
+        ...current,
+        [album.albumId]: {
+          preferenceId: preference.preferenceId || '',
+          preferredName: preference.preferredName || album.title || '',
+          canonicalAlbumTitle: preference.canonicalAlbumTitle || album.title || '',
+          canonicalAlbumArtistCredit: preference.canonicalAlbumArtistCredit || group.albumArtistCredit || '',
+          musicBrainzReleaseId: preference.musicBrainzReleaseId || album.releaseId || '',
+        },
+      }))
+    } catch (err) {
+      setError(err.message || 'Could not load preferred album name controls')
+    } finally {
+      setAlbumPreferenceLoading(current => ({ ...current, [album.albumId]: false }))
+    }
+  }
+
+  const updateAlbumPreferenceDraft = (albumId, field, value) => {
+    setAlbumPreferenceDrafts(current => ({ ...current, [albumId]: { ...(current[albumId] || {}), [field]: value } }))
+  }
+
+  const previewPreferredAlbumName = async album => {
+    if (busy || reviewBusy || proposals.length || appliedIds.length) return
+    const draft = albumPreferenceDrafts[album.albumId]
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const preferredName = String(draft?.preferredName || '').trim()
+    if (!preferredName) { setError('Enter a preferred album name before previewing.'); return }
+    if (!tracks.length) { setError('No live tracks were found for this album.'); return }
+    const preferenceId = draft.preferenceId || crypto.randomUUID()
+    setBusy(true)
+    setError('')
+    setMessage('Preparing a metadata-only preview for every track in this album. No tags will change until you apply the complete preview.')
+    const prepared = []
+    const failures = []
+    for (const track of tracks) {
+      try {
+        const proposal = await previewManualTrackMetadataRepair(track.relativePath, {
+          album: preferredName,
+          explo_preferred_album_id: preferenceId,
+        }, track.fileHash || '')
+        prepared.push({ trackId: track.trackId, title: track.title, path: track.relativePath, proposal })
+      } catch (err) {
+        if (String(err.message || '').includes('does not change the existing tags')) continue
+        failures.push({ trackId: track.trackId, message: track.title + ' (' + track.relativePath + '): ' + (err.message || 'preview failed') })
+      }
+    }
+    if (failures.length) {
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]
+        return next
+      })
+      setMessage('Preferred album name preview incomplete. Nothing has been applied. Resolve every affected track before retrying.')
+      setBusy(false)
+      return
+    }
+    const pending = {
+      albumId: album.albumId,
+      preferenceId,
+      preferredName,
+      canonicalAlbumTitle: draft.canonicalAlbumTitle || album.title,
+      canonicalAlbumArtistCredit: draft.canonicalAlbumArtistCredit || album.albumArtistCredit || '',
+      musicBrainzReleaseId: draft.musicBrainzReleaseId || album.releaseId || '',
+      evidence: {
+        source: 'album-metadata-review',
+        trackIds: tracks.map(track => track.trackId),
+        relativePaths: tracks.map(track => track.relativePath),
+        fileHashes: tracks.map(track => track.fileHash),
+      },
+    }
+    setPendingAlbumPreference(pending)
+    setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
+    if (!prepared.length) {
+      try {
+        const saved = await saveAlbumNamePreference(pending)
+        setAlbumPreferenceData(current => ({ ...current, [album.albumId]: saved.preference || pending }))
+        setPendingAlbumPreference(null)
+        setMessage('The preferred album name is already present in every track tag and its durable identity has been confirmed.')
+        await loadGroups({ preserveView: true })
+      } catch (err) {
+        setError('The track tags already match, but the durable preferred album record could not be saved. Retry the save before reindexing. ' + (err.message || ''))
+      } finally { setBusy(false) }
+      return
+    }
+    setProposals(prepared)
+    setProposalMode('albums')
+    setAppliedIds([])
+    setTrackDiagnostics(current => {
+      const next = { ...current }
+      for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Preferred album name and stable preference ID previewed. No tags have changed yet.']
+      return next
+    })
+    setMessage('Preferred album name preview ready for ' + prepared.length + ' track(s). Review the exact tag changes, apply them, then choose Keep changes to persist the preference.')
+    setBusy(false)
+  }
+
+  const retryAlbumPreferenceSave = async () => {
+    if (!pendingAlbumPreference || busy) return
+    setBusy(true)
+    try {
+      const saved = await saveAlbumNamePreference(pendingAlbumPreference)
+      setAlbumPreferenceData(current => ({ ...current, [pendingAlbumPreference.albumId]: saved.preference || pendingAlbumPreference }))
+      setPendingAlbumPreference(null)
+      setMessage('Preferred album name and its durable identity have been saved.')
+      await loadGroups({ preserveView: true })
+    } catch (err) {
+      setError('Preferred album metadata tags were kept, but the durable preference record is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
     setSelected(current => {
