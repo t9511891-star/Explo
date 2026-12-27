@@ -40,8 +40,13 @@ type youtubePlaylistDocument struct {
 
 type youtubePlaylistTrack struct {
 	SearchTrackResult
-	AlreadyDownloaded bool `json:"alreadyDownloaded"`
-	MetadataComplete  bool `json:"metadataComplete"`
+	AlreadyDownloaded       bool   `json:"alreadyDownloaded"`
+	MetadataComplete        bool   `json:"metadataComplete"`
+	PotentialMatch          bool   `json:"potentialMatch"`
+	PotentialMatchTitle     string `json:"potentialMatchTitle,omitempty"`
+	PotentialMatchArtist    string `json:"potentialMatchArtist,omitempty"`
+	PotentialMatchPath      string `json:"potentialMatchPath,omitempty"`
+	PotentialMatchConfidence string `json:"potentialMatchConfidence,omitempty"`
 }
 
 type youtubePlaylistPreview struct {
@@ -178,12 +183,69 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 		if matchErr != nil {
 			return youtubePlaylistPreview{}, fmt.Errorf("could not check the existing music library for playlist duplicates")
 		}
+		unmatched := make([]catalog.SimilarTrackQuery, 0, len(queries))
 		for i := range preview.Tracks {
 			track := &preview.Tracks[i]
 			track.AlreadyDownloaded = exact[playlistTrackKey(track.Title, track.Artist)]
+			if !track.AlreadyDownloaded && track.MetadataComplete {
+				unmatched = append(unmatched, catalog.SimilarTrackQuery{
+					Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+					Artists: track.Artists, Album: track.Album, DurationMS: int64(track.DurationMS),
+				})
+			}
+		}
+		// Playlist titles often include uploader/artist prefixes, MV labels,
+		// punctuation, or a version suffix that differs from the local tag.
+		// Reuse the catalogue's ranked similarity matcher for those cases.
+		// High-confidence matches are skipped automatically only when version
+		// markers agree; weaker or version-conflicting candidates stay selectable
+		// and are surfaced to the user instead of silently suppressing a download.
+		if len(unmatched) > 0 {
+			potential, potentialErr := catalog.FindPotentialMatches(ctx, env.ReadOnlyDB, unmatched)
+			if potentialErr != nil {
+				return youtubePlaylistPreview{}, fmt.Errorf("could not compare playlist tracks with similar titles in your library")
+			}
+			for _, candidate := range potential {
+				key := playlistTrackKey(candidate.SelectedTitle, candidate.SelectedArtist)
+				for i := range preview.Tracks {
+					track := &preview.Tracks[i]
+					if playlistTrackKey(track.Title, track.Artist) != key || track.AlreadyDownloaded {
+						continue
+					}
+					if candidate.Confidence == "High" && playlistVersionMarkersCompatible(track.Title, candidate.ExistingTitle) {
+						track.AlreadyDownloaded = true
+						track.PotentialMatch = false
+						track.PotentialMatchTitle = candidate.ExistingTitle
+						track.PotentialMatchArtist = candidate.ExistingArtist
+						track.PotentialMatchPath = candidate.ExistingRelativePath
+						track.PotentialMatchConfidence = candidate.Confidence
+						continue
+					}
+					if !track.PotentialMatch || candidate.Similarity > 0 {
+						track.PotentialMatch = true
+						track.PotentialMatchTitle = candidate.ExistingTitle
+						track.PotentialMatchArtist = candidate.ExistingArtist
+						track.PotentialMatchPath = candidate.ExistingRelativePath
+						track.PotentialMatchConfidence = candidate.Confidence
+					}
+				}
+			}
 		}
 	}
 	return preview, nil
+}
+
+
+func playlistVersionMarkersCompatible(selectedTitle, existingTitle string) bool {
+	markers := []string{"live", "remix", "acoustic", "instrumental", "karaoke", "cover", "sped up", "slowed", "nightcore", "radio edit", "extended", "demo", "remaster", "re-recorded", "re recorded"}
+	selected := strings.ToLower(selectedTitle)
+	existing := strings.ToLower(existingTitle)
+	for _, marker := range markers {
+		if strings.Contains(selected, marker) != strings.Contains(existing, marker) {
+			return false
+		}
+	}
+	return true
 }
 
 func playlistTrackKey(title, artist string) string {
