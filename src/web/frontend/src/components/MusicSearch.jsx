@@ -2274,6 +2274,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
         </div>
 
         {mode === 'url' ? (
+          <>
           <form onSubmit={event => { event.preventDefault(); handleDownloadFromVideoURL(false) }} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
             <label className="block text-[12px] text-[#aaa]">
               YouTube or YouTube Music video URL
@@ -2385,6 +2386,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
             </div>
             {playlistPreview.tracks.filter(track => playlistSelectedById[track.videoId]).length > 100 && <p className="mt-2 text-[10px] text-amber-200">The existing download pipeline accepts up to 100 tracks per batch. Deselect some tracks to continue.</p>}
           </section>}
+          </>
                 ) : (
         <form onSubmit={handleSearch} className="rounded-xl border border-[#292929] bg-[#171717] p-4">
           {mode === 'single' ? (
