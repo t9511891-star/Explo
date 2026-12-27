@@ -1339,10 +1339,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setDirectURLLoading(true)
     setError('')
     setMessage('')
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     try {
-      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches)
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       setRunKind('url-download')
       setActiveTracks([])
       setProgress({})
@@ -1350,10 +1351,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setDownloading(true)
       setMessage('Direct video download queued. Explo will download the exact linked video.')
     } catch (err) {
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('url')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the URL download.')
