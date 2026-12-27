@@ -122,8 +122,8 @@ export default function AlbumRepair() {
           if (!next[candidate.trackId]) next[candidate.trackId] = {
             originalTitle: candidate.originalTitle || candidate.title || '',
             originalArtistCredit: candidate.originalArtistCredit || '',
-            originalArtistIDs: candidate.originalArtistIDs || '',
-            originalRecordingID: candidate.originalRecordingID || '',
+            originalArtistIDs: candidate.originalArtistIds || '',
+            originalRecordingID: candidate.originalRecordingId || '',
             releaseId: candidate.verifiedReleaseId || '',
             verificationEvidence: '',
           }
@@ -225,7 +225,7 @@ export default function AlbumRepair() {
         }, track.fileHash || '')
         prepared.push({ trackId: track.trackId, title: track.title, path: track.relativePath, proposal })
       } catch (err) {
-        if (String(err.message || '').includes('does not change the existing tags')) continue
+        if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) continue
         failures.push({ trackId: track.trackId, message: track.title + ' (' + track.relativePath + '): ' + (err.message || 'preview failed') })
       }
     }
@@ -426,7 +426,7 @@ export default function AlbumRepair() {
       setAppliedIds([])
       setMessage('Cover metadata preview ready. Apply it and choose Keep changes to save the cover relationship. Release verification remains a separate action.')
     } catch (err) {
-      if (String(err.message || '').includes('does not change the existing tags')) {
+      if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) {
         const pending = {
           trackId: candidate.trackId,
           expectedFileHash: candidate.fileHash,
