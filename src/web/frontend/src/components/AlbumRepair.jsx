@@ -109,7 +109,37 @@ export default function AlbumRepair() {
     }
   }, [offset, search, displayVerifiedReleases, queueView])
 
-  useEffect(() => { load() }, [load])
+  const loadCoverCandidates = useCallback(async ({ preserveView = false } = {}) => {
+    if (!preserveView) setCoverLoading(true)
+    setError('')
+    try {
+      const result = await fetchCoverSongCandidates({ limit: PAGE_SIZE, offset: coverOffset, search: coverSearch })
+      setCoverCandidates(result.candidates || [])
+      setCoverTotal(Number(result.total) || 0)
+      setCoverDrafts(current => {
+        const next = { ...current }
+        for (const candidate of result.candidates || []) {
+          if (!next[candidate.trackId]) next[candidate.trackId] = {
+            originalTitle: candidate.originalTitle || candidate.title || '',
+            originalArtistCredit: candidate.originalArtistCredit || '',
+            originalArtistIDs: candidate.originalArtistIDs || '',
+            originalRecordingID: candidate.originalRecordingID || '',
+            releaseId: candidate.verifiedReleaseId || '',
+            verificationEvidence: '',
+          }
+        }
+        return next
+      })
+    } catch (err) {
+      setError(err.message || 'Could not load cover-song review queue')
+      if (!preserveView) { setCoverCandidates([]); setCoverTotal(0) }
+    } finally { if (!preserveView) setCoverLoading(false) }
+  }, [coverOffset, coverSearch])
+
+  useEffect(() => {
+    if (queueView === 'covers') loadCoverCandidates()
+    else if (queueView !== 'albums') load()
+  }, [queueView, load, loadCoverCandidates])
 
 
   const runScan = async () => {
