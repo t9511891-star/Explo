@@ -601,11 +601,11 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
   return res.json()
 }
 
-export async function downloadTrackFromURL(url, fullTitleOverride = '', metadataOverrides = {}, coverURL = '', confirmPotentialMatches = false) {
+export async function downloadTrackFromURL(url, fullTitleOverride = '', metadataOverrides = {}, coverURL = '', confirmPotentialMatches = false, allowCoverDownloads = false) {
   const res = await apiFetch('/api/ui/run/download-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, fullTitleOverride, metadataOverrides, coverUrl: coverURL, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ url, fullTitleOverride, metadataOverrides, coverUrl: coverURL, confirmPotentialMatches: confirmPotentialMatches === true, allowCoverDownloads: allowCoverDownloads === true }),
   })
   if (!res.ok) {
     const body = await res.text()
@@ -613,6 +613,7 @@ export async function downloadTrackFromURL(url, fullTitleOverride = '', metadata
     try { payload = JSON.parse(body) } catch {}
     const error = new Error(payload?.error || body || 'Could not start the URL download.')
     if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    error.requiresCoverDownloadOverride = payload?.requiresCoverDownloadOverride === true
     throw error
   }
   return res.json()
@@ -628,11 +629,11 @@ export async function previewYouTubeMusicPlaylist(url) {
   return res.json()
 }
 
-export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotentialMatches = false) {
+export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotentialMatches = false, allowCoverDownloads = false) {
   const res = await apiFetch('/api/ui/run/download-playlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, videoIds, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ url, videoIds, confirmPotentialMatches: confirmPotentialMatches === true, allowCoverDownloads: allowCoverDownloads === true }),
   })
   if (!res.ok) {
     const body = await res.text()
@@ -640,6 +641,7 @@ export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotenti
     try { payload = JSON.parse(body) } catch {}
     const error = new Error(payload?.error || body || 'Could not start the playlist download')
     if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    error.requiresCoverDownloadOverride = payload?.requiresCoverDownloadOverride === true
     throw error
   }
   return res.json()
