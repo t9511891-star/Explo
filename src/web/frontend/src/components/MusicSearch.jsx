@@ -179,7 +179,6 @@ export default function MusicSearch({ initialPage = 'find' }) {
   const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
   const [integrityReport, setIntegrityReport] = useState(null)
-  const [displayVerifiedReleases, setDisplayVerifiedReleases] = useState(false)
   const [duplicateArtistGroups, setDuplicateArtistGroups] = useState([])
   const [duplicateAlbumGroups, setDuplicateAlbumGroups] = useState([])
   const [duplicateAlbumCanonical, setDuplicateAlbumCanonical] = useState({})
@@ -814,7 +813,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setIntegrityVisible(current => ({ ...current, [section]: (current[section] || 0) + amount }))
   }
 
-  async function handleIntegrityScan(includeVerified = displayVerifiedReleases) {
+  async function handleIntegrityScan() {
     setIntegrityLoading(true)
     setIntegrityVisible({ romanisation: 100, artwork: 100, artist: 100, missing: 100, duplicates: 50 })
     setIntegrityError('')
@@ -829,7 +828,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setCustomArtworkPreviewByPath({})
     setArtworkRepairLoading({})
     try {
-      const report = await scanLibraryIntegrity({ includeVerified })
+      const report = await scanLibraryIntegrity()
       setIntegrityReport(report)
     } catch (err) {
       setIntegrityError(err.message || 'Library integrity scan failed.')
@@ -1775,7 +1774,6 @@ export default function MusicSearch({ initialPage = 'find' }) {
               <p className="mt-1 text-[10px] text-[#888]">Scan your private music folder for missing tags or artwork and duplicate candidates. Nothing is changed or deleted by a scan.</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-[10px] text-[#aaa]"><input type="checkbox" checked={displayVerifiedReleases} disabled={integrityLoading} onChange={event => { const checked = event.target.checked; setDisplayVerifiedReleases(checked); if (integrityReport) handleIntegrityScan(checked) }} /> Display Verified Releases</label>
               <button type="button" onClick={() => handleIntegrityScan()} disabled={integrityLoading}
                 className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
                 {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
