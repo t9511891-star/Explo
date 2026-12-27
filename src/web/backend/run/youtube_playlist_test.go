@@ -76,8 +76,13 @@ func TestPlaylistAlternateTitleMatchesRemainPossible(t *testing.T) {
 	}
 	candidate.MatchedByAlternateTitle = true
 	candidate.MatchedByKanaRomanization = true
+	candidate.MatchedByStrongArtist = true
 	if !playlistCandidateIsAutomaticDuplicate(candidate, "Kekka Orai", "けっかおーらい") {
-		t.Fatal("a high-confidence deterministic kana romanisation match should be auto-skipped")
+		t.Fatal("a high-confidence deterministic kana romanisation match with a strong artist identity should be auto-skipped")
+	}
+	candidate.MatchedByStrongArtist = false
+	if playlistCandidateIsAutomaticDuplicate(candidate, "Kekka Orai", "けっかおーらい") {
+		t.Fatal("a kana title match without a strong artist identity must remain a possible match")
 	}
 }
 
