@@ -212,6 +212,15 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 					if playlistTrackKey(track.Title, track.Artist) != key || track.AlreadyDownloaded {
 						continue
 					}
+					if isCoverPotentialMatch(candidate.SelectedTitle,candidate.SelectedArtist,candidate.ExistingTitle,candidate.ExistingArtist) {
+						track.AlreadyDownloaded = false
+						track.PotentialMatch = true
+						track.PotentialMatchTitle = candidate.ExistingTitle
+						track.PotentialMatchArtist = candidate.ExistingArtist
+						track.PotentialMatchPath = candidate.ExistingRelativePath
+						track.PotentialMatchConfidence = candidate.Confidence
+						continue
+					}
 					if candidate.Confidence == "High" && playlistVersionMarkersCompatible(track.Title, candidate.ExistingTitle) {
 						track.AlreadyDownloaded = true
 						track.PotentialMatch = false
@@ -283,6 +292,7 @@ func (mr *ManualRun) HandleDownloadYouTubePlaylist(w http.ResponseWriter, r *htt
 		URL string `json:"url"`
 		VideoIDs []string `json:"videoIds"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
+		AllowCoverDownloads bool `json:"allowCoverDownloads,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -334,7 +344,8 @@ func (mr *ManualRun) HandleDownloadYouTubePlaylist(w http.ResponseWriter, r *htt
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches"`
-	}{Tracks: tracks, ConfirmPotentialMatches: input.ConfirmPotentialMatches})
+		AllowCoverDownloads bool `json:"allowCoverDownloads"`
+	}{Tracks: tracks, ConfirmPotentialMatches: input.ConfirmPotentialMatches, AllowCoverDownloads: input.AllowCoverDownloads})
 	if err != nil {
 		http.Error(w, "could not prepare selected playlist tracks", http.StatusInternalServerError)
 		return
