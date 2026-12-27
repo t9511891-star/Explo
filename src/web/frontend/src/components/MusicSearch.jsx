@@ -178,6 +178,8 @@ export default function MusicSearch({ initialPage = 'find' }) {
   const [replayGainError, setReplayGainError] = useState('')
   const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
+  const [allowCoverDownloads, setAllowCoverDownloads] = useState(false)
+  const [coverDownloadOverrideRequired, setCoverDownloadOverrideRequired] = useState(false)
   const [integrityReport, setIntegrityReport] = useState(null)
   const [duplicateArtistGroups, setDuplicateArtistGroups] = useState([])
   const [duplicateAlbumGroups, setDuplicateAlbumGroups] = useState([])
@@ -1195,13 +1197,14 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setError('Select no more than 100 tracks for one download batch.')
       return
     }
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     setError('')
     setMessage('')
     setArtistCreditReviewById({})
     try {
-      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches)
+      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       setRunKind('download')
       setActiveTracks(selectedTracks)
       setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
@@ -1211,10 +1214,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
         (response.duplicates_removed ? ' Removed ' + response.duplicates_removed + ' duplicate selection(s).' : ''))
     } catch (err) {
       setProgress({})
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('search')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the download.')
@@ -1300,10 +1306,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     }
     setDirectURLLoading(true)
     setError('')
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     try {
-      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches)
+      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       const skipped = Number(response.already_downloaded_skipped || 0)
       if (response.status === 'skipped' || !response.selected) {
         setMessage('Nothing new needed downloading. Skipped ' + skipped + ' track(s) already in your library.')
@@ -1316,10 +1323,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setDownloading(true)
       setMessage('Queued ' + response.selected + ' track(s) for download.' + (skipped ? ' Skipped ' + skipped + ' already-downloaded track(s).' : ''))
     } catch (err) {
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('playlist')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the playlist download.')
@@ -1334,10 +1344,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setDirectURLLoading(true)
     setError('')
     setMessage('')
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     try {
-      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches)
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       setRunKind('url-download')
       setActiveTracks([])
       setProgress({})
@@ -1345,10 +1356,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setDownloading(true)
       setMessage('Direct video download queued. Explo will download the exact linked video.')
     } catch (err) {
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('url')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the URL download.')
