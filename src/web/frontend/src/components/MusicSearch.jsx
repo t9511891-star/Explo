@@ -1400,6 +1400,10 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 setMessage(exitCode === 0
                   ? 'Direct video download finished. Review the output for the final result.'
                   : 'Direct video download encountered an error. Review the output for details.')
+              } else if (runKind === 'playlist-download') {
+                setMessage(exitCode === 0
+                  ? 'YouTube Music playlist download finished. Review each track result in the output.'
+                  : 'YouTube Music playlist download encountered an error. Review the output for details.')
               } else {
                 setMessage(exitCode === 0
                   ? 'Download run finished. Review each track status in the results below.'
@@ -1444,6 +1448,8 @@ export default function MusicSearch({ initialPage = 'find' }) {
             setReplayGainMessage('ReplayGain output stream ended. Check the output for the final result.')
           } else if (runKind === 'url-download') {
             setMessage('Direct video download progress stream ended. Review the output for the final result.')
+          } else if (runKind === 'playlist-download') {
+            setMessage('YouTube Music playlist download progress stream ended. Review the output for the final result.')
           } else {
             setMessage('Download progress stream ended. Review the search output for the final result.')
           }
