@@ -156,6 +156,48 @@ func TestCompareSimilarTrackMatchesKanaAndRomanizedTitlesAndArtists(t *testing.T
 	}
 }
 
+func TestCompareSimilarTrackMatchesKanaTitlesWithoutRomanizedTags(t *testing.T) {
+	tests := []struct {
+		name string
+		selected SimilarTrackQuery
+		existing similarTrackCandidate
+	}{
+		{
+			name: "Kekka Orai with kana-only title and artist tags",
+			selected: SimilarTrackQuery{Title: "Kekka Orai", Artist: "Kocchi no Kento", MainArtist: "Kocchi no Kento"},
+			existing: similarTrackCandidate{Title: "けっかおーらい", Artist: "こっちのけんと", MainArtist: "こっちのけんと"},
+		},
+		{
+			name: "HYURIRAPAPPA live with numeric artist suffix",
+			selected: SimilarTrackQuery{Title: "HYURIRAPAPPA (Live)", Artist: "tuki.(17)", MainArtist: "tuki.(17)"},
+			existing: similarTrackCandidate{Title: "ヒュリラパッパ (Live)", Artist: "tuki.", MainArtist: "tuki."},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			score, _, relevant, alternate, kanaMatch, strongArtist := compareSimilarTrackDetails(test.selected, test.existing)
+			if !relevant {
+				t.Fatalf("expected a deterministic cross-script match, got score %.3f", score)
+			}
+			if !alternate || !kanaMatch {
+				t.Fatal("expected cross-script title to be marked for guarded kana matching")
+			}
+			if !strongArtist {
+				t.Fatal("expected artist identity to match strongly")
+			}
+		})
+	}
+}
+
+func TestBestNameSimilarityHandlesNumericArtistQualifier(t *testing.T) {
+	if score := bestNameSimilarity("tuki.(17)", "tuki.", ""); score != 1 {
+		t.Fatalf("expected trailing numeric artist qualifier to be ignored for comparison, got %.3f", score)
+	}
+	if score := bestNameSimilarity("Kocchi no Kento", "こっちのけんと", ""); score != 1 {
+		t.Fatalf("expected kana and romanised artist names to match, got %.3f", score)
+	}
+}
+
 func TestNormalizedTitleVariantsDeduplicatesAliases(t *testing.T) {
 	got := normalizedTitleVariants("Otonoke", []string{"OTONOKE", "オトノケ", ""})
 	if len(got) != 2 {
