@@ -2536,3 +2536,43 @@ The following issues are the next coordinated work items. Implement them with th
 
 
 **Priority:** these five workstreams are the next coordinated priorities. Keep the existing verification and reindex blockers in force: do not reindex, deploy to production, or rewrite existing media/catalogue data as part of planning these items. Validate each change with CI and the dedicated explo-test runtime before considering it complete.
+
+
+## CRITICAL — Reindex must never destroy verification or preferred-name data
+
+A catalogue reindex is a rebuild of transient catalogue rows, **not** a reset of user decisions. This is a blocking invariant for every reindex implementation and must be validated on both successful reindex and failed-reindex rollback.
+
+Reindex must preserve and reattach:
+- Explicit MusicBrainz release verifications, verified release identities, ordered artist-credit IDs, recording/release-track relationships, verification evidence, and file-snapshot history.
+- Approved cover-song relationships, original-song/original-artist identity, covering-artist identity, and the separate cover-release verification ledger. Cover approval must never be treated as release verification.
+- Preferred artist names and preferred album names, including their stable IDs and canonical identity mappings.
+- Preferred album artwork source/selection and the persistent artwork stored with the album files.
+
+Implementation requirements:
+- Keep the verification and preference ledgers outside the tables that reindex drops/rebuilds; preserve them through both the successful rebuild and rollback path.
+- Rebuild transient catalogue references from embedded file tags and durable IDs. Where a tag is absent, reattach by a unique MusicBrainz release identity or unique canonical identity; if more than one candidate matches, leave the relationship unresolved and preserve the ledger rather than guessing.
+- A cover collection must retain its `Covers - <Covering Artist>` album identity and must not be overridden by a preferred album name belonging to the original release.
+- Never use reindex as a troubleshooting shortcut. The existing track-verification blockers must be fixed and validated before the user runs it.
+
+## 2026-12-28 — Corrected workstream requirements and implementation status
+
+### Preferred album names and artwork (item 4 clarification)
+- Album/release entries in Album Metadata Review are expandable/clickable. The expanded controls contain a preferred album name, custom cover-art upload, MusicBrainz artwork lookup, and YouTube Music artwork lookup; do not add another permanently visible field below the release input.
+- The preferred name must be written into audio-file `ALBUM` tags so Navidrome and its clients display it, with a stable Explo preference ID so the catalogue can reattach the preference after reindex.
+- Artwork selection must use preview, safe apply, backup, Keep/Restore, and durable persistence. Artwork lookup or selection must not imply release verification.
+
+### Cover songs (item 5 correction)
+- This means a song recording performed by an artist other than the original performer, **not cover artwork**. It is a fourth category under Album Repair.
+- Allow manual cover approval even when the covering artist, recording, or release is absent from MusicBrainz. Preserve the covering artist as the actual performing artist and store original title, original artist, optional original artist IDs, and optional original recording ID separately.
+- Marking a track as a cover writes the performing artist as the track artist, sets the album to `Covers - <Covering Artist>`, and stores the original-song metadata in dedicated tags/relationship records. The original recording and cover must remain separate, independently downloadable library entries.
+- Cover approval and cover-release verification are separate actions. A user can verify a release with manual evidence when MusicBrainz has no matching release; cover approval must not automatically verify it.
+- Add `Allow Cover Downloads` to every Find Tracks category. A same-title/different-performing-artist library match requires the checkbox and a separate confirmation naming the existing song. Do not relax exact same-title/same-artist duplicate protection or modify the original file.
+
+### Current development progress (not yet CI/runtime validated)
+- Added durable preferred-album and cover-song schemas and reindex-preserved ledgers; added scanner restoration for preferred artist names and preferred album names, with ambiguous fallback identities deliberately left unresolved.
+- Added expandable Album Metadata Review controls for preferred album names and custom/MusicBrainz/YouTube Music artwork, using the existing metadata/artwork proposal and rollback workflow.
+- Added the fourth Covers review category, manual original-song/artist assignment, metadata preview/approval, and independent release verification with manual evidence.
+- Added the `Allow Cover Downloads` confirmation path to search-result, direct-URL, and playlist downloads. Playlist previews leave possible cover matches unselected unless the override is enabled.
+- The playlist download path was previously traced into the existing enrichment pipeline. No enrichment code has been changed; artwork failure reproduction remains outstanding.
+- Still outstanding: per-track playlist progress states; reproduction of missing playlist thumbnail/artwork retrieval/embedding failures; final safe Pandæmonium stale-owner reconciliation and MariaDB-backed validation; end-to-end Navidrome validation.
+- Do not mark this work complete until CI, full Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and the dedicated test runtime have passed. Do not reindex or deploy to production as part of this work.
