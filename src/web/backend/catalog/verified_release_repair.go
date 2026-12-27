@@ -337,12 +337,16 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			candidates=append(candidates,candidate)
 		}
 	}
-	filtered:=make([]AlbumRepairCandidate,0,len(candidates))
+	func shouldIncludeVerifiedRepairCandidate(candidate AlbumRepairCandidate, includeVerified bool) bool {
+	return includeVerified || candidate.ReleaseVerification != "verified"
+}
+
+filtered:=make([]AlbumRepairCandidate,0,len(candidates))
 	for _, candidate:=range candidates {
 		// Consistent verified records are hidden from the repair queue by default.
 		// Revalidation and reconciliation findings remain visible; the explicit
 		// Display Verified Releases toggle opts consistent records back in.
-		if !includeVerified && candidate.ReleaseVerification == "verified" { continue }
+		if !shouldIncludeVerifiedRepairCandidate(candidate, includeVerified) { continue }
 		haystack:=strings.ToLower(strings.Join([]string{candidate.Title,candidate.ArtistCredit,candidate.MainArtist,candidate.Album,candidate.RelativePath,candidate.VerifiedReleaseID}, " "))
 		if search!="" && !strings.Contains(haystack,search) { continue }
 		filtered=append(filtered,candidate)
