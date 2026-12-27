@@ -304,6 +304,9 @@ func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
 			if name == "album" && !strings.Contains(statement, "preferred_name_preference_id=IF(VALUES(preferred_name_preference_id)=''") {
 				t.Fatalf("%s upsert SQL does not preserve the preferred album identity tag", name)
 			}
+			if name == "album" && !strings.Contains(statement, "is_cover_collection=VALUES(is_cover_collection)") {
+				t.Fatalf("%s upsert SQL does not rebuild cover collection identity from tags", name)
+			}
 		})
 	}
 }
