@@ -1155,7 +1155,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         setImprintSyncEntries(failed)
         setImprintSyncPending(failed.length > 0)
         setMessage(failed.length ? 'Some verified evidence snapshots still could not be refreshed. Do not reindex yet.' : 'All outstanding verified file snapshots were refreshed successfully. Run a successful catalogue scan before any reindex.')
-        if (!failed.length) { if (queueView === 'albums') await loadGroups({ preserveView: true }); else await load({ preserveView: true }) }
+        if (!failed.length) { if (queueView === 'albums') await loadGroups({ preserveView: true }); else if (queueView === 'covers') await loadCoverCandidates({ preserveView: true }); else await load({ preserveView: true }) }
       } finally { setBusy(false) }
     }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync ({imprintSyncEntries.length})</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
