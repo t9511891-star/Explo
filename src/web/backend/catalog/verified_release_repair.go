@@ -13,6 +13,10 @@ import (
 	"explo/src/web/backend/tenant"
 )
 
+func shouldIncludeVerifiedRepairCandidate(candidate AlbumRepairCandidate, includeVerified bool) bool {
+	return includeVerified || candidate.ReleaseVerification != "verified"
+}
+
 // HandleVerifiedReleaseRepairCandidates reconstructs the repair queue from the
 // durable ledger rather than relying on the rebuildable verification table.
 // Path matches are used only to locate current tracks; changed file snapshots
@@ -337,10 +341,6 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			candidates=append(candidates,candidate)
 		}
 	}
-	func shouldIncludeVerifiedRepairCandidate(candidate AlbumRepairCandidate, includeVerified bool) bool {
-	return includeVerified || candidate.ReleaseVerification != "verified"
-}
-
 filtered:=make([]AlbumRepairCandidate,0,len(candidates))
 	for _, candidate:=range candidates {
 		// Consistent verified records are hidden from the repair queue by default.
