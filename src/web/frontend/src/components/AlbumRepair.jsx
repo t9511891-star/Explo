@@ -110,14 +110,14 @@ export default function AlbumRepair() {
   const loadGroups = useCallback(async ({ preserveView = false } = {}) => {
     if (!preserveView) setLoading(true)
     setError('')
-    try { const result = await fetchAlbumRepairGroups(); setAlbumGroups(result.groups || []) }
+    try { const result = await fetchAlbumRepairGroups({ includeVerified: displayVerifiedReleases }); setAlbumGroups(result.groups || []) }
     catch (err) {
       setError(err.message || 'Could not load album metadata consistency queue')
       if (!preserveView) setAlbumGroups([])
     } finally {
       if (!preserveView) setLoading(false)
     }
-  }, [])
+  }, [displayVerifiedReleases])
 
   useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
 
@@ -778,8 +778,8 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
     </div>}
     {queueView === 'albums' && <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.length} album identity group(s) need metadata review</span><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div>
-      {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No incomplete album metadata groups found.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.length} album identity group(s) {displayVerifiedReleases ? 'shown' : 'need metadata review'}</span><div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-white/65"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div></div>
+      {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No album metadata review groups found for the current filter.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
         <div className="text-sm font-semibold text-white">{group.albums[0]?.title || group.normalizedTitle}</div><div className="text-xs text-white/50">Album artist: {group.albumArtistCredit || 'Not set'} · {group.albums.length} catalogue album identity/identities</div>
         {group.albums.map(album => <div key={album.albumId} className="grid gap-2 border-t border-white/[0.07] pt-2 md:grid-cols-[1fr_auto] md:items-center">
           <div className="min-w-0"><div className="text-xs text-white/80">{album.title} · {album.trackCount} track(s)</div><div className="mt-1 break-all text-[11px] text-white/40">{album.relativePath}</div><div className="mt-1 break-all text-[11px] text-white/50">Release: {album.verifiedReleaseId || album.releaseId || 'Missing'} · Release group: {album.releaseGroupId || 'Missing'} · Album artist ID: {album.albumArtistMusicBrainzId || 'Missing'} · Release year: {album.releaseYear || 'Missing'} · Original date: {album.releaseDate || 'Not set'}</div></div>
