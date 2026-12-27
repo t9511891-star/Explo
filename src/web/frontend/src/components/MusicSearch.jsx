@@ -1192,13 +1192,14 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setError('Select no more than 100 tracks for one download batch.')
       return
     }
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     setError('')
     setMessage('')
     setArtistCreditReviewById({})
     try {
       const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       setRunKind('download')
       setActiveTracks(selectedTracks)
       setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
@@ -2480,7 +2481,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
               ))}
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
+              <button type="button" onClick={() => { setPotentialMatches([]); setCoverDownloadOverrideRequired(false); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
               <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : potentialMatchSource === 'playlist' ? handleDownloadYouTubePlaylist(true) : handleDownload(true)} disabled={downloading || (coverDownloadOverrideRequired && !allowCoverDownloads)} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">{coverDownloadOverrideRequired ? 'Download cover anyway' : 'Download anyway'}</button>
             </div>
           </section>
