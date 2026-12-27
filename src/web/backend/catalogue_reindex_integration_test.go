@@ -204,8 +204,8 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	if _,err:=db.ExecContext(ctx,`INSERT INTO music_album_name_preferences
 		(preference_id,preferred_name,evidence_json) VALUES (?,?,?)`,"323e4567-e89b-12d3-a456-426614174000","Rollback Album",`{"identity":"rollback"}`);err!=nil { t.Fatal(err) }
 	if _,err:=db.ExecContext(ctx,`INSERT INTO music_cover_song_relations
-		(cover_relation_id,original_title,original_artist_credit,evidence_json)
-		VALUES (?,?,?,?)`,"423e4567-e89b-12d3-a456-426614174000","Rollback Original","Rollback Artist",`{"rollback":true}`);err!=nil { t.Fatal(err) }
+		(cover_relation_id,covering_artist_ids,original_title,original_artist_credit,original_artist_ids,evidence_json)
+		VALUES (?,?,?,?,?,?)`,"423e4567-e89b-12d3-a456-426614174000","","Rollback Original","Rollback Artist","",`{"rollback":true}`);err!=nil { t.Fatal(err) }
 	if _,err:=db.ExecContext(ctx,`INSERT INTO music_cover_song_verifications
 		(cover_relation_id,decision,evidence_json) VALUES (?,'verified',?)`,"423e4567-e89b-12d3-a456-426614174000",`{"verified":true}`);err!=nil { t.Fatal(err) }
 	manager := catalog.NewManager()
