@@ -180,6 +180,7 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	if _, err := db.ExecContext(ctx,`INSERT INTO music_verified_album_releases
 		(source_album_id,release_id,release_title,release_artist_credit,evidence_json,provenance)
 		VALUES (99,'123e4567-e89b-12d3-a456-426614174000','Keep Verified','Keep Artist',?,'legacy_database')`,ledgerEvidence); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx,`INSERT INTO music_artist_name_preferences (musicbrainz_artist_id,preferred_name) VALUES (?,?)`,"223e4567-e89b-12d3-a456-426614174000","Rollback Preferred Artist"); err != nil { t.Fatal(err) }
 	manager := catalog.NewManager()
 	if err := manager.StartReindex(env); err != nil { t.Fatalf("start reindex: %v", err) }
 	status := waitForReindexStatus(t, manager, env.UserID, "failed")
@@ -194,6 +195,9 @@ func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
 	if ledgerCount != 1 || restoredEvidence != ledgerEvidence {
 		t.Fatalf("failed reindex did not restore the durable verification ledger: count=%d evidence=%q",ledgerCount,restoredEvidence)
 	}
+	var preferredName string
+	if err := db.QueryRowContext(ctx,"SELECT preferred_name FROM music_artist_name_preferences WHERE musicbrainz_artist_id=?","223e4567-e89b-12d3-a456-426614174000").Scan(&preferredName); err != nil { t.Fatalf("failed reindex did not restore preferred artist name: %v",err) }
+	if preferredName != "Rollback Preferred Artist" { t.Fatalf("preferred artist name after failed reindex=%q",preferredName) }
 }
 
 
