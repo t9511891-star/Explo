@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
 
 const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -60,6 +60,15 @@ export default function AlbumRepair() {
   const [imprintSyncEntries, setImprintSyncEntries] = useState([])
   const [scanBusy, setScanBusy] = useState(false)
   const [scanResult, setScanResult] = useState(null)
+  const [expandedAlbumId, setExpandedAlbumId] = useState(null)
+  const [albumPreferenceData, setAlbumPreferenceData] = useState({})
+  const [albumPreferenceDrafts, setAlbumPreferenceDrafts] = useState({})
+  const [albumPreferenceTracks, setAlbumPreferenceTracks] = useState({})
+  const [albumPreferenceLoading, setAlbumPreferenceLoading] = useState({})
+  const [albumArtworkSuggestions, setAlbumArtworkSuggestions] = useState({})
+  const [albumArtworkLoading, setAlbumArtworkLoading] = useState({})
+  const [pendingAlbumPreference, setPendingAlbumPreference] = useState(null)
+
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
   const allSelectableSelected = selectableRows.length > 0 && selectableRows.every(row => !!selected[row.trackId])
