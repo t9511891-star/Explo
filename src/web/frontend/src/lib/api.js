@@ -686,11 +686,11 @@ export async function deleteArtistNamePreference(musicBrainzArtistId) {
   return res.json()
 }
 
-export async function researchTrackArtistCredits(path) {
+export async function researchTrackArtistCredits(path, field = '') {
   const res = await apiFetch('/api/ui/metadata/repair/artist-credits/research', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ path, ...(field ? { field } : {}) }),
   })
   if (!res.ok) throw new Error(await res.text() || 'Could not research artist credits')
   return res.json()
