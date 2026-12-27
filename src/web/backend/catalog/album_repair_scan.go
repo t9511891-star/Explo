@@ -108,14 +108,10 @@ func (m *Manager) HandleAlbumRepairScan(w http.ResponseWriter, r *http.Request, 
 			result.NeedsReconciliation++
 			appendIssue(candidate, "needs-reconciliation", candidate.RepairReason)
 		}
-		if strings.TrimSpace(candidate.MainArtist) == "" {
-			result.MissingPrimaryArtist++
-			appendIssue(candidate, "missing-primary-artist", "The current track has no resolvable primary artist relationship.")
-		}
-		if strings.TrimSpace(candidate.AlbumArtistCredit) == "" {
-			result.MissingAlbumArtist++
-			appendIssue(candidate, "missing-album-artist", "The current album has no album-artist credit.")
-		}
+		// A previously verified release is not an ordinary artist-metadata
+		// repair candidate. Verification reconciliation remains visible above,
+		// but missing album-artist/primary-artist tags must not re-open it as
+		// routine metadata repair (notably verified singles).
 	}
 	for _, candidate := range ordinary {
 		if strings.TrimSpace(candidate.MainArtist) == "" {
