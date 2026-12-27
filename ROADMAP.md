@@ -1,3 +1,17 @@
+## 2026-12-27 — Japanese cross-script playlist duplicate detection (in progress)
+
+Runtime testing of the combined playlist test image found that Japanese-title tracks can still slip through duplicate detection, including **Kekka Orai / けっかおーらい — Kocchi no Kento / こっちのけんと** and **Otonoke / オトノケ — Creepy Nuts**.
+
+- Root cause: the matcher depended on romanised title tags already existing in the catalogue. It did not reliably compare kana-only titles with romanised playlist titles, nor romanised artist credits with kana-only catalogue artist names. Candidate retrieval could also exclude a cross-script match before similarity scoring.
+- Added comparison-only hiragana/katakana romanisation, including small-tsu consonant doubling, digraphs, long-vowel variants, and kana segments embedded in mixed-script titles. Kanji readings are not guessed.
+- Artist comparison now checks kana/romanised equivalents. Candidate retrieval also includes duration-ranked candidates so cross-script pairs can reach the matcher.
+- A high-confidence deterministic kana/romanisation match can be marked **Already downloaded** only when version markers agree. Other translated, original, or full-YouTube-title aliases remain **Possible matches** for manual review.
+- Regression tests cover Kekka Orai, Kocchi no Kento, Otonoke, mixed-script Otonoke titles, and katakana digraph/small-tsu handling.
+
+**Safety and status:** matching is read-only; it does not rewrite tags, audio files, or catalogue rows. CI and test-image publication are running on the existing PR #63 branch. No ZimaOS deployment, reindex, production image, or PR merge has been performed. Runtime acceptance with the user's full playlist remains required.
+
+---
+
 ## 2026-12-27 — Verified-release repair filtering and independent artist-credit review (in progress)
 
 User feedback from the current Metadata Repair / Album Repair test pass:
