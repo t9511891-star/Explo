@@ -2,6 +2,7 @@ package metadatarepair
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"explo/src/discovery"
