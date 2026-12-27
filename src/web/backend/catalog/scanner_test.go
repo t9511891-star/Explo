@@ -592,3 +592,27 @@ func TestParseAudioTagsRequiresCompleteCoverIdentityBeforeApproval(t *testing.T)
 		t.Fatal("complete, explicitly approved cover identity was not recognized")
 	}
 }
+
+func TestApplyPreferredArtistNamesDuringReindex(t *testing.T) {
+	indexed := indexedAudio{
+		MusicBrainzArtistID: "123e4567-e89b-12d3-a456-426614174000",
+		MusicBrainzArtistIDs: "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
+		Artists: []artistCredit{{Name:"Canonical Artist",Role:"primary"},{Name:"Canonical Guest",Role:"featured"}},
+		MusicBrainzAlbumArtistID: "123e4567-e89b-12d3-a456-426614174000",
+		MusicBrainzAlbumArtistIDs: "123e4567-e89b-12d3-a456-426614174000",
+		AlbumArtists: []artistCredit{{Name:"Canonical Artist",Role:"primary"}},
+	}
+	applyPreferredArtistNames(&indexed,map[string]string{
+		"123e4567-e89b-12d3-a456-426614174000":"Preferred Artist",
+		"223e4567-e89b-12d3-a456-426614174000":"Preferred Guest",
+	})
+	if indexed.Artists[0].Name!="Preferred Artist" || indexed.Artists[1].Name!="Preferred Guest" {
+		t.Fatalf("preferred track artist names were not restored: %+v",indexed.Artists)
+	}
+	if indexed.AlbumArtists[0].Name!="Preferred Artist" {
+		t.Fatalf("preferred album artist name was not restored: %+v",indexed.AlbumArtists)
+	}
+	if indexed.Artists[0].Role!="primary" || indexed.Artists[1].Role!="featured" {
+		t.Fatalf("preferred name restoration changed artist roles: %+v",indexed.Artists)
+	}
+}
