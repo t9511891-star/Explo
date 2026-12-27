@@ -566,7 +566,7 @@ export async function searchMusicTracks(queries) {
   return res.json()
 }
 
-export async function downloadSearchedTracks(tracks, confirmPotentialMatches = false) {
+export async function downloadSearchedTracks(tracks, confirmPotentialMatches = false, allowCoverDownloads = false) {
   // Search results are UI state. Send only the primitive fields accepted by
   // the backend instead of serializing whole result objects (which may gain
   // circular/non-JSON properties as the UI evolves).
@@ -595,9 +595,9 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // Never serialize arbitrary values (for example a click event) as the confirmation flag.
-    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches: confirmPotentialMatches === true, allowCoverDownloads: allowCoverDownloads === true }),
   })
-  if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; throw error }
+  if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; error.requiresCoverDownloadOverride = payload?.requiresCoverDownloadOverride === true; throw error }
   return res.json()
 }
 
