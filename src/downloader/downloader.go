@@ -154,15 +154,19 @@ func (c *DownloadClient) StartDownload(tracks *[]*models.Track) {
 			if candidate.track.Present { break }
 			slog.Info("retrying transient HTTP 403 track download", "title", candidate.track.Title, "artist", candidate.track.Artist, "attempt", attempt, "max_attempts", 3)
 			if err := candidate.downloader.GetTrack(candidate.track); err == nil {
-				slog.Info("track download completed after HTTP 403 retry", "title", candidate.track.Title, "artist", candidate.track.Artist, "attempt", attempt)
+				slog.Info("track download completed after HTTP 403 retry", "title", candidate.track.Title, "artist", candidate.track.Artist, "video_id", candidate.track.YoutubeID, "attempt", attempt)
 				break
 			} else if errors.Is(err, ErrTrackAlreadyExists) {
 				candidate.track.Present = true
+				slog.Info("track download skipped", "title", candidate.track.Title, "artist", candidate.track.Artist, "video_id", candidate.track.YoutubeID, "reason", "already in library after deferred retry")
 				break
 			} else {
 				slog.Warn("HTTP 403 retry failed", "title", candidate.track.Title, "artist", candidate.track.Artist, "attempt", attempt, "err", err)
 				if attempt < 3 { time.Sleep(time.Duration(attempt) * 2 * time.Second) }
 			}
+		}
+		if !candidate.track.Present && !candidate.track.Downloaded {
+			slog.Warn("track download failed", "title", candidate.track.Title, "artist", candidate.track.Artist, "video_id", candidate.track.YoutubeID, "stage", "retry", "reason", "HTTP 403 retry attempts exhausted")
 		}
 	}
 
