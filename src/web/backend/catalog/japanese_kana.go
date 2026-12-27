@@ -62,6 +62,27 @@ func kanaRomanizedVariants(value string) []string {
 	return []string{full}
 }
 
+func kanaTextSegments(value string) []string {
+	segments := make([]string, 0)
+	var current strings.Builder
+	flush := func() {
+		if current.Len() > 0 {
+			segments = append(segments, current.String())
+			current.Reset()
+		}
+	}
+	for _, r := range value {
+		isKana := (r >= 0x3040 && r <= 0x309f) || (r >= 0x30a0 && r <= 0x30ff)
+		if isKana {
+			current.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return segments
+}
+
 func finalVowel(value string, fallback byte) byte {
 	for i := len(value) - 1; i >= 0; i-- {
 		if strings.ContainsRune("aeiou", rune(value[i])) {
