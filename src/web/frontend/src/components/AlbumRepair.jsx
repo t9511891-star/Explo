@@ -169,6 +169,325 @@ export default function AlbumRepair() {
 
   useEffect(() => { if (queueView === 'covers') loadCoverCandidates() }, [queueView, loadCoverCandidates])
 
+  const openAlbumPreferencePanel = async (album, group) => {
+    if (expandedAlbumId === album.albumId) { setExpandedAlbumId(null); return }
+    setExpandedAlbumId(album.albumId)
+    if (albumPreferenceTracks[album.albumId] && albumPreferenceData[album.albumId]) return
+    setAlbumPreferenceLoading(current => ({ ...current, [album.albumId]: true }))
+    setError('')
+    try {
+      const [preferenceResult, trackResult] = await Promise.all([
+        fetchAlbumNamePreference(album.albumId),
+        fetchAlbumRepairTracks(album.albumId),
+      ])
+      const preference = preferenceResult.preference || {}
+      setAlbumPreferenceData(current => ({ ...current, [album.albumId]: preference }))
+      setAlbumPreferenceTracks(current => ({ ...current, [album.albumId]: trackResult.tracks || [] }))
+      setAlbumPreferenceDrafts(current => ({
+        ...current,
+        [album.albumId]: {
+          preferenceId: preference.preferenceId || '',
+          preferredName: preference.preferredName || album.title || '',
+          canonicalAlbumTitle: preference.canonicalAlbumTitle || album.title || '',
+          canonicalAlbumArtistCredit: preference.canonicalAlbumArtistCredit || group.albumArtistCredit || '',
+          musicBrainzReleaseId: preference.musicBrainzReleaseId || album.releaseId || '',
+        },
+      }))
+    } catch (err) {
+      setError(err.message || 'Could not load preferred album name controls')
+    } finally {
+      setAlbumPreferenceLoading(current => ({ ...current, [album.albumId]: false }))
+    }
+  }
+
+  const updateAlbumPreferenceDraft = (albumId, field, value) => {
+    setAlbumPreferenceDrafts(current => ({ ...current, [albumId]: { ...(current[albumId] || {}), [field]: value } }))
+  }
+
+  const previewPreferredAlbumName = async album => {
+    if (busy || reviewBusy || proposals.length || appliedIds.length) return
+    const draft = albumPreferenceDrafts[album.albumId]
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const preferredName = String(draft?.preferredName || '').trim()
+    if (!preferredName) { setError('Enter a preferred album name before previewing.'); return }
+    if (!tracks.length) { setError('No live tracks were found for this album.'); return }
+    const preferenceId = draft.preferenceId || crypto.randomUUID()
+    setBusy(true)
+    setError('')
+    setMessage('Preparing a metadata-only preview for every track in this album. No tags will change until you apply the complete preview.')
+    const prepared = []
+    const failures = []
+    for (const track of tracks) {
+      try {
+        const proposal = await previewManualTrackMetadataRepair(track.relativePath, {
+          album: preferredName,
+          explo_preferred_album_id: preferenceId,
+        }, track.fileHash || '')
+        prepared.push({ trackId: track.trackId, title: track.title, path: track.relativePath, proposal })
+      } catch (err) {
+        if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) continue
+        failures.push({ trackId: track.trackId, message: track.title + ' (' + track.relativePath + '): ' + (err.message || 'preview failed') })
+      }
+    }
+    if (failures.length) {
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]
+        return next
+      })
+      setMessage('Preferred album name preview incomplete. Nothing has been applied. Resolve every affected track before retrying.')
+      setBusy(false)
+      return
+    }
+    const pending = {
+      albumId: album.albumId,
+      preferenceId,
+      preferredName,
+      canonicalAlbumTitle: draft.canonicalAlbumTitle || album.title,
+      canonicalAlbumArtistCredit: draft.canonicalAlbumArtistCredit || album.albumArtistCredit || '',
+      musicBrainzReleaseId: draft.musicBrainzReleaseId || album.releaseId || '',
+      evidence: {
+        source: 'album-metadata-review',
+        trackIds: tracks.map(track => track.trackId),
+        relativePaths: tracks.map(track => track.relativePath),
+        fileHashes: tracks.map(track => track.fileHash),
+      },
+    }
+    setPendingAlbumPreference(pending)
+    setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
+    if (!prepared.length) {
+      try {
+        const saved = await saveAlbumNamePreference(pending)
+        setAlbumPreferenceData(current => ({ ...current, [album.albumId]: saved.preference || pending }))
+        setPendingAlbumPreference(null)
+        setMessage('The preferred album name is already present in every track tag and its durable identity has been confirmed.')
+        await loadGroups({ preserveView: true })
+      } catch (err) {
+        setError('The track tags already match, but the durable preferred album record could not be saved. Retry the save before reindexing. ' + (err.message || ''))
+      } finally { setBusy(false) }
+      return
+    }
+    setProposals(prepared)
+    setProposalMode('album-preference')
+    setAppliedIds([])
+    setTrackDiagnostics(current => {
+      const next = { ...current }
+      for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Preferred album name and stable preference ID previewed. No tags have changed yet.']
+      return next
+    })
+    setMessage('Preferred album name preview ready for ' + prepared.length + ' track(s). Review the exact tag changes, apply them, then choose Keep changes to persist the preference.')
+    setBusy(false)
+  }
+
+  const searchAlbumArtwork = async (album, source) => {
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const track = tracks[0]
+    if (!track?.relativePath || albumArtworkLoading[album.albumId]) return
+    setAlbumArtworkLoading(current => ({ ...current, [album.albumId]: true }))
+    setError('')
+    try {
+      const suggestion = source === 'musicbrainz'
+        ? await suggestExistingTrackArtwork(track.relativePath)
+        : await suggestExistingTrackYTMusicArtwork(track.relativePath)
+      setAlbumArtworkSuggestions(current => ({ ...current, [album.albumId]: { ...(current[album.albumId] || {}), [source]: suggestion } }))
+      if (!suggestion.found || !suggestion.coverUrl) setMessage((source === 'musicbrainz' ? 'MusicBrainz' : 'YouTube Music') + ' did not return matching album artwork.')
+    } catch (err) {
+      setError(err.message || 'Album artwork lookup failed.')
+    } finally { setAlbumArtworkLoading(current => ({ ...current, [album.albumId]: false })) }
+  }
+
+  const prepareAlbumArtwork = async (album, source, file = null) => {
+    if (busy || proposals.length || appliedIds.length) return
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const track = tracks[0]
+    const draft = albumPreferenceDrafts[album.albumId] || {}
+    if (!track?.relativePath || !album.relativePath) { setError('A safe album folder and at least one track are required before preparing artwork.'); return }
+    const preferenceId = draft.preferenceId || crypto.randomUUID()
+    const preferredName = String(draft.preferredName || album.title || '').trim()
+    if (!preferredName) { setError('Set a preferred album name before attaching artwork.'); return }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing album metadata identity and artwork proposals. Nothing will be changed until the complete batch is applied.')
+    try {
+      const metadataProposals = []
+      const failures = []
+      for (const item of tracks) {
+        try {
+          const proposal = await previewManualTrackMetadataRepair(item.relativePath, {
+            album: preferredName,
+            explo_preferred_album_id: preferenceId,
+          }, item.fileHash || '')
+          metadataProposals.push({ trackId: item.trackId, title: item.title, path: item.relativePath, proposal })
+        } catch (err) {
+          if (String(err.message || '').includes('does not change the existing tags')) continue
+          failures.push(item.title + ': ' + (err.message || 'metadata preview failed'))
+        }
+      }
+      if (failures.length) throw new Error('Some track metadata previews failed: ' + failures.join('; '))
+      let artworkProposal
+      let artworkReference = ''
+      if (source === 'custom') {
+        const uploaded = await uploadSearchArtwork(file)
+        artworkProposal = await createAlbumArtworkProposal(track.relativePath, album.relativePath, uploaded.coverPath)
+      } else {
+        const suggestion = albumArtworkSuggestions[album.albumId]?.[source]
+        if (!suggestion?.coverUrl) throw new Error('Choose a returned artwork image before applying it.')
+        artworkReference = suggestion.coverUrl
+        artworkProposal = await createAlbumArtworkURLProposal(track.relativePath, album.relativePath, suggestion.coverUrl)
+      }
+      const pending = {
+        albumId: album.albumId,
+        preferenceId,
+        preferredName,
+        canonicalAlbumTitle: draft.canonicalAlbumTitle || album.title,
+        canonicalAlbumArtistCredit: draft.canonicalAlbumArtistCredit || album.albumArtistCredit || '',
+        musicBrainzReleaseId: draft.musicBrainzReleaseId || album.releaseId || '',
+        artworkSource: source,
+        artworkReference,
+        artworkRelativePath: album.relativePath,
+        evidence: {
+          source: 'album-metadata-review-artwork',
+          trackIds: tracks.map(item => item.trackId),
+          relativePaths: tracks.map(item => item.relativePath),
+          fileHashes: tracks.map(item => item.fileHash),
+        },
+      }
+      const combined = [...metadataProposals, { trackId: track.trackId, title: album.title + ' artwork', path: track.relativePath, proposal: artworkProposal }]
+      setPendingAlbumPreference(pending)
+      setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
+      setProposals(combined)
+      setProposalMode('album-preference')
+      setAppliedIds([])
+      setMessage('Album artwork and preferred album identity previews are ready. Apply the complete batch, then choose Keep changes to make them durable.')
+    } catch (err) {
+      setError(err.message || 'Could not prepare album artwork.')
+      setMessage('No album artwork or metadata changes have been applied.')
+    } finally { setBusy(false) }
+  }
+
+  const retryAlbumPreferenceSave = async () => {
+    if (!pendingAlbumPreference || busy) return
+    setBusy(true)
+    try {
+      const saved = await saveAlbumNamePreference(pendingAlbumPreference)
+      setAlbumPreferenceData(current => ({ ...current, [pendingAlbumPreference.albumId]: saved.preference || pendingAlbumPreference }))
+      setPendingAlbumPreference(null)
+      setMessage('Preferred album name and its durable identity have been saved.')
+      await loadGroups({ preserveView: true })
+    } catch (err) {
+      setError('Preferred album metadata tags were kept, but the durable preference record is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
+  const updateCoverDraft = (trackId, field, value) => {
+    setCoverDrafts(current => ({ ...current, [trackId]: { ...(current[trackId] || {}), [field]: value } }))
+  }
+
+  const previewCoverSong = async candidate => {
+    if (busy || proposals.length || appliedIds.length) return
+    const draft = coverDrafts[candidate.trackId] || {}
+    const originalTitle = String(draft.originalTitle || '').trim()
+    const originalArtistCredit = String(draft.originalArtistCredit || '').trim()
+    const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
+    const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
+    if (!originalTitle || !originalArtistCredit) { setError('Enter the original song title and original artist before marking this recording as a cover.'); return }
+    if (!coveringArtist) { setError('The selected recording has no performing artist to use as its cover artist.'); return }
+    const relationId = candidate.coverRelationId || crypto.randomUUID()
+    const coverAlbumTitle = 'Covers - ' + coveringArtist
+    const metadata = {
+      title: originalTitle,
+      original_title: originalTitle,
+      artist: coveringArtistCredit,
+      album: coverAlbumTitle,
+      album_artist: coveringArtist,
+      explo_preferred_album_id: '',
+      explo_cover_relation_id: relationId,
+      explo_cover_approved: '1',
+      explo_cover_original_title: originalTitle,
+      explo_cover_original_artist: originalArtistCredit,
+      explo_cover_original_artist_ids: String(draft.originalArtistIDs || '').trim(),
+      explo_cover_original_recording_id: String(draft.originalRecordingID || '').trim(),
+    }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing cover metadata. The covering artist remains the performing artist; original-song information is stored separately.')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
+      setPendingCoverRelation({
+        trackId: candidate.trackId,
+        expectedFileHash: candidate.fileHash,
+        coverRelationId: relationId,
+        originalTitle,
+        originalArtistCredit,
+        originalArtistIDs: metadata.explo_cover_original_artist_ids,
+        originalRecordingID: metadata.explo_cover_original_recording_id,
+        evidence: { source: 'album-repair-cover-review', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+      })
+      setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: candidate.relativePath, proposal }])
+      setProposalMode('covers')
+      setAppliedIds([])
+      setMessage('Cover metadata preview ready. Apply it and choose Keep changes to save the cover relationship. Release verification remains a separate action.')
+    } catch (err) {
+      if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) {
+        const pending = {
+          trackId: candidate.trackId,
+          expectedFileHash: candidate.fileHash,
+          coverRelationId: relationId,
+          originalTitle,
+          originalArtistCredit,
+          originalArtistIDs: metadata.explo_cover_original_artist_ids,
+          originalRecordingID: metadata.explo_cover_original_recording_id,
+          evidence: { source: 'album-repair-cover-review', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+        }
+        setPendingCoverRelation(pending)
+        try {
+          await saveCoverSongRelation(pending)
+          setPendingCoverRelation(null)
+          setMessage('This track already contains the approved cover tags. The durable cover relationship has been saved.')
+          await loadCoverCandidates({ preserveView: true })
+        } catch (saveError) {
+          setError('The cover tags already match, but saving the durable cover relationship failed. Retry before reindexing. ' + (saveError.message || ''))
+        }
+      } else {
+        setError(err.message || 'Could not preview cover metadata.')
+      }
+    } finally { setBusy(false) }
+  }
+
+  const retryCoverRelationSave = async () => {
+    if (!pendingCoverRelation || busy) return
+    setBusy(true)
+    try {
+      await saveCoverSongRelation(pendingCoverRelation)
+      setPendingCoverRelation(null)
+      setMessage('Cover relationship saved. Cover approval remains separate from release verification.')
+      await loadCoverCandidates({ preserveView: true })
+    } catch (err) {
+      setError('Cover metadata tags were kept, but the durable cover relationship is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
+  const verifyCoverRelease = async candidate => {
+    const draft = coverDrafts[candidate.trackId] || {}
+    if (!candidate.coverRelationId) { setError('Mark and approve the cover relationship before verifying its release.'); return }
+    const notes = String(draft.verificationEvidence || '').trim()
+    if (!notes) { setError('Enter the evidence supporting this cover release verification. MusicBrainz is optional; manual evidence is accepted.'); return }
+    setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
+    setError('')
+    try {
+      await saveCoverSongVerification({
+        coverRelationId: candidate.coverRelationId,
+        releaseId: String(draft.releaseId || '').trim(),
+        decision: 'verified',
+        evidence: { source: 'manual-review', notes },
+      })
+      setMessage('Cover release verification saved independently from the approved cover-song relationship.')
+      await loadCoverCandidates({ preserveView: true })
+    } catch (err) {
+      setError(err.message || 'Could not verify the cover release.')
+    } finally { setCoverBusy(current => ({ ...current, [candidate.trackId]: false })) }
+  }
+
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
     setSelected(current => {
