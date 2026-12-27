@@ -264,6 +264,7 @@ jobs:
             ghcr.io/t9511891-star/explo:navidrome-singles-test
             ghcr.io/t9511891-star/explo:navidrome-singles-${{ github.sha }}
 
+  # This image is published only after the combined branch's complete validation matrix passes.
   publish-playlist-folder-repair-test:
     name: Publish combined YouTube playlist and folder-repair test image
     runs-on: ubuntu-latest
