@@ -116,3 +116,27 @@ func (m *Manager) HandleAlbumNamePreferences(w http.ResponseWriter, r *http.Requ
 		http.Error(w,"method not allowed",http.StatusMethodNotAllowed)
 	}
 }
+
+type preferredAlbumNameRecord struct {
+	PreferenceID string
+	MusicBrainzReleaseID string
+	CanonicalAlbumTitle string
+	CanonicalAlbumArtistCredit string
+	PreferredName string
+}
+
+func loadAllPreferredAlbumNames(ctx context.Context, db *sql.DB) ([]preferredAlbumNameRecord, error) {
+	rows, err := db.QueryContext(ctx, `SELECT preference_id,musicbrainz_release_id,canonical_album_title,canonical_album_artist_credit,preferred_name
+		FROM music_album_name_preferences`)
+	if err != nil { return nil, err }
+	defer func(){ _ = rows.Close() }()
+	out := make([]preferredAlbumNameRecord,0)
+	for rows.Next() {
+		var item preferredAlbumNameRecord
+		if err:=rows.Scan(&item.PreferenceID,&item.MusicBrainzReleaseID,&item.CanonicalAlbumTitle,&item.CanonicalAlbumArtistCredit,&item.PreferredName);err!=nil { return nil,err }
+		item.PreferenceID=strings.ToLower(strings.TrimSpace(item.PreferenceID))
+		item.MusicBrainzReleaseID=strings.ToLower(strings.TrimSpace(item.MusicBrainzReleaseID))
+		out=append(out,item)
+	}
+	return out,rows.Err()
+}
