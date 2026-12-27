@@ -347,6 +347,28 @@ export async function fetchAlbumRepairGroups() {
   return res.json()
 }
 
+export async function fetchAlbumRepairTracks(albumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/tracks?albumId=' + encodeURIComponent(albumId))
+  if (!res.ok) throw new Error(await res.text() || 'Could not load tracks for album metadata review')
+  return res.json()
+}
+
+export async function fetchAlbumNamePreference(albumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-name-preferences?albumId=' + encodeURIComponent(albumId))
+  if (!res.ok) throw new Error(await res.text() || 'Could not load preferred album name')
+  return res.json()
+}
+
+export async function saveAlbumNamePreference(preference) {
+  const res = await apiFetch('/api/ui/music/catalog/album-name-preferences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preference),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save preferred album name')
+  return res.json()
+}
+
 export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false) {
   const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
