@@ -348,6 +348,55 @@ export async function fetchAlbumRepairGroups({ includeVerified = false } = {}) {
   return res.json()
 }
 
+export async function fetchAlbumRepairTracks(albumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/tracks?albumId=' + encodeURIComponent(albumId))
+  if (!res.ok) throw new Error(await res.text() || 'Could not load tracks for album metadata review')
+  return res.json()
+}
+
+export async function fetchAlbumNamePreference(albumId) {
+  const res = await apiFetch('/api/ui/music/catalog/album-name-preferences?albumId=' + encodeURIComponent(albumId))
+  if (!res.ok) throw new Error(await res.text() || 'Could not load preferred album name')
+  return res.json()
+}
+
+export async function saveAlbumNamePreference(preference) {
+  const res = await apiFetch('/api/ui/music/catalog/album-name-preferences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preference),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save preferred album name')
+  return res.json()
+}
+
+export async function fetchCoverSongCandidates({ search = '', limit = 50, offset = 0 } = {}) {
+  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset) })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers?' + query.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load cover-song review queue')
+  return res.json()
+}
+
+export async function saveCoverSongRelation(relation) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(relation),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save cover-song relationship')
+  return res.json()
+}
+
+export async function saveCoverSongVerification(verification) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers/verification', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(verification),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not save cover release verification')
+  return res.json()
+}
+
 export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false) {
   const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
@@ -545,7 +594,7 @@ export async function searchMusicTracks(queries) {
   return res.json()
 }
 
-export async function downloadSearchedTracks(tracks, confirmPotentialMatches = false) {
+export async function downloadSearchedTracks(tracks, confirmPotentialMatches = false, allowCoverDownloads = false) {
   // Search results are UI state. Send only the primitive fields accepted by
   // the backend instead of serializing whole result objects (which may gain
   // circular/non-JSON properties as the UI evolves).
@@ -574,17 +623,17 @@ export async function downloadSearchedTracks(tracks, confirmPotentialMatches = f
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // Never serialize arbitrary values (for example a click event) as the confirmation flag.
-    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ tracks: payloadTracks, confirmPotentialMatches: confirmPotentialMatches === true, allowCoverDownloads: allowCoverDownloads === true }),
   })
-  if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; throw error }
+  if (!res.ok) { const body = await res.text(); let payload = null; try { payload = JSON.parse(body) } catch {}; const error = new Error(payload?.error || body || 'Could not start the download.'); if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches; error.requiresCoverDownloadOverride = payload?.requiresCoverDownloadOverride === true; throw error }
   return res.json()
 }
 
-export async function downloadTrackFromURL(url, fullTitleOverride = '', metadataOverrides = {}, coverURL = '', confirmPotentialMatches = false) {
+export async function downloadTrackFromURL(url, fullTitleOverride = '', metadataOverrides = {}, coverURL = '', confirmPotentialMatches = false, allowCoverDownloads = false) {
   const res = await apiFetch('/api/ui/run/download-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, fullTitleOverride, metadataOverrides, coverUrl: coverURL, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ url, fullTitleOverride, metadataOverrides, coverUrl: coverURL, confirmPotentialMatches: confirmPotentialMatches === true, allowCoverDownloads: allowCoverDownloads === true }),
   })
   if (!res.ok) {
     const body = await res.text()
@@ -592,6 +641,7 @@ export async function downloadTrackFromURL(url, fullTitleOverride = '', metadata
     try { payload = JSON.parse(body) } catch {}
     const error = new Error(payload?.error || body || 'Could not start the URL download.')
     if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    error.requiresCoverDownloadOverride = payload?.requiresCoverDownloadOverride === true
     throw error
   }
   return res.json()
@@ -607,11 +657,11 @@ export async function previewYouTubeMusicPlaylist(url) {
   return res.json()
 }
 
-export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotentialMatches = false) {
+export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotentialMatches = false, allowCoverDownloads = false) {
   const res = await apiFetch('/api/ui/run/download-playlist', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, videoIds, confirmPotentialMatches: confirmPotentialMatches === true }),
+    body: JSON.stringify({ url, videoIds, confirmPotentialMatches: confirmPotentialMatches === true, allowCoverDownloads: allowCoverDownloads === true }),
   })
   if (!res.ok) {
     const body = await res.text()
@@ -619,6 +669,7 @@ export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotenti
     try { payload = JSON.parse(body) } catch {}
     const error = new Error(payload?.error || body || 'Could not start the playlist download')
     if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    error.requiresCoverDownloadOverride = payload?.requiresCoverDownloadOverride === true
     throw error
   }
   return res.json()
