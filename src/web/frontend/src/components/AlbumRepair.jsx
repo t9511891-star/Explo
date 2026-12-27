@@ -41,7 +41,9 @@ export default function AlbumRepair() {
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
-  const [displayVerifiedReleases, setDisplayVerifiedReleases] = useState(false)
+  const [displayVerifiedClassificationReleases, setDisplayVerifiedClassificationReleases] = useState(false)
+  const [displayVerifiedMetadataReleases, setDisplayVerifiedMetadataReleases] = useState(false)
+  const [displayVerifiedAlbumReleases, setDisplayVerifiedAlbumReleases] = useState(false)
   const [selected, setSelected] = useState({})
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -75,8 +77,8 @@ export default function AlbumRepair() {
     setError('')
     try {
       const result = queueView === 'verified'
-        ? await fetchVerifiedReleaseRepairCandidates({ limit: PAGE_SIZE, offset, search })
-        : await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedReleases })
+        ? await fetchVerifiedReleaseRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedMetadataReleases })
+        : await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedClassificationReleases })
       setRows(result.candidates || [])
       setTotal(Number(result.total) || 0)
       if (!preserveView) setSelected({})
@@ -89,7 +91,7 @@ export default function AlbumRepair() {
     } finally {
       if (!preserveView) setLoading(false)
     }
-  }, [offset, search, displayVerifiedReleases, queueView])
+  }, [offset, search, displayVerifiedClassificationReleases, displayVerifiedMetadataReleases, queueView])
 
   useEffect(() => { load() }, [load])
 
@@ -110,14 +112,14 @@ export default function AlbumRepair() {
   const loadGroups = useCallback(async ({ preserveView = false } = {}) => {
     if (!preserveView) setLoading(true)
     setError('')
-    try { const result = await fetchAlbumRepairGroups({ includeVerified: displayVerifiedReleases }); setAlbumGroups(result.groups || []) }
+    try { const result = await fetchAlbumRepairGroups({ includeVerified: displayVerifiedAlbumReleases }); setAlbumGroups(result.groups || []) }
     catch (err) {
       setError(err.message || 'Could not load album metadata consistency queue')
       if (!preserveView) setAlbumGroups([])
     } finally {
       if (!preserveView) setLoading(false)
     }
-  }, [displayVerifiedReleases])
+  }, [displayVerifiedAlbumReleases])
 
   useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
 
@@ -721,7 +723,8 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
       <span>{queueView === 'verified' ? rows.length + ' verified track(s) on this page · refresh to check for missing imprints' : total + ' candidate track(s) · ' + selectedRows.length + ' selected on this page'}</span>
       <div className="flex flex-wrap items-center gap-4">
-        {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label>}
+        {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedClassificationReleases} onChange={event => { setOffset(0); setDisplayVerifiedClassificationReleases(event.target.checked) }} /> Display Verified Releases</label>}
+        {queueView === 'verified' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedMetadataReleases} onChange={event => { setOffset(0); setDisplayVerifiedMetadataReleases(event.target.checked) }} /> Display Verified Releases</label>}
         {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={allSelectableSelected} disabled={!selectableRows.length} onChange={event => togglePage(event.target.checked)} /> Select this page</label>}
       </div>
     </div>
@@ -778,7 +781,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
     </div>}
     {queueView === 'albums' && <div className="space-y-3">
-      <p className="text-[10px] text-white/45">This is a catalogue metadata and release-consistency review, grouped by normalized album title and album-artist identity. It is not a raw folder inventory.</p><div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.reduce((count, group) => count + (group.albums || []).length, 0)} catalogue album(s) across {albumGroups.length} identity group(s) {displayVerifiedReleases ? 'shown' : 'need metadata review'}</span><div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-white/65"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div></div>
+      <p className="text-[10px] text-white/45">This is a catalogue metadata and release-consistency review, grouped by normalized album title and album-artist identity. It is not a raw folder inventory.</p><div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.reduce((count, group) => count + (group.albums || []).length, 0)} catalogue album(s) across {albumGroups.length} identity group(s) {displayVerifiedAlbumReleases ? 'shown' : 'non-verified albums shown'}</span><div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-white/65"><input type="checkbox" checked={displayVerifiedAlbumReleases} onChange={event => { setOffset(0); setDisplayVerifiedAlbumReleases(event.target.checked) }} /> Display Verified Releases</label><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div></div>
       {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No album metadata review groups found for the current filter.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
         <div className="text-sm font-semibold text-white">{group.albums[0]?.title || group.normalizedTitle}</div><div className="text-xs text-white/50">Album artist: {group.albumArtistCredit || 'Not set'} · {group.albums.length} catalogue album identity/identities</div>
         {group.albums.map(album => <div key={album.albumId} className="grid gap-2 border-t border-white/[0.07] pt-2 md:grid-cols-[1fr_auto] md:items-center">
