@@ -42,3 +42,6 @@ ALTER TABLE music_tracks
     ADD COLUMN cover_original_artist_credit VARCHAR(1024) NOT NULL DEFAULT '' AFTER cover_original_title,
     ADD COLUMN cover_original_artist_ids VARCHAR(2048) NOT NULL DEFAULT '' AFTER cover_original_artist_credit,
     ADD COLUMN cover_original_recording_id CHAR(36) NOT NULL DEFAULT '' AFTER cover_original_artist_ids;
+
+ALTER TABLE music_albums
+    ADD COLUMN is_cover_collection TINYINT(1) NOT NULL DEFAULT 0 AFTER preferred_name_preference_id;
