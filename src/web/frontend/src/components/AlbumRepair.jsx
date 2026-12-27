@@ -552,7 +552,7 @@ export default function AlbumRepair() {
       setAppliedIds(ids)
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Metadata-only changes were applied with a rollback backup. Awaiting your Keep changes or Restore changes decision.']; return next })
       setMessage('All reviewed metadata changes were applied with backups. No files or folders were moved. Choose Keep changes or Restore changes.')
-      if (queueView === 'albums') await loadGroups(); else await load()
+      if (queueView === 'albums') await loadGroups(); else if (queueView === 'covers') await loadCoverCandidates(); else await load()
     } catch (err) {
       const detail = err.message || 'Could not apply the selected single classifications'
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Batch apply failed; the repair service attempted rollback. Inspect this track\'s proposal and backup status before retrying. ' + detail]; return next })
@@ -610,14 +610,38 @@ export default function AlbumRepair() {
           ? 'The file operation completed, but durable verification snapshots could not be refreshed for every release. Do not run a database reindex until you retry the remaining evidence syncs.'
           : (keep ? 'Verified metadata was kept and durable file snapshots were refreshed for every repaired release. Run a catalogue scan before reindexing.' : 'Original metadata was restored and durable verification snapshots were refreshed for every repaired release.'))
       } else {
-        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : proposalMode === 'album-preference' ? 'The preferred album name and/or artwork metadata changes were kept. The durable preference is being saved for reindex recovery.' : proposalMode === 'covers' ? 'The cover metadata changes were kept. The durable cover relationship is being saved separately from release verification.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+      }
+      if (keep && pendingAlbumPreference) {
+        try {
+          const saved = await saveAlbumNamePreference(pendingAlbumPreference)
+          setAlbumPreferenceData(current => ({ ...current, [pendingAlbumPreference.albumId]: saved.preference || pendingAlbumPreference }))
+          setPendingAlbumPreference(null)
+          setMessage('Metadata changes were kept and the preferred album name was saved as a durable identity for reindexing.')
+        } catch (err) {
+          setError('The metadata tags were kept, but saving the durable preferred album record failed. Use Retry preferred album save before reindexing. ' + (err.message || ''))
+        }
+      } else if (!keep) {
+        setPendingAlbumPreference(null)
+      }
+      if (keep && pendingCoverRelation) {
+        try {
+          await saveCoverSongRelation(pendingCoverRelation)
+          setPendingCoverRelation(null)
+          setMessage('Cover metadata was kept and its original-song relationship was saved. Release verification remains separate.')
+          await loadCoverCandidates({ preserveView: true })
+        } catch (err) {
+          setError('Cover metadata tags were kept, but the durable cover relationship could not be saved. Use Retry cover relationship save before reindexing. ' + (err.message || ''))
+        }
+      } else if (!keep) {
+        setPendingCoverRelation(null)
       }
       setAppliedIds([])
       setProposals([])
       // Refresh data in place without unmounting the list or clearing the
       // user's selection/filter/page state. Stable row keys preserve scroll.
       if (!evidenceSyncFailed) {
-        if (queueView === 'albums') await loadGroups({ preserveView: true }); else await load({ preserveView: true })
+        if (queueView === 'albums') await loadGroups({ preserveView: true }); else if (queueView === 'covers') await loadCoverCandidates({ preserveView: true }); else await load({ preserveView: true })
       }
       setProposalMode('singles')
     }
