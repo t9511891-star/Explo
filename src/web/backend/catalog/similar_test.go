@@ -129,6 +129,11 @@ func TestCompareSimilarTrackMatchesKanaAndRomanizedTitlesAndArtists(t *testing.T
 			selected: SimilarTrackQuery{Title: "Otonoke", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 175000},
 			existing: similarTrackCandidate{Title: "オトノケ", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 176000},
 		},
+		{
+			name: "Otonoke embedded in a mixed-script playlist title",
+			selected: SimilarTrackQuery{Title: "オトノケ(Otonoke)", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 175000},
+			existing: similarTrackCandidate{Title: "オトノケ", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts", DurationMS: 176000},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -138,6 +143,10 @@ func TestCompareSimilarTrackMatchesKanaAndRomanizedTitlesAndArtists(t *testing.T
 			}
 			if !alternate {
 				t.Fatal("cross-script match must be marked as an alternate-title match")
+			}
+			_, _, _, _, kanaMatch := compareSimilarTrackDetails(test.selected, test.existing)
+			if !kanaMatch {
+				t.Fatal("expected deterministic kana romanisation to be identified")
 			}
 		})
 	}
