@@ -1,9 +1,11 @@
 package backend
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +18,17 @@ import (
 	"explo/src/web/backend/folderrepair"
 	"explo/src/web/backend/tenant"
 )
+
+
+// mustDecodeSHA256 converts a previously generated folder-repair snapshot hash.
+// Invalid plan hashes return nil and therefore cannot satisfy stale-owner proof.
+func mustDecodeSHA256(value string) []byte {
+	decoded, err := hex.DecodeString(value)
+	if err != nil || len(decoded) != sha256.Size {
+		return nil
+	}
+	return decoded
+}
 
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
@@ -96,7 +109,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 	}
 	tx, err := env.WriteDB.BeginTx(r.Context(), nil)
 	if err != nil { http.Error(w, "could not start catalogue preflight", http.StatusInternalServerError); return }
-	type moveIdentity struct { trackID int64; albumID sql.NullInt64 }
+	type moveIdentity struct { trackID int64; albumID sql.NullInt64; fileHash []byte }
 	identities := make(map[string]moveIdentity)
 	lockedAlbums := make(map[int64]bool)
 	plannedTrackHashes := make(map[[32]byte]string)
@@ -110,7 +123,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		oldPath := filepath.ToSlash(op.Source)
 		newPath := filepath.ToSlash(op.Destination)
 		var identity moveIdentity
-		if err := tx.QueryRowContext(r.Context(), "SELECT track_id, album_id FROM music_tracks WHERE relative_path=? AND is_missing=0 FOR UPDATE", oldPath).Scan(&identity.trackID, &identity.albumID); err != nil {
+		if err := tx.QueryRowContext(r.Context(), "SELECT track_id, album_id, file_hash FROM music_tracks WHERE relative_path=? AND is_missing=0 FOR UPDATE", oldPath).Scan(&identity.trackID, &identity.albumID, &identity.fileHash); err != nil {
 			preflightFailure(http.StatusConflict, "the moved track no longer has exactly one live catalogue row; no files were moved")
 			return
 		}
@@ -122,12 +135,46 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		plannedTrackHashes[pathHash] = oldPath
 		var conflictID int64
 		var conflictPath string
-		err := tx.QueryRowContext(r.Context(), "SELECT track_id, relative_path FROM music_tracks WHERE path_hash=? AND track_id<>? LIMIT 1 FOR UPDATE", pathHash[:], identity.trackID).Scan(&conflictID, &conflictPath)
+		var conflictMissing bool
+		var conflictFileHash []byte
+		err := tx.QueryRowContext(r.Context(), "SELECT track_id, relative_path, is_missing, file_hash FROM music_tracks WHERE path_hash=? AND track_id<>? LIMIT 1 FOR UPDATE", pathHash[:], identity.trackID).Scan(&conflictID, &conflictPath, &conflictMissing, &conflictFileHash)
 		if err == nil {
-			preflightFailure(http.StatusConflict, fmt.Sprintf("destination track path %q is already claimed by catalogue track %d at %q; resolve the stale catalogue entry before moving files", newPath, conflictID, conflictPath))
-			return
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
+			// A missing catalogue row may retain the destination's unique path
+			// hash after its file was moved outside Explo. Reclaim it only when
+			// the stale row points to this exact destination, its stored content
+			// hash matches both the live source snapshot and the source catalogue
+			// row, and the destination file is still physically absent. Keep the
+			// old row (and its playlist/artist relationships) as a missing
+			// tombstone instead of deleting catalogue history.
+			destinationPath, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, newPath)
+			if pathErr != nil {
+				preflightFailure(http.StatusConflict, "the destination path could not be safely verified; no files were moved")
+				return
+			}
+			_, destinationErr := os.Lstat(destinationPath)
+			safeStaleOwner := conflictMissing && conflictPath == newPath &&
+				len(conflictFileHash) == sha256.Size &&
+				bytes.Equal(conflictFileHash, identity.fileHash) &&
+				bytes.Equal(identity.fileHash, mustDecodeSHA256(op.SourceSHA)) &&
+				os.IsNotExist(destinationErr)
+			if !safeStaleOwner {
+				preflightFailure(http.StatusConflict, fmt.Sprintf("destination track path %q is already claimed by catalogue track %d at %q; its ownership could not be proven stale, so no files were moved", newPath, conflictID, conflictPath))
+				return
+			}
+			tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("track-%d", conflictID), filepath.Base(filepath.FromSlash(conflictPath))))
+			tombstoneHash := sha256.Sum256([]byte(tombstonePath))
+			retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=? WHERE track_id=? AND relative_path=? AND is_missing=1 AND file_hash=?", tombstonePath, tombstoneHash[:], conflictID, conflictPath, conflictFileHash)
+			if retireErr != nil {
+				slog.Error("folder repair stale track ownership reconciliation failed", "track_id", conflictID, "destination", newPath, "err", retireErr)
+				preflightFailure(http.StatusConflict, "the stale catalogue owner could not be safely reconciled; no files were moved")
+				return
+			}
+			if affected, _ := retired.RowsAffected(); affected != 1 {
+				preflightFailure(http.StatusConflict, "the stale catalogue owner changed during reconciliation; no files were moved")
+				return
+			}
+			slog.Info("folder repair retired stale missing catalogue path owner", "stale_track_id", conflictID, "source_track_id", identity.trackID, "destination", newPath)
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("folder repair track path preflight failed", "destination", newPath, "err", err)
 			preflightFailure(http.StatusInternalServerError, "could not safely check the destination track path; no files were moved")
 			return
