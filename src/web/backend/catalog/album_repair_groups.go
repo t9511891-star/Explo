@@ -45,8 +45,9 @@ func (m *Manager) HandleAlbumRepairGroups(w http.ResponseWriter,r *http.Request,
    FROM music_albums a
   WHERE a.is_missing=0 AND LOWER(TRIM(a.title))<>'single'
     AND EXISTS(SELECT 1 FROM music_tracks t WHERE t.album_id=a.album_id AND t.is_missing=0)
+    AND (?=1 OR (NOT EXISTS(SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.decision='verified') AND NOT EXISTS(SELECT 1 FROM music_verified_album_releases d WHERE d.source_album_id=a.album_id AND d.source_track_id=0 AND d.decision='verified')))
     AND (?=1 OR (COALESCE(a.musicbrainz_release_id,'')='' OR COALESCE(a.musicbrainz_release_group_id,'')='' OR COALESCE(a.musicbrainz_album_artist_id,'')='' OR COALESCE(a.album_artist_credit,'')='' OR COALESCE(a.release_year,0)=0 OR (NOT EXISTS(SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=a.album_id AND v.decision='verified') AND NOT EXISTS(SELECT 1 FROM music_verified_album_releases d WHERE d.source_album_id=a.album_id AND d.source_track_id=0 AND d.decision='verified'))))
-  ORDER BY a.normalized_title,a.album_artist_id,a.album_artist_credit,a.title,a.album_id`, boolToInt(includeVerified))
+  ORDER BY a.normalized_title,a.album_artist_id,a.album_artist_credit,a.title,a.album_id`, boolToInt(includeVerified), boolToInt(includeVerified))
  if err!=nil{slog.Error("album metadata consistency query failed","user_id",env.UserID,"database",env.DatabaseName,"err",err);http.Error(w,"could not load album metadata consistency queue",http.StatusInternalServerError);return}
  defer func(){_ = rows.Close()}()
  groups:=[]AlbumRepairAlbumGroup{};index:=map[string]int{}
