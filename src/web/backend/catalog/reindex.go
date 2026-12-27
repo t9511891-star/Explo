@@ -49,7 +49,13 @@ var reindexRestoreOrder = []string{
 // reconciliation pass updates its evidence snapshots. Keep a recovery copy so
 // a later reindex failure cannot leave the ledger pointing at a rolled-back
 // catalogue.
-var reindexPreservedTables = []string{"music_verified_album_releases"}
+var reindexPreservedTables = []string{
+	"music_verified_album_releases",
+	"music_artist_name_preferences",
+	"music_album_name_preferences",
+	"music_cover_song_relations",
+	"music_cover_song_verifications",
+}
 
 func reindexSnapshotTables() []string {
 	tables := append([]string{}, reindexPreservedTables...)
