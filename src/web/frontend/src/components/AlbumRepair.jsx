@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchCoverSongCandidates, saveCoverSongRelation, saveCoverSongVerification, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
 
 const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -68,6 +68,15 @@ export default function AlbumRepair() {
   const [albumArtworkSuggestions, setAlbumArtworkSuggestions] = useState({})
   const [albumArtworkLoading, setAlbumArtworkLoading] = useState({})
   const [pendingAlbumPreference, setPendingAlbumPreference] = useState(null)
+  const [coverCandidates, setCoverCandidates] = useState([])
+  const [coverTotal, setCoverTotal] = useState(0)
+  const [coverSearch, setCoverSearch] = useState('')
+  const [coverOffset, setCoverOffset] = useState(0)
+  const [coverDrafts, setCoverDrafts] = useState({})
+  const [coverLoading, setCoverLoading] = useState(false)
+  const [pendingCoverRelation, setPendingCoverRelation] = useState(null)
+  const [coverBusy, setCoverBusy] = useState({})
+
 
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
