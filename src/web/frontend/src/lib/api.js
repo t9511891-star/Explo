@@ -596,6 +596,33 @@ export async function downloadTrackFromURL(url, fullTitleOverride = '', metadata
   return res.json()
 }
 
+export async function previewYouTubeMusicPlaylist(url) {
+  const res = await apiFetch('/api/ui/run/download-playlist/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not load the YouTube Music playlist')
+  return res.json()
+}
+
+export async function downloadYouTubeMusicPlaylist(url, videoIds, confirmPotentialMatches = false) {
+  const res = await apiFetch('/api/ui/run/download-playlist', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, videoIds, confirmPotentialMatches: confirmPotentialMatches === true }),
+  })
+  if (!res.ok) {
+    const body = await res.text()
+    let payload = null
+    try { payload = JSON.parse(body) } catch {}
+    const error = new Error(payload?.error || body || 'Could not start the playlist download')
+    if (Array.isArray(payload?.potentialMatches)) error.potentialMatches = payload.potentialMatches
+    throw error
+  }
+  return res.json()
+}
+
 export async function fetchSearchMetadataPreview(track) {
   const res = await apiFetch('/api/ui/search/metadata', {
     method: 'POST',
