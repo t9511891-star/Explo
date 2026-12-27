@@ -2482,3 +2482,44 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 - Added regression tests for matching IDs, mismatched IDs, missing IDs, and legacy evidence without immutable IDs.
 - This addresses the accepted-romanised-filename path specifically. Continue validating the wider Single lifecycle and compare against EP/Album behaviour; do not infer that every reported case has this cause.
 - No existing verification record or media file is rewritten by the code change itself. No reindex or deployment; preserve all path containment, symlink, regular-file, SHA-256 and explicit Keep/Restore safeguards.
+## 2026-12-27 — Next priorities: playlist lifecycle, download artwork, album naming, and cover verification
+
+The following issues are the next coordinated work items. Implement them with the existing catalogue, metadata, download, and file-integrity safeguards; keep each independently testable and do not treat UI status as proof that an underlying operation succeeded.
+
+### 1. Playlist download lifecycle visibility
+
+- Make each playlist entry visibly report its actual lifecycle state: **Queued**, **Downloading**, **Downloaded**, and a clear failure/retry state where applicable.
+- Ensure state transitions are driven by the real download queue and worker results, not optimistic UI assumptions. A queued item must remain distinguishable from an active transfer, and Downloaded must only appear after the download and required post-download processing have completed successfully.
+- Preserve the existing Already Downloaded / Possible Match selection rules and duplicate-detection safeguards. Do not mark an item downloaded merely because a possible match exists.
+
+### 2. Playlist downloads must use the complete enrichment and artwork pipeline
+
+- Trace playlist-triggered downloads end to end and verify that they use the same enrichment pipeline as other Explo downloads, including metadata enrichment, artwork lookup, embedding, and applicable post-download processing.
+- Investigate the report that playlist downloads are missing cover art. Identify whether artwork lookup is skipped, fails, is not propagated to the download worker, or is not embedded/persisted.
+- Make artwork lookup and embedding outcomes observable. A failed or unavailable artwork lookup must be reported accurately; do not silently claim artwork was saved.
+- Add regression coverage proving that a playlist download follows the normal enrichment path and that successfully found artwork is embedded and persisted without corrupting the audio file or overwriting valid existing artwork unexpectedly.
+
+### 3. Folder Repair: safely reconcile stale catalogue ownership of destination paths
+
+- Continue the unresolved curated/Hakos Baelz/Pandæmonium conflict: the destination is reported as already claimed by catalogue album 19 at the same path, preventing the move of PSYCHO-Hakos_Baelz.mp3.
+- Diagnose why the stale-owner preflight/reconciliation introduced for Folder Structure Repair has not resolved this real case. Surface the conflicting album's identity, live/missing state, indexed path, associated tracks, and the exact reason it is considered an owner.
+- Provide a reviewable, explicit reconciliation operation that can retire or correct a demonstrably stale catalogue path claim while preserving album/track identity and verification relationships. Do not delete an unrelated live album, overwrite a unique path owner, or mutate the catalogue based only on matching path text.
+- Preflight all destination path/hash constraints before filesystem changes. Preserve transactionality, file hashes, backups/journal, rollback, path containment, symlink rejection, exact-row checks, original filename/disc subfolder, and curated/non-curated partition boundaries.
+- Add regression coverage for this exact Pandæmonium/PSYCHO case, a genuinely stale/missing owner, an unrelated live owner, and failures during catalogue update/commit. Never ask the user to manually delete catalogue rows, rename the album, move files, or reindex as a workaround.
+
+### 4. Preferred album display names in Album Metadata Review
+
+- Add a persistent **Preferred album name** input for every album in **Repair → Album Repair → Album Metadata Review**, positioned directly beneath the MusicBrainz release input.
+- Match the usability and save/reset behaviour of Preferred Artist Name, while keeping preferred album naming a separate concept from MusicBrainz release title, release ID, release group, and canonical catalogue identity.
+- Apply an explicitly saved preferred album name only in the intended display/tag/folder-name workflows. Preserve canonical release identity and verification evidence; do not silently rewrite existing files. Existing tracks should be updated only through an explicit preview/backup-backed apply workflow with Keep/Restore safeguards.
+- Ensure preferred album names survive catalogue rebuild/reindex and are tenant-scoped. Add tests for persistence, reset to canonical name, Unicode names, and interaction with verified Single/EP/Album metadata and folder repair.
+
+### 5. User-curated and verifiable cover artwork
+
+- Add an easy way to accept, select, or manually assign cover artwork to a song, and explicitly mark the chosen cover as user-approved/curated so automated enrichment or later scans do not silently replace it.
+- Support reviewing the artwork source and associating the selected cover with the relevant track and, where appropriate, its album/release. Preserve existing embedded artwork until the user explicitly accepts a replacement.
+- Add a way to verify the release associated with a cover/track artwork selection, using the existing MusicBrainz release-review safeguards where possible. The UI must distinguish **artwork approved** from **release verified**; approving an image must never automatically verify a MusicBrainz release.
+- For release verification, retain the existing requirements for matching release identity, artist credits, track/recording relationships, and durable evidence. Any artwork-to-release association must be explicit and reviewable.
+- Preserve original image data and media-file integrity, use preview before applying embedded-art changes, and provide backup/restore. Add regression tests for user-approved art surviving enrichment, replacing it only after explicit approval, and artwork approval remaining independent from release verification.
+
+**Priority:** these five workstreams are the next coordinated priorities. Keep the existing verification and reindex blockers in force: do not reindex, deploy to production, or rewrite existing media/catalogue data as part of planning these items. Validate each change with CI and the dedicated explo-test runtime before considering it complete.
