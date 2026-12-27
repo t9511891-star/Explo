@@ -665,3 +665,33 @@ func TestReadTagsIncludesStreamLevelVorbisAndOpusTags(t *testing.T) {
 		t.Fatalf("stream-level verified metadata tags were not read: %#v", tags)
 	}
 }
+
+func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
+	s := testService(t)
+	fields := map[string]string{
+		"album": "Covers - Covering Artist",
+		"artist": "Covering Artist",
+		"explo_preferred_album_id": "723e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_relation_id": "823e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_approved": "1",
+		"explo_cover_original_title": "Original Song",
+		"explo_cover_original_artist": "Original Artist",
+		"explo_cover_original_artist_ids": "923e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_original_recording_id": "a23e4567-e89b-12d3-a456-426614174000",
+	}
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", fields)
+	if err != nil { t.Fatalf("valid preferred album/cover metadata rejected: %v", err) }
+	if len(proposal.Changes) != len(fields) { t.Fatalf("proposal contains %d changes; want %d", len(proposal.Changes), len(fields)) }
+
+	for field, value := range map[string]string{
+		"explo_preferred_album_id": "not-a-uuid",
+		"explo_cover_relation_id": "not-a-uuid",
+		"explo_cover_approved": "yes",
+		"explo_cover_original_recording_id": "not-a-mbid",
+		"explo_cover_original_artist_ids": "not-a-mbid",
+	} {
+		if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{field:value}); err == nil {
+			t.Errorf("invalid %s value %q was accepted", field, value)
+		}
+	}
+}
