@@ -135,7 +135,7 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 			prefix := len(args) - len(exactConditions)
 			args = append(args[:prefix], append([]any{minimum, maximum}, args[prefix:]...)...)
 		}
-		query += " ORDER BY CASE WHEN t.normalized_title = ? THEN 0 ELSE 1 END, CASE WHEN ? > 0 THEN ABS(t.duration_ms - ?) ELSE 0 END, t.track_id DESC LIMIT 500"
+		query += " ORDER BY CASE WHEN t.normalized_title = ? THEN 0 ELSE 1 END, CASE WHEN ? > 0 THEN ABS(CAST(t.duration_ms AS SIGNED) - CAST(? AS SIGNED)) ELSE 0 END, t.track_id DESC LIMIT 500"
 		args = append(args, selectedTitles[0], track.DurationMS, track.DurationMS)
 
 		rows, err := db.QueryContext(ctx, query, args...)
