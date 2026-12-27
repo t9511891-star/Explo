@@ -378,6 +378,18 @@ export default function AlbumRepair() {
       } else {
         setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       }
+      if (keep && pendingAlbumPreference) {
+        try {
+          const saved = await saveAlbumNamePreference(pendingAlbumPreference)
+          setAlbumPreferenceData(current => ({ ...current, [pendingAlbumPreference.albumId]: saved.preference || pendingAlbumPreference }))
+          setPendingAlbumPreference(null)
+          setMessage('Metadata changes were kept and the preferred album name was saved as a durable identity for reindexing.')
+        } catch (err) {
+          setError('The metadata tags were kept, but saving the durable preferred album record failed. Use Retry preferred album save before reindexing. ' + (err.message || ''))
+        }
+      } else if (!keep) {
+        setPendingAlbumPreference(null)
+      }
       setAppliedIds([])
       setProposals([])
       // Refresh data in place without unmounting the list or clearing the
