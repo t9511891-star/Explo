@@ -399,6 +399,7 @@ export default function AlbumRepair() {
       artist: coveringArtist,
       album: coverAlbumTitle,
       album_artist: coveringArtist,
+      explo_preferred_album_id: '',
       explo_cover_relation_id: relationId,
       explo_cover_approved: '1',
       explo_cover_original_title: originalTitle,
