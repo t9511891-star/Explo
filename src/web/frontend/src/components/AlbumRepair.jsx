@@ -1082,6 +1082,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <button type="button" onClick={() => setQueueView('singles')} className={queueView === 'singles' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Release Classification</button>
       <button type="button" onClick={() => { setOffset(0); setQueueView('verified') }} className={queueView === 'verified' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Verified metadata repair</button>
       <button type="button" onClick={() => setQueueView('albums')} className={queueView === 'albums' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Album metadata review</button>
+      <button type="button" onClick={() => { setCoverOffset(0); setQueueView('covers') }} className={queueView === 'covers' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Covers</button>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" onClick={runScan} disabled={scanBusy || busy || loading || reviewBusy || appliedIds.length > 0} className="rounded-lg border border-emerald-300/30 px-3 py-2 text-sm text-emerald-100 disabled:opacity-40">{scanBusy ? 'Scanning…' : 'Scan Album Repair'}</button>
