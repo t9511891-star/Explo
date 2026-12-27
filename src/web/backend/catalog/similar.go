@@ -85,7 +85,7 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 			for _, expression := range titleExpressions {
 				titleConditions = append(titleConditions, expression+" LIKE ?")
 				args = append(args, "%"+title+"%")
-				titleConditions = append(titleConditions, "? LIKE CONCAT('%', "+expression+", '%')")
+				titleConditions = append(titleConditions, expression+" <> '' AND ? LIKE CONCAT('%', "+expression+", '%')")
 				args = append(args, title)
 			}
 		}
@@ -96,7 +96,7 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 			for _, expression := range titleExpressions[1:] {
 				titleConditions = append(titleConditions, expression+" LIKE ?")
 				args = append(args, "%"+title+"%")
-				titleConditions = append(titleConditions, "? LIKE CONCAT('%', "+expression+", '%')")
+				titleConditions = append(titleConditions, expression+" <> '' AND ? LIKE CONCAT('%', "+expression+", '%')")
 				args = append(args, title)
 			}
 		}
