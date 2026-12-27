@@ -240,6 +240,92 @@ export default function AlbumRepair() {
     setBusy(false)
   }
 
+  const searchAlbumArtwork = async (album, source) => {
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const track = tracks[0]
+    if (!track?.relativePath || albumArtworkLoading[album.albumId]) return
+    setAlbumArtworkLoading(current => ({ ...current, [album.albumId]: true }))
+    setError('')
+    try {
+      const suggestion = source === 'musicbrainz'
+        ? await suggestExistingTrackArtwork(track.relativePath)
+        : await suggestExistingTrackYTMusicArtwork(track.relativePath)
+      setAlbumArtworkSuggestions(current => ({ ...current, [album.albumId]: { ...(current[album.albumId] || {}), [source]: suggestion } }))
+      if (!suggestion.found || !suggestion.coverUrl) setMessage((source === 'musicbrainz' ? 'MusicBrainz' : 'YouTube Music') + ' did not return matching album artwork.')
+    } catch (err) {
+      setError(err.message || 'Album artwork lookup failed.')
+    } finally { setAlbumArtworkLoading(current => ({ ...current, [album.albumId]: false })) }
+  }
+
+  const prepareAlbumArtwork = async (album, source, file = null) => {
+    if (busy || proposals.length || appliedIds.length) return
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const track = tracks[0]
+    const draft = albumPreferenceDrafts[album.albumId] || {}
+    if (!track?.relativePath || !album.relativePath) { setError('A safe album folder and at least one track are required before preparing artwork.'); return }
+    const preferenceId = draft.preferenceId || crypto.randomUUID()
+    const preferredName = String(draft.preferredName || album.title || '').trim()
+    if (!preferredName) { setError('Set a preferred album name before attaching artwork.'); return }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing album metadata identity and artwork proposals. Nothing will be changed until the complete batch is applied.')
+    try {
+      const metadataProposals = []
+      const failures = []
+      for (const item of tracks) {
+        try {
+          const proposal = await previewManualTrackMetadataRepair(item.relativePath, {
+            album: preferredName,
+            explo_preferred_album_id: preferenceId,
+          }, item.fileHash || '')
+          metadataProposals.push({ trackId: item.trackId, title: item.title, path: item.relativePath, proposal })
+        } catch (err) {
+          if (String(err.message || '').includes('does not change the existing tags')) continue
+          failures.push(item.title + ': ' + (err.message || 'metadata preview failed'))
+        }
+      }
+      if (failures.length) throw new Error('Some track metadata previews failed: ' + failures.join('; '))
+      let artworkProposal
+      let artworkReference = ''
+      if (source === 'custom') {
+        const uploaded = await uploadSearchArtwork(file)
+        artworkProposal = await createAlbumArtworkProposal(track.relativePath, album.relativePath, uploaded.coverPath)
+      } else {
+        const suggestion = albumArtworkSuggestions[album.albumId]?.[source]
+        if (!suggestion?.coverUrl) throw new Error('Choose a returned artwork image before applying it.')
+        artworkReference = suggestion.coverUrl
+        artworkProposal = await createAlbumArtworkURLProposal(track.relativePath, album.relativePath, suggestion.coverUrl)
+      }
+      const pending = {
+        albumId: album.albumId,
+        preferenceId,
+        preferredName,
+        canonicalAlbumTitle: draft.canonicalAlbumTitle || album.title,
+        canonicalAlbumArtistCredit: draft.canonicalAlbumArtistCredit || album.albumArtistCredit || '',
+        musicBrainzReleaseId: draft.musicBrainzReleaseId || album.releaseId || '',
+        artworkSource: source,
+        artworkReference,
+        artworkRelativePath: album.relativePath,
+        evidence: {
+          source: 'album-metadata-review-artwork',
+          trackIds: tracks.map(item => item.trackId),
+          relativePaths: tracks.map(item => item.relativePath),
+          fileHashes: tracks.map(item => item.fileHash),
+        },
+      }
+      const combined = [...metadataProposals, { trackId: track.trackId, title: album.title + ' artwork', path: track.relativePath, proposal: artworkProposal }]
+      setPendingAlbumPreference(pending)
+      setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
+      setProposals(combined)
+      setProposalMode('albums')
+      setAppliedIds([])
+      setMessage('Album artwork and preferred album identity previews are ready. Apply the complete batch, then choose Keep changes to make them durable.')
+    } catch (err) {
+      setError(err.message || 'Could not prepare album artwork.')
+      setMessage('No album artwork or metadata changes have been applied.')
+    } finally { setBusy(false) }
+  }
+
   const retryAlbumPreferenceSave = async () => {
     if (!pendingAlbumPreference || busy) return
     setBusy(true)
