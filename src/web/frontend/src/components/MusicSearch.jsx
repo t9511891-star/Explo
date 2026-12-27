@@ -2368,7 +2368,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded from selection</div>
               </div>
               <div className="flex gap-2">
-                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
+                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && !track.potentialMatch).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
                 <button type="button" onClick={() => setPlaylistSelectedById({})} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Deselect all</button>
               </div>
             </div>
