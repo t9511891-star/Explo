@@ -1,3 +1,28 @@
+## 2026-12-27 — Verified-release repair filtering and independent artist-credit review (in progress)
+
+User feedback from the current Metadata Repair / Album Repair test pass:
+
+### Artist-credit review
+
+- Review track primary artist, album artist, and each secondary contributor tag independently. Primary and album artist MusicBrainz research now has separate explicit controls; suggestions are read-only and are copied into the editor only after the user chooses a candidate. No MusicBrainz result is automatically applied.
+- Secondary contributor fields (composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist, and related tags) remain individually editable. The UI explains that they are independent manual credits, not auto-filled from MusicBrainz.
+- All changes continue through the existing proposal lifecycle: preview field-by-field, apply only after a verified backup, then explicitly accept or restore. No direct tag writes are introduced.
+
+### Verified releases and repair scans
+
+- The library Metadata Repair integrity scan excludes verified album releases and verified single-track releases from artist-credit findings by default. A Display Verified Releases checkbox reruns the scan with verified entries included when explicitly requested.
+- Album Repair diagnostic scan continues to report verification/revalidation/reconciliation state, but it no longer reports missing primary-artist or album-artist metadata for rows sourced from the verified-release ledger. Verified singles such as Aimai, BALALAIKA, and BLUE MOON should no longer appear as ordinary missing-album-artist findings.
+- Album Metadata Review now has its own Display Verified Releases checkbox. By default, verified albums are hidden; when checked, the query includes all non-Single catalogue albums with live tracks, including otherwise-complete verified albums. Durable verified-release ledger entries are included in status and release-ID resolution.
+- Album Metadata Review is a catalogue consistency/release-review queue, not a raw folder inventory: it groups catalogue album identities by normalized title and album-artist identity and is intended to expose release metadata gaps and alternate identities. The verified toggle makes verified catalogue albums visible; it does not fabricate catalogue entries for files that have not been indexed.
+
+### Possible download matches
+
+- YouTube Music playlist entries flagged as possible library matches are no longer preselected on initial load or by Select All. They remain individually selectable, and Deselect All clears every selection. Already-downloaded tracks remain disabled.
+
+Status: implementation is in progress on a branch stacked on PR #62. Full Go tests, lint, frontend build, Docker build, ZimaOS Compose validation, and test-image publication are still required. Live runtime acceptance is also required. No reindex, production deployment, or direct file/database cleanup is part of this work.
+
+---
+
 ## 2026-12-27 — Playlist duplicate matching and stale folder-path owner follow-up (in progress)
 
 User runtime-tested the combined playlist/folder-repair image and reported two gaps:
