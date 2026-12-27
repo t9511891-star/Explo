@@ -56,3 +56,40 @@ func TestTextSimilarity(t *testing.T) {
 		t.Fatalf("contained title similarity = %v, want at least 0.8", got)
 	}
 }
+
+func TestCompareSimilarTrackUsesTranslatedRomanisedAndFullTitleVariants(t *testing.T) {
+	tests := []struct {
+		name string
+		selected SimilarTrackQuery
+		existing similarTrackCandidate
+	}{
+		{
+			name: "translated or romanised title matches embedded alias",
+			selected: SimilarTrackQuery{Title: "Otonoke", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts"},
+			existing: similarTrackCandidate{Title: "オトノケ", TitleRomanized: "Otonoke", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts"},
+		},
+		{
+			name: "full YouTube title contains the catalogue original title",
+			selected: SimilarTrackQuery{Title: "Otonoke (English)", AlternateTitles: []string{"Creepy Nuts - Otonoke [Official Music Video]"}, Artist: "Creepy Nuts", MainArtist: "Creepy Nuts"},
+			existing: similarTrackCandidate{Title: "オトノケ", TitleOriginal: "Otonoke", Artist: "Creepy Nuts", MainArtist: "Creepy Nuts"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			score, _, relevant, alternate := compareSimilarTrackDetails(test.selected, test.existing)
+			if !relevant {
+				t.Fatalf("expected a partial match, got score %.3f", score)
+			}
+			if !alternate {
+				t.Fatal("expected the match to be identified as an alternate-title match")
+			}
+		})
+	}
+}
+
+func TestNormalizedTitleVariantsDeduplicatesAliases(t *testing.T) {
+	got := normalizedTitleVariants("Otonoke", []string{"OTONOKE", "オトノケ", ""})
+	if len(got) != 2 {
+		t.Fatalf("got %d normalized variants, want 2: %#v", len(got), got)
+	}
+}
