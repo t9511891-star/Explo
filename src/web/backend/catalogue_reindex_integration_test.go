@@ -120,6 +120,7 @@ func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *t
 		VALUES (?,?,?,?,?,?,?,?,?,'explicit_review',1,NOW())`,albumID,releaseID,groupID,
 		review.ReleaseTitle,review.ReleaseArtistCredit,review.ReleaseDate,review.ReleaseStatus,
 		"Single",string(evidence));err!=nil { t.Fatal(err) }
+	if _,err:=db.ExecContext(ctx,`INSERT INTO music_artist_name_preferences (musicbrainz_artist_id,preferred_name) VALUES (?,?)`,artistID,"Preferred Example Artist");err!=nil { t.Fatal(err) }
 
 	// The second reindex deletes/rebuilds the ordinary catalogue tables. The
 	// independent ledger must restore the exact verified relationship and ordered
@@ -155,6 +156,9 @@ func TestCatalogueReindexRestoresExplicitlyVerifiedReleaseFromDurableLedger(t *t
 	var durableCount int
 	if err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM music_verified_album_releases WHERE release_id=? AND decision='verified'",releaseID).Scan(&durableCount);err!=nil { t.Fatal(err) }
 	if durableCount!=1 { t.Fatalf("durable verified ledger count=%d; want 1",durableCount) }
+	var preferredName string
+	if err:=db.QueryRowContext(ctx,"SELECT preferred_name FROM music_artist_name_preferences WHERE musicbrainz_artist_id=?",artistID).Scan(&preferredName);err!=nil { t.Fatalf("preferred artist name did not survive reindex: %v",err) }
+	if preferredName!="Preferred Example Artist" { t.Fatalf("preferred artist name after reindex=%q",preferredName) }
 }
 
 func TestCatalogueReindexRestoresPreviousCatalogueOnFileFailure(t *testing.T) {
