@@ -317,7 +317,7 @@ func isKanaRomanizationPair(a, b string) bool {
 		}
 		for _, segment := range kanaTextSegments(source) {
 			for _, variant := range kanaRomanizedVariants(segment) {
-				if variant == target { return true }
+				if variant == target || (len(variant) >= 5 && strings.Contains(target, variant)) { return true }
 			}
 		}
 		return false
