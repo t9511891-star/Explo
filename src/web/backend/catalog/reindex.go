@@ -52,6 +52,9 @@ var reindexRestoreOrder = []string{
 var reindexPreservedTables = []string{
 	"music_verified_album_releases",
 	"music_artist_name_preferences",
+	"music_album_name_preferences",
+	"music_cover_song_relations",
+	"music_cover_song_verifications",
 }
 
 func reindexSnapshotTables() []string {
