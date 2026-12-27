@@ -161,7 +161,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 				preflightFailure(http.StatusConflict, fmt.Sprintf("destination track path %q is already claimed by catalogue track %d at %q; its ownership could not be proven stale, so no files were moved", newPath, conflictID, conflictPath))
 				return
 			}
-			tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("track-%d", conflictID), filepath.Base(filepath.FromSlash(conflictPath))))
+			tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("track-%d", conflictID)))
 			tombstoneHash := sha256.Sum256([]byte(tombstonePath))
 			retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=? WHERE track_id=? AND relative_path=? AND is_missing=1 AND file_hash=?", tombstonePath, tombstoneHash[:], conflictID, conflictPath, conflictFileHash)
 			if retireErr != nil {
