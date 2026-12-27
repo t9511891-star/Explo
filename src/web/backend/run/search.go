@@ -179,14 +179,6 @@ func normalizeCoverMatchText(value string) string {
 	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
 }
 
-func isLikelyCoverDownloadMatch(candidate catalog.PotentialMatch) bool {
-	selectedTitle := normalizeCoverMatchText(candidate.SelectedTitle)
-	existingTitle := normalizeCoverMatchText(candidate.ExistingTitle)
-	selectedArtist := normalizeCoverMatchText(candidate.SelectedArtist)
-	existingArtist := normalizeCoverMatchText(candidate.ExistingArtist)
-	return selectedTitle != "" && selectedTitle == existingTitle && selectedArtist != "" && existingArtist != "" && selectedArtist != existingArtist
-}
-
 func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	var body struct {
@@ -241,7 +233,14 @@ func (mr *ManualRun) HandleDownloadSearchedTracks(w http.ResponseWriter, r *http
 		}
 		coverMatchFound := false
 		for _, candidate := range potentialMatches {
-			if isLikelyCoverDownloadMatch(candidate) { coverMatchFound = true; break }
+			selectedTitle := normalizeCoverMatchText(candidate.SelectedTitle)
+			existingTitle := normalizeCoverMatchText(candidate.ExistingTitle)
+			selectedArtist := normalizeCoverMatchText(candidate.SelectedArtist)
+			existingArtist := normalizeCoverMatchText(candidate.ExistingArtist)
+			if selectedTitle != "" && selectedTitle == existingTitle && selectedArtist != "" && existingArtist != "" && selectedArtist != existingArtist {
+				coverMatchFound = true
+				break
+			}
 		}
 		if coverMatchFound && !body.AllowCoverDownloads {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
