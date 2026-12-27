@@ -43,8 +43,9 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			FROM music_tracks t
 			LEFT JOIN music_albums a ON a.album_id=t.album_id
 			WHERE t.is_missing=0 AND t.artist_credit_needs_review=1
+			  AND (?=1 OR (NOT EXISTS (SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=t.album_id AND v.decision='verified') AND NOT EXISTS (SELECT 1 FROM music_verified_album_releases d WHERE d.decision='verified' AND ((d.source_album_id=0 AND d.source_track_id=t.track_id) OR (d.source_album_id=t.album_id AND d.source_track_id=0))))
 			ORDER BY t.relative_path
-		`)
+		`, boolToInt(r.URL.Query().Get("includeVerified") == "true"))
 		if err != nil {
 			http.Error(w, "could not load artist-credit review findings", http.StatusInternalServerError)
 			return
