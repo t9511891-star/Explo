@@ -64,6 +64,9 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("GET /api/ui/music/catalog/album-repair/groups", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairGroups(w, r, env) }
 		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/tracks", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairTracks(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/album-repair/release", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumReleaseReview(w, r, env) }
 		})))
