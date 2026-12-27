@@ -2296,6 +2296,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
+            <label className="mt-3 flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
             <div className="mt-4 border-t border-[#2b2b2b] pt-4">
               <div className="text-[11px] font-semibold text-[#ddd]">Editable download metadata</div>
               <label className="mt-3 block text-[12px] text-[#aaa]">Track title
