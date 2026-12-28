@@ -1310,7 +1310,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         return <div key={candidate.trackId} className="space-y-3 rounded-lg border border-white/10 p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0"><div className="text-sm font-semibold text-white">{candidate.title}</div><div className="mt-1 text-xs text-white/65">Cover artist: {candidate.artistCredit || coveringArtist}</div><div className="mt-1 break-all text-[10px] text-white/35">{candidate.relativePath}</div></div>
-            <div className="flex flex-wrap items-center gap-2"><span className={candidate.isCover ? 'rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] text-emerald-100' : 'rounded-full bg-white/5 px-2 py-1 text-[10px] text-white/55'}>{candidate.isCover ? 'Marked as cover' : 'Not marked as cover'}</span>{candidate.isCover && <span className="text-[10px] text-white/55">Release: {candidate.verification || 'unverified'}</span>}</div>
+            <div className="flex flex-wrap items-center gap-2"><span className={candidate.isCover ? 'rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] text-emerald-100' : 'rounded-full bg-white/5 px-2 py-1 text-[10px] text-white/55'}>{candidate.isCover ? 'Marked as cover' : 'Not marked as cover'}</span>{candidate.isCover && <span className={candidate.verified ? 'rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] font-semibold text-emerald-100' : 'text-[10px] text-white/55'}>{candidate.verified ? 'Verified original-song release' : 'Release: ' + (candidate.verification || 'unverified')}</span>}</div>
           </div>
           {!candidate.isCover ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
             <span className="text-[10px] text-white/45">The cover artist is taken from the downloaded track. Original-song details will be populated by MusicBrainz release verification.</span>
@@ -1331,7 +1331,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
               <div className="text-[10px] text-white/45">The release review must identify exactly one original-song track and confirm that the local cover file has not changed since review.</div>
               <button type="button" onClick={() => confirmCoverRelease(candidate)} disabled={!review.eligible || !matched?.matched || !!coverBusy[candidate.trackId] || busy || proposals.length > 0 || appliedIds.length > 0} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">Confirm release and prepare metadata</button>
             </div>}
-            <div className="text-[10px] text-white/45">Latest decision: {candidate.verification || 'unverified'} {candidate.verifiedReleaseId ? '· ' + candidate.verifiedReleaseId : ''}</div>
+            <div className={candidate.verified ? 'text-[10px] text-emerald-200' : 'text-[10px] text-white/45'}>{candidate.verified ? 'Verified original-song release' : 'Latest decision: ' + (candidate.verification || 'unverified')} {candidate.verifiedReleaseId ? '· ' + candidate.verifiedReleaseId : ''}</div>
           </div>}
         </div>
       })}
