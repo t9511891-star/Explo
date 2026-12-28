@@ -116,6 +116,10 @@ var allowedFields = map[string]string{
 	"explo_preferred_album_id": "EXPLO_PREFERRED_ALBUM_ID",
 	"explo_cover_relation_id": "EXPLO_COVER_RELATION_ID",
 	"explo_cover_approved": "EXPLO_COVER_APPROVED",
+	"explo_is_cover": "EXPLO_IS_COVER",
+	"explo_cover_title": "EXPLO_COVER_TITLE",
+	"explo_cover_artist": "EXPLO_COVER_ARTIST",
+	"explo_cover_original_release_id": "EXPLO_COVER_ORIGINAL_RELEASE_ID",
 	"explo_cover_original_title": "EXPLO_COVER_ORIGINAL_TITLE",
 	"explo_cover_original_artist": "EXPLO_COVER_ORIGINAL_ARTIST",
 	"explo_cover_original_artist_ids": "EXPLO_COVER_ORIGINAL_ARTIST_IDS",
@@ -170,7 +174,7 @@ func requiresMetadataReadback(field string) bool {
 		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
 		"explo_verified", "explo_verification_version", "explo_verification_method",
 		"explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
-		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved",
+		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id",
 		"explo_cover_original_title", "explo_cover_original_artist",
 		"explo_cover_original_artist_ids", "explo_cover_original_recording_id":
 		return true
@@ -217,6 +221,10 @@ func metadataTagAliases(field string) []string {
 	case "explo_single_collection_id": return []string{"explo_single_collection_id", "explo single collection id"}
 	case "explo_preferred_album_id": return []string{"explo_preferred_album_id"}
 	case "explo_cover_relation_id": return []string{"explo_cover_relation_id"}
+	case "explo_is_cover": return []string{"explo_is_cover"}
+	case "explo_cover_title": return []string{"explo_cover_title"}
+	case "explo_cover_artist": return []string{"explo_cover_artist"}
+	case "explo_cover_original_release_id": return []string{"explo_cover_original_release_id"}
 	case "explo_cover_approved": return []string{"explo_cover_approved"}
 	case "explo_cover_original_title": return []string{"explo_cover_original_title"}
 	case "explo_cover_original_artist": return []string{"explo_cover_original_artist"}
