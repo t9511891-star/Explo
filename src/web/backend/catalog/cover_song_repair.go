@@ -175,11 +175,16 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		if input.NewRelativePath!="" && filepath.ToSlash(filepath.Clean(filepath.FromSlash(input.NewRelativePath)))==relativePath {
 			var relationExists,verificationExists int
 			_ = env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_relations WHERE cover_relation_id=? AND source_track_id=?",input.RelationID,input.TrackID).Scan(&relationExists)
-			_ = env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified'",input.RelationID,input.OriginalReleaseID).Scan(&verificationExists)
+			var verifiedEvidence string
+			verifyErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1",input.RelationID,input.OriginalReleaseID).Scan(&verifiedEvidence)
+			if verifyErr==nil {
+				var prior struct { Review AlbumReleaseReview `json:"review"` }
+				if json.Unmarshal([]byte(verifiedEvidence),&prior)==nil && len(prior.Review.Tracks)==1 && strings.EqualFold(prior.Review.Tracks[0].RecordingID,input.OriginalRecordingID) { verificationExists=1 }
+			}
 			target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,relativePath)
 			if pathErr==nil {
 				digest,hashErr:=hashFile(r.Context(),target)
-				if hashErr==nil && strings.EqualFold(hex.EncodeToString(digest[:]),fileHash) && relationExists==1 && verificationExists>0 {
+				if hashErr==nil && strings.EqualFold(hex.EncodeToString(digest[:]),fileHash) && relationExists==1 && verificationExists==1 {
 					writeJSON(w,http.StatusOK,map[string]any{"saved":true,"coverRelationId":input.RelationID,"relativePath":relativePath,"fileHash":fileHash,"idempotent":true})
 					return
 				}
