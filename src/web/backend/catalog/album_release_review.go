@@ -850,17 +850,18 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  trackID,_:=strconv.ParseInt(r.URL.Query().Get("trackId"),10,64)
  albumID,_:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64)
  id:=strings.TrimSpace(r.URL.Query().Get("releaseId"))
+ coverMode := r.URL.Query().Get("cover") == "true"
  var review AlbumReleaseReview; var err error
- if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id,r.URL.Query().Get("cover")=="true") } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
+ if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id,coverMode) } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
  if err!=nil {http.Error(w,err.Error(),http.StatusBadGateway);return}
- if trackID>0 {
+ if trackID>0 && !coverMode {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT decision FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? ORDER BY verified_at DESC LIMIT 1`,trackID,id).Scan(&review.Decision)
   if review.Decision!="rejected" { if err:=mergeStoredTrackArtistIDs(r.Context(),env.ReadOnlyDB,&review,trackID);err!=nil{http.Error(w,"could not restore previously verified single artist IDs",500);return} }
- } else {
+ } else if trackID==0 {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
   if review.Decision!="rejected" {if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",500);return}}
  }
- if err:=applyPrimaryArtistCollectionIdentity(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not resolve the primary-artist Singles collection identity",http.StatusConflict);return}
+ if !coverMode { if err:=applyPrimaryArtistCollectionIdentity(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not resolve the primary-artist Singles collection identity",http.StatusConflict);return} }
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
  digest,err:=albumReleaseEvidenceHash(review);if err!=nil{http.Error(w,"could not calculate release evidence integrity hash",500);return}
  review.EvidenceHash=digest;evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
