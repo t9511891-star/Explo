@@ -134,6 +134,16 @@ export default function Covers() {
       ...(review.releaseDate ? { date: review.releaseDate } : {}),
       ...(review.originalDate ? { original_date: review.originalDate } : {}),
     }
+    const currentCoverArtist = String(item.artistCredit || item.mainArtist || '').trim()
+    if (currentCoverArtist.toLowerCase() !== coverArtist.toLowerCase()) {
+      // The old recording's artist IDs must not be left attached to a newly
+      // entered cover performer. Original artist IDs are kept in the dedicated
+      // EXPLO_COVER_ORIGINAL_ARTIST_IDS field above.
+      metadata.musicbrainz_artist_id = ''
+      metadata.musicbrainz_artist_ids = ''
+      metadata.musicbrainz_album_artist_id = ''
+      metadata.musicbrainz_album_artist_ids = ''
+    }
     setBusyTrack(item.trackId); setError(''); setMessage('Preparing a rollback-backed metadata proposal. The filename will change only when you keep the proposal.')
     try {
       const proposal = await previewIndependentCoverMetadata(item.relativePath, metadata, item.fileHash)
