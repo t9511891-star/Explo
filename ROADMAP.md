@@ -1,3 +1,24 @@
+## 2026-12-28 — Cover release review redesign and PSYCHO folder-repair confirmation (in progress)
+
+Latest user runtime feedback:
+- The PSYCHO track still cannot be moved. The prior catalogue-scan refresh did not resolve the move failure; do not mark this fixed until the exact preflight condition is reproduced and the live move succeeds.
+- Covers should follow a two-stage workflow: mark a downloaded recording as a cover, then verify the original-song release to populate the original title/artist/recording metadata. The local performing artist must remain the cover artist.
+- Replace the four manual original-song fields with only the displayed track title, cover artist, and MusicBrainz release input/review flow.
+- Add a **Display Verified Releases** checkbox to Covers, with the same default-hidden verified behavior as the other Album Repair submenus.
+
+Implementation on `feature/cover-release-review-and-psycho-reconciliation`:
+- Added a Covers queue filter that hides verified cover releases by default and exposes them when **Display Verified Releases** is checked.
+- Added a cover-aware mode to the existing MusicBrainz release-review pipeline. It matches the original song by recording ID first, then by a unique normalized title (using track position only to disambiguate duplicate titles); it deliberately does not compare the original artist against the local cover performer.
+- Cover release verification now requires the current server-issued review token, a unique original-song match, and a stable live file snapshot. The durable cover verification ledger stores the complete MusicBrainz review evidence.
+- Simplified the Covers UI to **Mark as cover** followed by a MusicBrainz release UUID review. After confirmation, the original song title, artist credit, artist IDs and recording ID are prepared for the existing rollback-protected metadata preview/apply/Keep flow. The performing artist remains the actual track artist and the album remains `Covers - Covering artist`.
+- Removed the manual original title/artist/artist-ID/recording-ID inputs and manual free-text verification evidence workflow.
+- Found a separate Folder Structure Repair UI gap: the backend already requires explicit confirmation before retiring an absent stale album-path owner as a missing tombstone, but the frontend never handled that confirmation response or sent the confirmation flag. Added a confirmation panel that explains the exact catalogue-only change and retries the selected move only after the user explicitly confirms. It does not delete media or overwrite a destination.
+- The PSYCHO stale track-path reconciliation remains guarded by exact relative-path equality and an `Lstat` proof that the destination is absent. If the live move still fails after this confirmation path is deployed, capture the exact displayed error and server log context; do not bypass the collision guard.
+
+Validation is pending. No production files were moved, no catalogue reindex was run, and no existing verified-release decisions were changed. Runtime acceptance must include the PSYCHO move, cover marking, original-song release review, metadata Keep/Restore, and verified-cover filter behavior.
+
+---
+
 ## 2026-12-28 — Playlist match retrieval and repair scan freshness follow-up (in progress)
 
 User runtime feedback:
