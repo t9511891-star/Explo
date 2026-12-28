@@ -172,7 +172,7 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	if err==sql.ErrNoRows { http.Error(w,"cover track was not found",http.StatusNotFound); return }
 	if err!=nil { http.Error(w,"could not verify the cover track",http.StatusInternalServerError); return }
 	var existingCoveringRecordingID string
-	coveringRecordingErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT covering_recording_id FROM music_cover_song_relations WHERE cover_relation_id=? AND source_track_id=?",input.RelationID,input.TrackID).Scan(&existingCoveringRecordingID)
+	coveringRecordingErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COALESCE(covering_recording_id,'') FROM music_cover_song_relations WHERE cover_relation_id=? AND source_track_id=?",input.RelationID,input.TrackID).Scan(&existingCoveringRecordingID)
 	if coveringRecordingErr==nil && strings.TrimSpace(existingCoveringRecordingID)!="" {
 		recordingID=existingCoveringRecordingID
 	} else if coveringRecordingErr!=nil && coveringRecordingErr!=sql.ErrNoRows {
