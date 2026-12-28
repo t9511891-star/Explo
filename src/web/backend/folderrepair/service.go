@@ -41,16 +41,26 @@ type TrackLocation struct {
 	VerifiedSingle bool
 }
 
+type StaleAlbumOwner struct {
+	AlbumID int64
+	RelativePath string
+	PathHash string
+	LiveTrackCount int64
+}
+
 type Service struct {
 	MusicRoot string
 	DataRoot  string
 	Tracks    []TrackLocation
+	StaleAlbumOwners []StaleAlbumOwner
 	ExcludedPaths []string
 }
 
 type Operation struct {
 	ID          string `json:"id"`
 	Kind        string `json:"kind"`
+	CatalogueAlbumID int64 `json:"catalogue_album_id,omitempty"`
+	CataloguePathHash string `json:"catalogue_path_hash,omitempty"`
 	Source      string `json:"source,omitempty"`
 	Destination string `json:"destination"`
 	DestinationSHA string `json:"destination_sha,omitempty"`
@@ -251,6 +261,10 @@ func (s Service) rollbackOperations(operations []Operation)error {
 			currentHash,currentErr:=hashFile(destination)
 			if currentErr!=nil{failures=append(failures,currentErr);continue}
 			if err:=replaceNoFollow(backup,destination,op.DestinationSHA,currentHash);err!=nil{failures=append(failures,err)}
+		case "clear_stale_album_entry":
+			// Catalogue-only operation: no media file or directory is removed.
+			// The handler owns the transactional tombstone update.
+			continue
 		case "move_misplaced_track":
 			source,sourceErr:=s.resolveNoSymlink(s.MusicRoot,op.Source)
 			if sourceErr!=nil{failures=append(failures,sourceErr);continue}
@@ -418,6 +432,23 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 			op.ID = operationID(op)
 			plan.Operations = append(plan.Operations,op)
 		}
+	}
+	// A catalogue album whose folder contains no files and which has no live
+	// tracks is a stale path owner. Surface it as an explicit catalogue repair
+	// operation; never delete the album row or touch any media.
+	for _, owner := range s.StaleAlbumOwners {
+		if owner.AlbumID <= 0 || owner.LiveTrackCount != 0 || strings.TrimSpace(owner.RelativePath) == "" || owner.PathHash == "" { continue }
+		relative := filepath.ToSlash(filepath.Clean(filepath.FromSlash(owner.RelativePath)))
+		parts := strings.Split(relative, "/")
+		if len(parts) < 3 || (parts[0] != "curated" && parts[0] != "non-curated") || s.isExcluded(relative) || strings.HasPrefix(relative, "../") { continue }
+		directory, resolveErr := s.resolveNoSymlink(s.MusicRoot, relative)
+		if resolveErr != nil { continue }
+		hasFiles, inventoryErr := directoryContainsFiles(ctx, directory)
+		if inventoryErr != nil || hasFiles { continue }
+		op := Operation{Kind:"clear_stale_album_entry", CatalogueAlbumID:owner.AlbumID, CataloguePathHash:owner.PathHash, Destination:relative,
+			Reason:fmt.Sprintf("Catalogue album %d claims this folder, but it contains no files and the album has no live catalogue tracks. Retire only the stale path claim; keep the album row and all relationships as a missing tombstone. No media will be deleted.", owner.AlbumID)}
+		op.ID = operationID(op)
+		plan.Operations = append(plan.Operations, op)
 	}
 	// Remove non-curated artist directories that have neither a curated
 	// counterpart nor any files anywhere in their subtree. Empty nested
@@ -642,7 +673,10 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		// Validate the full precondition set before journaling this operation.
 		// A stale plan must never cause recovery to undo a change that this
 		// apply invocation did not make.
-		if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
+		if op.Kind == "clear_stale_album_entry" {
+			hasFiles, inventoryErr := directoryContainsFiles(ctx, destination)
+			if inventoryErr != nil || hasFiles { rollback(); return ApplyResult{}, ErrStalePlan }
+		} else if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
 			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
 		} else {
 			if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
@@ -664,6 +698,13 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		// Persist intent immediately before the first possible mutation.
 		journal.Started=append(journal.Started,op)
 		if err:=s.writeJournal(journalPath,journal);err!=nil{rollback();return ApplyResult{},err}
+		if op.Kind == "clear_stale_album_entry" {
+			// The catalogue handler performs the guarded SQL tombstone update
+			// inside its transaction. The filesystem is deliberately untouched.
+			result.Applied=append(result.Applied,op.ID)
+			result.Operations=append(result.Operations,op)
+			continue
+		}
 		if op.Kind == "remove_empty_folder" {
 			info, statErr := os.Lstat(destination)
 			if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { rollback(); return ApplyResult{}, ErrStalePlan }
@@ -792,6 +833,26 @@ func artworkCopyOperation(root,source,destinationDir string)(Operation,error){
 	return op,nil
 }
 
+func directoryContainsFiles(ctx context.Context, directory string) (bool, error) {
+	info, err := os.Lstat(directory)
+	if os.IsNotExist(err) { return false, nil }
+	if err != nil { return false, err }
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { return true, errors.New("stale album path is not a real directory") }
+	hasFiles := false
+	err = filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil { return walkErr }
+		if err := ctx.Err(); err != nil { return err }
+		if path == directory { return nil }
+		entryInfo, statErr := os.Lstat(path)
+		if statErr != nil { return statErr }
+		if entryInfo.Mode()&os.ModeSymlink != 0 { return errors.New("stale album folder contains a symlink") }
+		if !entryInfo.IsDir() { hasFiles = true; return filepath.SkipAll }
+		return nil
+	})
+	if errors.Is(err, filepath.SkipAll) { return true, nil }
+	return hasFiles, err
+}
+
 func emptyAlbumDirectories(ctx context.Context,root string)([]string,error){
 	absolute,err:=filepath.Abs(root);if err!=nil{return nil,err}
 	var empty []string
@@ -875,7 +936,7 @@ func imageDimensions(path string)(int,int){
 }
 
 func operationID(op Operation)string{
-	data,_:=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA,DestinationSHA string}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA,op.DestinationSHA})
+	data,_:=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA,DestinationSHA,CataloguePathHash string; CatalogueAlbumID int64}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA,op.DestinationSHA,op.CataloguePathHash,op.CatalogueAlbumID})
 	sum:=sha256.Sum256(data);return hex.EncodeToString(sum[:16])
 }
 
