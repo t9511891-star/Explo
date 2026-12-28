@@ -1,3 +1,20 @@
+## 2026-12-28 — Cover verified-release queue linkage correction (validation pending)
+
+User reported that Album Repair → Covers → **Display Verified Releases** did not reveal the expected verified entries.
+
+Root cause in the queue implementation: verified status was looked up only through `music_tracks.cover_relation_id`. The durable relationship is separately persisted in `music_cover_song_relations`, so relying exclusively on the rebuildable track-row field could fail to associate an existing verified-release ledger entry with its cover track.
+
+Correction on `feature/cover-release-review-and-psycho-reconciliation`:
+- Resolve the durable cover relationship by the track's relation ID, with a fallback lookup by `source_track_id`; choose one latest relation to avoid duplicate queue rows.
+- Resolve the latest verification by that durable relation ID and return an explicit `verified` boolean and release ID to the frontend.
+- Make the verified-release checkbox filter against the resolved ledger decision, not an unlinked text/status inference.
+- Show a distinct **Verified original-song release** state on the cover entry when the ledger decision is verified.
+- Keep unmarked tracks available for the initial **Mark as cover** workflow and keep verified cover entries hidden until the checkbox is enabled.
+
+No existing verification records were modified, no media files were changed, and no catalogue reindex was run. CI validation and test-image publication are pending.
+
+---
+
 ## 2026-12-28 — Cover release review redesign and PSYCHO folder-repair confirmation (in progress)
 
 Latest user runtime feedback:
