@@ -107,7 +107,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 	}
 	albumRows, albumErr := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT a.album_id,a.relative_path,LOWER(HEX(a.path_hash)),COUNT(t.track_id)
 		FROM music_albums a LEFT JOIN music_tracks t ON t.album_id=a.album_id AND t.is_missing=0
-		WHERE a.is_missing=0 GROUP BY a.album_id,a.relative_path,a.path_hash ORDER BY a.album_id`)
+		GROUP BY a.album_id,a.relative_path,a.path_hash ORDER BY a.album_id`)
 	if albumErr != nil { return folderrepair.Service{}, albumErr }
 	staleAlbums := make([]folderrepair.StaleAlbumOwner, 0)
 	for albumRows.Next() {
@@ -184,9 +184,8 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		var currentPath, currentHash string
-		var isMissing bool
-		if err := tx.QueryRowContext(r.Context(), "SELECT relative_path,LOWER(HEX(path_hash)),is_missing FROM music_albums WHERE album_id=? FOR UPDATE", op.CatalogueAlbumID).Scan(&currentPath,&currentHash,&isMissing); err != nil ||
-			isMissing || currentPath != op.Destination || !strings.EqualFold(currentHash,op.CataloguePathHash) {
+		if err := tx.QueryRowContext(r.Context(), "SELECT relative_path,LOWER(HEX(path_hash)) FROM music_albums WHERE album_id=? FOR UPDATE", op.CatalogueAlbumID).Scan(&currentPath,&currentHash); err != nil ||
+			currentPath != op.Destination || !strings.EqualFold(currentHash,op.CataloguePathHash) {
 			preflightFailure(http.StatusConflict, "the stale album owner changed after the scan; rescan Folder Structure Repair")
 			return
 		}
@@ -197,7 +196,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		}
 		tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", op.CatalogueAlbumID)))
 		tombstoneHash := sha256.Sum256([]byte(tombstonePath))
-		retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?,path_hash=?,is_missing=1 WHERE album_id=? AND relative_path=? AND path_hash=UNHEX(?) AND is_missing=0",
+		retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?,path_hash=?,is_missing=1 WHERE album_id=? AND relative_path=? AND path_hash=UNHEX(?)",
 			tombstonePath,tombstoneHash[:],op.CatalogueAlbumID,op.Destination,op.CataloguePathHash)
 		if retireErr != nil { preflightFailure(http.StatusConflict, "the stale catalogue album entry could not be cleared; no files were moved"); return }
 		if affected, _ := retired.RowsAffected(); affected != 1 { preflightFailure(http.StatusConflict, "the stale catalogue album entry changed during reconciliation; rescan Folder Structure Repair"); return }
