@@ -145,6 +145,7 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	if !strings.EqualFold(fileHash,input.ExpectedFileHash) { http.Error(w,"the cover track changed after review; reload it before saving",http.StatusConflict); return }
 	coveringArtist:=input.CoveringArtist;if coveringArtist=="" { coveringArtist=strings.TrimSpace(mainArtist) };if coveringArtist=="" { coveringArtist=strings.TrimSpace(artistCredit) }
 	coveringArtistCredit:=input.CoveringArtist;if coveringArtistCredit=="" { coveringArtistCredit=strings.TrimSpace(artistCredit) };if coveringArtistCredit=="" { coveringArtistCredit=coveringArtist }
+	if input.CoveringArtist!="" { artistIDs="" }
 	if coveringArtist=="" { http.Error(w,"the cover track has no usable performing artist",http.StatusConflict); return }
 	coverAlbumTitle:="Covers - "+coveringArtist
 	evidence:=map[string]any{"source":"album-repair-cover-review","relativePath":relativePath,"fileHash":fileHash,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit,"coverTitle":input.CoverTitle,"userEvidence":json.RawMessage(input.Evidence)}
