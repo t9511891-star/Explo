@@ -26,6 +26,14 @@ func TestShouldStartMetadataRepairCatalogueScan(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "independent cover imprint defers scan until cover path and hash are committed",
+			proposal: metadatarepair.Proposal{
+				Proposed: map[string]string{"artist":"Cover Artist","album_artist":"Cover Artist","explo_is_cover":"1"},
+				Changes: []metadatarepair.Change{{Field:"artist"},{Field:"album_artist"}},
+			},
+			want: false,
+		},
+		{
 			name: "unchanged artist fields in proposed map do not trigger scan",
 			proposal: metadatarepair.Proposal{
 				Proposed: map[string]string{"artist": "Existing Artist", "album_artist": "Existing Artist", "album": "New Album"},
