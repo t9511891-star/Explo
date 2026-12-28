@@ -370,35 +370,6 @@ export async function saveAlbumNamePreference(preference) {
   return res.json()
 }
 
-export async function fetchCoverSongCandidates({ search = '', limit = 50, offset = 0, includeVerified = false } = {}) {
-  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset), includeVerified: String(includeVerified) })
-  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers?' + query.toString())
-  if (!res.ok) throw new Error(await res.text() || 'Could not load cover-song review queue')
-  return res.json()
-}
-
-export async function saveCoverSongRelation(relation) {
-  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(relation),
-  })
-  if (!res.ok) throw new Error(await res.text() || 'Could not save cover-song relationship')
-  return res.json()
-}
-
-export async function saveCoverSongVerification(verification) {
-  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers/verification', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(verification),
-  })
-  if (!res.ok) throw new Error(await res.text() || 'Could not save cover release verification')
-  return res.json()
-}
-
-// Independent Covers workflow API. These intentionally own their request
-// construction rather than routing through the legacy Covers helpers.
 export async function fetchIndependentCoverCandidates({ search = '', limit = 100, offset = 0, includeVerified = true } = {}) {
   const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset), includeVerified: String(includeVerified) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/covers?' + query.toString())
