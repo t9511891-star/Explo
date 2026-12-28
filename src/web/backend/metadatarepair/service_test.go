@@ -129,7 +129,7 @@ func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
 		"explo_cover_original_release_artist_ids": "c23e4567-e89b-12d3-a456-426614174000;d23e4567-e89b-12d3-a456-426614174000",
 	})
 	if err != nil { t.Fatal(err) }
-	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist","EXPLO_COVER_ORIGINAL_RELEASE_ID":"b23e4567-e89b-12d3-a456-426614174000"})
+	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist","EXPLO_COVER_ORIGINAL_RELEASE_ID":"b23e4567-e89b-12d3-a456-426614174000","EXPLO_COVER_ORIGINAL_RELEASE_TITLE":"Original Album","EXPLO_COVER_ORIGINAL_RELEASE_ARTIST":"Original Album Artist","EXPLO_COVER_ORIGINAL_RELEASE_ARTIST_IDS":"c23e4567-e89b-12d3-a456-426614174000;d23e4567-e89b-12d3-a456-426614174000"})
 	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
 	accepted, err := s.Accept(proposal.ID)
 	if err != nil { t.Fatal(err) }
