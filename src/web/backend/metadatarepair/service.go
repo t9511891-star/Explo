@@ -1256,7 +1256,7 @@ func (s Service) renameAcceptedRomanisedTrack(p *Proposal, target string) error 
 		artist = strings.TrimSpace(p.Proposed["explo_cover_artist"])
 	}
 	if artist == "" { artist = strings.TrimSpace(p.Current["artist"]) }
-	stem := safeRomanisedFilename(romanised)
+	stem := safeRomanisedFilename(filenameTitle)
 	if artist != "" { if a := safeRomanisedFilename(artist); a != "" { stem += "-" + a } }
 	if stem == "" { return errors.New("romanised title cannot produce a safe filename") }
 	newName := stem + filepath.Ext(target)
