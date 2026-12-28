@@ -52,12 +52,13 @@ printf '%s' '{"format":{"tags":{"title":"Cover Display Title","artist":"Cover Ar
 `
 	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
 	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
-		"title": "Original Song", "artist": "Original Artist",
+		"title": "Original Song", "artist": "Original Artist", "album": "Original Release",
 		"musicbrainz_album_id": "b23e4567-e89b-12d3-a456-426614174000",
 	})
 	if err != nil { t.Fatal(err) }
 	if _, ok := proposal.Proposed["title"]; ok { t.Fatal("ordinary release verification must not replace the cover display title") }
 	if _, ok := proposal.Proposed["artist"]; ok { t.Fatal("ordinary release verification must not replace the cover artist") }
+	if _, ok := proposal.Proposed["album"]; ok { t.Fatal("ordinary release verification must not replace the cover album grouping") }
 	if proposal.Proposed["musicbrainz_album_id"] == "" { t.Fatal("original release identity should still be refreshable") }
 	if len(proposal.Changes) != 1 { t.Fatalf("expected only the original release ID change, got %#v", proposal.Changes) }
 }
