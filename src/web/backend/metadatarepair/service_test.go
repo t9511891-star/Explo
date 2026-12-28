@@ -27,6 +27,14 @@ func testService(t *testing.T) Service {
 	return Service{MusicRoot: music, DataRoot: data, FFmpeg: ffmpeg, FFprobe: ffprobe}
 }
 
+func setTestFFprobeTags(t *testing.T, s Service, tags map[string]string) {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"format": map[string]any{"tags": tags}})
+	if err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\nprintf '%s' '" + strings.ReplaceAll(string(payload), "'", "'\\''") + "'\n"
+	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+}
+
 func TestCreateProposalRequiresSafeRelativeTrackPath(t *testing.T) {
 	s := testService(t)
 	_, err := s.CreateProposal(context.Background(), "../outside.mp3", map[string]string{"title":"After"})
@@ -113,6 +121,7 @@ func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
 		"explo_cover_original_release_id": "b23e4567-e89b-12d3-a456-426614174000",
 	})
 	if err != nil { t.Fatal(err) }
+	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist","EXPLO_COVER_ORIGINAL_RELEASE_ID":"b23e4567-e89b-12d3-a456-426614174000"})
 	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
 	accepted, err := s.Accept(proposal.ID)
 	if err != nil { t.Fatal(err) }
@@ -132,6 +141,7 @@ func TestCoverFilenameCollisionKeepsAppliedFileAndRollbackBackup(t *testing.T) {
 		"explo_cover_artist": "Cover Artist",
 	})
 	if err != nil { t.Fatal(err) }
+	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist"})
 	applied, err := s.Apply(context.Background(), proposal.ID)
 	if err != nil { t.Fatal(err) }
 	if _, err := s.Accept(proposal.ID); err == nil || !strings.Contains(err.Error(), "already exists") {
@@ -728,6 +738,7 @@ func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
 	fields := map[string]string{
 		"album": "Covers - Covering Artist",
 		"artist": "Covering Artist",
+		"title": "My Cover Title",
 		"explo_preferred_album_id": "723e4567-e89b-12d3-a456-426614174000",
 		"explo_cover_relation_id": "823e4567-e89b-12d3-a456-426614174000",
 		"explo_cover_approved": "1",
