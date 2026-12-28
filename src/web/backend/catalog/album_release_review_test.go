@@ -480,3 +480,15 @@ func TestVerifiedSinglePathRenameRequiresAtLeastOneSavedImmutableID(t *testing.T
 		t.Fatal("a changed recording ID must block path reconciliation")
 	}
 }
+
+func TestCoverVerificationLookupIncludesEveryRelationForSourceTrack(t *testing.T) {
+	if !strings.Contains(coverVerificationLookup, "FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id") {
+		t.Fatal("cover verification lookup must include every durable relation belonging to the source track")
+	}
+	if !strings.Contains(coverVerificationLookup, "SELECT NULLIF(t.cover_relation_id, '')") {
+		t.Fatal("cover verification lookup must also include the track's embedded relation ID")
+	}
+	if !strings.Contains(coverVerificationLookup, "ORDER BY v2.verified_at DESC,v2.verification_id DESC") {
+		t.Fatal("cover verification lookup must select the latest decision across all matching relation IDs")
+	}
+}
