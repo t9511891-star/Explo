@@ -31,6 +31,15 @@ type coverSongCandidate struct {
 	VerifiedReleaseID string `json:"verifiedReleaseId,omitempty"`
 }
 
+const coverVerificationLookup = `SELECT v2.verification_id FROM music_cover_song_verifications v2
+		WHERE v2.cover_relation_id IN (
+			SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id
+			UNION
+			SELECT NULLIF(t.cover_relation_id, '')
+		)
+		ORDER BY v2.verified_at DESC,v2.verification_id DESC
+		LIMIT 1`
+	
 func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 { limit = 50 }; if limit > 100 { limit = 100 }
@@ -39,14 +48,6 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 	includeVerified := r.URL.Query().Get("includeVerified") == "true"
 	includeVerifiedInt := 0; if includeVerified { includeVerifiedInt = 1 }
 	pattern := "%" + search + "%"
-	const coverVerificationLookup = `SELECT v2.verification_id FROM music_cover_song_verifications v2
-		WHERE v2.cover_relation_id IN (
-			SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id
-			UNION
-			SELECT NULLIF(t.cover_relation_id, '')
-		)
-		ORDER BY v2.verified_at DESC,v2.verification_id DESC
-		LIMIT 1`
 	const fromAndFilter = `
 		FROM music_tracks t
 		LEFT JOIN music_albums a ON a.album_id=t.album_id
