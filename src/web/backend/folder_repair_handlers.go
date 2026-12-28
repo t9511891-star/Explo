@@ -253,11 +253,6 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 				preflightFailure(http.StatusInternalServerError, "could not safely check the destination album folder; no files were moved")
 				return
 			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				slog.Error("folder repair album path preflight failed", "destination", newAlbumDir, "err", err)
-				preflightFailure(http.StatusInternalServerError, "could not safely check the destination album folder; no files were moved")
-				return
-			}
 		}
 		identities[oldPath] = identity
 	}
