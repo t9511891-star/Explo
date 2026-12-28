@@ -171,6 +171,13 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		WHERE t.track_id=? AND t.is_missing=0`,input.TrackID).Scan(&relativePath,&fileHash,&recordingID,&artistCredit,&mainArtist,&artistIDs)
 	if err==sql.ErrNoRows { http.Error(w,"cover track was not found",http.StatusNotFound); return }
 	if err!=nil { http.Error(w,"could not verify the cover track",http.StatusInternalServerError); return }
+	var existingCoveringRecordingID string
+	coveringRecordingErr:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT covering_recording_id FROM music_cover_song_relations WHERE cover_relation_id=? AND source_track_id=?",input.RelationID,input.TrackID).Scan(&existingCoveringRecordingID)
+	if coveringRecordingErr==nil && strings.TrimSpace(existingCoveringRecordingID)!="" {
+		recordingID=existingCoveringRecordingID
+	} else if coveringRecordingErr!=nil && coveringRecordingErr!=sql.ErrNoRows {
+		http.Error(w,"could not load existing cover recording identity",http.StatusInternalServerError); return
+	}
 	if !strings.EqualFold(fileHash,input.ExpectedFileHash) {
 		if input.NewRelativePath!="" && filepath.ToSlash(filepath.Clean(filepath.FromSlash(input.NewRelativePath)))==relativePath {
 			var relationExists,verificationExists int
