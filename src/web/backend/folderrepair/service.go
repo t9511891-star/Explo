@@ -664,8 +664,13 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 	rollback := func() {
 		if rollbackErr:=s.rollbackOperations(journal.Started);rollbackErr==nil{_=os.Remove(journalPath)}
 	}
-	for _, op := range plan.Operations {
-		if !selectedSet[op.ID] { continue }
+	// Retire stale catalogue path claims before moving tracks into those
+	// folders. Otherwise a later move in the same plan would make the folder
+	// non-empty before its catalogue-only operation is revalidated.
+	orderedOperations := make([]Operation, 0, len(selectedSet))
+	for _, op := range plan.Operations { if selectedSet[op.ID] && op.Kind == "clear_stale_album_entry" { orderedOperations = append(orderedOperations, op) } }
+	for _, op := range plan.Operations { if selectedSet[op.ID] && op.Kind != "clear_stale_album_entry" { orderedOperations = append(orderedOperations, op) } }
+	for _, op := range orderedOperations {
 		if err := ctx.Err(); err != nil { rollback(); return ApplyResult{}, err }
 		if s.isExcluded(op.Source) || s.isExcluded(op.Destination) { rollback(); return ApplyResult{}, ErrStalePlan }
 		destination, err := s.resolveNoSymlink(s.MusicRoot,op.Destination)
