@@ -53,7 +53,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter,r *http.Reques
 		FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
 		WHERE t.is_missing=0 AND (?=1 OR t.is_cover=0 OR COALESCE((SELECT v.decision FROM music_cover_song_verifications v WHERE v.cover_relation_id=t.cover_relation_id ORDER BY v.verification_id DESC LIMIT 1),'unverified')<>'verified') AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)
-		ORDER BY t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`,boolToInt(includeVerified),search,pattern,pattern,pattern,pattern,pattern,limit,offset)
+		ORDER BY t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`,includeVerifiedInt,search,pattern,pattern,pattern,pattern,pattern,limit,offset)
 	if err!=nil { http.Error(w,"could not load cover-song candidates",http.StatusInternalServerError); return }
 	defer func(){ _=rows.Close() }()
 	items:=make([]coverSongCandidate,0)
