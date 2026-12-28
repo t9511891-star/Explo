@@ -8,6 +8,7 @@ export default function FolderStructureRepair() {
   const [folderRepairSelected, setFolderRepairSelected] = useState([])
   const [folderRepairIgnoredConflicts, setFolderRepairIgnoredConflicts] = useState([])
   const [folderRepairError, setFolderRepairError] = useState('')
+  const [staleAlbumOwnerConfirmation, setStaleAlbumOwnerConfirmation] = useState(null)
 
   const scanFolderRepair = async () => {
     setFolderRepairBusy(true)
@@ -15,6 +16,7 @@ export default function FolderStructureRepair() {
     setFolderRepairPlan(null)
     setFolderRepairSelected([])
     setFolderRepairIgnoredConflicts([])
+    setStaleAlbumOwnerConfirmation(null)
     try {
       const plan = await scanMusicFolderRepair()
       setFolderRepairPlan(plan)
@@ -24,12 +26,18 @@ export default function FolderStructureRepair() {
     } finally { setFolderRepairBusy(false) }
   }
 
-  const applyFolderRepair = async () => {
+  const applyFolderRepair = async (confirmStaleAlbumOwnerReconciliation = false) => {
     if (!folderRepairPlan?.id || !folderRepairSelected.length || folderRepairBusy) return
     setFolderRepairBusy(true)
     setFolderRepairError('')
     try {
-      await applyMusicFolderRepair(folderRepairPlan.id, folderRepairSelected)
+      const result = await applyMusicFolderRepair(folderRepairPlan.id, folderRepairSelected, confirmStaleAlbumOwnerReconciliation)
+      if (result?.requiresStaleAlbumOwnerReconciliationConfirmation) {
+        setStaleAlbumOwnerConfirmation(result.staleAlbumOwner || null)
+        setFolderRepairError(result.message || 'An obsolete catalogue folder owner needs explicit confirmation before the selected move can proceed.')
+        return
+      }
+      setStaleAlbumOwnerConfirmation(null)
       const plan = await scanMusicFolderRepair()
       setFolderRepairPlan(plan)
       setFolderRepairSelected((plan.operations || []).map(operation => operation.id))
@@ -52,6 +60,14 @@ export default function FolderStructureRepair() {
         </header>
         <div className="space-y-4 p-5">
           {folderRepairError && <p role="alert" className="rounded-lg border border-red-300/20 bg-red-300/10 p-3 text-xs text-red-100">{folderRepairError}</p>}
+          {staleAlbumOwnerConfirmation && <div className="space-y-2 rounded-lg border border-amber-300/30 bg-amber-300/[0.05] p-3">
+            <div className="text-xs font-semibold text-amber-100">Confirm stale catalogue folder reconciliation</div>
+            <p className="text-xs text-white/70">The destination folder is physically absent and the old catalogue album has no live tracks. Explo will retain the old album row as a missing tombstone, preserving its history and relationships, then retry the selected folder move. No media file will be deleted or overwritten.</p>
+            <div className="break-all text-[11px] text-white/55">Old catalogue path: {staleAlbumOwnerConfirmation.relativePath || 'Unavailable'}</div>
+            <div className="break-all text-[11px] text-white/55">Retained as: {staleAlbumOwnerConfirmation.proposedTombstonePath || 'Unavailable'} · Album ID: {staleAlbumOwnerConfirmation.albumId ?? '—'}</div>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => applyFolderRepair(true)} disabled={folderRepairBusy || !staleAlbumOwnerConfirmation.albumId} className="rounded-lg border border-amber-200/30 bg-amber-300/10 px-3 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40">Confirm reconciliation and retry move</button><button type="button" onClick={() => setStaleAlbumOwnerConfirmation(null)} disabled={folderRepairBusy} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/65">Cancel</button></div>
+          </div>}
+
           {folderRepairBusy && <p className="text-sm text-white/60">Working…</p>}
           {folderRepairPlan && <>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{folderRepairPlan.operations?.length || 0} available operation(s)</span><span>{folderRepairPlan.artwork_conflicts?.length || 0} artwork conflict(s) · {(folderRepairPlan.path_conflicts || []).length} path collision(s)</span></div>
