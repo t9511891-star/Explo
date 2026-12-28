@@ -101,6 +101,8 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		OriginalArtistCredit string `json:"originalArtistCredit"`
 		OriginalArtistIDs string `json:"originalArtistIds,omitempty"`
 		OriginalRecordingID string `json:"originalRecordingId,omitempty"`
+		CoveringArtist string `json:"coveringArtist,omitempty"`
+		CoverTitle string `json:"coverTitle,omitempty"`
 		Evidence json.RawMessage `json:"evidence,omitempty"`
 	}
 	decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
@@ -109,6 +111,9 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	input.OriginalArtistCredit=strings.TrimSpace(input.OriginalArtistCredit)
 	input.OriginalArtistIDs=strings.TrimSpace(input.OriginalArtistIDs)
 	input.OriginalRecordingID=strings.ToLower(strings.TrimSpace(input.OriginalRecordingID))
+	input.CoveringArtist=strings.TrimSpace(input.CoveringArtist)
+	input.CoverTitle=strings.TrimSpace(input.CoverTitle)
+	if len(input.CoveringArtist)>1024 || len(input.CoverTitle)>512 { http.Error(w,"cover artist or cover title exceeds the supported length",http.StatusBadRequest); return }
 	input.ExpectedFileHash=strings.ToLower(strings.TrimSpace(input.ExpectedFileHash))
 	if input.TrackID<=0 || len(input.ExpectedFileHash)!=64 { http.Error(w,"trackId and the reviewed file SHA-256 are required",http.StatusBadRequest); return }
 	if len(input.OriginalTitle)>512 || len(input.OriginalArtistCredit)>1024 { http.Error(w,"original song metadata exceeds the supported length",http.StatusBadRequest); return }
@@ -137,11 +142,11 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	if err==sql.ErrNoRows { http.Error(w,"cover track was not found",http.StatusNotFound); return }
 	if err!=nil { http.Error(w,"could not verify the cover track",http.StatusInternalServerError); return }
 	if !strings.EqualFold(fileHash,input.ExpectedFileHash) { http.Error(w,"the cover track changed after review; reload it before saving",http.StatusConflict); return }
-	coveringArtist:=strings.TrimSpace(mainArtist);if coveringArtist=="" { coveringArtist=strings.TrimSpace(artistCredit) }
-	coveringArtistCredit:=strings.TrimSpace(artistCredit);if coveringArtistCredit=="" { coveringArtistCredit=coveringArtist }
+	coveringArtist:=input.CoveringArtist;if coveringArtist=="" { coveringArtist=strings.TrimSpace(mainArtist) };if coveringArtist=="" { coveringArtist=strings.TrimSpace(artistCredit) }
+	coveringArtistCredit:=input.CoveringArtist;if coveringArtistCredit=="" { coveringArtistCredit=strings.TrimSpace(artistCredit) };if coveringArtistCredit=="" { coveringArtistCredit=coveringArtist }
 	if coveringArtist=="" { http.Error(w,"the cover track has no usable performing artist",http.StatusConflict); return }
 	coverAlbumTitle:="Covers - "+coveringArtist
-	evidence:=map[string]any{"source":"album-repair-cover-review","relativePath":relativePath,"fileHash":fileHash,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit,"userEvidence":json.RawMessage(input.Evidence)}
+	evidence:=map[string]any{"source":"album-repair-cover-review","relativePath":relativePath,"fileHash":fileHash,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit,"coverTitle":input.CoverTitle,"userEvidence":json.RawMessage(input.Evidence)}
 	evidenceJSON,err:=json.Marshal(evidence);if err!=nil { http.Error(w,"could not encode cover evidence",http.StatusInternalServerError); return }
 	_,err=env.WriteDB.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
 		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,
