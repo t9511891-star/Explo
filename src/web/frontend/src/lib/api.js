@@ -370,8 +370,8 @@ export async function saveAlbumNamePreference(preference) {
   return res.json()
 }
 
-export async function fetchCoverSongCandidates({ search = '', limit = 50, offset = 0 } = {}) {
-  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset) })
+export async function fetchCoverSongCandidates({ search = '', limit = 50, offset = 0, includeVerified = false } = {}) {
+  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset), includeVerified: String(includeVerified) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/covers?' + query.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not load cover-song review queue')
   return res.json()
