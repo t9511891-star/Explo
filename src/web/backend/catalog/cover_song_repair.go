@@ -27,47 +27,59 @@ type coverSongCandidate struct {
 	OriginalArtistIDs string `json:"originalArtistIds,omitempty"`
 	OriginalRecordingID string `json:"originalRecordingId,omitempty"`
 	Verification string `json:"verification"`
+	Verified bool `json:"verified"`
 	VerifiedReleaseID string `json:"verifiedReleaseId,omitempty"`
 }
 
-func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter,r *http.Request,env tenant.Environment) {
-	limit,_:=strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit<=0 { limit=50 }; if limit>100 { limit=100 }
-	offset,_:=strconv.Atoi(r.URL.Query().Get("offset")); if offset<0 { offset=0 }
-	search:=strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
+func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Request, env tenant.Environment) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 { limit = 50 }; if limit > 100 { limit = 100 }
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset")); if offset < 0 { offset = 0 }
+	search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
 	includeVerified := r.URL.Query().Get("includeVerified") == "true"
-	includeVerifiedInt := 0
-	if includeVerified { includeVerifiedInt = 1 }
-	pattern:="%"+search+"%"
-	var total int
-	if err:=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT COUNT(*) FROM music_tracks t
+	includeVerifiedInt := 0; if includeVerified { includeVerifiedInt = 1 }
+	pattern := "%" + search + "%"
+	const fromAndFilter = `
+		FROM music_tracks t
 		LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
-		WHERE t.is_missing=0 AND (?=1 OR t.is_cover=0 OR COALESCE((SELECT v.decision FROM music_cover_song_verifications v WHERE v.cover_relation_id=t.cover_relation_id ORDER BY v.verification_id DESC LIMIT 1),'unverified')<>'verified') AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)`,
-		includeVerifiedInt,search,pattern,pattern,pattern,pattern,pattern).Scan(&total);err!=nil { http.Error(w,"could not count cover-song candidates",http.StatusInternalServerError); return }
-	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),COALESCE(a.title,''),t.relative_path,LOWER(HEX(t.file_hash)),
-		t.is_cover,COALESCE(t.cover_relation_id,''),COALESCE(t.cover_original_title,''),COALESCE(t.cover_original_artist_credit,''),
-		COALESCE(t.cover_original_artist_ids,''),COALESCE(t.cover_original_recording_id,''),
-		COALESCE((SELECT v.decision FROM music_cover_song_verifications v WHERE v.cover_relation_id=t.cover_relation_id ORDER BY v.verification_id DESC LIMIT 1),'unverified'),
-		COALESCE((SELECT v.release_id FROM music_cover_song_verifications v WHERE v.cover_relation_id=t.cover_relation_id ORDER BY v.verification_id DESC LIMIT 1),'')
-		FROM music_tracks t LEFT JOIN music_albums a ON a.album_id=t.album_id
-		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
-		WHERE t.is_missing=0 AND (?=1 OR t.is_cover=0 OR COALESCE((SELECT v.decision FROM music_cover_song_verifications v WHERE v.cover_relation_id=t.cover_relation_id ORDER BY v.verification_id DESC LIMIT 1),'unverified')<>'verified') AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)
-		ORDER BY t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`,includeVerifiedInt,search,pattern,pattern,pattern,pattern,pattern,limit,offset)
-	if err!=nil { http.Error(w,"could not load cover-song candidates",http.StatusInternalServerError); return }
-	defer func(){ _=rows.Close() }()
-	items:=make([]coverSongCandidate,0)
+		LEFT JOIN music_cover_song_relations cr ON cr.source_track_id=t.track_id
+		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(
+			SELECT MAX(v2.verification_id) FROM music_cover_song_verifications v2
+			WHERE v2.cover_relation_id=COALESCE(NULLIF(t.cover_relation_id, ''), cr.cover_relation_id)
+		)
+		WHERE t.is_missing=0
+		AND (?=1 OR COALESCE(v.decision,'unverified')<>'verified')
+		AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)`
+	var total int
+	if err := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) " + fromAndFilter, includeVerifiedInt, search, pattern, pattern, pattern, pattern, pattern).Scan(&total); err != nil {
+		http.Error(w, "could not count cover-song candidates", http.StatusInternalServerError); return
+	}
+	query := `SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),COALESCE(a.title,''),t.relative_path,LOWER(HEX(t.file_hash)),
+		CASE WHEN t.is_cover=1 OR cr.cover_relation_id IS NOT NULL THEN 1 ELSE 0 END,
+		COALESCE(NULLIF(t.cover_relation_id, ''),cr.cover_relation_id,''),
+		COALESCE(NULLIF(t.cover_original_title, ''),cr.original_title,''),
+		COALESCE(NULLIF(t.cover_original_artist_credit, ''),cr.original_artist_credit,''),
+		COALESCE(NULLIF(t.cover_original_artist_ids, ''),cr.original_artist_ids,''),
+		COALESCE(NULLIF(t.cover_original_recording_id, ''),cr.original_recording_id,''),
+		COALESCE(v.decision,'unverified'),COALESCE(v.release_id,''),
+		CASE WHEN v.decision='verified' THEN 1 ELSE 0 END ` + fromAndFilter + ` ORDER BY t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`
+	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, includeVerifiedInt, search, pattern, pattern, pattern, pattern, pattern, limit, offset)
+	if err != nil { http.Error(w, "could not load cover-song candidates", http.StatusInternalServerError); return }
+	defer func() { _ = rows.Close() }()
+	items := make([]coverSongCandidate, 0)
 	for rows.Next() {
 		var item coverSongCandidate
-		if err:=rows.Scan(&item.TrackID,&item.Title,&item.ArtistCredit,&item.MainArtist,&item.Album,&item.RelativePath,&item.FileHash,
+		if err := rows.Scan(&item.TrackID,&item.Title,&item.ArtistCredit,&item.MainArtist,&item.Album,&item.RelativePath,&item.FileHash,
 			&item.IsCover,&item.CoverRelationID,&item.OriginalTitle,&item.OriginalArtistCredit,&item.OriginalArtistIDs,&item.OriginalRecordingID,
-			&item.Verification,&item.VerifiedReleaseID);err!=nil { http.Error(w,"could not read cover-song candidate",http.StatusInternalServerError); return }
-		items=append(items,item)
+			&item.Verification,&item.VerifiedReleaseID,&item.Verified); err != nil {
+			http.Error(w, "could not read cover-song candidate", http.StatusInternalServerError); return
+		}
+		items = append(items, item)
 	}
-	if err:=rows.Err();err!=nil { http.Error(w,"could not read cover-song candidates",http.StatusInternalServerError); return }
-	writeJSON(w,http.StatusOK,map[string]any{"candidates":items,"total":total,"limit":limit,"offset":offset})
+	if err := rows.Err(); err != nil { http.Error(w, "could not read cover-song candidates", http.StatusInternalServerError); return }
+	writeJSON(w, http.StatusOK, map[string]any{"candidates":items,"total":total,"limit":limit,"offset":offset})
 }
-
 func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Request,env tenant.Environment) {
 	r.Body=http.MaxBytesReader(w,r.Body,32<<10)
 	var input struct {
