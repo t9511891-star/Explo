@@ -124,6 +124,8 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		OriginalArtistCredit string `json:"originalArtistCredit"`
 		OriginalArtistIDs string `json:"originalArtistIds,omitempty"`
 		OriginalRecordingID string `json:"originalRecordingId,omitempty"`
+		OriginalReleaseID string `json:"originalReleaseId,omitempty"`
+		ReviewToken string `json:"reviewToken,omitempty"`
 		CoveringArtist string `json:"coveringArtist,omitempty"`
 		CoverTitle string `json:"coverTitle,omitempty"`
 		NewRelativePath string `json:"newRelativePath,omitempty"`
@@ -135,6 +137,8 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	input.OriginalArtistCredit=strings.TrimSpace(input.OriginalArtistCredit)
 	input.OriginalArtistIDs=strings.TrimSpace(input.OriginalArtistIDs)
 	input.OriginalRecordingID=strings.ToLower(strings.TrimSpace(input.OriginalRecordingID))
+	input.OriginalReleaseID=strings.ToLower(strings.TrimSpace(input.OriginalReleaseID))
+	input.ReviewToken=strings.TrimSpace(input.ReviewToken)
 	input.CoveringArtist=strings.TrimSpace(input.CoveringArtist)
 	input.CoverTitle=strings.TrimSpace(input.CoverTitle)
 	if len(input.CoveringArtist)>1024 || len(input.CoverTitle)>512 { http.Error(w,"cover artist or cover title exceeds the supported length",http.StatusBadRequest); return }
@@ -143,6 +147,8 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	if len(input.OriginalTitle)>512 || len(input.OriginalArtistCredit)>1024 { http.Error(w,"original song metadata exceeds the supported length",http.StatusBadRequest); return }
 	if !albumPreferenceSHA256Pattern.MatchString(input.ExpectedFileHash) { http.Error(w,"expectedFileHash must be a SHA-256 hex digest",http.StatusBadRequest); return }
 	if input.OriginalRecordingID!="" && !albumPreferenceUUIDPattern.MatchString(input.OriginalRecordingID) { http.Error(w,"originalRecordingId must be a MusicBrainz UUID when supplied",http.StatusBadRequest); return }
+	if input.OriginalReleaseID!="" && !albumPreferenceUUIDPattern.MatchString(input.OriginalReleaseID) { http.Error(w,"originalReleaseId must be a MusicBrainz release UUID",http.StatusBadRequest); return }
+	if input.NewRelativePath!="" && (input.ReviewToken=="" || input.OriginalReleaseID=="") { http.Error(w,"renamed cover persistence requires its original release ID and review token",http.StatusBadRequest); return }
 	if input.OriginalArtistIDs!="" {
 		ids:=strings.FieldsFunc(input.OriginalArtistIDs,func(r rune)bool{return r==';'||r==','})
 		if len(ids)==0||len(ids)>100 { http.Error(w,"originalArtistIds must contain at most 100 UUIDs",http.StatusBadRequest); return }
@@ -203,6 +209,35 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	tx,err:=env.WriteDB.BeginTx(r.Context(),nil)
 	if err!=nil { http.Error(w,"could not start cover relationship save",http.StatusInternalServerError); return }
 	defer func(){ _=tx.Rollback() }()
+	var verificationExists int
+	if input.ReviewToken!="" {
+		if err:=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified'",input.RelationID,input.OriginalReleaseID).Scan(&verificationExists);err!=nil {
+			http.Error(w,"could not check existing cover verification",http.StatusInternalServerError); return
+		}
+		if verificationExists==0 {
+			var reviewJSON string
+			if err:=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND track_id=? AND release_id=? FOR UPDATE",input.ReviewToken,input.TrackID,input.OriginalReleaseID).Scan(&reviewJSON);err!=nil {
+				http.Error(w,"the original-song review is no longer available; review it again before saving",http.StatusConflict); return
+			}
+			var review AlbumReleaseReview
+			if err:=json.Unmarshal([]byte(reviewJSON),&review);err!=nil || !review.CoverMode || !review.Eligible || review.TrackID!=input.TrackID || !strings.EqualFold(review.ReleaseID,input.OriginalReleaseID) || len(review.Tracks)!=1 {
+				http.Error(w,"the stored cover release review is invalid; review the original recording again",http.StatusConflict); return
+			}
+			matched:=review.Tracks[0]
+			if matched.TrackID!=input.TrackID || !strings.EqualFold(matched.RelativePath,relativePath) || !strings.EqualFold(matched.FileHash,fileHash) || !strings.EqualFold(matched.RecordingID,input.OriginalRecordingID) || matched.ReleaseTrackTitle!=input.OriginalTitle || matched.ReleaseArtistCredit!=input.OriginalArtistCredit {
+				http.Error(w,"the stored MusicBrainz match does not match the reviewed cover snapshot and submitted original-work metadata",http.StatusConflict); return
+			}
+			verificationEvidence,err:=json.Marshal(map[string]any{"source":"independent-covers-workflow","review":review,"coverTitle":input.CoverTitle,"coveringArtist":coveringArtist,"newRelativePath":newRelativePath,"newFileHash":newFileHash,"userEvidence":json.RawMessage(input.Evidence)})
+			if err!=nil { http.Error(w,"could not encode cover verification evidence",http.StatusInternalServerError); return }
+			if _,err=tx.ExecContext(r.Context(),"INSERT INTO music_cover_song_verifications (cover_relation_id,release_id,decision,evidence_json,provenance) VALUES (?,?,'verified',?,'musicbrainz_release_review')",input.RelationID,input.OriginalReleaseID,string(verificationEvidence));err!=nil {
+				http.Error(w,"could not save the verified original-song match",http.StatusInternalServerError); return
+			}
+			if _,err=tx.ExecContext(r.Context(),"DELETE FROM music_album_release_review_sessions WHERE review_token=?",input.ReviewToken);err!=nil {
+				http.Error(w,"could not consume the original-song review session",http.StatusInternalServerError); return
+			}
+		}
+	}
+
 	_,err=tx.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
 		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,
 		 original_title,original_artist_credit,original_artist_ids,cover_album_title,evidence_json)
