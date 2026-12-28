@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import Covers from './Covers'
 import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchCoverSongCandidates, saveCoverSongRelation, saveCoverSongVerification, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, startAndWaitForMusicCatalogScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
 
 const PAGE_SIZE = 100
@@ -1293,7 +1294,8 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         </div>)}
       </div>)}
     </div>}
-    {queueView === 'covers' && <div className="space-y-3">
+    {queueView === 'covers' && <Covers />}
+    {false && queueView === 'covers' && <div className="space-y-3">
       {pendingCoverRelation && <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300/25 bg-amber-300/[0.04] p-3">
         <span className="text-xs text-amber-100">Cover metadata tags were kept, but the durable cover relationship still needs saving. Do not reindex yet.</span>
         <button type="button" onClick={retryCoverRelationSave} disabled={busy} className="rounded border border-amber-200/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry cover relationship save</button>
