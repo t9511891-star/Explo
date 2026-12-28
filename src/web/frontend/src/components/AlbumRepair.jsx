@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Covers from './Covers'
-import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchCoverSongCandidates, saveCoverSongRelation, saveCoverSongVerification, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, startAndWaitForMusicCatalogScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, startAndWaitForMusicCatalogScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
 
 const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -75,16 +75,6 @@ export default function AlbumRepair() {
   const [albumArtworkSuggestions, setAlbumArtworkSuggestions] = useState({})
   const [albumArtworkLoading, setAlbumArtworkLoading] = useState({})
   const [pendingAlbumPreference, setPendingAlbumPreference] = useState(null)
-  const [coverCandidates, setCoverCandidates] = useState([])
-  const [coverTotal, setCoverTotal] = useState(0)
-  const [coverSearch, setCoverSearch] = useState('')
-  const [coverOffset, setCoverOffset] = useState(0)
-  const [displayVerifiedCoverReleases, setDisplayVerifiedCoverReleases] = useState(false)
-  const [coverDrafts, setCoverDrafts] = useState({})
-  const [coverLoading, setCoverLoading] = useState(false)
-  const [pendingCoverRelation, setPendingCoverRelation] = useState(null)
-  const [coverBusy, setCoverBusy] = useState({})
-  const [coverReviews, setCoverReviews] = useState({})
 
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
@@ -149,28 +139,6 @@ export default function AlbumRepair() {
   }, [displayVerifiedAlbumReleases])
 
   useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
-
-  const loadCoverCandidates = useCallback(async ({ preserveView = false } = {}) => {
-    if (!preserveView) setCoverLoading(true)
-    setError('')
-    try {
-      const result = await fetchCoverSongCandidates({ limit: PAGE_SIZE, offset: coverOffset, search: coverSearch, includeVerified: displayVerifiedCoverReleases })
-      setCoverCandidates(result.candidates || [])
-      setCoverTotal(Number(result.total) || 0)
-      setCoverDrafts(current => {
-        const next = { ...current }
-        for (const candidate of result.candidates || []) {
-          if (!next[candidate.trackId]) next[candidate.trackId] = {
-            releaseId: candidate.verifiedReleaseId || '',
-          }
-        }
-        return next
-      })
-    } catch (err) {
-      setError(err.message || 'Could not load cover-song review queue')
-      if (!preserveView) { setCoverCandidates([]); setCoverTotal(0) }
-    } finally { if (!preserveView) setCoverLoading(false) }
-  }, [coverOffset, coverSearch, displayVerifiedCoverReleases])
 
   // Covers owns its data lifecycle in the independent Covers component.
 
@@ -384,187 +352,6 @@ export default function AlbumRepair() {
     } finally { setBusy(false) }
   }
 
-  const updateCoverDraft = (trackId, field, value) => {
-    setCoverDrafts(current => ({ ...current, [trackId]: { ...(current[trackId] || {}), [field]: value } }))
-    if (field === 'releaseId') setCoverReviews(current => { const next = { ...current }; delete next[trackId]; return next })
-  }
-
-  const previewCoverSong = async candidate => {
-    if (busy || proposals.length || appliedIds.length) return
-    const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
-    const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
-    if (!coveringArtist) { setError('The selected recording has no performing artist to use as its cover artist.'); return }
-    const relationId = candidate.coverRelationId || crypto.randomUUID()
-    const coverAlbumTitle = 'Covers - ' + coveringArtist
-    const metadata = {
-      title: candidate.title,
-      artist: coveringArtistCredit,
-      album: coverAlbumTitle,
-      album_artist: coveringArtist,
-      explo_preferred_album_id: '',
-      explo_cover_relation_id: relationId,
-      explo_cover_approved: '1',
-      explo_cover_original_title: candidate.originalTitle || candidate.title,
-      ...(candidate.originalArtistCredit ? { explo_cover_original_artist: candidate.originalArtistCredit } : {}),
-      ...(candidate.originalArtistIds ? { explo_cover_original_artist_ids: candidate.originalArtistIds } : {}),
-      ...(candidate.originalRecordingId ? { explo_cover_original_recording_id: candidate.originalRecordingId } : {}),
-    }
-    setBusy(true)
-    setError('')
-    setMessage('Preparing cover marking. The performing artist remains the cover artist; original-song metadata will be supplied by the release review.')
-    try {
-      const proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
-      setPendingCoverRelation({
-        trackId: candidate.trackId,
-        expectedFileHash: candidate.fileHash,
-        coverRelationId: relationId,
-        originalTitle: candidate.originalTitle || candidate.title,
-        originalArtistCredit: candidate.originalArtistCredit || '',
-        originalArtistIDs: candidate.originalArtistIds || '',
-        originalRecordingID: candidate.originalRecordingId || '',
-        evidence: { source: 'album-repair-cover-marking', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
-      })
-      setProposals([{ trackId: candidate.trackId, title: candidate.title + ' — cover by ' + coveringArtist, path: candidate.relativePath, proposal }])
-      setProposalMode('covers')
-      setAppliedIds([])
-      setMessage('Cover marking preview ready. Apply it and choose Keep changes to save the cover relationship. Then review the original-song release.')
-    } catch (err) {
-      if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) {
-        const pending = {
-          trackId: candidate.trackId, expectedFileHash: candidate.fileHash, coverRelationId: relationId,
-          originalTitle: candidate.originalTitle || candidate.title, originalArtistCredit: candidate.originalArtistCredit || '',
-          originalArtistIDs: candidate.originalArtistIds || '', originalRecordingID: candidate.originalRecordingId || '',
-          evidence: { source: 'album-repair-cover-marking', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
-        }
-        setPendingCoverRelation(pending)
-        try {
-          await saveCoverSongRelation(pending)
-          setPendingCoverRelation(null)
-          setMessage('This track already has cover tags. The durable cover relationship has been saved.')
-          await loadCoverCandidates({ preserveView: true })
-        } catch (saveError) {
-          setError('The cover tags already match, but saving the durable cover relationship failed. Retry before reindexing. ' + (saveError.message || ''))
-        }
-      } else setError(err.message || 'Could not preview cover marking.')
-    } finally { setBusy(false) }
-  }
-
-  const reviewCoverRelease = async candidate => {
-    const draft = coverDrafts[candidate.trackId] || {}
-    const releaseId = String(draft.releaseId || '').trim()
-    if (!candidate.isCover || !candidate.coverRelationId) { setError('Mark this recording as a cover and Keep changes before reviewing its original-song release.'); return }
-    if (!releaseId) { setError('Enter the MusicBrainz release UUID for the original song.'); return }
-    setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
-    setError('')
-    try {
-      const review = await fetchAlbumReleaseReview(candidate.trackId, releaseId, true, true)
-      if (!review.coverMode || !review.eligible || !review.tracks?.[0]?.matched) {
-        throw new Error('The release did not produce one unambiguous original-song track match with a stable file snapshot. No verification or metadata was changed.')
-      }
-      setCoverReviews(current => ({ ...current, [candidate.trackId]: review }))
-      setMessage('Original-song release review is ready. Check the matched title and original artist before confirming.')
-    } catch (err) {
-      setCoverReviews(current => { const next = { ...current }; delete next[candidate.trackId]; return next })
-      setError(err.message || 'Could not review the original-song release.')
-    } finally { setCoverBusy(current => ({ ...current, [candidate.trackId]: false })) }
-  }
-
-  const confirmCoverRelease = async candidate => {
-    const review = coverReviews[candidate.trackId]
-    const matched = review?.tracks?.[0]
-    const draft = coverDrafts[candidate.trackId] || {}
-    if (!review?.eligible || !matched?.matched || !candidate.coverRelationId || String(draft.releaseId || '').trim().toLowerCase() !== String(review.releaseId || '').toLowerCase()) {
-      setError('A current eligible cover release review for the entered release ID is required. Review the release again.')
-      return
-    }
-    if (busy || proposals.length || appliedIds.length) return
-    const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
-    const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
-    const originalTitle = String(matched.releaseTrackTitle || '').trim()
-    const originalArtistCredit = String(matched.releaseArtistCredit || '').trim()
-    const reviewedPath = String(matched.relativePath || candidate.relativePath || '')
-    const reviewedFileHash = String(matched.fileHash || candidate.fileHash || '')
-    if (!reviewedPath || !reviewedFileHash) { setError('The release review has no current safe file path and SHA-256 snapshot. Review the track again.'); return }
-    if (!originalTitle || !originalArtistCredit) { setError('The matched MusicBrainz track is missing its original title or artist credit. Nothing was verified.'); return }
-    setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
-    setError('')
-    try {
-      const metadata = {
-        title: originalTitle,
-        artist: coveringArtistCredit,
-        album: 'Covers - ' + coveringArtist,
-        album_artist: coveringArtist,
-        explo_cover_relation_id: candidate.coverRelationId,
-        explo_cover_approved: '1',
-        explo_cover_original_title: originalTitle,
-        explo_cover_original_artist: originalArtistCredit,
-        explo_cover_original_artist_ids: matched.releaseArtistIds || '',
-        explo_cover_original_recording_id: matched.recordingId || '',
-        release_type: String(review.releaseType || '').split(' (')[0],
-        release_status: review.releaseStatus || '',
-        ...(review.releaseGroupId ? { musicbrainz_release_group_id: review.releaseGroupId } : {}),
-        ...(review.releaseDate ? { date: review.releaseDate } : {}),
-        ...(review.originalDate ? { original_date: review.originalDate } : {}),
-      }
-      const pending = {
-        trackId: candidate.trackId,
-        expectedFileHash: reviewedFileHash,
-        coverRelationId: candidate.coverRelationId,
-        originalTitle,
-        originalArtistCredit,
-        originalArtistIDs: matched.releaseArtistIds || '',
-        originalRecordingID: matched.recordingId || '',
-        evidence: { source: 'musicbrainz-release-review', releaseId: review.releaseId, evidenceHash: review.evidenceHash, reviewedPath, reviewedFileHash },
-      }
-      let proposal
-      try {
-        proposal = await previewManualTrackMetadataRepair(reviewedPath, metadata, reviewedFileHash)
-      } catch (previewError) {
-        const detail = String(previewError.message || '')
-        if (!detail.includes('does not change') && !detail.includes('no metadata changes')) throw previewError
-        await saveCoverSongVerification({
-          coverRelationId: candidate.coverRelationId, releaseId: review.releaseId, reviewToken: review.reviewToken,
-          decision: 'verified', evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
-        })
-        setPendingCoverRelation(pending)
-        await saveCoverSongRelation(pending)
-        setPendingCoverRelation(null)
-        setMessage('The cover release was verified. Its original-song tags already matched, so the durable relationship was refreshed without rewriting the audio file.')
-        setCoverReviews(current => { const next = { ...current }; delete next[candidate.trackId]; return next })
-        await loadCoverCandidates({ preserveView: true })
-        return
-      }
-      await saveCoverSongVerification({
-        coverRelationId: candidate.coverRelationId,
-        releaseId: review.releaseId,
-        reviewToken: review.reviewToken,
-        decision: 'verified',
-        evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
-      })
-      setPendingCoverRelation(pending)
-      setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: reviewedPath, proposal }])
-      setProposalMode('covers')
-      setAppliedIds([])
-      setMessage('Cover release verified. The original-song title, artist and recording identity are ready for a rollback-protected metadata preview. The cover artist remains the performing artist.')
-    } catch (err) {
-      setError('Cover release verification or metadata preview did not complete. Inspect the cover review state before retrying. ' + (err.message || ''))
-    } finally { setCoverBusy(current => ({ ...current, [candidate.trackId]: false })) }
-  }
-
-  const retryCoverRelationSave = async () => {
-    if (!pendingCoverRelation || busy) return
-    setBusy(true)
-    try {
-      await saveCoverSongRelation(pendingCoverRelation)
-      setPendingCoverRelation(null)
-      setMessage('Cover relationship saved.')
-      await loadCoverCandidates({ preserveView: true })
-    } catch (err) {
-      setError('Cover metadata tags were kept, but the durable cover relationship is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
-    } finally { setBusy(false) }
-  }
-
-
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
     setSelected(current => {
@@ -629,7 +416,7 @@ export default function AlbumRepair() {
       setAppliedIds(ids)
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Metadata-only changes were applied with a rollback backup. Awaiting your Keep changes or Restore changes decision.']; return next })
       setMessage('All reviewed metadata changes were applied with backups. No files or folders were moved. Choose Keep changes or Restore changes.')
-      if (queueView === 'albums') await loadGroups(); else if (queueView === 'covers') await loadCoverCandidates(); else await load()
+      if (queueView === 'albums') await loadGroups();  else await load()
     } catch (err) {
       const detail = err.message || 'Could not apply the selected single classifications'
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Batch apply failed; the repair service attempted rollback. Inspect this track\'s proposal and backup status before retrying. ' + detail]; return next })
@@ -687,7 +474,7 @@ export default function AlbumRepair() {
           ? 'The file operation completed, but durable verification snapshots could not be refreshed for every release. Do not run a database reindex until you retry the remaining evidence syncs.'
           : (keep ? 'Verified metadata was kept and durable file snapshots were refreshed for every repaired release. Run a catalogue scan before reindexing.' : 'Original metadata was restored and durable verification snapshots were refreshed for every repaired release.'))
       } else {
-        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : proposalMode === 'album-preference' ? 'The preferred album name and/or artwork metadata changes were kept. The durable preference is being saved for reindex recovery.' : proposalMode === 'covers' ? 'The cover metadata changes were kept. The durable cover relationship is being saved separately from release verification.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : proposalMode === 'album-preference' ? 'The preferred album name and/or artwork metadata changes were kept. The durable preference is being saved for reindex recovery.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
       }
       if (keep && pendingAlbumPreference) {
         try {
@@ -701,24 +488,12 @@ export default function AlbumRepair() {
       } else if (!keep) {
         setPendingAlbumPreference(null)
       }
-      if (keep && pendingCoverRelation) {
-        try {
-          await saveCoverSongRelation(pendingCoverRelation)
-          setPendingCoverRelation(null)
-          setMessage('Cover metadata was kept and its original-song relationship was saved. Release verification remains separate.')
-          await loadCoverCandidates({ preserveView: true })
-        } catch (err) {
-          setError('Cover metadata tags were kept, but the durable cover relationship could not be saved. Use Retry cover relationship save before reindexing. ' + (err.message || ''))
-        }
-      } else if (!keep) {
-        setPendingCoverRelation(null)
-      }
       setAppliedIds([])
       setProposals([])
       // Refresh data in place without unmounting the list or clearing the
       // user's selection/filter/page state. Stable row keys preserve scroll.
       if (!evidenceSyncFailed) {
-        if (queueView === 'albums') await loadGroups({ preserveView: true }); else if (queueView === 'covers') await loadCoverCandidates({ preserveView: true }); else await load({ preserveView: true })
+        if (queueView === 'albums') await loadGroups({ preserveView: true });  else await load({ preserveView: true })
       }
       setProposalMode('singles')
     }
@@ -1232,7 +1007,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         setImprintSyncEntries(failed)
         setImprintSyncPending(failed.length > 0)
         setMessage(failed.length ? 'Some verified evidence snapshots still could not be refreshed. Do not reindex yet.' : 'All outstanding verified file snapshots were refreshed successfully. Run a successful catalogue scan before any reindex.')
-        if (!failed.length) { if (queueView === 'albums') await loadGroups({ preserveView: true }); else if (queueView === 'covers') await loadCoverCandidates({ preserveView: true }); else await load({ preserveView: true }) }
+        if (!failed.length) { if (queueView === 'albums') await loadGroups({ preserveView: true });  else await load({ preserveView: true }) }
       } finally { setBusy(false) }
     }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync ({imprintSyncEntries.length})</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
