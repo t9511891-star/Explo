@@ -91,6 +91,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String,VerifiedSingle:verifiedSingle})
 	}
 	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
+	if closeErr := rows.Close(); closeErr != nil { return folderrepair.Service{}, closeErr }
 	excluded:=[]string{}
 	configPath,pathErr:=tenant.ResolveWithinRoot(env.DataRoot,filepath.Join("config",".env"))
 	if pathErr==nil {
