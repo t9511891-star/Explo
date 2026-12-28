@@ -1,4 +1,4 @@
-## 2026-12-28 — Independent Covers workflow rebuild (implementation started)
+## 2026-12-28 — Independent Covers workflow rebuild (design and branch prepared)
 
 The current Covers implementation is being retired rather than incrementally patched. Rebuild it as an independent workflow by copying the complete Release Classification UI and its behavior into Covers, with dedicated cover-specific component state, handlers, API functions, and backend operations. Do not share Release Classification handlers or silently route Covers through ordinary release-verification behavior.
 
@@ -20,7 +20,7 @@ The current Covers implementation is being retired rather than incrementally pat
 
 ### Status
 - New isolated branch: feature/covers-independent-workflow, based on the current Covers/Folder Repair work.
-- The current Covers UI and workflow remain unchanged pending the independent replacement. Implementation and validation are in progress.
+- The current Covers UI and workflow remain unchanged. The isolated branch and implementation requirements are prepared; the independent component, backend operations, metadata safeguards and tests have not yet been applied.
 - No media files, tags, filenames, catalogue rows, or verification decisions have been changed by starting this rebuild.
 - Do not publish the stable test image until Go tests, lint, frontend build, Docker build and ZimaOS Compose validation pass; use only ghcr.io/t9511891-star/explo:test-image.
 
