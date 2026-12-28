@@ -565,7 +565,7 @@ func TestVerifiedReleaseMetadataTagMappings(t *testing.T) {
 		"explo_verification_method", "explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
 		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved",
 		"explo_cover_original_title", "explo_cover_original_artist", "explo_cover_original_artist_ids",
-		"explo_cover_original_recording_id",
+		"explo_cover_original_recording_id", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id",
 	}
 	extensions := []string{".mp3", ".flac", ".opus", ".ogg", ".ape"}
 	for _, extension := range extensions {
@@ -678,6 +678,10 @@ func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
 		"explo_cover_original_artist": "Original Artist",
 		"explo_cover_original_artist_ids": "923e4567-e89b-12d3-a456-426614174000",
 		"explo_cover_original_recording_id": "a23e4567-e89b-12d3-a456-426614174000",
+		"explo_is_cover": "1",
+		"explo_cover_title": "My Cover Title",
+		"explo_cover_artist": "Covering Artist",
+		"explo_cover_original_release_id": "b23e4567-e89b-12d3-a456-426614174000",
 	}
 	proposal, err := s.CreateProposal(context.Background(), "song.mp3", fields)
 	if err != nil { t.Fatalf("valid preferred album/cover metadata rejected: %v", err) }
