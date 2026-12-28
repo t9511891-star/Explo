@@ -120,6 +120,9 @@ var allowedFields = map[string]string{
 	"explo_cover_title": "EXPLO_COVER_TITLE",
 	"explo_cover_artist": "EXPLO_COVER_ARTIST",
 	"explo_cover_original_release_id": "EXPLO_COVER_ORIGINAL_RELEASE_ID",
+	"explo_cover_original_release_title": "EXPLO_COVER_ORIGINAL_RELEASE_TITLE",
+	"explo_cover_original_release_artist": "EXPLO_COVER_ORIGINAL_RELEASE_ARTIST",
+	"explo_cover_original_release_artist_ids": "EXPLO_COVER_ORIGINAL_RELEASE_ARTIST_IDS",
 	"explo_cover_original_title": "EXPLO_COVER_ORIGINAL_TITLE",
 	"explo_cover_original_artist": "EXPLO_COVER_ORIGINAL_ARTIST",
 	"explo_cover_original_artist_ids": "EXPLO_COVER_ORIGINAL_ARTIST_IDS",
@@ -174,9 +177,9 @@ func requiresMetadataReadback(field string) bool {
 		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
 		"explo_verified", "explo_verification_version", "explo_verification_method",
 		"explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
-		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id",
+		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id", "explo_cover_original_release_title", "explo_cover_original_release_artist", "explo_cover_original_release_artist_ids",
 		"explo_cover_original_title", "explo_cover_original_artist",
-		"explo_cover_original_artist_ids", "explo_cover_original_recording_id":
+		"explo_cover_original_artist_ids", "explo_cover_original_recording_id", "explo_cover_original_release_title", "explo_cover_original_release_artist", "explo_cover_original_release_artist_ids":
 		return true
 	default:
 		return false
@@ -225,6 +228,9 @@ func metadataTagAliases(field string) []string {
 	case "explo_cover_title": return []string{"explo_cover_title"}
 	case "explo_cover_artist": return []string{"explo_cover_artist"}
 	case "explo_cover_original_release_id": return []string{"explo_cover_original_release_id"}
+	case "explo_cover_original_release_title": return []string{"explo_cover_original_release_title"}
+	case "explo_cover_original_release_artist": return []string{"explo_cover_original_release_artist"}
+	case "explo_cover_original_release_artist_ids": return []string{"explo_cover_original_release_artist_ids"}
 	case "explo_cover_approved": return []string{"explo_cover_approved"}
 	case "explo_cover_original_title": return []string{"explo_cover_original_title"}
 	case "explo_cover_original_artist": return []string{"explo_cover_original_artist"}
@@ -317,7 +323,7 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_release_track_id" || field == "musicbrainz_album_id" || field == "musicbrainz_release_group_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
 		}
-		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id" || field == "musicbrainz_album_artist_ids" || field == "explo_cover_original_artist_ids") {
+		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id" || field == "musicbrainz_album_artist_ids" || field == "explo_cover_original_artist_ids" || field == "explo_cover_original_release_artist_ids") {
 			ids := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' })
 			if field == "musicbrainz_album_artist_id" && len(ids) != 1 { return Proposal{}, errors.New("musicbrainz_album_artist_id must contain exactly one MusicBrainz artist UUID; use musicbrainz_album_artist_ids for an ordered album artist credit") }
 			if len(ids) == 0 || len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected 1 to 100 artist UUIDs", field) }
