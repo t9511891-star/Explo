@@ -16,6 +16,7 @@ on:
       - feature/verified-repair-filters-and-credit-review-safety
       - feature/repair-scan-refresh-and-playlist-matching
       - feature/cover-release-review-and-psycho-reconciliation
+      - feature/covers-independent-workflow
       - 'fix/**'
       - 'feat/**'
   pull_request:
