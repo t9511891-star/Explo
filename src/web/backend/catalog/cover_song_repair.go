@@ -51,7 +51,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		)
 		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(
 			SELECT v2.verification_id FROM music_cover_song_verifications v2
-			WHERE v2.cover_relation_id=COALESCE(cr.cover_relation_id,NULLIF(t.cover_relation_id, ''))
+			WHERE v2.cover_relation_id IN (NULLIF(cr.cover_relation_id, ''),NULLIF(t.cover_relation_id, ''))
 			ORDER BY v2.verified_at DESC,v2.verification_id DESC
 			LIMIT 1
 		)
