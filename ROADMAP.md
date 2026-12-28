@@ -1,3 +1,16 @@
+## 2026-12-28 — Cover verified-release lookup fallback and PSYCHO album-owner conflict (validation pending)
+
+Latest ZimaOS test reports:
+- Folder Structure Repair still refuses the PSYCHO move because the destination album directory `curated/Hakos Baelz/Pandæmonium` is physically present and claimed by catalogue album 19. This is a different condition from an absent stale directory. The refusal is currently the correct file-integrity safeguard; do not tombstone album 19 or bypass the path check while the directory exists. The remaining defect is that the scan presents a move that cannot pass catalogue ownership preflight. Investigate the two album identities and add a safe duplicate-album reconciliation path only after proving their metadata/relationships are compatible. No files moved.
+- Covers → Display Verified Releases still fails to expose the expected verified entries. The queue's relation lookup preferred any non-empty `music_tracks.cover_relation_id` even if that ID no longer resolved to a durable relation row, preventing fallback by `source_track_id`. Updated the lookup to prefer a valid exact relation ID, otherwise recover the latest durable relation by source track, and resolve the verification ledger through that recovered relation ID.
+
+Validation:
+- Cover relation lookup correction committed as `40b2d2447015d7fb65b492ea775958daf6c3cbd9`; CI and test-image publication pending.
+- Keep the stable test image tag: `ghcr.io/t9511891-star/explo:test-image`.
+- Do not reindex, delete catalogue rows, or move media while investigating the PSYCHO album-owner conflict.
+
+---
+
 ## 2026-12-28 — Folder repair cyclic-payload guard and stale album preflight correction (validation pending)
 
 User reported that applying the single PSYCHO move operation displayed the browser error **"cyclic object value"**.
