@@ -960,13 +960,24 @@ export async function scanMusicFolderRepair() {
   return res.json()
 }
 
-export async function applyMusicFolderRepair(planId, operationIds) {
+export async function applyMusicFolderRepair(planId, operationIds, confirmStaleAlbumOwnerReconciliation = false) {
   const res = await apiFetch('/api/ui/metadata/repair/folders/apply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ plan_id: planId, operation_ids: operationIds }),
+    body: JSON.stringify({
+      plan_id: planId,
+      operation_ids: operationIds,
+      confirm_stale_album_owner_reconciliation: confirmStaleAlbumOwnerReconciliation,
+    }),
   })
-  if (!res.ok) throw new Error(await res.text() || 'Could not apply folder repairs')
+  if (!res.ok) {
+    const body = await res.text()
+    try {
+      const detail = JSON.parse(body)
+      if (detail.requiresStaleAlbumOwnerReconciliationConfirmation) return detail
+    } catch {}
+    throw new Error(body || 'Could not apply folder repairs')
+  }
   return res.json()
 }
 
