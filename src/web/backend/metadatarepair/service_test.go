@@ -104,6 +104,24 @@ func TestAcceptRemovesRollbackCopyOnlyAfterApply(t *testing.T) {
 	if _, err := os.Stat(applied.BackupPath); !os.IsNotExist(err) { t.Fatal("accepted repair should remove its rollback copy") }
 }
 
+func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
+	s := testService(t)
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title": "Cover Display Title", "artist": "Cover Artist",
+		"explo_is_cover": "1", "explo_cover_title": "Cover Display Title",
+		"explo_cover_artist": "Cover Artist",
+		"explo_cover_original_release_id": "b23e4567-e89b-12d3-a456-426614174000",
+	})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	accepted, err := s.Accept(proposal.ID)
+	if err != nil { t.Fatal(err) }
+	want := filepath.Join(s.MusicRoot, "Cover-Display-Title-Cover-Artist.mp3")
+	if _, err := os.Stat(want); err != nil { t.Fatalf("accepted cover filename missing: %v", err) }
+	if accepted.Path != "Cover-Display-Title-Cover-Artist.mp3" { t.Fatalf("accepted path = %q", accepted.Path) }
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); !os.IsNotExist(err) { t.Fatal("original filename should no longer exist after accepted rename") }
+}
+
 func TestFailedRemuxLeavesOriginalAndCleansTemporaryBackup(t *testing.T) {
 	s := testService(t)
 	original, err := os.ReadFile(filepath.Join(s.MusicRoot, "song.mp3"))
