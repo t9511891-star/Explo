@@ -179,7 +179,7 @@ func requiresMetadataReadback(field string) bool {
 		"explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
 		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id", "explo_cover_original_release_title", "explo_cover_original_release_artist", "explo_cover_original_release_artist_ids",
 		"explo_cover_original_title", "explo_cover_original_artist",
-		"explo_cover_original_artist_ids", "explo_cover_original_recording_id", "explo_cover_original_release_title", "explo_cover_original_release_artist", "explo_cover_original_release_artist_ids":
+		"explo_cover_original_artist_ids", "explo_cover_original_recording_id":
 		return true
 	default:
 		return false
