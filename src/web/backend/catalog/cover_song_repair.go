@@ -63,7 +63,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "could not count cover-song candidates", http.StatusInternalServerError); return
 	}
 	query := `SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),COALESCE(a.title,''),t.relative_path,LOWER(HEX(t.file_hash)),
-		CASE WHEN t.is_cover=1 OR cr.cover_relation_id IS NOT NULL THEN 1 ELSE 0 END,
+		CASE WHEN t.is_cover=1 OR cr.cover_relation_id IS NOT NULL OR NULLIF(t.cover_relation_id, '') IS NOT NULL THEN 1 ELSE 0 END,
 		COALESCE(cr.cover_relation_id,NULLIF(t.cover_relation_id, ''),''),
 		COALESCE(NULLIF(t.cover_original_title, ''),cr.original_title,''),
 		COALESCE(NULLIF(t.cover_original_artist_credit, ''),cr.original_artist_credit,''),
