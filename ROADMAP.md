@@ -1,3 +1,31 @@
+## 2026-12-28 — Independent Covers workflow rebuild (implementation started)
+
+The current Covers implementation is being retired rather than incrementally patched. Rebuild it as an independent workflow by copying the complete Release Classification UI and its behavior into Covers, with dedicated cover-specific component state, handlers, API functions, and backend operations. Do not share Release Classification handlers or silently route Covers through ordinary release-verification behavior.
+
+### Required Covers workflow
+- Start with the same full queue/table, artwork, search, pagination, diagnostics, expansion/review layout and interaction pattern as Release Classification.
+- Each candidate has a **Mark as cover** action. It expands an inline editor that can be collapsed again.
+- The editor requires the cover artist name and a new displayed title. The new title must also rename the physical audio file safely, not merely change its TITLE tag.
+- The same editor accepts a MusicBrainz recording UUID and MusicBrainz release UUID. Those identifiers are used to resolve the original recording/release and populate the original-work metadata.
+- Persist the cover marker and cover identity in the audio file itself, together with the original-work metadata. Keep the performing/cover artist and displayed cover title distinct from the original artist/title.
+- Ordinary Release Classification must detect the persistent cover marker and preserve the cover artist, displayed title, cover marker and cover-specific fields when re-verifying. It must still be able to reverify the original release and refresh original-work metadata without converting the cover back into the original recording.
+- Use rollback-backed metadata and file-rename operations. Verify path safety, source file hash, destination collision and rollback state before any rename. No overwrite or deletion of another file.
+- Do not modify existing cover relationships or verification records as part of this UI rebuild until the new workflow can migrate/reconcile them safely. No catalogue reindex.
+
+### Metadata design / safeguards
+- Use explicit Explo-owned cover fields (including an Explo cover marker or equivalent) for cover status, displayed cover title/artist, original title/artist, original recording ID and original release ID. Confirm the repository's tag-key normalization and supported audio formats before choosing final on-disk key spelling.
+- Keep MusicBrainz recording/release IDs as original-work identifiers; do not overwrite the cover's own recording identity without retaining the cover/original distinction.
+- Treat the displayed title as the user-selected cover title and the original title as MusicBrainz-derived data. The file basename follows the displayed cover title.
+- Release Classification must be explicitly cover-aware at metadata-preview generation and at the backend apply boundary; frontend-only preservation is insufficient.
+
+### Status
+- New isolated branch: feature/covers-independent-workflow, based on the current Covers/Folder Repair work.
+- The current Covers UI and workflow remain unchanged pending the independent replacement. Implementation and validation are in progress.
+- No media files, tags, filenames, catalogue rows, or verification decisions have been changed by starting this rebuild.
+- Do not publish the stable test image until Go tests, lint, frontend build, Docker build and ZimaOS Compose validation pass; use only ghcr.io/t9511891-star/explo:test-image.
+
+---
+
 ## 2026-12-28 — Cover verified-release lookup fallback and PSYCHO album-owner conflict (validation pending)
 
 Latest ZimaOS test reports:
