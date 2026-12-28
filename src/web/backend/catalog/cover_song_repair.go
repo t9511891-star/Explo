@@ -68,8 +68,8 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		COALESCE(NULLIF(t.cover_original_artist_ids, ''),cr.original_artist_ids,''),
 		COALESCE(NULLIF(t.cover_original_recording_id, ''),cr.original_recording_id,''),
 		COALESCE(v.decision,'unverified'),COALESCE(v.release_id,''),
-		CASE WHEN v.decision='verified' THEN 1 ELSE 0 END ` + fromAndFilter + ` ORDER BY t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`
-	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, includeVerifiedInt, search, pattern, pattern, pattern, pattern, pattern, limit, offset)
+		CASE WHEN v.decision='verified' THEN 1 ELSE 0 END ` + fromAndFilter + ` ORDER BY CASE WHEN ?=1 AND v.decision='verified' THEN 0 ELSE 1 END,t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`
+	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, includeVerifiedInt, search, pattern, pattern, pattern, pattern, pattern, includeVerifiedInt, limit, offset)
 	if err != nil { http.Error(w, "could not load cover-song candidates", http.StatusInternalServerError); return }
 	defer func() { _ = rows.Close() }()
 	items := make([]coverSongCandidate, 0)
