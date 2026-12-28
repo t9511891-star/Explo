@@ -124,6 +124,9 @@ func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
 		"explo_is_cover": "1", "explo_cover_title": "Cover Display Title",
 		"explo_cover_artist": "Cover Artist",
 		"explo_cover_original_release_id": "b23e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_original_release_title": "Original Album",
+		"explo_cover_original_release_artist": "Original Album Artist",
+		"explo_cover_original_release_artist_ids": "c23e4567-e89b-12d3-a456-426614174000;d23e4567-e89b-12d3-a456-426614174000",
 	})
 	if err != nil { t.Fatal(err) }
 	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist","EXPLO_COVER_ORIGINAL_RELEASE_ID":"b23e4567-e89b-12d3-a456-426614174000"})
@@ -766,6 +769,7 @@ func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
 		"explo_cover_approved": "yes",
 		"explo_cover_original_recording_id": "not-a-mbid",
 		"explo_cover_original_artist_ids": "not-a-mbid",
+		"explo_cover_original_release_artist_ids": "not-a-mbid",
 	} {
 		if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{field:value}); err == nil {
 			t.Errorf("invalid %s value %q was accepted", field, value)
