@@ -31,7 +31,7 @@ func setTestFFprobeTags(t *testing.T, s Service, tags map[string]string) {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{"format": map[string]any{"tags": tags}})
 	if err != nil { t.Fatal(err) }
-	script := "#!/bin/sh\nprintf '%s' '" + strings.ReplaceAll(string(payload), "'", "'\\''") + "'\n"
+	script := "#!/bin/sh\ncase \" $* \" in\n  *\" -show_packets \"*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '" + strings.ReplaceAll(string(payload), "'", "'\\''") + "' ;;\nesac\n"
 	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
 }
 
