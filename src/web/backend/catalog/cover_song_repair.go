@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -92,6 +93,26 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 	if err := rows.Err(); err != nil { http.Error(w, "could not read cover-song candidates", http.StatusInternalServerError); return }
 	writeJSON(w, http.StatusOK, map[string]any{"candidates":items,"total":total,"limit":limit,"offset":offset})
 }
+func safeCoverFilename(value string) string {
+	value = strings.TrimSpace(value)
+	var b strings.Builder
+	lastDash := false
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == ' ' || r == '.' {
+			if r == ' ' { if !lastDash { b.WriteByte('-'); lastDash = true }; continue }
+			b.WriteRune(r)
+			lastDash = r == '-'
+		}
+	}
+	name := strings.Trim(b.String(), " .-_")
+	if len(name)>180 {
+		var bounded strings.Builder
+		for _, r := range name { if bounded.Len()+len(string(r))>180 { break }; bounded.WriteRune(r) }
+		name=strings.Trim(bounded.String()," .-_")
+	}
+	return name
+}
+
 func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Request,env tenant.Environment) {
 	r.Body=http.MaxBytesReader(w,r.Body,32<<10)
 	var input struct {
@@ -104,6 +125,7 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		OriginalRecordingID string `json:"originalRecordingId,omitempty"`
 		CoveringArtist string `json:"coveringArtist,omitempty"`
 		CoverTitle string `json:"coverTitle,omitempty"`
+		NewRelativePath string `json:"newRelativePath,omitempty"`
 		Evidence json.RawMessage `json:"evidence,omitempty"`
 	}
 	decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
@@ -148,6 +170,33 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	if input.CoveringArtist!="" { artistIDs="" }
 	if coveringArtist=="" { http.Error(w,"the cover track has no usable performing artist",http.StatusConflict); return }
 	coverAlbumTitle:="Covers - "+coveringArtist
+	newRelativePath:=strings.TrimSpace(input.NewRelativePath)
+	newFileHash:=fileHash
+	if newRelativePath!="" {
+		cleanNew:=filepath.Clean(filepath.FromSlash(newRelativePath))
+		cleanOld:=filepath.Clean(filepath.FromSlash(relativePath))
+		if filepath.IsAbs(cleanNew) || cleanNew=="." || filepath.Dir(cleanNew)!=filepath.Dir(cleanOld) || filepath.Ext(cleanNew)!=filepath.Ext(cleanOld) {
+			http.Error(w,"cover filename change must stay in the original directory and preserve the audio extension",http.StatusBadRequest); return
+		}
+		expectedBase:=safeCoverFilename(input.CoverTitle)
+		if artistName:=safeCoverFilename(coveringArtist); artistName!="" { expectedBase+="-"+artistName }
+		expectedBase+=filepath.Ext(cleanOld)
+		if expectedBase==filepath.Ext(cleanOld) || filepath.Base(cleanNew)!=expectedBase {
+			http.Error(w,"new cover path does not match the selected cover title and artist",http.StatusBadRequest); return
+		}
+		var pathOwners int
+		if err:=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_tracks WHERE relative_path=? AND track_id<>? AND is_missing=0",filepath.ToSlash(cleanNew),input.TrackID).Scan(&pathOwners);err!=nil || pathOwners>0 {
+			http.Error(w,"the new cover filename is already assigned to another catalogue track",http.StatusConflict); return
+		}
+		target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,filepath.ToSlash(cleanNew))
+		if pathErr!=nil { http.Error(w,"new cover filename is not a safe path",http.StatusBadRequest); return }
+		info,statErr:=os.Lstat(target)
+		if statErr!=nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink!=0 { http.Error(w,"renamed cover file is missing or is not a regular file",http.StatusConflict); return }
+		digest,hashErr:=hashFile(r.Context(),target)
+		if hashErr!=nil { http.Error(w,"could not verify the renamed cover file",http.StatusConflict); return }
+		newRelativePath=filepath.ToSlash(cleanNew)
+		newFileHash=hex.EncodeToString(digest[:])
+	} else { newRelativePath=relativePath }
 	evidence:=map[string]any{"source":"album-repair-cover-review","relativePath":relativePath,"fileHash":fileHash,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit,"coverTitle":input.CoverTitle,"userEvidence":json.RawMessage(input.Evidence)}
 	evidenceJSON,err:=json.Marshal(evidence);if err!=nil { http.Error(w,"could not encode cover evidence",http.StatusInternalServerError); return }
 	_,err=env.WriteDB.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
