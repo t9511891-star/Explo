@@ -493,6 +493,8 @@ export default function AlbumRepair() {
         explo_cover_original_artist_ids: matched.releaseArtistIds || '',
         explo_cover_original_recording_id: matched.recordingId || '',
         release_type: String(review.releaseType || '').split(' (')[0],
+        release_status: review.releaseStatus || '',
+        ...(review.releaseGroupId ? { musicbrainz_release_group_id: review.releaseGroupId } : {}),
         ...(review.releaseDate ? { date: review.releaseDate } : {}),
         ...(review.originalDate ? { original_date: review.originalDate } : {}),
       }
