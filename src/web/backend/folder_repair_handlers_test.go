@@ -1,8 +1,8 @@
 package backend
 
 import (
-	"errors"
 	"database/sql"
+	"errors"
 	"os"
 	"testing"
 )
@@ -63,7 +63,7 @@ func TestSameAlbumPathIdentityAllowsOnlyExactStableAlbumMatch(t *testing.T) {
 		want bool
 	}{
 		{name: "same album identity", other: base, want: true},
-		{name: "unicode normalization and case do not split identity", other: albumPathIdentity{Title: "PANDA\u0306EMONIUM", AlbumArtistID: artistID, AlbumArtistCredit: "Hakos Baelz", ReleaseID: base.ReleaseID, ReleaseGroupID: base.ReleaseGroupID, Curated: true}, want: false},
+		{name: "case-insensitive title does not split identity", other: albumPathIdentity{Title: "PANDÆMONIUM", AlbumArtistID: artistID, AlbumArtistCredit: "Hakos Baelz", ReleaseID: base.ReleaseID, ReleaseGroupID: base.ReleaseGroupID, Curated: true}, want: true},
 		{name: "different release is not merged", other: albumPathIdentity{Title: base.Title, AlbumArtistID: artistID, AlbumArtistCredit: base.AlbumArtistCredit, ReleaseID: "33333333-3333-4333-8333-333333333333", ReleaseGroupID: base.ReleaseGroupID, Curated: true}},
 		{name: "different album artist is not merged", other: albumPathIdentity{Title: base.Title, AlbumArtistID: sql.NullInt64{Int64: 43, Valid: true}, AlbumArtistCredit: base.AlbumArtistCredit, ReleaseID: base.ReleaseID, ReleaseGroupID: base.ReleaseGroupID, Curated: true}},
 		{name: "different partition is not merged", other: albumPathIdentity{Title: base.Title, AlbumArtistID: artistID, AlbumArtistCredit: base.AlbumArtistCredit, ReleaseID: base.ReleaseID, ReleaseGroupID: base.ReleaseGroupID, Curated: false}},
