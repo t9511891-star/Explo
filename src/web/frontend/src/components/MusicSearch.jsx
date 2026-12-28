@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react'
 import FolderStructureRepair from './FolderStructureRepair'
-import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, previewYouTubeMusicPlaylist, downloadYouTubeMusicPlaylist, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, autoRomaniseTitle, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity, fetchDuplicateAlbumIdentities, reconcileDuplicateAlbumIdentity } from '../lib/api'
+import { musicCatalogArtworkURL, metadataRepairArtworkURL, acceptTrackMetadataRepair, applyTrackMetadataRepair, browseMetadataRepairLibrary, createAlbumArtworkProposal, createAlbumArtworkURLProposal, createArtistArtworkProposal, createExistingTrackArtworkProposal, createExistingTrackArtworkURLProposal, downloadSearchedTracks, downloadTrackFromURL, previewYouTubeMusicPlaylist, downloadYouTubeMusicPlaylist, fetchSearchMetadataPreview, restoreTrackMetadataRepair, scanLibraryIntegrity, startAndWaitForMusicCatalogScan, searchMusicTracks, startReplayGain, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, suggestTrackMetadataRepair, suggestTrackRomanisation, autoRomaniseTitle, inspectTrackArtistCredits, researchTrackArtistCredits, previewManualTrackMetadataRepair, uploadSearchArtwork, fetchDuplicateArtistIdentities, reconcileDuplicateArtistIdentity, fetchDuplicateAlbumIdentities, reconcileDuplicateAlbumIdentity } from '../lib/api'
 
 const ARTIST_CREDIT_EDITABLE_FIELDS = ["artist","artist_credit","album_artist","album_artist_credit","original_artist","artist_romanized","artist_translated","artist_alternative","artist_sort","album_artist_sort","composer","performer","conductor","lyricist","arranger","remixer","producer","engineer","writer","orchestra","ensemble","soloist","musicbrainz_artist_id","musicbrainz_album_artist_id"]
 
@@ -830,6 +830,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setCustomArtworkPreviewByPath({})
     setArtworkRepairLoading({})
     try {
+      // Refresh the Music Management catalogue and filesystem-derived paths
+      // before running the metadata integrity audit. This can retire stale
+      // catalogue path references when the corresponding folder contents have
+      // changed, without deleting or moving any media.
+      await startAndWaitForMusicCatalogScan()
       const report = await scanLibraryIntegrity()
       setIntegrityReport(report)
     } catch (err) {
@@ -1219,7 +1224,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
         setPotentialMatches(err.potentialMatches)
         setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
         setMessage(err.requiresCoverDownloadOverride
-          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          ? 'A possible cover of a song already in your library was found. Enable Allow Downloading All Songs, then explicitly confirm below. Nothing has been downloaded yet.'
           : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
@@ -1329,7 +1334,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
         setPotentialMatches(err.potentialMatches)
         setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
         setMessage(err.requiresCoverDownloadOverride
-          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          ? 'A possible cover of a song already in your library was found. Enable Allow Downloading All Songs, then explicitly confirm below. Nothing has been downloaded yet.'
           : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
@@ -1362,7 +1367,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
         setPotentialMatches(err.potentialMatches)
         setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
         setMessage(err.requiresCoverDownloadOverride
-          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          ? 'A possible cover of a song already in your library was found. Enable Allow Downloading All Songs, then explicitly confirm below. Nothing has been downloaded yet.'
           : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
@@ -2305,7 +2310,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
-            <label className="mt-3 flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
+            <label className="mt-3 flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Downloading All Songs</label>
             <div className="mt-4 border-t border-[#2b2b2b] pt-4">
               <div className="text-[11px] font-semibold text-[#ddd]">Editable download metadata</div>
               <label className="mt-3 block text-[12px] text-[#aaa]">Track title
@@ -2382,7 +2387,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded; possible matches stay unselected until you choose them</div>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-1.5 text-[10px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
+                <label className="flex items-center gap-1.5 text-[10px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Downloading All Songs</label>
                 <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && (!track.potentialMatch || allowCoverDownloads)).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
                 <button type="button" onClick={() => setPlaylistSelectedById({})} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Deselect all</button>
               </div>
@@ -2473,7 +2478,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
             <div className="text-[13px] font-semibold text-amber-100">{coverDownloadOverrideRequired ? 'Possible cover of a song already in your library' : 'Possible similar tracks already in your library'}</div>
             <p className="mt-1 text-[11px] leading-relaxed text-amber-100/70">
               {coverDownloadOverrideRequired
-              ? 'The selected result has the same song title as a track already in your library but a different performing artist. Enable Allow Cover Downloads and confirm that you want to download a cover of the existing song. The original file will remain untouched.'
+              ? 'The selected result has the same song title as a track already in your library but a different performing artist. Enable Allow Downloading All Songs and confirm that you want to download a cover of the existing song. The original file will remain untouched.'
               : 'These matches are based on title, artist and duration metadata. They are warnings, not confirmed duplicates. Existing files will not be changed.'}
             </p>
             <div className="mt-3 space-y-3">
@@ -2513,7 +2518,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
           <div className="mt-6">
             <div className="flex items-center justify-between gap-4">
               <div className="text-[13px] font-semibold">Review matches <span className="text-[#777] font-normal">· {selectedTracks.length} selected across all searches</span></div>
-              <label className="flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
+              <label className="flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Downloading All Songs</label>
               <button type="button" onClick={() => handleDownload(false)} disabled={!selectedTracks.length || selectedTracks.length > 100 || downloading}
                 className="rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
                 {downloading ? 'Downloading…' : 'Download selected (' + selectedTracks.length + ')'}
