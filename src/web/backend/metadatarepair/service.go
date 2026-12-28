@@ -305,6 +305,12 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 		if field == "explo_cover_approved" && value != "" && value != "0" && value != "1" {
 			return Proposal{}, errors.New("explo_cover_approved must be 0 or 1")
 		}
+		if field == "explo_is_cover" && value != "" && value != "0" && value != "1" {
+			return Proposal{}, errors.New("explo_is_cover must be 0 or 1")
+		}
+		if value != "" && field == "explo_cover_original_release_id" && !validMusicBrainzID(value) {
+			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz release UUID", field)
+		}
 		if value != "" && field == "explo_cover_original_recording_id" && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz recording UUID", field)
 		}
@@ -332,6 +338,19 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 	afterProbeHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if afterProbeHash != hash { return Proposal{}, ErrConflict }
+
+	// Ordinary Release Classification may refresh original-work identifiers and
+	// release metadata, but it must never replace a persisted cover's displayed
+	// identity. The dedicated cover editor opts in by explicitly setting the
+	// cover marker in the same proposal.
+	coverMarked := current["explo_is_cover"] == "1" || current["explo_cover_approved"] == "1"
+	coverEdit := cleaned["explo_is_cover"] == "1"
+	if coverMarked && !coverEdit {
+		for _, field := range []string{"title", "artist", "artist_credit", "album_artist", "album_artist_credit"} {
+			delete(cleaned, field)
+		}
+		if len(cleaned) == 0 { return Proposal{}, errors.New("release verification cannot alter a marked cover's identity; no safe metadata changes remain") }
+	}
 
 	id, err := newID()
 	if err != nil { return Proposal{}, err }
