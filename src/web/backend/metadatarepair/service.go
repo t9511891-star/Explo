@@ -325,6 +325,14 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 		}
 		cleaned[field] = value
 	}
+	if cleaned["explo_is_cover"] == "1" {
+		if strings.TrimSpace(cleaned["explo_cover_title"]) == "" || strings.TrimSpace(cleaned["explo_cover_artist"]) == "" {
+			return Proposal{}, errors.New("cover marking requires both a cover title and cover artist")
+		}
+		if cleaned["title"] != cleaned["explo_cover_title"] || cleaned["artist"] != cleaned["explo_cover_artist"] {
+			return Proposal{}, errors.New("cover TITLE and ARTIST tags must match the persisted cover title and cover artist")
+		}
+	}
 	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relativePath)
 	if err != nil { return Proposal{}, fmt.Errorf("invalid track path: %w", err) }
 	info, err := os.Lstat(target)
