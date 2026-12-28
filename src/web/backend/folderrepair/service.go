@@ -437,7 +437,7 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 	// tracks is a stale path owner. Surface it as an explicit catalogue repair
 	// operation; never delete the album row or touch any media.
 	for _, owner := range s.StaleAlbumOwners {
-		if owner.AlbumID <= 0 || owner.LiveTrackCount != 0 || strings.TrimSpace(owner.RelativePath) == "" || owner.PathHash == "" { continue }
+		if owner.AlbumID <= 0 || strings.TrimSpace(owner.RelativePath) == "" || owner.PathHash == "" { continue }
 		relative := filepath.ToSlash(filepath.Clean(filepath.FromSlash(owner.RelativePath)))
 		parts := strings.Split(relative, "/")
 		if len(parts) < 3 || (parts[0] != "curated" && parts[0] != "non-curated") || s.isExcluded(relative) || strings.HasPrefix(relative, "../") { continue }
@@ -445,6 +445,13 @@ func (s Service) Scan(ctx context.Context) (Plan, error) {
 		if resolveErr != nil { continue }
 		hasFiles, inventoryErr := directoryContainsFiles(ctx, directory)
 		if inventoryErr != nil || hasFiles { continue }
+		if owner.LiveTrackCount != 0 {
+			plan.PathConflicts = append(plan.PathConflicts, PathConflict{
+				Source:fmt.Sprintf("catalogue album %d", owner.AlbumID), Destination:relative,
+				Reason:fmt.Sprintf("This folder contains no files, but catalogue album %d still has %d live track row(s). The path is flagged as a file-integrity issue, but its album entry cannot be cleared automatically until those track rows are reconciled.", owner.AlbumID, owner.LiveTrackCount),
+			})
+			continue
+		}
 		op := Operation{Kind:"clear_stale_album_entry", CatalogueAlbumID:owner.AlbumID, CataloguePathHash:owner.PathHash, Destination:relative,
 			Reason:fmt.Sprintf("Catalogue album %d claims this folder, but it contains no files and the album has no live catalogue tracks. Retire only the stale path claim; keep the album row and all relationships as a missing tombstone. No media will be deleted.", owner.AlbumID)}
 		op.ID = operationID(op)
