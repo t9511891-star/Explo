@@ -172,7 +172,7 @@ export default function AlbumRepair() {
     } finally { if (!preserveView) setCoverLoading(false) }
   }, [coverOffset, coverSearch, displayVerifiedCoverReleases])
 
-  useEffect(() => { if (queueView === 'covers') loadCoverCandidates() }, [queueView, loadCoverCandidates])
+  // Covers owns its data lifecycle in the independent Covers component.
 
   const openAlbumPreferencePanel = async (album, group) => {
     if (expandedAlbumId === album.albumId) { setExpandedAlbumId(null); return }
