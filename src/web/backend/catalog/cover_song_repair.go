@@ -69,7 +69,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 	if err := env.ReadOnlyDB.QueryRowContext(r.Context(), "SELECT COUNT(*) " + fromAndFilter, includeVerifiedInt, search, pattern, pattern, pattern, pattern, pattern).Scan(&total); err != nil {
 		http.Error(w, "could not count cover-song candidates", http.StatusInternalServerError); return
 	}
-	query := `SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),COALESCE(a.title,''),t.relative_path,LOWER(HEX(t.file_hash)),
+	query := `SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),CASE WHEN t.is_cover=1 OR cr.cover_relation_id IS NOT NULL OR NULLIF(t.cover_relation_id, '') IS NOT NULL THEN COALESCE(NULLIF(cr.cover_album_title,''),CONCAT('Covers - ',COALESCE(NULLIF(t.artist_credit,''),artist.name,''))) ELSE COALESCE(a.title,'') END,t.relative_path,LOWER(HEX(t.file_hash)),
 		CASE WHEN t.is_cover=1 OR cr.cover_relation_id IS NOT NULL OR NULLIF(t.cover_relation_id, '') IS NOT NULL THEN 1 ELSE 0 END,
 		COALESCE(cr.cover_relation_id,NULLIF(t.cover_relation_id, ''),''),
 		COALESCE(NULLIF(t.cover_original_title, ''),cr.original_title,''),
@@ -272,8 +272,8 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		}
 	}
 
-	result,err:=tx.ExecContext(r.Context(),`UPDATE music_tracks SET relative_path=?,file_hash=UNHEX(?),cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
-		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,newRelativePath,newFileHash,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
+	result,err:=tx.ExecContext(r.Context(),`UPDATE music_tracks SET title=?,artist_credit=?,relative_path=?,file_hash=UNHEX(?),cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
+		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,input.CoverTitle,coveringArtistCredit,newRelativePath,newFileHash,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
 	if err!=nil { http.Error(w,"cover relationship saved but catalogue association failed; retry the save",http.StatusInternalServerError); return }
 	if affected,_:=result.RowsAffected();affected!=1 { http.Error(w,"cover track changed during relationship save; reload and reconcile it",http.StatusConflict); return }
 	if err=tx.Commit();err!=nil { http.Error(w,"cover relationship transaction could not be committed; retry the save",http.StatusInternalServerError); return }
