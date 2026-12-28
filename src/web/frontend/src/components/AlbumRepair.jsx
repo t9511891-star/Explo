@@ -156,12 +156,7 @@ export default function AlbumRepair() {
         const next = { ...current }
         for (const candidate of result.candidates || []) {
           if (!next[candidate.trackId]) next[candidate.trackId] = {
-            originalTitle: candidate.originalTitle || candidate.title || '',
-            originalArtistCredit: candidate.originalArtistCredit || '',
-            originalArtistIDs: candidate.originalArtistIds || '',
-            originalRecordingID: candidate.originalRecordingId || '',
             releaseId: candidate.verifiedReleaseId || '',
-            verificationEvidence: '',
           }
         }
         return next
@@ -521,7 +516,9 @@ export default function AlbumRepair() {
           coverRelationId: candidate.coverRelationId, releaseId: review.releaseId, reviewToken: review.reviewToken,
           decision: 'verified', evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
         })
+        setPendingCoverRelation(pending)
         await saveCoverSongRelation(pending)
+        setPendingCoverRelation(null)
         setMessage('The cover release was verified. Its original-song tags already matched, so the durable relationship was refreshed without rewriting the audio file.')
         setCoverReviews(current => { const next = { ...current }; delete next[candidate.trackId]; return next })
         await loadCoverCandidates({ preserveView: true })
@@ -550,33 +547,13 @@ export default function AlbumRepair() {
     try {
       await saveCoverSongRelation(pendingCoverRelation)
       setPendingCoverRelation(null)
-      setMessage('Cover relationship saved. Cover approval remains separate from release verification.')
+      setMessage('Cover relationship saved.')
       await loadCoverCandidates({ preserveView: true })
     } catch (err) {
       setError('Cover metadata tags were kept, but the durable cover relationship is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
     } finally { setBusy(false) }
   }
 
-  const verifyCoverRelease = async candidate => {
-    const draft = coverDrafts[candidate.trackId] || {}
-    if (!candidate.coverRelationId) { setError('Mark and approve the cover relationship before verifying its release.'); return }
-    const notes = String(draft.verificationEvidence || '').trim()
-    if (!notes) { setError('Enter the evidence supporting this cover release verification. MusicBrainz is optional; manual evidence is accepted.'); return }
-    setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
-    setError('')
-    try {
-      await saveCoverSongVerification({
-        coverRelationId: candidate.coverRelationId,
-        releaseId: String(draft.releaseId || '').trim(),
-        decision: 'verified',
-        evidence: { source: 'manual-review', notes },
-      })
-      setMessage('Cover release verification saved independently from the approved cover-song relationship.')
-      await loadCoverCandidates({ preserveView: true })
-    } catch (err) {
-      setError(err.message || 'Could not verify the cover release.')
-    } finally { setCoverBusy(current => ({ ...current, [candidate.trackId]: false })) }
-  }
 
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
