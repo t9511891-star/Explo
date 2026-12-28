@@ -34,13 +34,15 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter,r *http.Reques
 	offset,_:=strconv.Atoi(r.URL.Query().Get("offset")); if offset<0 { offset=0 }
 	search:=strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
 	includeVerified := r.URL.Query().Get("includeVerified") == "true"
+	includeVerifiedInt := 0
+	if includeVerified { includeVerifiedInt = 1 }
 	pattern:="%"+search+"%"
 	var total int
 	if err:=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT COUNT(*) FROM music_tracks t
 		LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
 		WHERE t.is_missing=0 AND (?=1 OR t.is_cover=0 OR COALESCE((SELECT v.decision FROM music_cover_song_verifications v WHERE v.cover_relation_id=t.cover_relation_id ORDER BY v.verification_id DESC LIMIT 1),'unverified')<>'verified') AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)`,
-		boolToInt(includeVerified),search,pattern,pattern,pattern,pattern,pattern).Scan(&total);err!=nil { http.Error(w,"could not count cover-song candidates",http.StatusInternalServerError); return }
+		includeVerifiedInt,search,pattern,pattern,pattern,pattern,pattern).Scan(&total);err!=nil { http.Error(w,"could not count cover-song candidates",http.StatusInternalServerError); return }
 	rows,err:=env.ReadOnlyDB.QueryContext(r.Context(),`SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),COALESCE(a.title,''),t.relative_path,LOWER(HEX(t.file_hash)),
 		t.is_cover,COALESCE(t.cover_relation_id,''),COALESCE(t.cover_original_title,''),COALESCE(t.cover_original_artist_credit,''),
 		COALESCE(t.cover_original_artist_ids,''),COALESCE(t.cover_original_recording_id,''),
