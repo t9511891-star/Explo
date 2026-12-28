@@ -166,7 +166,7 @@ export default function Covers() {
         setProposals(current => { const next = { ...current }; delete next[item.trackId]; return next })
         setMessage('The original audio file and metadata were restored. No cover relationship was saved.')
       } else {
-        await keepIndependentCoverMetadata(entry.proposal.id)
+        const accepted = await keepIndependentCoverMetadata(entry.proposal.id)
         const match = entry.review.tracks[0]
         const relation = {
           trackId: item.trackId,
@@ -178,6 +178,7 @@ export default function Covers() {
           originalRecordingId: match.recordingId || '',
           coveringArtist: entry.draft.coverArtist.trim(),
           coverTitle: entry.draft.coverTitle.trim(),
+          newRelativePath: accepted.path || entry.path,
           evidence: { source: 'independent-covers-workflow', reviewToken: entry.review.reviewToken, releaseId: entry.review.releaseId, recordingId: match.recordingId, originalTitle: match.releaseTrackTitle, originalArtistCredit: match.releaseArtistCredit, reviewedPath: entry.path, reviewedFileHash: entry.expectedFileHash },
         }
         try {
