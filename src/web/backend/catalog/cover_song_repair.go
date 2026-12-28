@@ -43,7 +43,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		FROM music_tracks t
 		LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
-		LEFT JOIN music_cover_song_relations cr ON cr.source_track_id=t.track_id
+		LEFT JOIN music_cover_song_relations cr ON cr.cover_relation_id=COALESCE(NULLIF(t.cover_relation_id, ''), (SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id ORDER BY cr2.updated_at DESC,cr2.created_at DESC LIMIT 1))
 		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(
 			SELECT MAX(v2.verification_id) FROM music_cover_song_verifications v2
 			WHERE v2.cover_relation_id=COALESCE(NULLIF(t.cover_relation_id, ''), cr.cover_relation_id)
