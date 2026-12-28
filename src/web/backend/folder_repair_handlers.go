@@ -85,6 +85,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 	var input struct {
 		PlanID string `json:"plan_id"`
 		OperationIDs []string `json:"operation_ids"`
+		ConfirmStaleAlbumOwnerReconciliation bool `json:"confirm_stale_album_owner_reconciliation"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
@@ -116,6 +117,12 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 	preflightFailure := func(status int, message string) {
 		_ = tx.Rollback()
 		http.Error(w, message, status)
+	}
+	preflightConfirmation := func(payload map[string]any) {
+		_ = tx.Rollback()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(payload)
 	}
 	for _, op := range selected {
 		if op.Kind != "move_misplaced_track" { continue }
@@ -217,6 +224,15 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 				if !errors.Is(liveTrackErr, sql.ErrNoRows) {
 					slog.Error("folder repair album owner live-track check failed", "album_id", conflictAlbumID, "destination", newAlbumDir, "err", liveTrackErr)
 					preflightFailure(http.StatusInternalServerError, "could not verify whether the stale album owner still has live tracks; no files were moved")
+					return
+				}
+				if !input.ConfirmStaleAlbumOwnerReconciliation {
+					preflightConfirmation(map[string]any{
+						"error": "a stale album path owner can be reconciled, but explicit confirmation is required",
+						"requiresStaleAlbumOwnerReconciliationConfirmation": true,
+						"staleAlbumOwner": map[string]any{"albumId": conflictAlbumID, "relativePath": conflictAlbumPath, "proposedTombstonePath": filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", conflictAlbumID))), "liveTrackCount": 0},
+						"message": "The exact destination folder is absent and catalogue album " + fmt.Sprint(conflictAlbumID) + " has no live tracks. Confirm to retain it as a missing tombstone and continue. No files have been moved yet.",
+					})
 					return
 				}
 				tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", conflictAlbumID)))
