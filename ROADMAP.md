@@ -2700,3 +2700,12 @@ Implementation requirements:
 - Run #2517 (commit 66eda4a2) passed Go tests, Go lint, Docker build, and ZimaOS Compose validation, including the new empty-folder/live-track integrity-conflict regression test. Its test-image publish job was still running.
 - Latest run #2519 (commit fd83fc0e, including the updated Folder Repair integrity-issue label) has passed Go lint, Docker build, and ZimaOS Compose validation; Go tests are still running.
 - The feature-branch publish workflow targets the stable ghcr.io/t9511891-star/explo:test-image tag. Do not tell the user to update ZimaOS until the latest validated commit's publish job completes successfully.
+
+
+## 2026-12-28 — PSYCHO runtime confirmation and Covers query follow-up
+
+- **PSYCHO / Folder Structure Repair:** the user confirmed that the PSYCHO move now succeeds. The scan reportedly cleared more than 40 stale catalogue entries. Treat the observed PSYCHO move as runtime-validated; retain the broader stale-entry safeguards and do not infer that every folder-repair edge case is resolved.
+- **Covers verified-release visibility:** the user reports that the Covers queue still appears unchanged after enabling Display Verified Releases. Inspection found that the verification lookup considered only the single relation row selected for the track plus the track's embedded relation ID. When a track has multiple historical durable cover-relation rows, a verification attached to another row for the same source track could be missed.
+- Updated the candidate query to look up the latest verification across every durable cover-relation ID whose `source_track_id` is the candidate track, as well as its embedded relation ID. The latest decision still controls visibility, so a newer rejected/unresolved decision does not get overridden by an older verified decision.
+- This is a targeted backend correction, not yet validated. Add/confirm regression coverage for multiple relation rows with verification on a non-selected historical row, then require Go tests/lint, frontend build, Docker build, Compose validation, and live ZimaOS acceptance. The Covers filter remains open until the user's previously verified covers actually appear.
+- No reindex, production deployment, or live catalogue/file mutation was performed.
