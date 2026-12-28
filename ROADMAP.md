@@ -2680,7 +2680,7 @@ Implementation requirements:
 ## 2026-12-28 — Reworked stale album ownership scan and Covers verified-release filter (validation pending)
 
 ### Folder Structure Repair — stale album path integrity
-- Added a catalogue-backed scan of album rows (including rows already marked missing) and their live-track counts. An album path is now surfaced as a separate **Clear stale catalogue album entry (folder contains no files)** operation when the claimed folder is absent or contains no files, the album has zero live catalogue tracks, and the path is not excluded.
+- Added a catalogue-backed scan of album rows (including rows already marked missing) and their live-track counts. An album path with no files is now surfaced as a file-integrity finding: it becomes a separate **Clear stale catalogue album entry (folder contains no files)** operation when the album has zero live catalogue tracks, or a path conflict explaining why automatic clearing is blocked when live track rows remain.
 - The operation carries the exact album ID, recorded relative path, and path hash from the scan. Apply locks the album row, rechecks its exact path/hash, and rechecks that it still has zero live tracks before changing anything.
 - Applying the operation moves only the catalogue path claim to a unique __stale_catalogue__/album-<id> tombstone and marks the album row missing. The album row and its relationships are retained; no media is deleted or moved by the cleanup operation.
 - Stale-owner operations are applied before track moves in the same selection, so a subsequent move into the now-unclaimed folder does not invalidate the cleanup check. Folder Repair's existing empty-folder cleanup remains separate, and folders targeted by a track move are not independently removed.
