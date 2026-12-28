@@ -176,6 +176,8 @@ export default function Covers() {
           originalArtistCredit: match.releaseArtistCredit || '',
           originalArtistIds: match.releaseArtistIds || '',
           originalRecordingId: match.recordingId || '',
+          originalReleaseId: entry.review.releaseId,
+          reviewToken: entry.review.reviewToken,
           coveringArtist: entry.draft.coverArtist.trim(),
           coverTitle: entry.draft.coverTitle.trim(),
           newRelativePath: accepted.path || entry.path,
