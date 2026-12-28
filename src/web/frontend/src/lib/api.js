@@ -370,8 +370,8 @@ export async function saveAlbumNamePreference(preference) {
   return res.json()
 }
 
-export async function fetchCoverSongCandidates({ search = '', limit = 50, offset = 0 } = {}) {
-  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset) })
+export async function fetchCoverSongCandidates({ search = '', limit = 50, offset = 0, includeVerified = false } = {}) {
+  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset), includeVerified: String(includeVerified) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/covers?' + query.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not load cover-song review queue')
   return res.json()
@@ -397,8 +397,8 @@ export async function saveCoverSongVerification(verification) {
   return res.json()
 }
 
-export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false) {
-  const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId })
+export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false, coverMode = false) {
+  const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId, ...(coverMode ? { cover: 'true' } : {}) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not review MusicBrainz release')
   return res.json()
@@ -960,13 +960,34 @@ export async function scanMusicFolderRepair() {
   return res.json()
 }
 
-export async function applyMusicFolderRepair(planId, operationIds) {
+export async function applyMusicFolderRepair(planId, operationIds, confirmStaleAlbumOwnerReconciliation = false) {
+  // Keep the request payload deliberately primitive. A malformed/circular
+  // value from UI state must be reported here, not leak into JSON.stringify
+  // as the unhelpful browser error "cyclic object value".
+  if (typeof planId !== 'string' || !/^[a-f0-9]{32}$/.test(planId)) {
+    throw new Error('Folder repair plan is invalid or expired. Rescan before applying; no files were moved.')
+  }
+  if (!Array.isArray(operationIds) || operationIds.length === 0 || operationIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id))) {
+    throw new Error('Folder repair selection contains an invalid operation ID. Rescan and select the operation again; no files were moved.')
+  }
+  const payload = {
+    plan_id: planId,
+    operation_ids: [...operationIds],
+    confirm_stale_album_owner_reconciliation: confirmStaleAlbumOwnerReconciliation === true,
+  }
   const res = await apiFetch('/api/ui/metadata/repair/folders/apply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ plan_id: planId, operation_ids: operationIds }),
+    body: JSON.stringify(payload),
   })
-  if (!res.ok) throw new Error(await res.text() || 'Could not apply folder repairs')
+  if (!res.ok) {
+    const body = await res.text()
+    try {
+      const detail = JSON.parse(body)
+      if (detail.requiresStaleAlbumOwnerReconciliationConfirmation) return detail
+    } catch {}
+    throw new Error(body || 'Could not apply folder repairs')
+  }
   return res.json()
 }
 

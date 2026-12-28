@@ -44,7 +44,7 @@ type AlbumReleaseReview struct {
  AlbumID int64 `json:"albumId"`; TrackID int64 `json:"trackId,omitempty"`; ReleaseID string `json:"releaseId"`; ReleaseTitle string `json:"releaseTitle"`
  ReleaseArtistCredit string `json:"releaseArtistCredit"`; ReleaseArtistCredits []MusicBrainzArtistCredit `json:"releaseArtistCredits"`; PreferredArtistNames map[string]string `json:"preferredArtistNames,omitempty"`; ReleaseDate string `json:"releaseDate,omitempty"`; OriginalDate string `json:"originalDate,omitempty"`; ReleaseStatus string `json:"releaseStatus,omitempty"`; ReleaseType string `json:"releaseType,omitempty"`; ReleaseGroupID string `json:"releaseGroupId,omitempty"`; AlbumArtistMusicBrainzID string `json:"albumArtistMusicBrainzId,omitempty"`
  ReleaseTrackCount int `json:"releaseTrackCount"`; LocalTrackCount int `json:"localTrackCount"`; MatchedTrackCount int `json:"matchedTrackCount"`; SafeFileHashCount int `json:"safeFileHashCount"`; EvidenceHash string `json:"evidenceHash,omitempty"`
- TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`
+ TitleMatches bool `json:"titleMatches"`; ArtistMatches bool `json:"artistMatches"`; Eligible bool `json:"eligible"`; CoverMode bool `json:"coverMode,omitempty"`
  Tracks []AlbumReleaseTrackReview `json:"tracks"`; ReleaseTracks []MusicBrainzReleaseTrack `json:"releaseTracks"`; Decision string `json:"decision,omitempty"`; ReviewToken string `json:"reviewToken,omitempty"`
 }
 type MusicBrainzReleaseTrack struct { DiscNumber int `json:"discNumber"`; TrackNumber string `json:"trackNumber"`; Title string `json:"title"`; ArtistCredit string `json:"artistCredit"`; RecordingID string `json:"recordingId,omitempty"` }
@@ -294,6 +294,26 @@ func findReleaseTrack(localTitle, localArtist, localRecordingID string, discNumb
 }
 
 
+// findCoverReleaseTrack matches a cover to the original-song release by immutable
+// recording ID first, then by a unique exact normalized title. The performing
+// cover artist is intentionally not compared with the original artist credit.
+func findCoverReleaseTrack(localTitle, localRecordingID string, discNumber, trackNumber int, tracks []releaseTrackCandidate) (int, string) {
+	if strings.TrimSpace(localRecordingID) != "" {
+		matches := make([]int, 0, 1)
+		for i, candidate := range tracks {
+			if candidate.recordingID != "" && strings.EqualFold(strings.TrimSpace(localRecordingID), strings.TrimSpace(candidate.recordingID)) { matches = append(matches, i) }
+		}
+		if len(matches) == 1 { return matches[0], "recording-id" }
+		if len(matches) > 1 { if index := uniquePositionCandidate(matches, tracks, discNumber, trackNumber); index >= 0 { return index, "recording-id-and-position" } }
+	}
+	key := normalizedReleaseText(localTitle)
+	if key == "" { return -1, "" }
+	matches := make([]int, 0, 1)
+	for i, candidate := range tracks { if normalizedReleaseText(candidate.title) == key { matches = append(matches, i) } }
+	if len(matches) == 1 { return matches[0], "original-title" }
+	if len(matches) > 1 { if index := uniquePositionCandidate(matches, tracks, discNumber, trackNumber); index >= 0 { return index, "original-title-and-position" } }
+	return -1, ""
+}
  // liveReviewFileSnapshot verifies that the catalogue hash still describes the
  // actual regular file at the reviewed tenant-relative path. A catalogue hash
  // is not considered a stable review snapshot until it matches a fresh digest.
@@ -428,7 +448,7 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
 
  // buildTrackReleaseReview validates a standalone single directly against one
  // catalogue track. It intentionally does not create or require a music_albums row.
- func (m *Manager) buildTrackReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, trackID int64, releaseID string) (AlbumReleaseReview,error) {
+ func (m *Manager) buildTrackReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, trackID int64, releaseID string, coverMode bool) (AlbumReleaseReview,error) {
   if trackID<=0 || !releaseIDPattern.MatchString(releaseID) { return AlbumReleaseReview{},fmt.Errorf("a valid track ID and MusicBrainz release UUID are required") }
   var id, primaryArtistID int64
   var disc,number int
@@ -447,11 +467,12 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
    candidates=append(candidates,candidate);releaseTracks=append(releaseTracks,MusicBrainzReleaseTrack{DiscNumber:discNo,TrackNumber:num,Title:remoteTitle,ArtistCredit:credit,RecordingID:candidate.recordingID})
   }}
   liveHash,snapshot:=liveReviewFileSnapshot(ctx,musicRoot,path,fileHash)
-  review:=AlbumReleaseReview{TrackID:trackID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseArtistCredits:releaseArtistCredits(release.Credit),ReleaseDate:release.Date,OriginalDate:release.ReleaseGroup.FirstReleaseDate,ReleaseStatus:release.Status,ReleaseType:primaryType,ReleaseGroupID:release.ReleaseGroup.ID,ReleaseTrackCount:count,LocalTrackCount:1,TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:artistCreditMatches(artist,release.Credit),ReleaseTracks:releaseTracks,Tracks:[]AlbumReleaseTrackReview{}}
+  review:=AlbumReleaseReview{TrackID:trackID,ReleaseID:release.ID,ReleaseTitle:release.Title,ReleaseArtistCredit:releaseArtist,ReleaseArtistCredits:releaseArtistCredits(release.Credit),ReleaseDate:release.Date,OriginalDate:release.ReleaseGroup.FirstReleaseDate,ReleaseStatus:release.Status,ReleaseType:primaryType,ReleaseGroupID:release.ReleaseGroup.ID,ReleaseTrackCount:count,LocalTrackCount:1,TitleMatches:normalizedReleaseText(title)==normalizedReleaseText(release.Title),ArtistMatches:artistCreditMatches(artist,release.Credit),CoverMode:coverMode,ReleaseTracks:releaseTracks,Tracks:[]AlbumReleaseTrackReview{}}
   if len(release.ReleaseGroup.SecondaryTypes)>0 { review.ReleaseType += " ("+strings.Join(release.ReleaseGroup.SecondaryTypes,", ")+")" }
   review.AlbumArtistMusicBrainzID=releaseArtistIDs(release.Credit)
   item:=AlbumReleaseTrackReview{TrackID:id,RelativePath:path,LocalTitle:title,LocalArtist:artist,FileHash:liveHash,FileSnapshotStatus:snapshot,PrimaryArtist:primaryArtist,PrimaryArtistMusicBrainzID:primaryArtistMBID,PrimaryArtistCatalogueID:primaryArtistID,SingleCollectionID:singleCollectionIdentity(primaryArtistMBID,primaryArtistID),ExistingSingleCollectionID:singleCollectionIDFromMetadataJSON(metadataJSON),DiscNumber:disc,TrackNumber:fmt.Sprint(number)}
   idx,matchedBy:=findReleaseTrack(title,artist,recordingID,disc,number,candidates,make([]bool,len(candidates)),releaseArtist)
+   if coverMode { idx,matchedBy=findCoverReleaseTrack(title,recordingID,disc,number,candidates) }
   if idx>=0{candidate:=candidates[idx];item.Matched=true;item.MatchedBy=matchedBy;item.ReleaseTrackTitle=candidate.title;item.RecordingID=candidate.recordingID;item.MusicBrainzReleaseTrackID=candidate.releaseTrackID;item.ReleaseArtistCredit=candidate.trackArtistCredit;item.ReleaseArtistCredits=candidate.artistCredits;item.ReleaseArtistIDs=candidate.artistIDs;item.DiscNumber=candidate.discNumber;item.TrackNumber=fmt.Sprint(candidate.trackNumber);review.MatchedTrackCount=1;if liveHash!=""{review.SafeFileHashCount=1}}
   review.Tracks=append(review.Tracks,item);review.Eligible=review.MatchedTrackCount==1&&review.SafeFileHashCount==1
   return review,nil
@@ -829,17 +850,18 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  trackID,_:=strconv.ParseInt(r.URL.Query().Get("trackId"),10,64)
  albumID,_:=strconv.ParseInt(r.URL.Query().Get("albumId"),10,64)
  id:=strings.TrimSpace(r.URL.Query().Get("releaseId"))
+ coverMode := r.URL.Query().Get("cover") == "true"
  var review AlbumReleaseReview; var err error
- if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id) } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
+ if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id,coverMode) } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
  if err!=nil {http.Error(w,err.Error(),http.StatusBadGateway);return}
- if trackID>0 {
+ if trackID>0 && !coverMode {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT decision FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? ORDER BY verified_at DESC LIMIT 1`,trackID,id).Scan(&review.Decision)
   if review.Decision!="rejected" { if err:=mergeStoredTrackArtistIDs(r.Context(),env.ReadOnlyDB,&review,trackID);err!=nil{http.Error(w,"could not restore previously verified single artist IDs",500);return} }
- } else {
+ } else if trackID==0 {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT decision FROM music_album_release_verifications WHERE album_id=? AND release_id=?",albumID,id).Scan(&review.Decision)
   if review.Decision!="rejected" {if err:=mergeStoredAlbumArtistIDs(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not restore previously verified album artist IDs",500);return}}
  }
- if err:=applyPrimaryArtistCollectionIdentity(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not resolve the primary-artist Singles collection identity",http.StatusConflict);return}
+ if !coverMode { if err:=applyPrimaryArtistCollectionIdentity(r.Context(),env.ReadOnlyDB,&review);err!=nil{http.Error(w,"could not resolve the primary-artist Singles collection identity",http.StatusConflict);return} }
  token,err:=newAlbumReleaseReviewToken();if err!=nil{http.Error(w,"could not create a release review session",500);return}
  digest,err:=albumReleaseEvidenceHash(review);if err!=nil{http.Error(w,"could not calculate release evidence integrity hash",500);return}
  review.EvidenceHash=digest;evidence,err:=json.Marshal(review);if err!=nil{http.Error(w,"could not store release review evidence",500);return}
@@ -933,7 +955,7 @@ func (m *Manager) handleTrackReleaseVerification(w http.ResponseWriter,r *http.R
  if len(input.ReviewToken)!=64 {http.Error(w,"a current server-issued release review token is required; review the single again",http.StatusConflict);return}
  err=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_album_release_review_sessions WHERE review_token=? AND track_id=? AND album_id IS NULL AND release_id=? AND expires_at>NOW() FOR UPDATE",input.ReviewToken,input.TrackID,input.ReleaseID).Scan(&evidenceJSON)
  if err!=nil{http.Error(w,"the single release review has expired or is no longer available; review it again",http.StatusConflict);return}
- if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !strings.EqualFold(strings.TrimSpace(strings.SplitN(review.ReleaseType," (",2)[0]),"Single") || (input.Decision=="verified" && !review.Eligible) || len(review.Tracks)!=1 {http.Error(w,"stored track review evidence is not a MusicBrainz Single or does not authorize this verification; review the release through its correct classification path",http.StatusConflict);return}
+ if json.Unmarshal([]byte(evidenceJSON),&review)!=nil || review.CoverMode || review.TrackID!=input.TrackID || review.AlbumID!=0 || !strings.EqualFold(review.ReleaseID,input.ReleaseID) || !strings.EqualFold(strings.TrimSpace(strings.SplitN(review.ReleaseType," (",2)[0]),"Single") || (input.Decision=="verified" && !review.Eligible) || len(review.Tracks)!=1 {http.Error(w,"stored track review evidence is not a MusicBrainz Single or does not authorize this verification; review the release through its correct classification path",http.StatusConflict);return}
  if input.Decision=="verified" {
  for _,track:=range review.Tracks {
   if track.TrackID!=input.TrackID || track.FileHash=="" {http.Error(w,"single review is missing its stable file identity or SHA-256 snapshot",http.StatusConflict);return}

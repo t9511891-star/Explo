@@ -29,6 +29,43 @@ func staleAlbumPathOwnerIsProvenMissing(stalePath, destinationPath string, desti
 	return stalePath == destinationPath && os.IsNotExist(destinationErr)
 }
 
+type albumPathIdentity struct {
+	Title string
+	AlbumArtistID sql.NullInt64
+	AlbumArtistCredit string
+	ReleaseID string
+	ReleaseGroupID string
+	Curated bool
+}
+
+func normalizeAlbumIdentityText(value string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(value)), " "))
+}
+
+func sameAlbumPathIdentity(left, right albumPathIdentity) bool {
+	if normalizeAlbumIdentityText(left.Title) == "" || normalizeAlbumIdentityText(left.Title) != normalizeAlbumIdentityText(right.Title) {
+		return false
+	}
+	leftReleaseID := strings.TrimSpace(left.ReleaseID)
+	rightReleaseID := strings.TrimSpace(right.ReleaseID)
+	leftReleaseGroupID := strings.TrimSpace(left.ReleaseGroupID)
+	rightReleaseGroupID := strings.TrimSpace(right.ReleaseGroupID)
+	if left.Curated != right.Curated ||
+		!strings.EqualFold(leftReleaseID, rightReleaseID) ||
+		!strings.EqualFold(leftReleaseGroupID, rightReleaseGroupID) ||
+		(leftReleaseID == "" && leftReleaseGroupID == "") {
+		return false
+	}
+	if left.AlbumArtistID.Valid != right.AlbumArtistID.Valid {
+		return false
+	}
+	if left.AlbumArtistID.Valid {
+		return left.AlbumArtistID.Int64 == right.AlbumArtistID.Int64
+	}
+	return normalizeAlbumIdentityText(left.AlbumArtistCredit) != "" &&
+		normalizeAlbumIdentityText(left.AlbumArtistCredit) == normalizeAlbumIdentityText(right.AlbumArtistCredit)
+}
+
 func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,error) {
 	env,err:=tenant.FromContext(r.Context())
 	if err!=nil{return folderrepair.Service{},err}
@@ -54,6 +91,7 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 		tracks=append(tracks,folderrepair.TrackLocation{RelativePath:trackPath.String,ArtistTitle:artistTitle.String,AlbumTitle:albumTitle.String,VerifiedSingle:verifiedSingle})
 	}
 	if err:=rows.Err();err!=nil{return folderrepair.Service{},err}
+	if closeErr := rows.Close(); closeErr != nil { return folderrepair.Service{}, closeErr }
 	excluded:=[]string{}
 	configPath,pathErr:=tenant.ResolveWithinRoot(env.DataRoot,filepath.Join("config",".env"))
 	if pathErr==nil {
@@ -67,7 +105,19 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 			}
 		} else if !os.IsNotExist(readErr) { return folderrepair.Service{},readErr }
 	}
-	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks,ExcludedPaths:excluded},nil
+	albumRows, albumErr := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT a.album_id,a.relative_path,LOWER(HEX(a.path_hash)),COUNT(t.track_id)
+		FROM music_albums a LEFT JOIN music_tracks t ON t.album_id=a.album_id AND t.is_missing=0
+		GROUP BY a.album_id,a.relative_path,a.path_hash ORDER BY a.album_id`)
+	if albumErr != nil { return folderrepair.Service{}, albumErr }
+	staleAlbums := make([]folderrepair.StaleAlbumOwner, 0)
+	for albumRows.Next() {
+		var owner folderrepair.StaleAlbumOwner
+		if scanErr := albumRows.Scan(&owner.AlbumID,&owner.RelativePath,&owner.PathHash,&owner.LiveTrackCount); scanErr != nil { _ = albumRows.Close(); return folderrepair.Service{}, scanErr }
+		staleAlbums = append(staleAlbums, owner)
+	}
+	if albumErr = albumRows.Err(); albumErr != nil { _ = albumRows.Close(); return folderrepair.Service{}, albumErr }
+	_ = albumRows.Close()
+	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks,StaleAlbumOwners:staleAlbums,ExcludedPaths:excluded},nil
 }
 
 func (s *Server) handleFolderRepairScan(w http.ResponseWriter,r *http.Request) {
@@ -109,7 +159,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 	}
 	tx, err := env.WriteDB.BeginTx(r.Context(), nil)
 	if err != nil { http.Error(w, "could not start catalogue preflight", http.StatusInternalServerError); return }
-	type moveIdentity struct { trackID int64; albumID sql.NullInt64 }
+	type moveIdentity struct { trackID int64; albumID sql.NullInt64; targetAlbumID sql.NullInt64; reuseAlbumOwner bool }
 	identities := make(map[string]moveIdentity)
 	lockedAlbums := make(map[int64]bool)
 	plannedTrackHashes := make(map[[32]byte]string)
@@ -124,6 +174,33 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(payload)
 	}
+	// Retire explicitly selected stale album path owners before checking track
+	// moves. The update is transaction-scoped and is rolled back if any later
+	// filesystem or catalogue operation fails.
+	for _, op := range selected {
+		if op.Kind != "clear_stale_album_entry" { continue }
+		if op.CatalogueAlbumID <= 0 || op.CataloguePathHash == "" || filepath.ToSlash(filepath.Clean(filepath.FromSlash(op.Destination))) != op.Destination {
+			preflightFailure(http.StatusConflict, "the stale album repair operation is incomplete or unsafe; no files were moved")
+			return
+		}
+		var currentPath, currentHash string
+		if err := tx.QueryRowContext(r.Context(), "SELECT relative_path,LOWER(HEX(path_hash)) FROM music_albums WHERE album_id=? FOR UPDATE", op.CatalogueAlbumID).Scan(&currentPath,&currentHash); err != nil ||
+			currentPath != op.Destination || !strings.EqualFold(currentHash,op.CataloguePathHash) {
+			preflightFailure(http.StatusConflict, "the stale album owner changed after the scan; rescan Folder Structure Repair")
+			return
+		}
+		var liveTracks int64
+		if err := tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND is_missing=0", op.CatalogueAlbumID).Scan(&liveTracks); err != nil || liveTracks != 0 {
+			preflightFailure(http.StatusConflict, fmt.Sprintf("catalogue album %d now has live tracks and cannot be cleared as a stale folder entry", op.CatalogueAlbumID))
+			return
+		}
+		tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", op.CatalogueAlbumID)))
+		tombstoneHash := sha256.Sum256([]byte(tombstonePath))
+		retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?,path_hash=?,is_missing=1 WHERE album_id=? AND relative_path=? AND path_hash=UNHEX(?)",
+			tombstonePath,tombstoneHash[:],op.CatalogueAlbumID,op.Destination,op.CataloguePathHash)
+		if retireErr != nil { preflightFailure(http.StatusConflict, "the stale catalogue album entry could not be cleared; no files were moved"); return }
+		if affected, _ := retired.RowsAffected(); affected != 1 { preflightFailure(http.StatusConflict, "the stale catalogue album entry changed during reconciliation; rescan Folder Structure Repair"); return }
+	}
 	for _, op := range selected {
 		if op.Kind != "move_misplaced_track" { continue }
 		oldPath := filepath.ToSlash(op.Source)
@@ -133,6 +210,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 			preflightFailure(http.StatusConflict, "the moved track no longer has exactly one live catalogue row; no files were moved")
 			return
 		}
+		identity.targetAlbumID = identity.albumID
 		pathHash := sha256.Sum256([]byte(newPath))
 		if previous, ok := plannedTrackHashes[pathHash]; ok && previous != oldPath {
 			preflightFailure(http.StatusConflict, fmt.Sprintf("two selected tracks target the same catalogue path %q; no files were moved", newPath))
@@ -182,7 +260,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		}
 		newAlbumDir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(newPath)))
 		newParts := strings.Split(newAlbumDir, "/")
-		if identity.albumID.Valid && len(newParts) >= 3 {
+		if identity.albumID.Valid && len(newParts) >= 3 && !identity.reuseAlbumOwner {
 			if !lockedAlbums[identity.albumID.Int64] {
 				var currentAlbumPath string
 				if err := tx.QueryRowContext(r.Context(), "SELECT relative_path FROM music_albums WHERE album_id=? FOR UPDATE", identity.albumID.Int64).Scan(&currentAlbumPath); err != nil {
@@ -199,61 +277,87 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 			plannedAlbumHashes[albumHash] = identity.albumID.Int64
 			var conflictAlbumID int64
 			var conflictAlbumPath string
-			err := tx.QueryRowContext(r.Context(), "SELECT album_id, relative_path FROM music_albums WHERE path_hash=? AND album_id<>? LIMIT 1 FOR UPDATE", albumHash[:], identity.albumID.Int64).Scan(&conflictAlbumID, &conflictAlbumPath)
+			var owner albumPathIdentity
+			err := tx.QueryRowContext(r.Context(), `SELECT album_id,relative_path,title,album_artist_id,album_artist_credit,
+				COALESCE(musicbrainz_release_id,''),COALESCE(musicbrainz_release_group_id,''),curated
+				FROM music_albums WHERE path_hash=? AND album_id<>? LIMIT 1 FOR UPDATE`, albumHash[:], identity.albumID.Int64).Scan(
+				&conflictAlbumID,&conflictAlbumPath,&owner.Title,&owner.AlbumArtistID,&owner.AlbumArtistCredit,
+				&owner.ReleaseID,&owner.ReleaseGroupID,&owner.Curated)
 			if err == nil {
-				// Retire an obsolete album path owner only when its exact recorded
-				// destination is physically absent and no live tracks still depend
-					// on the album row. Keep the row and its artist/verification
-					// relationships as a tombstone; never delete catalogue history.
 				destinationPath, pathErr := tenant.ResolveWithinRoot(env.MusicRoot, newAlbumDir)
 				if pathErr != nil {
 					preflightFailure(http.StatusConflict, "the destination album folder could not be safely verified; no files were moved")
 					return
 				}
 				_, destinationErr := os.Lstat(destinationPath)
-				if !staleAlbumPathOwnerIsProvenMissing(conflictAlbumPath, newAlbumDir, destinationErr) {
-					preflightFailure(http.StatusConflict, fmt.Sprintf("destination album folder %q is claimed by catalogue album %d at %q, but the exact destination is not proven absent; no files were moved", newAlbumDir, conflictAlbumID, conflictAlbumPath))
+				if destinationErr == nil {
+					info, statErr := os.Lstat(destinationPath)
+					if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+						preflightFailure(http.StatusConflict, fmt.Sprintf("catalogue album %d owns %q, but the existing destination is not a real directory; no files were moved", conflictAlbumID, newAlbumDir))
+						return
+					}
+					if !identity.albumID.Valid {
+						preflightFailure(http.StatusConflict, fmt.Sprintf("catalogue album %d owns the existing destination %q, but the moving track has no source album identity to compare; no files were moved", conflictAlbumID, newAlbumDir))
+						return
+					}
+					var source albumPathIdentity
+					sourceErr := tx.QueryRowContext(r.Context(), `SELECT title,album_artist_id,album_artist_credit,
+						COALESCE(musicbrainz_release_id,''),COALESCE(musicbrainz_release_group_id,''),curated
+						FROM music_albums WHERE album_id=? FOR UPDATE`, identity.albumID.Int64).Scan(
+						&source.Title,&source.AlbumArtistID,&source.AlbumArtistCredit,&source.ReleaseID,&source.ReleaseGroupID,&source.Curated)
+					if sourceErr != nil {
+						preflightFailure(http.StatusConflict, "the moving track's source album identity could not be locked and checked; no files were moved")
+						return
+					}
+					if !sameAlbumPathIdentity(source, owner) {
+						preflightFailure(http.StatusConflict, fmt.Sprintf("destination folder %q is owned by catalogue album %d (%q, artist %q, release %q), which does not match the moving track's source album %d (%q, artist %q, release %q); no files were moved",
+							newAlbumDir, conflictAlbumID, owner.Title, owner.AlbumArtistCredit, owner.ReleaseID,
+							identity.albumID.Int64, source.Title, source.AlbumArtistCredit, source.ReleaseID))
+						return
+					}
+					// The existing directory belongs to the same album identity.
+					// Reuse its catalogue row for this track rather than treating a
+					// valid destination directory as evidence of stale ownership.
+					identity.targetAlbumID = sql.NullInt64{Int64: conflictAlbumID, Valid: true}
+					identity.reuseAlbumOwner = true
+				} else if os.IsNotExist(destinationErr) && staleAlbumPathOwnerIsProvenMissing(conflictAlbumPath, newAlbumDir, destinationErr) {
+					var liveTrackID int64
+					liveTrackErr := tx.QueryRowContext(r.Context(), "SELECT track_id FROM music_tracks WHERE album_id=? AND is_missing=0 LIMIT 1 FOR UPDATE", conflictAlbumID).Scan(&liveTrackID)
+					if liveTrackErr == nil {
+						preflightFailure(http.StatusConflict, fmt.Sprintf("catalogue album %d still has live track %d; its absent path ownership cannot be retired automatically", conflictAlbumID, liveTrackID))
+						return
+					}
+					if !errors.Is(liveTrackErr, sql.ErrNoRows) {
+						slog.Error("folder repair album owner live-track check failed", "album_id", conflictAlbumID, "destination", newAlbumDir, "err", liveTrackErr)
+						preflightFailure(http.StatusInternalServerError, "could not verify whether the stale album owner still has live tracks; no files were moved")
+						return
+					}
+					if !input.ConfirmStaleAlbumOwnerReconciliation {
+						preflightConfirmation(map[string]any{
+							"error": "a stale album path owner can be reconciled, but explicit confirmation is required",
+							"requiresStaleAlbumOwnerReconciliationConfirmation": true,
+							"staleAlbumOwner": map[string]any{"albumId": conflictAlbumID, "relativePath": conflictAlbumPath, "proposedTombstonePath": filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", conflictAlbumID))), "liveTrackCount": 0},
+							"message": "The exact destination folder is absent and catalogue album " + fmt.Sprint(conflictAlbumID) + " has no live tracks. Confirm to retain it as a missing tombstone and continue. No files have been moved yet.",
+						})
+						return
+					}
+					tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", conflictAlbumID)))
+					tombstoneHash := sha256.Sum256([]byte(tombstonePath))
+					retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?, path_hash=?, is_missing=1 WHERE album_id=? AND relative_path=? AND path_hash=?", tombstonePath, tombstoneHash[:], conflictAlbumID, conflictAlbumPath, albumHash[:])
+					if retireErr != nil {
+						slog.Error("folder repair stale album ownership reconciliation failed", "album_id", conflictAlbumID, "destination", newAlbumDir, "err", retireErr)
+						preflightFailure(http.StatusConflict, "the stale catalogue album owner could not be safely reconciled; no files were moved")
+						return
+					}
+					if affected, _ := retired.RowsAffected(); affected != 1 {
+						preflightFailure(http.StatusConflict, "the stale catalogue album owner changed during reconciliation; no files were moved")
+						return
+					}
+				} else {
+					preflightFailure(http.StatusConflict, fmt.Sprintf("destination album folder %q is claimed by catalogue album %d at %q, but its filesystem state could not be proven safe; no files were moved", newAlbumDir, conflictAlbumID, conflictAlbumPath))
 					return
 				}
-				var liveTrackID int64
-				liveTrackErr := tx.QueryRowContext(r.Context(), "SELECT track_id FROM music_tracks WHERE album_id=? AND is_missing=0 LIMIT 1 FOR UPDATE", conflictAlbumID).Scan(&liveTrackID)
-				if liveTrackErr == nil {
-					preflightFailure(http.StatusConflict, fmt.Sprintf("catalogue album %d still has live track %d; its path ownership cannot be retired automatically", conflictAlbumID, liveTrackID))
-					return
-				}
-				if !errors.Is(liveTrackErr, sql.ErrNoRows) {
-					slog.Error("folder repair album owner live-track check failed", "album_id", conflictAlbumID, "destination", newAlbumDir, "err", liveTrackErr)
-					preflightFailure(http.StatusInternalServerError, "could not verify whether the stale album owner still has live tracks; no files were moved")
-					return
-				}
-				if !input.ConfirmStaleAlbumOwnerReconciliation {
-					preflightConfirmation(map[string]any{
-						"error": "a stale album path owner can be reconciled, but explicit confirmation is required",
-						"requiresStaleAlbumOwnerReconciliationConfirmation": true,
-						"staleAlbumOwner": map[string]any{"albumId": conflictAlbumID, "relativePath": conflictAlbumPath, "proposedTombstonePath": filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", conflictAlbumID))), "liveTrackCount": 0},
-						"message": "The exact destination folder is absent and catalogue album " + fmt.Sprint(conflictAlbumID) + " has no live tracks. Confirm to retain it as a missing tombstone and continue. No files have been moved yet.",
-					})
-					return
-				}
-				tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", conflictAlbumID)))
-				tombstoneHash := sha256.Sum256([]byte(tombstonePath))
-				retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?, path_hash=?, is_missing=1 WHERE album_id=? AND relative_path=? AND path_hash=?", tombstonePath, tombstoneHash[:], conflictAlbumID, conflictAlbumPath, albumHash[:])
-				if retireErr != nil {
-					slog.Error("folder repair stale album ownership reconciliation failed", "album_id", conflictAlbumID, "destination", newAlbumDir, "err", retireErr)
-					preflightFailure(http.StatusConflict, "the stale catalogue album owner could not be safely reconciled; no files were moved")
-					return
-				}
-				if affected, _ := retired.RowsAffected(); affected != 1 {
-					preflightFailure(http.StatusConflict, "the stale catalogue album owner changed during reconciliation; no files were moved")
-					return
-				}
-				slog.Info("folder repair retired stale absent-path catalogue album owner", "stale_album_id", conflictAlbumID, "source_album_id", identity.albumID.Int64, "destination", newAlbumDir)
 			} else if !errors.Is(err, sql.ErrNoRows) {
-				slog.Error("folder repair album path preflight failed", "destination", newAlbumDir, "err", err)
-				preflightFailure(http.StatusInternalServerError, "could not safely check the destination album folder; no files were moved")
-				return
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
 				slog.Error("folder repair album path preflight failed", "destination", newAlbumDir, "err", err)
 				preflightFailure(http.StatusInternalServerError, "could not safely check the destination album folder; no files were moved")
 				return
@@ -288,7 +392,7 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		pathHash := sha256.Sum256([]byte(newPath))
-		update, updateErr := tx.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=? WHERE track_id=? AND relative_path=? AND is_missing=0", newPath, pathHash[:], identity.trackID, oldPath)
+		update, updateErr := tx.ExecContext(r.Context(), "UPDATE music_tracks SET relative_path=?, path_hash=?, album_id=? WHERE track_id=? AND relative_path=? AND is_missing=0 AND album_id <=> ?", newPath, pathHash[:], identity.targetAlbumID, identity.trackID, oldPath, identity.albumID)
 		if updateErr != nil {
 			slog.Error("folder repair track catalogue path update failed", "track_id", identity.trackID, "source", oldPath, "destination", newPath, "err", updateErr)
 			rollbackCatalogueAndFiles("could not update the moved track catalogue path")

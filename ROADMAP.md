@@ -1,3 +1,69 @@
+## 2026-12-28 — Cover verified-release lookup fallback and PSYCHO album-owner conflict (validation pending)
+
+Latest ZimaOS test reports:
+- Folder Structure Repair still refuses the PSYCHO move because the destination album directory `curated/Hakos Baelz/Pandæmonium` is physically present and claimed by catalogue album 19. This is a different condition from an absent stale directory. The refusal is currently the correct file-integrity safeguard; do not tombstone album 19 or bypass the path check while the directory exists. The remaining defect is that the scan presents a move that cannot pass catalogue ownership preflight. Investigate the two album identities and add a safe duplicate-album reconciliation path only after proving their metadata/relationships are compatible. No files moved.
+- Covers → Display Verified Releases still fails to expose the expected verified entries. The queue's relation lookup preferred any non-empty `music_tracks.cover_relation_id` even if that ID no longer resolved to a durable relation row, preventing fallback by `source_track_id`. Updated the lookup to prefer a valid exact relation ID, otherwise recover the latest durable relation by source track, and resolve the verification ledger through that recovered relation ID.
+
+Validation:
+- Cover relation lookup correction committed as `40b2d2447015d7fb65b492ea775958daf6c3cbd9`; CI and test-image publication pending.
+- Keep the stable test image tag: `ghcr.io/t9511891-star/explo:test-image`.
+- Do not reindex, delete catalogue rows, or move media while investigating the PSYCHO album-owner conflict.
+
+---
+
+## 2026-12-28 — Folder repair cyclic-payload guard and stale album preflight correction (validation pending)
+
+User reported that applying the single PSYCHO move operation displayed the browser error **"cyclic object value"**.
+
+Investigation and correction:
+- The folder-repair apply API now validates the plan ID and every selected operation ID as 32-character hexadecimal strings before building/serializing the request. This prevents malformed or circular UI state from reaching `JSON.stringify` and replaces the opaque browser exception with a safe rescan/reselect diagnostic. The request payload is rebuilt from validated primitive values only.
+- Removed a duplicated stale-album query-error check in the backend. The preceding `if / else if` already handles query errors; the extra check incorrectly treated a successfully found-and-reconciled stale album owner (`err == nil`) as a database preflight failure. The exact-absent-path, no-live-tracks, explicit-confirmation, tombstone-retention and rollback safeguards remain unchanged.
+
+Status:
+- No media files were moved and no catalogue reindex was run during this code change.
+- CI, Go tests/lint, frontend build, Docker build and ZimaOS Compose validation are pending on the PR branch.
+- PSYCHO remains unverified until the test image is deployed and the selected move succeeds without weakening collision checks.
+
+---
+
+## 2026-12-28 — Cover verified-release queue linkage correction (validation pending)
+
+User reported that Album Repair → Covers → **Display Verified Releases** did not reveal the expected verified entries.
+
+Root cause in the queue implementation: verified status was looked up only through `music_tracks.cover_relation_id`. The durable relationship is separately persisted in `music_cover_song_relations`, so relying exclusively on the rebuildable track-row field could fail to associate an existing verified-release ledger entry with its cover track.
+
+Correction on `feature/cover-release-review-and-psycho-reconciliation`:
+- Resolve the durable cover relationship by the track's relation ID, with a fallback lookup by `source_track_id`; choose one latest relation to avoid duplicate queue rows.
+- Resolve the latest verification by that durable relation ID and return an explicit `verified` boolean and release ID to the frontend.
+- Make the verified-release checkbox filter against the resolved ledger decision, not an unlinked text/status inference.
+- Show a distinct **Verified original-song release** state on the cover entry when the ledger decision is verified.
+- Keep unmarked tracks available for the initial **Mark as cover** workflow and keep verified cover entries hidden until the checkbox is enabled.
+
+No existing verification records were modified, no media files were changed, and no catalogue reindex was run. CI validation and test-image publication are pending.
+
+---
+
+## 2026-12-28 — Cover release review redesign and PSYCHO folder-repair confirmation (in progress)
+
+Latest user runtime feedback:
+- The PSYCHO track still cannot be moved. The prior catalogue-scan refresh did not resolve the move failure; do not mark this fixed until the exact preflight condition is reproduced and the live move succeeds.
+- Covers should follow a two-stage workflow: mark a downloaded recording as a cover, then verify the original-song release to populate the original title/artist/recording metadata. The local performing artist must remain the cover artist.
+- Replace the four manual original-song fields with only the displayed track title, cover artist, and MusicBrainz release input/review flow.
+- Add a **Display Verified Releases** checkbox to Covers, with the same default-hidden verified behavior as the other Album Repair submenus.
+
+Implementation on `feature/cover-release-review-and-psycho-reconciliation`:
+- Added a Covers queue filter that hides verified cover releases by default and exposes them when **Display Verified Releases** is checked.
+- Added a cover-aware mode to the existing MusicBrainz release-review pipeline. It matches the original song by recording ID first, then by a unique normalized title (using track position only to disambiguate duplicate titles); it deliberately does not compare the original artist against the local cover performer.
+- Cover release verification now requires the current server-issued review token, a unique original-song match, and a stable live file snapshot. The durable cover verification ledger stores the complete MusicBrainz review evidence.
+- Simplified the Covers UI to **Mark as cover** followed by a MusicBrainz release UUID review. After confirmation, the original song title, artist credit, artist IDs and recording ID are prepared for the existing rollback-protected metadata preview/apply/Keep flow. The performing artist remains the actual track artist and the album remains `Covers - Covering artist`.
+- Removed the manual original title/artist/artist-ID/recording-ID inputs and manual free-text verification evidence workflow.
+- Found a separate Folder Structure Repair UI gap: the backend already requires explicit confirmation before retiring an absent stale album-path owner as a missing tombstone, but the frontend never handled that confirmation response or sent the confirmation flag. Added a confirmation panel that explains the exact catalogue-only change and retries the selected move only after the user explicitly confirms. It does not delete media or overwrite a destination.
+- The PSYCHO stale track-path reconciliation remains guarded by exact relative-path equality and an `Lstat` proof that the destination is absent. If the live move still fails after this confirmation path is deployed, capture the exact displayed error and server log context; do not bypass the collision guard.
+
+Validation on commit `a6be0f00f2fe0fd224d6f6d4f225cf27c4d3b768`: Go tests passed, Go lint passed, Docker build (including frontend production bundle) passed, and ZimaOS multi-user Compose validation passed. The dedicated cover-release test-image publication is in progress. No production files were moved, no catalogue reindex was run, and no existing verified-release decisions were changed. Runtime acceptance must include the PSYCHO move, cover marking, original-song release review, metadata Keep/Restore, and verified-cover filter behavior.
+
+---
+
 ## 2026-12-28 — Playlist match retrieval and repair scan freshness follow-up (in progress)
 
 User runtime feedback:
@@ -2595,3 +2661,51 @@ Implementation requirements:
 - **Playlist per-track progress:** the playlist preview now shows the live per-track state from the existing structured download events (`Queued`, `Enriching metadata`, `Downloading`, `Downloaded`, `Already in library`, `Failed`, or `Check output`). The preview's already-downloaded rows remain explicitly labelled. This is implemented without changing the downloader or enrichment pipeline; it still needs a live mixed-result playlist validation.
 - Still outstanding: reproduction of missing playlist thumbnail/artwork retrieval/embedding failures; final safe Pandæmonium stale-owner reconciliation and MariaDB-backed validation; end-to-end Navidrome validation.
 - Do not mark this work complete until CI, full Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and the dedicated test runtime have passed. Do not reindex or deploy to production as part of this work.
+
+## 2026-12-28 — Concrete cover queue and existing album-owner reconciliation (CI pending)
+
+- **Covers / Display Verified Releases:** the candidate query now resolves the latest verification through the resolved durable relation ID, with a direct track-pointer fallback if the relation row itself is absent. When the checkbox is enabled, verified rows are sorted to the top of the current page so they cannot remain hidden behind the first 100 alphabetically sorted unverified tracks. The UI now shows a per-row **Verified release** marker and a verified count for the page. The earlier stale-pointer fallback alone was insufficient; this is the additional queue-visibility correction. Validate with an existing verified relation, a stale track pointer, a missing relation-row fallback, and more than 100 unverified candidates.
+- **Pandæmonium / album 19:** folder repair no longer treats every existing destination directory as proof that an album owner is stale. If the destination is already owned, the preflight now compares both catalogue album identities (title, album artist identity/credit, MusicBrainz release and release-group IDs, and curated partition). Only a strict matching identity may reuse the existing owner row; the moving track is then reassigned to that album ID while retaining its track ID, file hash, metadata, and verification/playlist relationships. Ambiguous identities, differing release IDs, differing artists/partitions, symlinks, non-directory destinations, and unreadable filesystem state remain blocked. The old tombstone flow remains limited to an exact absent destination with no live tracks and explicit confirmation.
+- Added focused tests for strict album identity matching and non-matching releases/artists/partitions. Full MariaDB-backed handler tests are still required to prove the PSYCHO case and transactional rollback before this is considered fixed.
+- **No user files or live catalogue rows were changed by these code edits.** No reindex or production deployment. Keep the issue open until CI passes and the stable test-image build is published and the user confirms the live PSYCHO move and verified-release toggle.
+
+
+## 2026-12-28 — Corrected CI test syntax failure
+
+- Run #2498 failed because the no-release-identity assertion in `folder_repair_handlers_test.go` was accidentally placed after the test function's closing brace. This produced a Go syntax/type-check error and consequently failed Go lint, Go tests, and the Docker build.
+- Moved the assertion inside `TestSameAlbumPathIdentityAllowsOnlyExactStableAlbumMatch` and pushed commit `25f5998e5256151a36fc957f9cf465284d0cdd03`.
+- Validation rerun #2499 is in progress. No image was published from the failed run; the stable test-image tag must not be considered updated until the publish job succeeds.
+
+
+## 2026-12-28 — Reworked stale album ownership scan and Covers verified-release filter (validation pending)
+
+### Folder Structure Repair — stale album path integrity
+- Added a catalogue-backed scan of album rows (including rows already marked missing) and their live-track counts. An album path with no files is now surfaced as a file-integrity finding: it becomes a separate **Clear stale catalogue album entry (folder contains no files)** operation when the album has zero live catalogue tracks, or a path conflict explaining why automatic clearing is blocked when live track rows remain.
+- The operation carries the exact album ID, recorded relative path, and path hash from the scan. Apply locks the album row, rechecks its exact path/hash, and rechecks that it still has zero live tracks before changing anything.
+- Applying the operation moves only the catalogue path claim to a unique __stale_catalogue__/album-<id> tombstone and marks the album row missing. The album row and its relationships are retained; no media is deleted or moved by the cleanup operation.
+- Stale-owner operations are applied before track moves in the same selection, so a subsequent move into the now-unclaimed folder does not invalidate the cleanup check. Folder Repair's existing empty-folder cleanup remains separate, and folders targeted by a track move are not independently removed.
+- Added service tests for an empty stale owner, preservation of its physical folder, and rejection when the folder contains a file or the album still has live tracks. The UI now labels this operation explicitly and keeps it selected with the other scan operations by default.
+- This remains conservative: albums with any live catalogue tracks are not auto-cleared, even if the folder itself is empty. The PSYCHO/album 19 live-track count must be established by the scan before the operation can be offered. No catalogue rows or user files were changed by these code edits.
+
+### Album Repair → Covers — shared verified-release filter
+- Extracted the **Display Verified Releases** control into one shared UI component and reused it across all four Album Repair categories. Covers now uses the same checkbox presentation and checked-state callback pattern as the three established categories.
+- Updated the Covers verification lookup to resolve the latest ledger row by verification timestamp and ID, and to match verification records through both the resolved durable relation ID and the track's embedded relation ID. This covers stale track pointers where the relation row is missing or where the relation row found by source track has a different ID.
+- The Covers query still keeps verified releases hidden by default and includes them when the shared toggle is enabled; verified entries sort to the top of the page. The displayed verified count remains page-scoped.
+- These changes require Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and a live test with verified covers both with matching and stale relation pointers. Do not mark the filter fixed until the actual previously verified cover records appear in the Covers queue.
+- No reindex, production deployment, or live catalogue/file mutation has been performed.
+
+
+### CI snapshot — 2026-12-28
+- Run #2515 (commit 495c4eb0) passed Go tests, Go lint, frontend build, Docker build, and ZimaOS Compose validation. Its cover/folder test-image publish job was still running when this snapshot was written.
+- Run #2517 (commit 66eda4a2) passed Go tests, Go lint, Docker build, and ZimaOS Compose validation, including the new empty-folder/live-track integrity-conflict regression test. Its test-image publish job was still running.
+- Latest run #2519 (commit fd83fc0e, including the updated Folder Repair integrity-issue label) has passed Go lint, Docker build, and ZimaOS Compose validation; Go tests are still running.
+- The feature-branch publish workflow targets the stable ghcr.io/t9511891-star/explo:test-image tag. Do not tell the user to update ZimaOS until the latest validated commit's publish job completes successfully.
+
+
+## 2026-12-28 — PSYCHO runtime confirmation and Covers query follow-up
+
+- **PSYCHO / Folder Structure Repair:** the user confirmed that the PSYCHO move now succeeds. The scan reportedly cleared more than 40 stale catalogue entries. Treat the observed PSYCHO move as runtime-validated; retain the broader stale-entry safeguards and do not infer that every folder-repair edge case is resolved.
+- **Covers verified-release visibility:** the user reports that the Covers queue still appears unchanged after enabling Display Verified Releases. Inspection found that the verification lookup considered only the single relation row selected for the track plus the track's embedded relation ID. When a track has multiple historical durable cover-relation rows, a verification attached to another row for the same source track could be missed.
+- Updated the candidate query to look up the latest verification across every durable cover-relation ID whose `source_track_id` is the candidate track, as well as its embedded relation ID. The latest decision still controls visibility, so a newer rejected/unresolved decision does not get overridden by an older verified decision.
+- This is a targeted backend correction, not yet validated. Add/confirm regression coverage for multiple relation rows with verification on a non-selected historical row, then require Go tests/lint, frontend build, Docker build, Compose validation, and live ZimaOS acceptance. The Covers filter remains open until the user's previously verified covers actually appear.
+- No reindex, production deployment, or live catalogue/file mutation was performed.
