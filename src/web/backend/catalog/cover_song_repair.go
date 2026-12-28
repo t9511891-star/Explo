@@ -245,8 +245,15 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	if err!=nil { http.Error(w,"could not save cover-song relationship",http.StatusInternalServerError); return }
 	var verificationExists int
 	if input.ReviewToken!="" {
-		if err:=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified'",input.RelationID,input.OriginalReleaseID).Scan(&verificationExists);err!=nil {
-			http.Error(w,"could not check existing cover verification",http.StatusInternalServerError); return
+		var previousEvidence string
+		previousErr:=tx.QueryRowContext(r.Context(),"SELECT evidence_json FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified' ORDER BY verified_at DESC,verification_id DESC LIMIT 1",input.RelationID,input.OriginalReleaseID).Scan(&previousEvidence)
+		if previousErr==nil {
+			var prior struct { Review AlbumReleaseReview `json:"review"` }
+			if json.Unmarshal([]byte(previousEvidence),&prior)==nil && len(prior.Review.Tracks)==1 && strings.EqualFold(prior.Review.Tracks[0].RecordingID,input.OriginalRecordingID) {
+				verificationExists=1
+			}
+		} else if previousErr!=sql.ErrNoRows {
+			http.Error(w,"could not check existing cover verification evidence",http.StatusInternalServerError); return
 		}
 		if verificationExists==0 {
 			var reviewJSON string
