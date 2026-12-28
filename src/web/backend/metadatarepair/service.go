@@ -354,7 +354,7 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 	coverMarked := current["explo_is_cover"] == "1" || current["explo_cover_approved"] == "1"
 	coverEdit := cleaned["explo_is_cover"] == "1"
 	if coverMarked && !coverEdit {
-		for _, field := range []string{"title", "artist", "artist_credit", "album_artist", "album_artist_credit"} {
+		for _, field := range []string{"title", "artist", "artist_credit", "album", "album_artist", "album_artist_credit"} {
 			delete(cleaned, field)
 		}
 		if len(cleaned) == 0 { return Proposal{}, errors.New("release verification cannot alter a marked cover's identity; no safe metadata changes remain") }
