@@ -321,7 +321,12 @@ func (s *Server) handleMetadataRepairApply(w http.ResponseWriter, r *http.Reques
 func shouldStartMetadataRepairCatalogueScan(proposal metadatarepair.Proposal) bool {
 	verifiedReleaseImprint := strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_verification_method"]), "musicbrainz-release-review") &&
 		strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_verified"]), "1")
-	if verifiedReleaseImprint {
+	// The independent Covers workflow commits its file rename and catalogue
+	// path/hash together in the cover relationship transaction. A generic
+	// post-Accept scan here would race that transaction and invalidate the
+	// original reviewed snapshot.
+	coverIdentityImprint := strings.EqualFold(strings.TrimSpace(proposal.Proposed["explo_is_cover"]), "1")
+	if verifiedReleaseImprint || coverIdentityImprint {
 		return false
 	}
 	for _, change := range proposal.Changes {
