@@ -21,11 +21,12 @@ The replacement Covers panel is now a separate frontend component (`Covers.jsx`)
 - Also removed the former separate cover-verification API wrapper, backend route and handler. The independent relation-save transaction now validates the server-held MusicBrainz review session and records the verified decision together with the cover relation and renamed catalogue path.
 - CI run #2551 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation at commit 3b8362e20f059e182cf564581ae8b53d5754df2b. This run predates the final legacy-code cleanup; rerun #2555 is validating the cleaned component integration. No image-publish job ran or stable test image was changed.
 ### Still required before this is ready
-- Add focused regression coverage for the recording-ID override and the transactional cover relation/verification/path update; current metadata read-back, cover-preservation, filename-rename and collision/rollback tests are in place.
-- Complete the latest CI run. Run #2551 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation before the final legacy cleanup. Run #2561 and #2562 passed all required checks (Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation) after the legacy cleanup and cover-artist ID handling. Run #2567 is validating the latest original-release title/artist metadata tags.
-- Validate one end-to-end cover in the stable test image after publication: confirm the selected title/artist tags, original recording/release metadata, filename, cover marker, verification ledger row and updated catalogue path/hash.
+- Add an integration test for the cover relation transaction and the automatic cover-aware Release Classification review query. Unit coverage now includes recording-ID-first matching, UTF-8-safe filename generation, metadata tag read-back, filename collision/rollback and preserving a marked cover's filename during ordinary re-verification.
+- CI runs #2586 and #2587 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation with the new cover-aware track-scoped re-verification. Run #2592 is validating the additional filename-preservation and retry-evidence safeguards.
+- Validate one end-to-end cover in the stable test image after publication: confirm the selected title/artist tags, original track and release metadata, filename, cover marker, verification ledger row, standard MusicBrainz IDs and updated catalogue path/hash.
 - Confirm a normal catalogue scan keeps the updated track attached to the same catalogue identity and does not create a duplicate. Do not run a catalogue reindex.
 - No stable test image has been published for this work; all publish jobs have been skipped.
+
 
 ## 2026-12-28 — Cover verified-release lookup fallback and PSYCHO album-owner conflict (validation pending)
 
