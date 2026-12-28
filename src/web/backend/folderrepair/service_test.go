@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -643,5 +644,42 @@ func TestSelectedOperationsReturnsOnlyValidatedPlanSelection(t *testing.T) {
 	if len(selected) != 1 || selected[0].ID != plan.Operations[0].ID { t.Fatalf("unexpected selected operations: %#v", selected) }
 	if _, err := s.SelectedOperations(plan.ID, []string{"00000000000000000000000000000000"}); err == nil {
 		t.Fatal("operation outside the plan should be rejected")
+	}
+}
+
+
+func TestScanAndApplySurfacesEmptyStaleAlbumOwnerWithoutDeletingMediaOrFolder(t *testing.T) {
+	s := testService(t)
+	empty := filepath.Join(s.MusicRoot, "curated", "Example Artist", "Pandæmonium")
+	if err := os.MkdirAll(empty, 0755); err != nil { t.Fatal(err) }
+	s.StaleAlbumOwners = []StaleAlbumOwner{{AlbumID: 19, RelativePath: "curated/Example Artist/Pandæmonium", PathHash: strings.Repeat("a", 64), LiveTrackCount: 0}}
+	plan, err := s.Scan(context.Background())
+	if err != nil { t.Fatal(err) }
+	var operation *Operation
+	for i := range plan.Operations {
+		if plan.Operations[i].Kind == "clear_stale_album_entry" { operation = &plan.Operations[i]; break }
+	}
+	if operation == nil { t.Fatalf("expected a stale catalogue album operation: %#v", plan.Operations) }
+	if operation.CatalogueAlbumID != 19 || operation.CataloguePathHash != strings.Repeat("a", 64) { t.Fatalf("stale owner identity was not preserved: %#v", operation) }
+	if _, err := s.Apply(context.Background(), plan.ID, []string{operation.ID}); err != nil { t.Fatal(err) }
+	if info, err := os.Lstat(empty); err != nil || !info.IsDir() { t.Fatalf("catalogue-only cleanup unexpectedly removed the folder: %v", err) }
+}
+
+func TestStaleAlbumOwnerScanRejectsFolderWithAnyFileOrLiveTrack(t *testing.T) {
+	for _, liveTracks := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("live_tracks_%d", liveTracks), func(t *testing.T) {
+			s := testService(t)
+			dir := filepath.Join(s.MusicRoot, "curated", "Example Artist", "Pandæmonium")
+			if err := os.MkdirAll(dir, 0755); err != nil { t.Fatal(err) }
+			if liveTracks == 0 {
+				if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("keep"), 0600); err != nil { t.Fatal(err) }
+			}
+			s.StaleAlbumOwners = []StaleAlbumOwner{{AlbumID: 19, RelativePath: "curated/Example Artist/Pandæmonium", PathHash: strings.Repeat("b", 64), LiveTrackCount: liveTracks}}
+			plan, err := s.Scan(context.Background())
+			if err != nil { t.Fatal(err) }
+			for _, op := range plan.Operations {
+				if op.Kind == "clear_stale_album_entry" { t.Fatalf("unsafe stale album owner was scheduled: %#v", op) }
+			}
+		})
 	}
 }
