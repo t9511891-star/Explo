@@ -171,7 +171,23 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		WHERE t.track_id=? AND t.is_missing=0`,input.TrackID).Scan(&relativePath,&fileHash,&recordingID,&artistCredit,&mainArtist,&artistIDs)
 	if err==sql.ErrNoRows { http.Error(w,"cover track was not found",http.StatusNotFound); return }
 	if err!=nil { http.Error(w,"could not verify the cover track",http.StatusInternalServerError); return }
-	if !strings.EqualFold(fileHash,input.ExpectedFileHash) { http.Error(w,"the cover track changed after review; reload it before saving",http.StatusConflict); return }
+	if !strings.EqualFold(fileHash,input.ExpectedFileHash) {
+		if input.NewRelativePath!="" && filepath.ToSlash(filepath.Clean(filepath.FromSlash(input.NewRelativePath)))==relativePath {
+			var relationExists,verificationExists int
+			_ = env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_relations WHERE cover_relation_id=? AND source_track_id=?",input.RelationID,input.TrackID).Scan(&relationExists)
+			_ = env.ReadOnlyDB.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified'",input.RelationID,input.OriginalReleaseID).Scan(&verificationExists)
+			target,pathErr:=tenant.ResolveWithinRoot(env.MusicRoot,relativePath)
+			if pathErr==nil {
+				digest,hashErr:=hashFile(r.Context(),target)
+				if hashErr==nil && strings.EqualFold(hex.EncodeToString(digest[:]),fileHash) && relationExists==1 && verificationExists>0 {
+					writeJSON(w,http.StatusOK,map[string]any{"saved":true,"coverRelationId":input.RelationID,"relativePath":relativePath,"fileHash":fileHash,"idempotent":true})
+					return
+				}
+			}
+		}
+		http.Error(w,"the cover track changed after review; reload it before saving",http.StatusConflict)
+		return
+	}
 	coveringArtist:=input.CoveringArtist;if coveringArtist=="" { coveringArtist=strings.TrimSpace(mainArtist) };if coveringArtist=="" { coveringArtist=strings.TrimSpace(artistCredit) }
 	coveringArtistCredit:=input.CoveringArtist;if coveringArtistCredit=="" { coveringArtistCredit=strings.TrimSpace(artistCredit) };if coveringArtistCredit=="" { coveringArtistCredit=coveringArtist }
 	if input.CoveringArtist!="" { artistIDs="" }
