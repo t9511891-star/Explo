@@ -285,14 +285,6 @@ func applyPreferredArtistNames(indexed *indexedAudio, preferences map[string]str
 	}
 }
 
-func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, path string) error {
-	artistPreferences, err := loadAllPreferredArtistNames(ctx, env.ReadOnlyDB)
-	if err != nil { return fmt.Errorf("load preferred artist names: %w", err) }
-	albumPreferences, err := loadAllPreferredAlbumNames(ctx, env.ReadOnlyDB)
-	if err != nil { return fmt.Errorf("load preferred album names: %w", err) }
-	return indexAudioFileWithPreferences(ctx, env, scanID, path, artistPreferences, albumPreferences)
-}
-
 func indexAudioFileWithPreferences(ctx context.Context, env tenant.Environment, scanID int64, path string, preferredArtistNames map[string]string, preferredAlbumNames []preferredAlbumNameRecord) error {
 	info, err := os.Stat(path)
 	if err != nil {
