@@ -39,6 +39,14 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 	includeVerified := r.URL.Query().Get("includeVerified") == "true"
 	includeVerifiedInt := 0; if includeVerified { includeVerifiedInt = 1 }
 	pattern := "%" + search + "%"
+	const coverVerificationLookup = `SELECT v2.verification_id FROM music_cover_song_verifications v2
+		WHERE v2.cover_relation_id IN (
+			SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id
+			UNION
+			SELECT NULLIF(t.cover_relation_id, '')
+		)
+		ORDER BY v2.verified_at DESC,v2.verification_id DESC
+		LIMIT 1`
 	const fromAndFilter = `
 		FROM music_tracks t
 		LEFT JOIN music_albums a ON a.album_id=t.album_id
@@ -49,16 +57,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 			ORDER BY (cr2.cover_relation_id=NULLIF(t.cover_relation_id, '')) DESC, cr2.updated_at DESC, cr2.created_at DESC
 			LIMIT 1
 		)
-		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(
-			SELECT v2.verification_id FROM music_cover_song_verifications v2
-			WHERE v2.cover_relation_id IN (
-				SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id
-				UNION
-				SELECT NULLIF(t.cover_relation_id, '')
-			)
-			ORDER BY v2.verified_at DESC,v2.verification_id DESC
-			LIMIT 1
-		)
+		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(` + coverVerificationLookup + `)
 		WHERE t.is_missing=0
 		AND (?=1 OR COALESCE(v.decision,'unverified')<>'verified')
 		AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)`
