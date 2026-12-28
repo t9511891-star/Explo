@@ -455,6 +455,39 @@ export async function startMusicCatalogScan() {
 }
 
 
+export async function startAndWaitForMusicCatalogScan({ timeoutMs = 10 * 60 * 1000 } = {}) {
+  const waitForScan = async scanId => {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      await new Promise(resolve => window.setTimeout(resolve, 2000))
+      const statusResult = await fetchMusicCatalogScan()
+      const scan = statusResult.scan
+      if (!scan || Number(scan.id) !== scanId) continue
+      if (scan.status === 'failed') throw new Error(scan.error || 'The Music Management library scan failed.')
+      if (scan.status === 'completed') return scan
+    }
+    throw new Error('Timed out waiting for the Music Management library scan to finish.')
+  }
+
+  let started
+  try {
+    started = await startMusicCatalogScan()
+  } catch (startError) {
+    const current = await fetchMusicCatalogScan()
+    if (!current.scan || !['queued', 'running'].includes(current.scan.status)) throw startError
+    await waitForScan(Number(current.scan.id))
+    started = await startMusicCatalogScan()
+  }
+  const scanId = Number(started.scanId)
+  if (!Number.isFinite(scanId) || scanId <= 0) {
+    const current = await fetchMusicCatalogScan()
+    if (current.scan && ['queued', 'running'].includes(current.scan.status)) return waitForScan(Number(current.scan.id))
+    throw new Error('The Music Management library scan could not be started.')
+  }
+  return waitForScan(scanId)
+}
+
+
 
 
 export async function refreshDiscoveryPlaylist(playlist) {

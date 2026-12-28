@@ -1,3 +1,21 @@
+## 2026-12-28 — Playlist match retrieval and repair scan freshness follow-up (in progress)
+
+User runtime feedback:
+- `tuki. - HYURIRAPAPPA (Live)` by `tuki.(17)` still did not appear as a possible match for the existing `tuki.` catalogue entry. The previous comparison-level qualifier handling was insufficient because SQL candidate retrieval could filter the track out before similarity scoring.
+- Rename the `Allow Cover Downloads` checkbox to **Allow Downloading All Songs** in both locations. This is a label-only change; preserve the current state and download/confirmation behavior.
+- Both **Scan library integrity** in Repair → Metadata Repair and **Scan Album Repair** in Repair → Album Repair must first run and await a fresh Music Management → Music Management library scan. This refreshes filesystem-derived catalogue paths before the repair audit, helping stale entries such as the remaining PSYCHO entry reconcile against current folder contents.
+
+Implementation on `feature/repair-scan-refresh-and-playlist-matching`:
+- Strip trailing numeric artist qualifiers such as `(17)` before SQL candidate retrieval as well as comparison scoring. This lets artist identity retrieve a candidate even when the playlist title's cross-script romanisation cannot be found by a raw SQL title comparison and duration is unavailable.
+- Add a regression test for the normalized candidate-lookup artist identity.
+- Change the checkbox label in both UI locations only; no download logic or default selection behavior is changed.
+- Add a shared frontend helper that starts the Music Management catalogue scan, waits for an already-running scan when necessary, and waits for completion before the Metadata Repair integrity scan or Album Repair diagnostic scan begins.
+- The prerequisite catalogue scan is read-only with respect to media files and user verification decisions; it refreshes the catalogue from the existing filesystem. The repair audits themselves remain non-destructive.
+
+Validation and runtime acceptance are pending. Do not reindex, modify media tags, move/delete files, or change verified-release decisions as part of this follow-up. In particular, the PSYCHO stale-entry resolution must be confirmed against the user's live folder contents after deployment; starting a fresh catalogue scan is not itself proof that the stale row has been resolved.
+
+---
+
 ## 2026-12-27 — Playlist duplicate follow-up: kana-only tags and artist suffixes (in progress)
 
 Further real-playlist testing shows Otonoke is now treated as a possible match (unchecked by default), but Kekka Orai and tuki. — HYURIRAPAPPA (Live) can still appear as selectable even when already present in the library.

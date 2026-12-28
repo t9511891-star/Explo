@@ -189,6 +189,12 @@ func TestCompareSimilarTrackMatchesKanaTitlesWithoutRomanizedTags(t *testing.T) 
 	}
 }
 
+func TestNumericArtistQualifierIsRemovedBeforeCandidateLookup(t *testing.T) {
+	if got := normalizeName(stripNumericArtistQualifier("tuki.(17)")); got != normalizeName("tuki.") {
+		t.Fatalf("candidate lookup artist = %q, want canonical tuki. identity", got)
+	}
+}
+
 func TestBestNameSimilarityHandlesNumericArtistQualifier(t *testing.T) {
 	if score := bestNameSimilarity("tuki.(17)", "tuki.", ""); score != 1 {
 		t.Fatalf("expected trailing numeric artist qualifier to be ignored for comparison, got %.3f", score)

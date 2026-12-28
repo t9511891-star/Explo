@@ -68,7 +68,12 @@ func FindPotentialMatches(ctx context.Context, db *sql.DB, selected []SimilarTra
 		if artist == "" {
 			artist = strings.TrimSpace(track.Artist)
 		}
-		artist = normalizeName(artist)
+		// Numeric suffixes such as the YouTube Music channel qualifier in
+		// "tuki.(17)" are not part of the artist identity. Strip them before
+		// candidate retrieval as well as similarity scoring; otherwise a
+		// kana/romanised title candidate can be filtered out by SQL before the
+		// comparison code ever sees it (especially when duration is absent).
+		artist = normalizeName(stripNumericArtistQualifier(artist))
 		artistLike := "%" + artist + "%"
 
 		// Search the indexed display title and all embedded title variants.
