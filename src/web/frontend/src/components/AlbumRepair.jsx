@@ -1302,10 +1302,11 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         <p className="text-xs leading-relaxed text-white/60">Mark a recording as a cover even when the covering artist or recording is absent from MusicBrainz. The performing artist remains the covering artist; the original song and original artist are stored separately. Cover approval does not verify a release.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <input value={coverSearch} onChange={event => { setCoverSearch(event.target.value); setCoverOffset(0) }} placeholder="Search title, artist, album, or path" className="min-w-[220px] flex-1 rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" />
+          <VerifiedReleaseToggle checked={displayVerifiedCoverReleases} onChange={checked => { setCoverOffset(0); setDisplayVerifiedCoverReleases(checked) }} />
           <button type="button" onClick={() => loadCoverCandidates()} disabled={coverLoading} className="rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">Refresh</button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/50"><span>{coverTotal} track(s) · {coverCandidates.filter(item => item.isCover).length} marked as covers · {coverCandidates.filter(item => item.verification === 'verified').length} verified releases on this page</span><VerifiedReleaseToggle checked={displayVerifiedCoverReleases} onChange={checked => { setCoverOffset(0); setDisplayVerifiedCoverReleases(checked) }} /><span>{coverLoading ? 'Loading…' : 'Review and curate cover relationships'}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/50"><span>{coverTotal} track(s) · {coverCandidates.filter(item => item.isCover).length} marked as covers · {coverCandidates.filter(item => item.verification === 'verified').length} verified releases on this page</span><span>{coverLoading ? 'Loading…' : 'Review and curate cover relationships'}</span></div>
       {coverLoading ? <p className="py-8 text-center text-sm text-white/50">Loading cover-song candidates…</p> : coverCandidates.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No tracks matched this cover review search.</p> : coverCandidates.map(candidate => {
         const draft = coverDrafts[candidate.trackId] || {}
         const review = coverReviews[candidate.trackId]
