@@ -279,8 +279,8 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		}
 	}
 
-	result,err:=tx.ExecContext(r.Context(),`UPDATE music_tracks SET title=?,artist_credit=?,relative_path=?,file_hash=UNHEX(?),cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
-		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,input.CoverTitle,coveringArtistCredit,newRelativePath,newFileHash,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
+	result,err:=tx.ExecContext(r.Context(),`UPDATE music_tracks SET title=?,artist_credit=?,musicbrainz_recording_id=?,musicbrainz_album_id=?,relative_path=?,file_hash=UNHEX(?),cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
+		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,input.CoverTitle,coveringArtistCredit,input.OriginalRecordingID,input.OriginalReleaseID,newRelativePath,newFileHash,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
 	if err!=nil { http.Error(w,"cover relationship saved but catalogue association failed; retry the save",http.StatusInternalServerError); return }
 	if affected,_:=result.RowsAffected();affected!=1 { http.Error(w,"cover track changed during relationship save; reload and reconcile it",http.StatusConflict); return }
 	if err=tx.Commit();err!=nil { http.Error(w,"cover relationship transaction could not be committed; retry the save",http.StatusInternalServerError); return }
