@@ -448,13 +448,17 @@ func (m *Manager) buildAlbumReleaseReview(ctx context.Context, db *sql.DB, music
 
  // buildTrackReleaseReview validates a standalone single directly against one
  // catalogue track. It intentionally does not create or require a music_albums row.
- func (m *Manager) buildTrackReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, trackID int64, releaseID string, coverMode bool) (AlbumReleaseReview,error) {
+ func (m *Manager) buildTrackReleaseReview(ctx context.Context, db *sql.DB, musicRoot string, trackID int64, releaseID, recordingIDOverride string, coverMode bool) (AlbumReleaseReview,error) {
   if trackID<=0 || !releaseIDPattern.MatchString(releaseID) { return AlbumReleaseReview{},fmt.Errorf("a valid track ID and MusicBrainz release UUID are required") }
   var id, primaryArtistID int64
   var disc,number int
   var title,original,romanized,artist,path,recordingID,fileHash,primaryArtist,primaryArtistMBID,metadataJSON string
   err:=db.QueryRowContext(ctx,`SELECT t.track_id,t.title,COALESCE(t.title_original,''),COALESCE(t.title_romanized,''),t.artist_credit,t.relative_path,COALESCE(t.musicbrainz_recording_id,''),COALESCE(t.disc_number,0),COALESCE(t.track_number,0),COALESCE(LOWER(HEX(t.file_hash)),''),COALESCE(t.main_artist_id,0),COALESCE(ma.name,''),COALESCE(ma.musicbrainz_artist_id,''),COALESCE(t.metadata_json,'') FROM music_tracks t LEFT JOIN music_artists ma ON ma.artist_id=t.main_artist_id WHERE t.track_id=? AND t.is_missing=0`,trackID).Scan(&id,&title,&original,&romanized,&artist,&path,&recordingID,&disc,&number,&fileHash,&primaryArtistID,&primaryArtist,&primaryArtistMBID,&metadataJSON)
   if err!=nil {if err==sql.ErrNoRows{return AlbumReleaseReview{},fmt.Errorf("track was not found in this tenant catalogue")};return AlbumReleaseReview{},err}
+  if recordingIDOverride = strings.ToLower(strings.TrimSpace(recordingIDOverride)); recordingIDOverride != "" {
+   if !releaseIDPattern.MatchString(recordingIDOverride) { return AlbumReleaseReview{},fmt.Errorf("recordingId must be a valid MusicBrainz recording UUID") }
+   recordingID = recordingIDOverride
+  }
   title=originalTitleForReleaseMatch(title,original,romanized)
   release,err:=fetchMBRelease(ctx,releaseID);if err!=nil{return AlbumReleaseReview{},err}
   primaryType:=strings.TrimSpace(release.ReleaseGroup.PrimaryType)
@@ -852,7 +856,7 @@ func (m *Manager) HandleAlbumReleaseReview(w http.ResponseWriter,r *http.Request
  id:=strings.TrimSpace(r.URL.Query().Get("releaseId"))
  coverMode := r.URL.Query().Get("cover") == "true"
  var review AlbumReleaseReview; var err error
- if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id,coverMode) } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
+ if trackID>0 { review,err=m.buildTrackReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,trackID,id,r.URL.Query().Get("recordingId"),coverMode) } else if albumID>0 { review,err=m.buildAlbumReleaseReview(r.Context(),env.ReadOnlyDB,env.MusicRoot,albumID,id) } else { http.Error(w,"valid albumId or trackId is required",400);return }
  if err!=nil {http.Error(w,err.Error(),http.StatusBadGateway);return}
  if trackID>0 && !coverMode {
   _=env.ReadOnlyDB.QueryRowContext(r.Context(),`SELECT decision FROM music_verified_album_releases WHERE source_album_id=0 AND source_track_id=? AND release_id=? ORDER BY verified_at DESC LIMIT 1`,trackID,id).Scan(&review.Decision)
