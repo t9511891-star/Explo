@@ -1265,6 +1265,8 @@ func (s Service) renameAcceptedRomanisedTrack(p *Proposal, target string) error 
 	// the filename. Ordinary MusicBrainz release metadata must never rename a
 	// marked cover to the original recording's title.
 	coverEdit := p.Proposed["explo_is_cover"] == "1"
+	currentIsCover := strings.EqualFold(strings.TrimSpace(p.Current["explo_is_cover"]), "1") || strings.EqualFold(strings.TrimSpace(p.Current["explo_cover_approved"]), "1")
+	if currentIsCover && !coverEdit { return nil }
 	romanised := strings.TrimSpace(p.Proposed["title_romanized"])
 	coverTitle := ""
 	if coverEdit { coverTitle = strings.TrimSpace(p.Proposed["explo_cover_title"]) }
