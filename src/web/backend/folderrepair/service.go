@@ -678,12 +678,13 @@ func (s Service) Apply(ctx context.Context, planID string, selected []string) (A
 		// Validate the full precondition set before journaling this operation.
 		// A stale plan must never cause recovery to undo a change that this
 		// apply invocation did not make.
-		if op.Kind == "clear_stale_album_entry" {
+		switch op.Kind {
+		case "clear_stale_album_entry":
 			hasFiles, inventoryErr := directoryContainsFiles(ctx, destination)
 			if inventoryErr != nil || hasFiles { rollback(); return ApplyResult{}, ErrStalePlan }
-		} else if op.Kind == "remove_empty_folder" || op.Kind == "replace_artist_artwork" {
+		case "remove_empty_folder", "replace_artist_artwork":
 			if _, err := os.Lstat(destination); err != nil { rollback(); return ApplyResult{}, ErrStalePlan }
-		} else {
+		default:
 			if _, err := os.Lstat(destination); err == nil { rollback(); return ApplyResult{}, ErrStalePlan } else if !os.IsNotExist(err) { rollback(); return ApplyResult{}, err }
 		}
 		if op.Kind == "create_artist_mirror" && op.SourceSHA == "" {
@@ -941,7 +942,14 @@ func imageDimensions(path string)(int,int){
 }
 
 func operationID(op Operation)string{
-	data,_:=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA,DestinationSHA,CataloguePathHash string; CatalogueAlbumID int64}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA,op.DestinationSHA,op.CataloguePathHash,op.CatalogueAlbumID})
+	var data []byte
+	if op.CatalogueAlbumID > 0 || op.CataloguePathHash != "" {
+		data,_=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA,DestinationSHA,CataloguePathHash string; CatalogueAlbumID int64}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA,op.DestinationSHA,op.CataloguePathHash,op.CatalogueAlbumID})
+	} else {
+		// Preserve the established IDs for existing repair operations. Their
+		// deterministic ordering is used when resolving filename collisions.
+		data,_=json.Marshal(struct{Kind,Source,Destination,ArtworkName,SourceSHA,DestinationSHA string}{op.Kind,op.Source,op.Destination,op.ArtworkName,op.SourceSHA,op.DestinationSHA})
+	}
 	sum:=sha256.Sum256(data);return hex.EncodeToString(sum[:16])
 }
 
