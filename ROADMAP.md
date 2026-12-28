@@ -12,6 +12,7 @@ The replacement Covers panel is now a separate frontend component (`Covers.jsx`)
 - Cover metadata preview writes the original recording/release identifiers and original title/artist separately from the cover title/artist. Catalogue relationship persistence is a separate retryable step after the file metadata is kept.
 
 ### Still required before this is ready
+- First validation run exposed two metadatarepair test-fixture issues: the existing cover validation fixture omitted the new cover TITLE tag, and the fake ffprobe did not model tag read-back after remux. Corrected both fixtures and added a cover filename collision test that requires the original file and rollback backup to remain intact. Latest validation is running on commit 2471975ce402299fd007e8c077c6aabdf8329abf (Actions run #2530).
 - Validate the new component and backend changes with CI; fix every Go/frontend/lint failure.
 - Add/complete focused tests for cover metadata tag read-back, release-review recording-ID override, filename collision/rollback behavior, and cover relationship persistence.
 - Confirm the catalogue scan safely reconciles the renamed file path and refreshed hash after acceptance; do not reindex.
