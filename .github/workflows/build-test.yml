@@ -224,7 +224,7 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
-          tags: ghcr.io/t9511891-star/explo:multi-user-test
+          tags: ghcr.io/t9511891-star/explo:test-image
       - name: Start the complete ZimaOS deployment
         run: docker compose -f docker-compose.multi-user.yaml up -d --wait
       - name: Verify the first-launch web interface
@@ -265,8 +265,7 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           tags: |
-            ghcr.io/t9511891-star/explo:navidrome-singles-test
-            ghcr.io/t9511891-star/explo:navidrome-singles-${{ github.sha }}
+            ghcr.io/t9511891-star/explo:test-image
 
   # This image is published only after the combined branch's complete validation matrix passes.
   publish-playlist-folder-repair-test:
@@ -295,8 +294,7 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           tags: |
-            ghcr.io/t9511891-star/explo:repair-scan-refresh-test
-            ghcr.io/t9511891-star/explo:repair-scan-refresh-${{ github.sha }}
+            ghcr.io/t9511891-star/explo:test-image
 
   publish-cover-release-test:
     name: Publish cover release review and folder reconciliation test image
@@ -324,8 +322,7 @@ jobs:
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           tags: |
-            ghcr.io/t9511891-star/explo:cover-release-review-test
-            ghcr.io/t9511891-star/explo:cover-release-review-${{ github.sha }}
+            ghcr.io/t9511891-star/explo:test-image
 
   diagnostic-image:
     name: Build and publish reviewed-track path diagnostic image
@@ -350,4 +347,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/t9511891-star/explo:album-repair-test
+          tags: ghcr.io/t9511891-star/explo:test-image
