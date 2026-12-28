@@ -397,6 +397,60 @@ export async function saveCoverSongVerification(verification) {
   return res.json()
 }
 
+// Independent Covers workflow API. These intentionally own their request
+// construction rather than routing through the legacy Covers helpers.
+export async function fetchIndependentCoverCandidates({ search = '', limit = 100, offset = 0, includeVerified = true } = {}) {
+  const query = new URLSearchParams({ search, limit: String(limit), offset: String(offset), includeVerified: String(includeVerified) })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers?' + query.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not load the independent Covers queue')
+  return res.json()
+}
+
+export async function reviewIndependentCoverRelease(trackId, recordingId, releaseId) {
+  const params = new URLSearchParams({ trackId: String(trackId), recordingId, releaseId, cover: 'true' })
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
+  if (!res.ok) throw new Error(await res.text() || 'Could not match the original recording to the MusicBrainz release')
+  return res.json()
+}
+
+export async function previewIndependentCoverMetadata(path, metadata, expectedSHA256) {
+  const res = await apiFetch('/api/ui/metadata/repair/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, metadata, expected_sha256: expectedSHA256 }),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Could not prepare cover metadata')
+  return res.json()
+}
+
+export async function applyIndependentCoverMetadata(proposalId) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(proposalId) + '/apply', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not apply cover metadata')
+  return res.json()
+}
+
+export async function keepIndependentCoverMetadata(proposalId) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(proposalId) + '/accept', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not finalize cover metadata')
+  return res.json()
+}
+
+export async function restoreIndependentCoverMetadata(proposalId) {
+  const res = await apiFetch('/api/ui/metadata/repair/' + encodeURIComponent(proposalId) + '/restore', { method: 'POST' })
+  if (!res.ok) throw new Error(await res.text() || 'Could not restore the original cover file')
+  return res.json()
+}
+
+export async function persistIndependentCoverRelation(relation) {
+  const res = await apiFetch('/api/ui/music/catalog/album-repair/covers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(relation),
+  })
+  if (!res.ok) throw new Error(await res.text() || 'Cover file was updated, but its catalogue relationship could not be saved')
+  return res.json()
+}
+
 export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false, coverMode = false) {
   const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId, ...(coverMode ? { cover: 'true' } : {}) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
