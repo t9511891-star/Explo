@@ -1240,9 +1240,21 @@ func safeRomanisedFilename(value string) string {
 }
 
 func (s Service) renameAcceptedRomanisedTrack(p *Proposal, target string) error {
+	// Cover curation uses the user-selected display title and cover artist for
+	// the filename. Ordinary MusicBrainz release metadata must never rename a
+	// marked cover to the original recording's title.
+	coverEdit := p.Proposed["explo_is_cover"] == "1"
 	romanised := strings.TrimSpace(p.Proposed["title_romanized"])
-	if romanised == "" { return nil }
+	coverTitle := ""
+	if coverEdit { coverTitle = strings.TrimSpace(p.Proposed["explo_cover_title"]) }
+	if coverEdit && coverTitle == "" { return errors.New("cover filename rename requires the selected cover title") }
+	if !coverEdit && romanised == "" { return nil }
+	filenameTitle := romanised
 	artist := strings.TrimSpace(p.Proposed["artist"])
+	if coverEdit {
+		filenameTitle = coverTitle
+		artist = strings.TrimSpace(p.Proposed["explo_cover_artist"])
+	}
 	if artist == "" { artist = strings.TrimSpace(p.Current["artist"]) }
 	stem := safeRomanisedFilename(romanised)
 	if artist != "" { if a := safeRomanisedFilename(artist); a != "" { stem += "-" + a } }
