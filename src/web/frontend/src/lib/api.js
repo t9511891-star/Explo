@@ -397,8 +397,8 @@ export async function saveCoverSongVerification(verification) {
   return res.json()
 }
 
-export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false) {
-  const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId })
+export async function fetchAlbumReleaseReview(scopeId, releaseId, trackScoped = false, coverMode = false) {
+  const params = new URLSearchParams({ [trackScoped ? 'trackId' : 'albumId']: String(scopeId), releaseId, ...(coverMode ? { cover: 'true' } : {}) })
   const res = await apiFetch('/api/ui/music/catalog/album-repair/release?' + params.toString())
   if (!res.ok) throw new Error(await res.text() || 'Could not review MusicBrainz release')
   return res.json()
