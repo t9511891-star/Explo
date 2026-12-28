@@ -1243,7 +1243,14 @@ func safeRomanisedFilename(value string) string {
 		}
 	}
 	name := strings.Trim(b.String(), " .-_")
-	if len(name) > 180 { name = strings.TrimRight(name[:180], " .-_") }
+	if len(name) > 180 {
+		var bounded strings.Builder
+		for _, r := range name {
+			if bounded.Len()+len(string(r)) > 180 { break }
+			bounded.WriteRune(r)
+		}
+		name = strings.Trim(bounded.String(), " .-_")
+	}
 	return name
 }
 
