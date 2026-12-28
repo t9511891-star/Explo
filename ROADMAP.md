@@ -1,3 +1,18 @@
+## 2026-12-28 — Folder repair cyclic-payload guard and stale album preflight correction (validation pending)
+
+User reported that applying the single PSYCHO move operation displayed the browser error **"cyclic object value"**.
+
+Investigation and correction:
+- The folder-repair apply API now validates the plan ID and every selected operation ID as 32-character hexadecimal strings before building/serializing the request. This prevents malformed or circular UI state from reaching `JSON.stringify` and replaces the opaque browser exception with a safe rescan/reselect diagnostic. The request payload is rebuilt from validated primitive values only.
+- Removed a duplicated stale-album query-error check in the backend. The preceding `if / else if` already handles query errors; the extra check incorrectly treated a successfully found-and-reconciled stale album owner (`err == nil`) as a database preflight failure. The exact-absent-path, no-live-tracks, explicit-confirmation, tombstone-retention and rollback safeguards remain unchanged.
+
+Status:
+- No media files were moved and no catalogue reindex was run during this code change.
+- CI, Go tests/lint, frontend build, Docker build and ZimaOS Compose validation are pending on the PR branch.
+- PSYCHO remains unverified until the test image is deployed and the selected move succeeds without weakening collision checks.
+
+---
+
 ## 2026-12-28 — Cover verified-release queue linkage correction (validation pending)
 
 User reported that Album Repair → Covers → **Display Verified Releases** did not reveal the expected verified entries.
