@@ -51,7 +51,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		)
 		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(
 			SELECT MAX(v2.verification_id) FROM music_cover_song_verifications v2
-			WHERE v2.cover_relation_id=cr.cover_relation_id
+			WHERE v2.cover_relation_id=COALESCE(cr.cover_relation_id,NULLIF(t.cover_relation_id, ''))
 		)
 		WHERE t.is_missing=0
 		AND (?=1 OR COALESCE(v.decision,'unverified')<>'verified')
