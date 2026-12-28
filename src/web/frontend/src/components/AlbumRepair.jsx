@@ -400,9 +400,9 @@ export default function AlbumRepair() {
       explo_cover_relation_id: relationId,
       explo_cover_approved: '1',
       explo_cover_original_title: candidate.originalTitle || candidate.title,
-      explo_cover_original_artist: candidate.originalArtistCredit || '',
-      explo_cover_original_artist_ids: candidate.originalArtistIds || '',
-      explo_cover_original_recording_id: candidate.originalRecordingId || '',
+      ...(candidate.originalArtistCredit ? { explo_cover_original_artist: candidate.originalArtistCredit } : {}),
+      ...(candidate.originalArtistIds ? { explo_cover_original_artist_ids: candidate.originalArtistIds } : {}),
+      ...(candidate.originalRecordingId ? { explo_cover_original_recording_id: candidate.originalRecordingId } : {}),
     }
     setBusy(true)
     setError('')
