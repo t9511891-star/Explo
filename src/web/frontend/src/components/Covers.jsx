@@ -48,7 +48,7 @@ export default function Covers() {
         for (const item of next) if (!updated[item.trackId]) updated[item.trackId] = {
           coverArtist: item.mainArtist || item.artistCredit || '',
           coverTitle: item.title || '',
-          recordingId: item.originalRecordingId || item.recordingId || '',
+          recordingId: item.originalRecordingId || '',
           releaseId: item.verifiedReleaseId || '',
         }
         return updated
