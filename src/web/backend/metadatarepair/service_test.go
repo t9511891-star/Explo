@@ -142,6 +142,28 @@ func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); !os.IsNotExist(err) { t.Fatal("original filename should no longer exist after accepted rename") }
 }
 
+func TestOrdinaryReleaseVerificationDoesNotRenameMarkedCover(t *testing.T) {
+	s := testService(t)
+	setTestFFprobeTags(t, s, map[string]string{
+		"title":"Cover Display Title", "artist":"Cover Artist",
+		"EXPLO_IS_COVER":"1", "EXPLO_COVER_APPROVED":"1",
+		"EXPLO_COVER_TITLE":"Cover Display Title", "EXPLO_COVER_ARTIST":"Cover Artist",
+	})
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title":"Original Song", "artist":"Original Artist", "album":"Original Release",
+		"title_romanized":"Original Romanized",
+	})
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	if _, err := s.Accept(proposal.ID); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); err != nil {
+		t.Fatal("ordinary release verification must keep the cover filename unchanged")
+	}
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "Original-Romanized-Cover-Artist.mp3")); err == nil {
+		t.Fatal("ordinary release verification renamed a marked cover to the original romanised title")
+	}
+}
+
 func TestCoverFilenameCollisionKeepsAppliedFileAndRollbackBackup(t *testing.T) {
 	s := testService(t)
 	destination := filepath.Join(s.MusicRoot, "Cover-Display-Title-Cover-Artist.mp3")
