@@ -43,10 +43,15 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		FROM music_tracks t
 		LEFT JOIN music_albums a ON a.album_id=t.album_id
 		LEFT JOIN music_artists artist ON artist.artist_id=t.main_artist_id
-		LEFT JOIN music_cover_song_relations cr ON cr.cover_relation_id=COALESCE(NULLIF(t.cover_relation_id, ''), (SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2 WHERE cr2.source_track_id=t.track_id ORDER BY cr2.updated_at DESC,cr2.created_at DESC LIMIT 1))
+		LEFT JOIN music_cover_song_relations cr ON cr.cover_relation_id=(
+			SELECT cr2.cover_relation_id FROM music_cover_song_relations cr2
+			WHERE cr2.cover_relation_id=NULLIF(t.cover_relation_id, '') OR cr2.source_track_id=t.track_id
+			ORDER BY (cr2.cover_relation_id=NULLIF(t.cover_relation_id, '')) DESC, cr2.updated_at DESC, cr2.created_at DESC
+			LIMIT 1
+		)
 		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(
 			SELECT MAX(v2.verification_id) FROM music_cover_song_verifications v2
-			WHERE v2.cover_relation_id=COALESCE(NULLIF(t.cover_relation_id, ''), cr.cover_relation_id)
+			WHERE v2.cover_relation_id=cr.cover_relation_id
 		)
 		WHERE t.is_missing=0
 		AND (?=1 OR COALESCE(v.decision,'unverified')<>'verified')
@@ -57,7 +62,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 	}
 	query := `SELECT t.track_id,t.title,t.artist_credit,COALESCE(artist.name,''),COALESCE(a.title,''),t.relative_path,LOWER(HEX(t.file_hash)),
 		CASE WHEN t.is_cover=1 OR cr.cover_relation_id IS NOT NULL THEN 1 ELSE 0 END,
-		COALESCE(NULLIF(t.cover_relation_id, ''),cr.cover_relation_id,''),
+		COALESCE(cr.cover_relation_id,NULLIF(t.cover_relation_id, ''),''),
 		COALESCE(NULLIF(t.cover_original_title, ''),cr.original_title,''),
 		COALESCE(NULLIF(t.cover_original_artist_credit, ''),cr.original_artist_credit,''),
 		COALESCE(NULLIF(t.cover_original_artist_ids, ''),cr.original_artist_ids,''),
