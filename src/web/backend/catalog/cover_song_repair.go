@@ -209,6 +209,16 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	tx,err:=env.WriteDB.BeginTx(r.Context(),nil)
 	if err!=nil { http.Error(w,"could not start cover relationship save",http.StatusInternalServerError); return }
 	defer func(){ _=tx.Rollback() }()
+	_,err=tx.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
+		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,
+		 original_title,original_artist_credit,original_artist_ids,cover_album_title,evidence_json)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)
+		ON DUPLICATE KEY UPDATE source_track_id=VALUES(source_track_id),covering_recording_id=VALUES(covering_recording_id),
+		 original_recording_id=VALUES(original_recording_id),covering_artist_credit=VALUES(covering_artist_credit),covering_artist_ids=VALUES(covering_artist_ids),
+		 original_title=VALUES(original_title),original_artist_credit=VALUES(original_artist_credit),original_artist_ids=VALUES(original_artist_ids),
+		 cover_album_title=VALUES(cover_album_title),evidence_json=VALUES(evidence_json)`,
+		input.RelationID,input.TrackID,recordingID,input.OriginalRecordingID,coveringArtistCredit,artistIDs,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,coverAlbumTitle,string(evidenceJSON))
+	if err!=nil { http.Error(w,"could not save cover-song relationship",http.StatusInternalServerError); return }
 	var verificationExists int
 	if input.ReviewToken!="" {
 		if err:=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM music_cover_song_verifications WHERE cover_relation_id=? AND release_id=? AND decision='verified'",input.RelationID,input.OriginalReleaseID).Scan(&verificationExists);err!=nil {
@@ -238,16 +248,6 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		}
 	}
 
-	_,err=tx.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
-		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,
-		 original_title,original_artist_credit,original_artist_ids,cover_album_title,evidence_json)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?)
-		ON DUPLICATE KEY UPDATE source_track_id=VALUES(source_track_id),covering_recording_id=VALUES(covering_recording_id),
-		 original_recording_id=VALUES(original_recording_id),covering_artist_credit=VALUES(covering_artist_credit),covering_artist_ids=VALUES(covering_artist_ids),
-		 original_title=VALUES(original_title),original_artist_credit=VALUES(original_artist_credit),original_artist_ids=VALUES(original_artist_ids),
-		 cover_album_title=VALUES(cover_album_title),evidence_json=VALUES(evidence_json)`,
-		input.RelationID,input.TrackID,recordingID,input.OriginalRecordingID,coveringArtistCredit,artistIDs,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,coverAlbumTitle,string(evidenceJSON))
-	if err!=nil { http.Error(w,"could not save cover-song relationship",http.StatusInternalServerError); return }
 	result,err:=tx.ExecContext(r.Context(),`UPDATE music_tracks SET relative_path=?,file_hash=UNHEX(?),cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
 		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,newRelativePath,newFileHash,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
 	if err!=nil { http.Error(w,"cover relationship saved but catalogue association failed; retry the save",http.StatusInternalServerError); return }
