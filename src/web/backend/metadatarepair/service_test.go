@@ -35,6 +35,23 @@ func TestCreateProposalRequiresSafeRelativeTrackPath(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unsupported metadata field") { t.Fatalf("unexpected unsupported-field error: %v", err) }
 }
 
+func TestOrdinaryReleaseVerificationPreservesMarkedCoverIdentity(t *testing.T) {
+	s := testService(t)
+	ffprobe := filepath.Join(filepath.Dir(s.FFprobe), "ffprobe-cover")
+	s.FFprobe = ffprobe
+	script := "#!/bin/sh\\nprintf '%s' '{\\"format\\":{\\"tags\\":{\\"title\\":\\"Cover Display Title\\",\\"artist\\":\\"Cover Artist\\",\\"EXPLO_IS_COVER\\":\\"1\\",\\"EXPLO_COVER_APPROVED\\":\\"1\\"}}}'\\n"
+	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title": "Original Song", "artist": "Original Artist",
+		"musicbrainz_album_id": "b23e4567-e89b-12d3-a456-426614174000",
+	})
+	if err != nil { t.Fatal(err) }
+	if _, ok := proposal.Proposed["title"]; ok { t.Fatal("ordinary release verification must not replace the cover display title") }
+	if _, ok := proposal.Proposed["artist"]; ok { t.Fatal("ordinary release verification must not replace the cover artist") }
+	if proposal.Proposed["musicbrainz_album_id"] == "" { t.Fatal("original release identity should still be refreshable") }
+	if len(proposal.Changes) != 1 { t.Fatalf("expected only the original release ID change, got %#v", proposal.Changes) }
+}
+
 func TestRepairApplyAndRestoreKeepsOriginalUntilAcceptance(t *testing.T) {
 	s := testService(t)
 	original, err := os.ReadFile(filepath.Join(s.MusicRoot, "song.mp3"))
