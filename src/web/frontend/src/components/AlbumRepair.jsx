@@ -386,6 +386,7 @@ export default function AlbumRepair() {
 
   const updateCoverDraft = (trackId, field, value) => {
     setCoverDrafts(current => ({ ...current, [trackId]: { ...(current[trackId] || {}), [field]: value } }))
+    if (field === 'releaseId') setCoverReviews(current => { const next = { ...current }; delete next[trackId]; return next })
   }
 
   const previewCoverSong = async candidate => {
@@ -471,7 +472,11 @@ export default function AlbumRepair() {
   const confirmCoverRelease = async candidate => {
     const review = coverReviews[candidate.trackId]
     const matched = review?.tracks?.[0]
-    if (!review?.eligible || !matched?.matched || !candidate.coverRelationId) { setError('A current eligible cover release review is required. Review the release again.'); return }
+    const draft = coverDrafts[candidate.trackId] || {}
+    if (!review?.eligible || !matched?.matched || !candidate.coverRelationId || String(draft.releaseId || '').trim().toLowerCase() !== String(review.releaseId || '').toLowerCase()) {
+      setError('A current eligible cover release review for the entered release ID is required. Review the release again.')
+      return
+    }
     if (busy || proposals.length || appliedIds.length) return
     const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
     const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
@@ -481,13 +486,6 @@ export default function AlbumRepair() {
     setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
     setError('')
     try {
-      await saveCoverSongVerification({
-        coverRelationId: candidate.coverRelationId,
-        releaseId: review.releaseId,
-        reviewToken: review.reviewToken,
-        decision: 'verified',
-        evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
-      })
       const metadata = {
         title: originalTitle,
         artist: coveringArtistCredit,
@@ -503,8 +501,7 @@ export default function AlbumRepair() {
         ...(review.releaseDate ? { date: review.releaseDate } : {}),
         ...(review.originalDate ? { original_date: review.originalDate } : {}),
       }
-      const proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
-      setPendingCoverRelation({
+      const pending = {
         trackId: candidate.trackId,
         expectedFileHash: candidate.fileHash,
         coverRelationId: candidate.coverRelationId,
@@ -513,7 +510,31 @@ export default function AlbumRepair() {
         originalArtistIDs: matched.releaseArtistIds || '',
         originalRecordingID: matched.recordingId || '',
         evidence: { source: 'musicbrainz-release-review', releaseId: review.releaseId, evidenceHash: review.evidenceHash, reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+      }
+      let proposal
+      try {
+        proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
+      } catch (previewError) {
+        const detail = String(previewError.message || '')
+        if (!detail.includes('does not change') && !detail.includes('no metadata changes')) throw previewError
+        await saveCoverSongVerification({
+          coverRelationId: candidate.coverRelationId, releaseId: review.releaseId, reviewToken: review.reviewToken,
+          decision: 'verified', evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
+        })
+        await saveCoverSongRelation(pending)
+        setMessage('The cover release was verified. Its original-song tags already matched, so the durable relationship was refreshed without rewriting the audio file.')
+        setCoverReviews(current => { const next = { ...current }; delete next[candidate.trackId]; return next })
+        await loadCoverCandidates({ preserveView: true })
+        return
+      }
+      await saveCoverSongVerification({
+        coverRelationId: candidate.coverRelationId,
+        releaseId: review.releaseId,
+        reviewToken: review.reviewToken,
+        decision: 'verified',
+        evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
       })
+      setPendingCoverRelation(pending)
       setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: candidate.relativePath, proposal }])
       setProposalMode('covers')
       setAppliedIds([])
