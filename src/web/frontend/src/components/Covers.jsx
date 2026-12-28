@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { metadataRepairArtworkURL, fetchIndependentCoverCandidates, reviewIndependentCoverRelease, previewIndependentCoverMetadata, applyIndependentCoverMetadata, keepIndependentCoverMetadata, restoreIndependentCoverMetadata, persistIndependentCoverRelation } from '../lib/api'
 
 const PAGE_SIZE = 100
@@ -62,7 +62,6 @@ export default function Covers() {
   useEffect(() => { loadCandidates() }, [loadCandidates])
 
   const verifiedCount = useMemo(() => candidates.filter(item => item.verification === 'verified').length, [candidates])
-  const markedCount = useMemo(() => candidates.filter(item => item.isCover).length, [candidates])
 
   const updateDraft = (trackId, field, value) => {
     setDrafts(current => ({ ...current, [trackId]: { ...(current[trackId] || {}), [field]: value } }))
@@ -230,13 +229,13 @@ export default function Covers() {
           const match = review?.tracks?.[0]
           const proposalEntry = proposals[item.trackId]
           const isApplied = !!applied[item.trackId]
-          return <tr key={item.trackId} className="border-t border-white/[0.07] align-top">
+          return <Fragment key={item.trackId}><tr className="border-t border-white/[0.07] align-top">
             <td className="p-3"><span className={item.isCover ? 'rounded bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-200' : 'text-white/50'}>{item.isCover ? 'Cover' : 'Unmarked'}</span>{item.verification === 'verified' && <div className="mt-2 text-[10px] text-emerald-200">Verified release</div>}</td>
             <td className="p-3"><div className="flex items-start gap-3"><CoverArtwork path={item.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{item.title}</div><div className="mt-1 text-white/65">{item.artistCredit || item.mainArtist || 'Unknown artist'}</div><div className="mt-1 text-white/40">Primary: {item.mainArtist || 'Unavailable'}</div><div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => toggleExpansion(item.trackId)} disabled={busyTrack !== null} className="rounded border border-emerald-300/30 px-2 py-1 text-[11px] text-emerald-100 disabled:opacity-40">{expandedTrackId === item.trackId ? 'Collapse editor' : item.isCover ? 'Edit cover' : 'Mark as cover'}</button>{pendingRelations[item.trackId] && <button type="button" onClick={() => retryRelation(item)} disabled={busyTrack !== null} className="rounded border border-amber-300/30 px-2 py-1 text-[11px] text-amber-100">Retry save</button>}</div></div></div></td>
             <td className="p-3"><div className="text-white/80">{item.album || 'No album tag'}</div><div className="mt-1 text-white/40">Original: {item.originalTitle || 'Not recorded'}</div></td>
             <td className="p-3"><div className={item.verification === 'verified' ? 'text-emerald-200' : 'text-white/65'}>{item.verification === 'verified' ? 'Verified original release' : item.verification || 'No release verification'}</div><div className="mt-1 break-all text-white/40">{item.verifiedReleaseId || 'No release ID'}</div><div className="mt-1 break-all text-[10px] text-white/35">{item.originalRecordingId || 'No original recording ID'}</div></td>
-            <td className="p-3"><div className="text-white/60">{item.curated ? 'Curated' : 'Non-curated'}</div><div className="mt-1 break-all text-white/40">{item.relativePath}</div></td>
-            {expandedTrackId === item.trackId && <td colSpan={5} className="p-3">
+            <td className="p-3"><div className="text-white/60">{item.relativePath?.startsWith('curated/') ? 'Curated' : item.relativePath?.startsWith('non-curated/') ? 'Non-curated' : 'Partition not identified'}</div><div className="mt-1 break-all text-white/40">{item.relativePath}</div></td>
+          </tr>{expandedTrackId === item.trackId && <tr><td colSpan={5} className="p-3">
               <div className="space-y-3 rounded-lg border border-white/10 bg-black/20 p-3">
                 <div className="flex items-center justify-between gap-2"><div className="text-xs font-semibold text-white">Cover identity and original recording</div><button type="button" onClick={() => toggleExpansion(item.trackId)} className="text-[11px] text-white/55">Collapse</button></div>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -249,8 +248,7 @@ export default function Covers() {
                 {review && <div className="space-y-2 rounded border border-white/10 p-3 text-xs text-white/70"><div className="font-semibold text-white">{review.releaseTitle}</div><div>{review.releaseArtistCredit} · {review.releaseType || 'Release type unavailable'} · {review.releaseDate || 'Release date unavailable'}</div><div className="rounded bg-black/20 p-2"><div className="font-semibold text-white/80">Matched original recording</div><div>{match?.releaseTrackTitle || 'No title'} — {match?.releaseArtistCredit || 'No original artist'}</div><div className="mt-1 break-all text-[10px] text-white/45">Recording: {match?.recordingId || '—'} · Match method: {match?.matchedBy || '—'} · File snapshot: {match?.fileSnapshotStatus || '—'}</div></div><button type="button" onClick={() => prepareCover(item)} disabled={busyTrack !== null || !!proposalEntry || isApplied} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">Prepare cover metadata</button></div>}
                 {proposalEntry && <div className="space-y-2 rounded border border-white/10 p-3"><div className="text-xs font-semibold text-white">Metadata preview · {proposalEntry.proposal.changes?.length || 0} change(s)</div><div className="space-y-1 text-[11px] text-white/65">{(proposalEntry.proposal.changes || []).map(change => <div key={change.field} className="break-words">{change.field}: {change.current || '(empty)'} → {change.proposed || '(empty)'}</div>)}</div>{!isApplied ? <button type="button" onClick={() => applyCover(item)} disabled={busyTrack !== null} className="rounded bg-emerald-500 px-3 py-2 text-xs font-semibold text-black disabled:opacity-40">Apply reviewed cover metadata</button> : <div className="space-y-2"><p className="text-[11px] text-amber-100/80">Metadata applied with rollback backup. Keeping the changes also renames the file to the displayed cover title and cover artist.</p><div className="flex flex-wrap gap-2"><button type="button" onClick={() => finalizeCover(item, true)} disabled={busyTrack !== null} className="rounded bg-white px-3 py-2 text-xs font-semibold text-black">Keep changes</button><button type="button" onClick={() => finalizeCover(item, false)} disabled={busyTrack !== null} className="rounded border border-white/20 px-3 py-2 text-xs text-white">Restore changes</button></div></div>}</div>}
               </div>
-            </td>}
-          </tr>
+            </td></tr>}</Fragment>
         })}</tbody>
       </table>
     </div>}
