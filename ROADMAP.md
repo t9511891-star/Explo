@@ -2675,3 +2675,21 @@ Implementation requirements:
 - Run #2498 failed because the no-release-identity assertion in `folder_repair_handlers_test.go` was accidentally placed after the test function's closing brace. This produced a Go syntax/type-check error and consequently failed Go lint, Go tests, and the Docker build.
 - Moved the assertion inside `TestSameAlbumPathIdentityAllowsOnlyExactStableAlbumMatch` and pushed commit `25f5998e5256151a36fc957f9cf465284d0cdd03`.
 - Validation rerun #2499 is in progress. No image was published from the failed run; the stable test-image tag must not be considered updated until the publish job succeeds.
+
+
+## 2026-12-28 — Reworked stale album ownership scan and Covers verified-release filter (validation pending)
+
+### Folder Structure Repair — stale album path integrity
+- Added a catalogue-backed scan of active album rows and their live-track counts. An album path is now surfaced as a separate **Clear stale catalogue album entry (folder contains no files)** operation when the claimed folder is absent or contains no files, the album has zero live catalogue tracks, and the path is not excluded.
+- The operation carries the exact album ID, recorded relative path, and path hash from the scan. Apply locks the album row, rechecks its path/hash and missing state, and rechecks that it still has zero live tracks before changing anything.
+- Applying the operation moves only the catalogue path claim to a unique __stale_catalogue__/album-<id> tombstone and marks the album row missing. The album row and its relationships are retained; no media is deleted or moved by the cleanup operation.
+- Stale-owner operations are applied before track moves in the same selection, so a subsequent move into the now-unclaimed folder does not invalidate the cleanup check. Folder Repair's existing empty-folder cleanup remains separate, and folders targeted by a track move are not independently removed.
+- Added service tests for an empty stale owner, preservation of its physical folder, and rejection when the folder contains a file or the album still has live tracks. The UI now labels this operation explicitly and keeps it selected with the other scan operations by default.
+- This remains conservative: albums with any live catalogue tracks are not auto-cleared, even if the folder itself is empty. The PSYCHO/album 19 live-track count must be established by the scan before the operation can be offered. No catalogue rows or user files were changed by these code edits.
+
+### Album Repair → Covers — shared verified-release filter
+- Extracted the **Display Verified Releases** control into one shared UI component and reused it across all four Album Repair categories. Covers now uses the same checkbox presentation and checked-state callback pattern as the three established categories.
+- Updated the Covers verification lookup to resolve the latest ledger row by verification timestamp and ID, and to match verification records through both the resolved durable relation ID and the track's embedded relation ID. This covers stale track pointers where the relation row is missing or where the relation row found by source track has a different ID.
+- The Covers query still keeps verified releases hidden by default and includes them when the shared toggle is enabled; verified entries sort to the top of the page. The displayed verified count remains page-scoped.
+- These changes require Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and a live test with verified covers both with matching and stale relation pointers. Do not mark the filter fixed until the actual previously verified cover records appear in the Covers queue.
+- No reindex, production deployment, or live catalogue/file mutation has been performed.
