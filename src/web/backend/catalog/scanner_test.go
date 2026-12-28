@@ -286,9 +286,9 @@ func TestCatalogueUpsertStatementsHaveNoTrailingQuote(t *testing.T) {
 			if strings.HasSuffix(statement, "'") {
 				t.Fatalf("%s upsert SQL ends with an unexpected quote", name)
 			}
-			if name == "track" && !strings.HasSuffix(statement, "VALUES(musicbrainz_artist_ids)") { t.Fatalf("%s upsert SQL does not end at the final artist-ID assignment", name) }
-			if name == "album" && !strings.HasSuffix(statement, "VALUES(metadata_json)") {
-				t.Fatalf("%s upsert SQL does not end at the final metadata assignment", name)
+			if name == "track" && !strings.HasSuffix(statement, "cover_original_recording_id=VALUES(cover_original_recording_id)") { t.Fatalf("%s upsert SQL does not end at the final cover identity assignment", name) }
+			if name == "album" && (!strings.Contains(statement, "is_cover_collection=VALUES(is_cover_collection)") || !strings.Contains(statement, "preferred_name_preference_id=IF(VALUES(is_cover_collection)=1")) {
+				t.Fatalf("%s upsert SQL does not rebuild cover and preferred album identities", name)
 			}
 		})
 	}
@@ -553,4 +553,63 @@ func TestParseAudioTagsPreservesExplicitOriginalTitleAndCompleteArtistIDs(t *tes
  if got.MusicBrainzArtistIDs != "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000" {
   t.Fatalf("complete artist IDs = %q", got.MusicBrainzArtistIDs)
  }
+}
+
+func TestApplyPreferredArtistNamesDuringReindex(t *testing.T) {
+	indexed := indexedAudio{
+		MusicBrainzArtistID: "123e4567-e89b-12d3-a456-426614174000",
+		MusicBrainzArtistIDs: "123e4567-e89b-12d3-a456-426614174000;223e4567-e89b-12d3-a456-426614174000",
+		Artists: []artistCredit{{Name:"Canonical Artist",Role:"primary"},{Name:"Canonical Guest",Role:"featured"}},
+		MusicBrainzAlbumArtistID: "123e4567-e89b-12d3-a456-426614174000",
+		MusicBrainzAlbumArtistIDs: "123e4567-e89b-12d3-a456-426614174000",
+		AlbumArtists: []artistCredit{{Name:"Canonical Artist",Role:"primary"}},
+	}
+	applyPreferredArtistNames(&indexed,map[string]string{
+		"123e4567-e89b-12d3-a456-426614174000":"Preferred Artist",
+		"223e4567-e89b-12d3-a456-426614174000":"Preferred Guest",
+	})
+	if indexed.Artists[0].Name!="Preferred Artist" || indexed.Artists[1].Name!="Preferred Guest" {
+		t.Fatalf("preferred track artist names were not restored: %+v",indexed.Artists)
+	}
+	if indexed.AlbumArtists[0].Name!="Preferred Artist" {
+		t.Fatalf("preferred album artist name was not restored: %+v",indexed.AlbumArtists)
+	}
+	if indexed.Artists[0].Role!="primary" || indexed.Artists[1].Role!="featured" {
+		t.Fatalf("preferred name restoration changed artist roles: %+v",indexed.Artists)
+	}
+}
+
+func TestApplyPreferredAlbumNameDuringReindex(t *testing.T) {
+	preferences := []preferredAlbumNameRecord{
+		{PreferenceID:"723e4567-e89b-12d3-a456-426614174000",MusicBrainzReleaseID:"123e4567-e89b-12d3-a456-426614174000",CanonicalAlbumTitle:"Canonical Album",CanonicalAlbumArtistCredit:"Canonical Artist",PreferredName:"Preferred Album"},
+		{PreferenceID:"823e4567-e89b-12d3-a456-426614174000",CanonicalAlbumTitle:"Legacy Album",CanonicalAlbumArtistCredit:"Legacy Artist",PreferredName:"Preferred Legacy Album"},
+	}
+	byID := indexedAudio{Album:"Old Tag Name",PreferredAlbumPreferenceID:"723e4567-e89b-12d3-a456-426614174000"}
+	applyPreferredAlbumName(&byID,preferences)
+	if byID.Album!="Preferred Album" { t.Fatalf("preferred album name by embedded ID=%q",byID.Album) }
+
+	byRelease := indexedAudio{Album:"Canonical Album",AlbumArtistCredit:"Canonical Artist",MusicBrainzAlbumID:"123e4567-e89b-12d3-a456-426614174000"}
+	applyPreferredAlbumName(&byRelease,preferences)
+	if byRelease.Album!="Preferred Album" || byRelease.PreferredAlbumPreferenceID!="723e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("preferred album name by MusicBrainz release was not restored: %+v",byRelease)
+	}
+
+	byLegacyIdentity := indexedAudio{Album:"Legacy Album",AlbumArtistCredit:"Legacy Artist"}
+	applyPreferredAlbumName(&byLegacyIdentity,preferences)
+	if byLegacyIdentity.Album!="Preferred Legacy Album" || byLegacyIdentity.PreferredAlbumPreferenceID!="823e4567-e89b-12d3-a456-426614174000" {
+		t.Fatalf("preferred album name by canonical fallback was not restored: %+v",byLegacyIdentity)
+	}
+
+	ambiguous := append(preferences,preferredAlbumNameRecord{PreferenceID:"923e4567-e89b-12d3-a456-426614174000",CanonicalAlbumTitle:"Legacy Album",CanonicalAlbumArtistCredit:"Legacy Artist",PreferredName:"Ambiguous"})
+	unchanged := indexedAudio{Album:"Legacy Album",AlbumArtistCredit:"Legacy Artist"}
+	applyPreferredAlbumName(&unchanged,ambiguous)
+	if unchanged.Album!="Legacy Album" || unchanged.PreferredAlbumPreferenceID!="" {
+		t.Fatalf("ambiguous preferred album identity was guessed: %+v",unchanged)
+	}
+
+	cover := indexedAudio{Album:"Covers - Covering Artist",PreferredAlbumPreferenceID:"723e4567-e89b-12d3-a456-426614174000",CoverApproved:true}
+	applyPreferredAlbumName(&cover,preferences)
+	if cover.Album!="Covers - Covering Artist" || cover.PreferredAlbumPreferenceID!="" {
+		t.Fatalf("cover album was incorrectly overridden by a preferred album name: %+v",cover)
+	}
 }

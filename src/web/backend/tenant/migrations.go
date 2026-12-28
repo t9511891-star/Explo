@@ -44,6 +44,8 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 		{version: 12, name: "migrations/000012_track_scoped_release_verification.sql"},
 		{version: 13, name: "migrations/000013_artist_single_collection_ids.sql"},
 		{version: 14, name: "migrations/000014_preferred_artist_names.sql"},
+		{version: 15, name: "migrations/000015_preferred_album_names_and_artwork.sql"},
+		{version: 16, name: "migrations/000016_cover_song_relations.sql"},
 	}
 	for _, migration := range migrations {
 		var applied int
@@ -58,19 +60,18 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("read tenant catalogue migration %d: %w", migration.version, err)
 		}
-		for _, statement := range strings.Split(string(raw), ";") {
+		// Remove full-line SQL comments before splitting statements. Splitting
+		// first is unsafe because a comment may itself contain a semicolon,
+		// causing its trailing text to be executed as SQL.
+		migrationLines := strings.Split(string(raw), "\n")
+		keptLines := make([]string, 0, len(migrationLines))
+		for _, line := range migrationLines {
+			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+				keptLines = append(keptLines, line)
+			}
+		}
+		for _, statement := range strings.Split(strings.Join(keptLines, "\n"), ";") {
 			statement = strings.TrimSpace(statement)
-			if statement == "" {
-				continue
-			}
-			lines := strings.Split(statement, "\n")
-			kept := make([]string, 0, len(lines))
-			for _, line := range lines {
-				if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-					kept = append(kept, line)
-				}
-			}
-			statement = strings.TrimSpace(strings.Join(kept, "\n"))
 			if statement == "" {
 				continue
 			}

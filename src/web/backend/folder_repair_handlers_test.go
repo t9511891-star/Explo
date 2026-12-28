@@ -30,3 +30,18 @@ func TestStaleTrackPathOwnerRequiresExactAbsentDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestStaleAlbumPathOwnerIsProvenMissing(t *testing.T) {
+	if !staleAlbumPathOwnerIsProvenMissing("Artist/Album", "Artist/Album", os.ErrNotExist) {
+		t.Fatal("expected an exact absent destination to prove stale album ownership")
+	}
+	if staleAlbumPathOwnerIsProvenMissing("Artist/Old Album", "Artist/Album", os.ErrNotExist) {
+		t.Fatal("a different recorded path must not be retired")
+	}
+	if staleAlbumPathOwnerIsProvenMissing("Artist/Album", "Artist/Album", nil) {
+		t.Fatal("an existing destination must not be retired")
+	}
+	if staleAlbumPathOwnerIsProvenMissing("Artist/Album", "Artist/Album", os.ErrPermission) {
+		t.Fatal("an inaccessible destination must not be treated as absent")
+	}
+}

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan } from '../lib/api'
+import { metadataRepairArtworkURL, fetchAlbumRepairCandidates, fetchVerifiedReleaseRepairCandidates, fetchAlbumRepairGroups, fetchAlbumRepairTracks, fetchAlbumNamePreference, saveAlbumNamePreference, fetchCoverSongCandidates, saveCoverSongRelation, saveCoverSongVerification, fetchAlbumReleaseReview, saveAlbumReleaseVerification, previewManualTrackMetadataRepair, applyTrackMetadataRepairBatch, acceptTrackMetadataRepair, restoreTrackMetadataRepair, recordVerifiedMetadataImprint, runAlbumRepairScan, suggestExistingTrackArtwork, suggestExistingTrackYTMusicArtwork, createAlbumArtworkURLProposal, createAlbumArtworkProposal, uploadSearchArtwork } from '../lib/api'
 
 const PAGE_SIZE = 100
 const MUSICBRAINZ_ARTIST_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -41,7 +41,9 @@ export default function AlbumRepair() {
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [search, setSearch] = useState('')
-  const [displayVerifiedReleases, setDisplayVerifiedReleases] = useState(false)
+  const [displayVerifiedClassificationReleases, setDisplayVerifiedClassificationReleases] = useState(false)
+  const [displayVerifiedMetadataReleases, setDisplayVerifiedMetadataReleases] = useState(false)
+  const [displayVerifiedAlbumReleases, setDisplayVerifiedAlbumReleases] = useState(false)
   const [selected, setSelected] = useState({})
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -60,6 +62,23 @@ export default function AlbumRepair() {
   const [imprintSyncEntries, setImprintSyncEntries] = useState([])
   const [scanBusy, setScanBusy] = useState(false)
   const [scanResult, setScanResult] = useState(null)
+  const [expandedAlbumId, setExpandedAlbumId] = useState(null)
+  const [albumPreferenceData, setAlbumPreferenceData] = useState({})
+  const [albumPreferenceDrafts, setAlbumPreferenceDrafts] = useState({})
+  const [albumPreferenceTracks, setAlbumPreferenceTracks] = useState({})
+  const [albumPreferenceLoading, setAlbumPreferenceLoading] = useState({})
+  const [albumArtworkSuggestions, setAlbumArtworkSuggestions] = useState({})
+  const [albumArtworkLoading, setAlbumArtworkLoading] = useState({})
+  const [pendingAlbumPreference, setPendingAlbumPreference] = useState(null)
+  const [coverCandidates, setCoverCandidates] = useState([])
+  const [coverTotal, setCoverTotal] = useState(0)
+  const [coverSearch, setCoverSearch] = useState('')
+  const [coverOffset, setCoverOffset] = useState(0)
+  const [coverDrafts, setCoverDrafts] = useState({})
+  const [coverLoading, setCoverLoading] = useState(false)
+  const [pendingCoverRelation, setPendingCoverRelation] = useState(null)
+  const [coverBusy, setCoverBusy] = useState({})
+
   const selectableRows = useMemo(() => rows.filter(row => !(row.verifiedReleaseId || row.releaseVerification === 'verified') && (!(row.albumMusicBrainzReleaseId || row.trackMusicBrainzAlbumId) || row.releaseVerification === 'rejected')), [rows])
   const selectedRows = useMemo(() => rows.filter(row => selected[row.trackId]), [rows, selected])
   const allSelectableSelected = selectableRows.length > 0 && selectableRows.every(row => !!selected[row.trackId])
@@ -75,8 +94,8 @@ export default function AlbumRepair() {
     setError('')
     try {
       const result = queueView === 'verified'
-        ? await fetchVerifiedReleaseRepairCandidates({ limit: PAGE_SIZE, offset, search })
-        : await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedReleases })
+        ? await fetchVerifiedReleaseRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedMetadataReleases })
+        : await fetchAlbumRepairCandidates({ limit: PAGE_SIZE, offset, search, includeVerified: displayVerifiedClassificationReleases })
       setRows(result.candidates || [])
       setTotal(Number(result.total) || 0)
       if (!preserveView) setSelected({})
@@ -89,9 +108,9 @@ export default function AlbumRepair() {
     } finally {
       if (!preserveView) setLoading(false)
     }
-  }, [offset, search, displayVerifiedReleases, queueView])
+  }, [offset, search, displayVerifiedClassificationReleases, displayVerifiedMetadataReleases, queueView])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { if (queueView !== 'albums' && queueView !== 'covers') load() }, [load, queueView])
 
 
   const runScan = async () => {
@@ -110,16 +129,364 @@ export default function AlbumRepair() {
   const loadGroups = useCallback(async ({ preserveView = false } = {}) => {
     if (!preserveView) setLoading(true)
     setError('')
-    try { const result = await fetchAlbumRepairGroups(); setAlbumGroups(result.groups || []) }
+    try { const result = await fetchAlbumRepairGroups({ includeVerified: displayVerifiedAlbumReleases }); setAlbumGroups(result.groups || []) }
     catch (err) {
       setError(err.message || 'Could not load album metadata consistency queue')
       if (!preserveView) setAlbumGroups([])
     } finally {
       if (!preserveView) setLoading(false)
     }
-  }, [])
+  }, [displayVerifiedAlbumReleases])
 
   useEffect(() => { if (queueView === 'albums') loadGroups() }, [queueView, loadGroups])
+
+  const loadCoverCandidates = useCallback(async ({ preserveView = false } = {}) => {
+    if (!preserveView) setCoverLoading(true)
+    setError('')
+    try {
+      const result = await fetchCoverSongCandidates({ limit: PAGE_SIZE, offset: coverOffset, search: coverSearch })
+      setCoverCandidates(result.candidates || [])
+      setCoverTotal(Number(result.total) || 0)
+      setCoverDrafts(current => {
+        const next = { ...current }
+        for (const candidate of result.candidates || []) {
+          if (!next[candidate.trackId]) next[candidate.trackId] = {
+            originalTitle: candidate.originalTitle || candidate.title || '',
+            originalArtistCredit: candidate.originalArtistCredit || '',
+            originalArtistIDs: candidate.originalArtistIds || '',
+            originalRecordingID: candidate.originalRecordingId || '',
+            releaseId: candidate.verifiedReleaseId || '',
+            verificationEvidence: '',
+          }
+        }
+        return next
+      })
+    } catch (err) {
+      setError(err.message || 'Could not load cover-song review queue')
+      if (!preserveView) { setCoverCandidates([]); setCoverTotal(0) }
+    } finally { if (!preserveView) setCoverLoading(false) }
+  }, [coverOffset, coverSearch])
+
+  useEffect(() => { if (queueView === 'covers') loadCoverCandidates() }, [queueView, loadCoverCandidates])
+
+  const openAlbumPreferencePanel = async (album, group) => {
+    if (expandedAlbumId === album.albumId) { setExpandedAlbumId(null); return }
+    setExpandedAlbumId(album.albumId)
+    if (albumPreferenceTracks[album.albumId] && albumPreferenceData[album.albumId]) return
+    setAlbumPreferenceLoading(current => ({ ...current, [album.albumId]: true }))
+    setError('')
+    try {
+      const [preferenceResult, trackResult] = await Promise.all([
+        fetchAlbumNamePreference(album.albumId),
+        fetchAlbumRepairTracks(album.albumId),
+      ])
+      const preference = preferenceResult.preference || {}
+      setAlbumPreferenceData(current => ({ ...current, [album.albumId]: preference }))
+      setAlbumPreferenceTracks(current => ({ ...current, [album.albumId]: trackResult.tracks || [] }))
+      setAlbumPreferenceDrafts(current => ({
+        ...current,
+        [album.albumId]: {
+          preferenceId: preference.preferenceId || '',
+          preferredName: preference.preferredName || album.title || '',
+          canonicalAlbumTitle: preference.canonicalAlbumTitle || album.title || '',
+          canonicalAlbumArtistCredit: preference.canonicalAlbumArtistCredit || group.albumArtistCredit || '',
+          musicBrainzReleaseId: preference.musicBrainzReleaseId || album.releaseId || '',
+        },
+      }))
+    } catch (err) {
+      setError(err.message || 'Could not load preferred album name controls')
+    } finally {
+      setAlbumPreferenceLoading(current => ({ ...current, [album.albumId]: false }))
+    }
+  }
+
+  const updateAlbumPreferenceDraft = (albumId, field, value) => {
+    setAlbumPreferenceDrafts(current => ({ ...current, [albumId]: { ...(current[albumId] || {}), [field]: value } }))
+  }
+
+  const previewPreferredAlbumName = async album => {
+    if (busy || reviewBusy || proposals.length || appliedIds.length) return
+    const draft = albumPreferenceDrafts[album.albumId]
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const preferredName = String(draft?.preferredName || '').trim()
+    if (!preferredName) { setError('Enter a preferred album name before previewing.'); return }
+    if (!tracks.length) { setError('No live tracks were found for this album.'); return }
+    const preferenceId = draft.preferenceId || crypto.randomUUID()
+    setBusy(true)
+    setError('')
+    setMessage('Preparing a metadata-only preview for every track in this album. No tags will change until you apply the complete preview.')
+    const prepared = []
+    const failures = []
+    for (const track of tracks) {
+      try {
+        const proposal = await previewManualTrackMetadataRepair(track.relativePath, {
+          album: preferredName,
+          explo_preferred_album_id: preferenceId,
+        }, track.fileHash || '')
+        prepared.push({ trackId: track.trackId, title: track.title, path: track.relativePath, proposal })
+      } catch (err) {
+        if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) continue
+        failures.push({ trackId: track.trackId, message: track.title + ' (' + track.relativePath + '): ' + (err.message || 'preview failed') })
+      }
+    }
+    if (failures.length) {
+      setTrackDiagnostics(current => {
+        const next = { ...current }
+        for (const failure of failures) next[failure.trackId] = [...(next[failure.trackId] || []), failure.message]
+        return next
+      })
+      setMessage('Preferred album name preview incomplete. Nothing has been applied. Resolve every affected track before retrying.')
+      setBusy(false)
+      return
+    }
+    const pending = {
+      albumId: album.albumId,
+      preferenceId,
+      preferredName,
+      canonicalAlbumTitle: draft.canonicalAlbumTitle || album.title,
+      canonicalAlbumArtistCredit: draft.canonicalAlbumArtistCredit || album.albumArtistCredit || '',
+      musicBrainzReleaseId: draft.musicBrainzReleaseId || album.releaseId || '',
+      evidence: {
+        source: 'album-metadata-review',
+        trackIds: tracks.map(track => track.trackId),
+        relativePaths: tracks.map(track => track.relativePath),
+        fileHashes: tracks.map(track => track.fileHash),
+      },
+    }
+    setPendingAlbumPreference(pending)
+    setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
+    if (!prepared.length) {
+      try {
+        const saved = await saveAlbumNamePreference(pending)
+        setAlbumPreferenceData(current => ({ ...current, [album.albumId]: saved.preference || pending }))
+        setPendingAlbumPreference(null)
+        setMessage('The preferred album name is already present in every track tag and its durable identity has been confirmed.')
+        await loadGroups({ preserveView: true })
+      } catch (err) {
+        setError('The track tags already match, but the durable preferred album record could not be saved. Retry the save before reindexing. ' + (err.message || ''))
+      } finally { setBusy(false) }
+      return
+    }
+    setProposals(prepared)
+    setProposalMode('album-preference')
+    setAppliedIds([])
+    setTrackDiagnostics(current => {
+      const next = { ...current }
+      for (const item of prepared) next[item.trackId] = [...(next[item.trackId] || []), 'Preferred album name and stable preference ID previewed. No tags have changed yet.']
+      return next
+    })
+    setMessage('Preferred album name preview ready for ' + prepared.length + ' track(s). Review the exact tag changes, apply them, then choose Keep changes to persist the preference.')
+    setBusy(false)
+  }
+
+  const searchAlbumArtwork = async (album, source) => {
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const track = tracks[0]
+    if (!track?.relativePath || albumArtworkLoading[album.albumId]) return
+    setAlbumArtworkLoading(current => ({ ...current, [album.albumId]: true }))
+    setError('')
+    try {
+      const suggestion = source === 'musicbrainz'
+        ? await suggestExistingTrackArtwork(track.relativePath)
+        : await suggestExistingTrackYTMusicArtwork(track.relativePath)
+      setAlbumArtworkSuggestions(current => ({ ...current, [album.albumId]: { ...(current[album.albumId] || {}), [source]: suggestion } }))
+      if (!suggestion.found || !suggestion.coverUrl) setMessage((source === 'musicbrainz' ? 'MusicBrainz' : 'YouTube Music') + ' did not return matching album artwork.')
+    } catch (err) {
+      setError(err.message || 'Album artwork lookup failed.')
+    } finally { setAlbumArtworkLoading(current => ({ ...current, [album.albumId]: false })) }
+  }
+
+  const prepareAlbumArtwork = async (album, source, file = null) => {
+    if (busy || proposals.length || appliedIds.length) return
+    const tracks = albumPreferenceTracks[album.albumId] || []
+    const track = tracks[0]
+    const draft = albumPreferenceDrafts[album.albumId] || {}
+    if (!track?.relativePath || !album.relativePath) { setError('A safe album folder and at least one track are required before preparing artwork.'); return }
+    const preferenceId = draft.preferenceId || crypto.randomUUID()
+    const preferredName = String(draft.preferredName || album.title || '').trim()
+    if (!preferredName) { setError('Set a preferred album name before attaching artwork.'); return }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing album metadata identity and artwork proposals. Nothing will be changed until the complete batch is applied.')
+    try {
+      const metadataProposals = []
+      const failures = []
+      for (const item of tracks) {
+        try {
+          const proposal = await previewManualTrackMetadataRepair(item.relativePath, {
+            album: preferredName,
+            explo_preferred_album_id: preferenceId,
+          }, item.fileHash || '')
+          metadataProposals.push({ trackId: item.trackId, title: item.title, path: item.relativePath, proposal })
+        } catch (err) {
+          if (String(err.message || '').includes('does not change the existing tags')) continue
+          failures.push(item.title + ': ' + (err.message || 'metadata preview failed'))
+        }
+      }
+      if (failures.length) throw new Error('Some track metadata previews failed: ' + failures.join('; '))
+      let artworkProposal
+      let artworkReference = ''
+      if (source === 'custom') {
+        const uploaded = await uploadSearchArtwork(file)
+        artworkProposal = await createAlbumArtworkProposal(track.relativePath, album.relativePath, uploaded.coverPath)
+      } else {
+        const suggestion = albumArtworkSuggestions[album.albumId]?.[source]
+        if (!suggestion?.coverUrl) throw new Error('Choose a returned artwork image before applying it.')
+        artworkReference = suggestion.coverUrl
+        artworkProposal = await createAlbumArtworkURLProposal(track.relativePath, album.relativePath, suggestion.coverUrl)
+      }
+      const pending = {
+        albumId: album.albumId,
+        preferenceId,
+        preferredName,
+        canonicalAlbumTitle: draft.canonicalAlbumTitle || album.title,
+        canonicalAlbumArtistCredit: draft.canonicalAlbumArtistCredit || album.albumArtistCredit || '',
+        musicBrainzReleaseId: draft.musicBrainzReleaseId || album.releaseId || '',
+        artworkSource: source,
+        artworkReference,
+        artworkRelativePath: album.relativePath,
+        evidence: {
+          source: 'album-metadata-review-artwork',
+          trackIds: tracks.map(item => item.trackId),
+          relativePaths: tracks.map(item => item.relativePath),
+          fileHashes: tracks.map(item => item.fileHash),
+        },
+      }
+      const combined = [...metadataProposals, { trackId: track.trackId, title: album.title + ' artwork', path: track.relativePath, proposal: artworkProposal }]
+      setPendingAlbumPreference(pending)
+      setAlbumPreferenceDrafts(current => ({ ...current, [album.albumId]: { ...draft, preferenceId } }))
+      setProposals(combined)
+      setProposalMode('album-preference')
+      setAppliedIds([])
+      setMessage('Album artwork and preferred album identity previews are ready. Apply the complete batch, then choose Keep changes to make them durable.')
+    } catch (err) {
+      setError(err.message || 'Could not prepare album artwork.')
+      setMessage('No album artwork or metadata changes have been applied.')
+    } finally { setBusy(false) }
+  }
+
+  const retryAlbumPreferenceSave = async () => {
+    if (!pendingAlbumPreference || busy) return
+    setBusy(true)
+    try {
+      const saved = await saveAlbumNamePreference(pendingAlbumPreference)
+      setAlbumPreferenceData(current => ({ ...current, [pendingAlbumPreference.albumId]: saved.preference || pendingAlbumPreference }))
+      setPendingAlbumPreference(null)
+      setMessage('Preferred album name and its durable identity have been saved.')
+      await loadGroups({ preserveView: true })
+    } catch (err) {
+      setError('Preferred album metadata tags were kept, but the durable preference record is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
+  const updateCoverDraft = (trackId, field, value) => {
+    setCoverDrafts(current => ({ ...current, [trackId]: { ...(current[trackId] || {}), [field]: value } }))
+  }
+
+  const previewCoverSong = async candidate => {
+    if (busy || proposals.length || appliedIds.length) return
+    const draft = coverDrafts[candidate.trackId] || {}
+    const originalTitle = String(draft.originalTitle || '').trim()
+    const originalArtistCredit = String(draft.originalArtistCredit || '').trim()
+    const coveringArtist = String(candidate.mainArtist || candidate.artistCredit || '').trim()
+    const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
+    if (!originalTitle || !originalArtistCredit) { setError('Enter the original song title and original artist before marking this recording as a cover.'); return }
+    if (!coveringArtist) { setError('The selected recording has no performing artist to use as its cover artist.'); return }
+    const relationId = candidate.coverRelationId || crypto.randomUUID()
+    const coverAlbumTitle = 'Covers - ' + coveringArtist
+    const metadata = {
+      title: originalTitle,
+      original_title: originalTitle,
+      artist: coveringArtistCredit,
+      album: coverAlbumTitle,
+      album_artist: coveringArtist,
+      explo_preferred_album_id: '',
+      explo_cover_relation_id: relationId,
+      explo_cover_approved: '1',
+      explo_cover_original_title: originalTitle,
+      explo_cover_original_artist: originalArtistCredit,
+      explo_cover_original_artist_ids: String(draft.originalArtistIDs || '').trim(),
+      explo_cover_original_recording_id: String(draft.originalRecordingID || '').trim(),
+    }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing cover metadata. The covering artist remains the performing artist; original-song information is stored separately.')
+    try {
+      const proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
+      setPendingCoverRelation({
+        trackId: candidate.trackId,
+        expectedFileHash: candidate.fileHash,
+        coverRelationId: relationId,
+        originalTitle,
+        originalArtistCredit,
+        originalArtistIDs: metadata.explo_cover_original_artist_ids,
+        originalRecordingID: metadata.explo_cover_original_recording_id,
+        evidence: { source: 'album-repair-cover-review', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+      })
+      setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: candidate.relativePath, proposal }])
+      setProposalMode('covers')
+      setAppliedIds([])
+      setMessage('Cover metadata preview ready. Apply it and choose Keep changes to save the cover relationship. Release verification remains a separate action.')
+    } catch (err) {
+      if (String(err.message || '').includes('does not change') || String(err.message || '').includes('no metadata changes')) {
+        const pending = {
+          trackId: candidate.trackId,
+          expectedFileHash: candidate.fileHash,
+          coverRelationId: relationId,
+          originalTitle,
+          originalArtistCredit,
+          originalArtistIDs: metadata.explo_cover_original_artist_ids,
+          originalRecordingID: metadata.explo_cover_original_recording_id,
+          evidence: { source: 'album-repair-cover-review', reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+        }
+        setPendingCoverRelation(pending)
+        try {
+          await saveCoverSongRelation(pending)
+          setPendingCoverRelation(null)
+          setMessage('This track already contains the approved cover tags. The durable cover relationship has been saved.')
+          await loadCoverCandidates({ preserveView: true })
+        } catch (saveError) {
+          setError('The cover tags already match, but saving the durable cover relationship failed. Retry before reindexing. ' + (saveError.message || ''))
+        }
+      } else {
+        setError(err.message || 'Could not preview cover metadata.')
+      }
+    } finally { setBusy(false) }
+  }
+
+  const retryCoverRelationSave = async () => {
+    if (!pendingCoverRelation || busy) return
+    setBusy(true)
+    try {
+      await saveCoverSongRelation(pendingCoverRelation)
+      setPendingCoverRelation(null)
+      setMessage('Cover relationship saved. Cover approval remains separate from release verification.')
+      await loadCoverCandidates({ preserveView: true })
+    } catch (err) {
+      setError('Cover metadata tags were kept, but the durable cover relationship is still pending. Do not reindex until this save succeeds. ' + (err.message || ''))
+    } finally { setBusy(false) }
+  }
+
+  const verifyCoverRelease = async candidate => {
+    const draft = coverDrafts[candidate.trackId] || {}
+    if (!candidate.coverRelationId) { setError('Mark and approve the cover relationship before verifying its release.'); return }
+    const notes = String(draft.verificationEvidence || '').trim()
+    if (!notes) { setError('Enter the evidence supporting this cover release verification. MusicBrainz is optional; manual evidence is accepted.'); return }
+    setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
+    setError('')
+    try {
+      await saveCoverSongVerification({
+        coverRelationId: candidate.coverRelationId,
+        releaseId: String(draft.releaseId || '').trim(),
+        decision: 'verified',
+        evidence: { source: 'manual-review', notes },
+      })
+      setMessage('Cover release verification saved independently from the approved cover-song relationship.')
+      await loadCoverCandidates({ preserveView: true })
+    } catch (err) {
+      setError(err.message || 'Could not verify the cover release.')
+    } finally { setCoverBusy(current => ({ ...current, [candidate.trackId]: false })) }
+  }
 
   const toggle = id => setSelected(current => ({ ...current, [id]: !current[id] }))
   const togglePage = checked => {
@@ -185,7 +552,7 @@ export default function AlbumRepair() {
       setAppliedIds(ids)
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Metadata-only changes were applied with a rollback backup. Awaiting your Keep changes or Restore changes decision.']; return next })
       setMessage('All reviewed metadata changes were applied with backups. No files or folders were moved. Choose Keep changes or Restore changes.')
-      if (queueView === 'albums') await loadGroups(); else await load()
+      if (queueView === 'albums') await loadGroups(); else if (queueView === 'covers') await loadCoverCandidates(); else await load()
     } catch (err) {
       const detail = err.message || 'Could not apply the selected single classifications'
       setTrackDiagnostics(current => { const next = { ...current }; for (const item of proposals) next[item.trackId] = [...(next[item.trackId] || []), 'Batch apply failed; the repair service attempted rollback. Inspect this track\'s proposal and backup status before retrying. ' + detail]; return next })
@@ -243,14 +610,38 @@ export default function AlbumRepair() {
           ? 'The file operation completed, but durable verification snapshots could not be refreshed for every release. Do not run a database reindex until you retry the remaining evidence syncs.'
           : (keep ? 'Verified metadata was kept and durable file snapshots were refreshed for every repaired release. Run a catalogue scan before reindexing.' : 'Original metadata was restored and durable verification snapshots were refreshed for every repaired release.'))
       } else {
-        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+        setMessage(keep ? (proposalMode === 'albums' ? 'The verified album metadata changes were kept. Run a catalogue scan before reviewing Folder Integrity.' : proposalMode === 'album-preference' ? 'The preferred album name and/or artwork metadata changes were kept. The durable preference is being saved for reindex recovery.' : proposalMode === 'covers' ? 'The cover metadata changes were kept. The durable cover relationship is being saved separately from release verification.' : 'The selected single classifications were kept. Run Folder Integrity separately to review physical folder moves.') : 'The selected metadata changes were restored.')
+      }
+      if (keep && pendingAlbumPreference) {
+        try {
+          const saved = await saveAlbumNamePreference(pendingAlbumPreference)
+          setAlbumPreferenceData(current => ({ ...current, [pendingAlbumPreference.albumId]: saved.preference || pendingAlbumPreference }))
+          setPendingAlbumPreference(null)
+          setMessage('Metadata changes were kept and the preferred album name was saved as a durable identity for reindexing.')
+        } catch (err) {
+          setError('The metadata tags were kept, but saving the durable preferred album record failed. Use Retry preferred album save before reindexing. ' + (err.message || ''))
+        }
+      } else if (!keep) {
+        setPendingAlbumPreference(null)
+      }
+      if (keep && pendingCoverRelation) {
+        try {
+          await saveCoverSongRelation(pendingCoverRelation)
+          setPendingCoverRelation(null)
+          setMessage('Cover metadata was kept and its original-song relationship was saved. Release verification remains separate.')
+          await loadCoverCandidates({ preserveView: true })
+        } catch (err) {
+          setError('Cover metadata tags were kept, but the durable cover relationship could not be saved. Use Retry cover relationship save before reindexing. ' + (err.message || ''))
+        }
+      } else if (!keep) {
+        setPendingCoverRelation(null)
       }
       setAppliedIds([])
       setProposals([])
       // Refresh data in place without unmounting the list or clearing the
       // user's selection/filter/page state. Stable row keys preserve scroll.
       if (!evidenceSyncFailed) {
-        if (queueView === 'albums') await loadGroups({ preserveView: true }); else await load({ preserveView: true })
+        if (queueView === 'albums') await loadGroups({ preserveView: true }); else if (queueView === 'covers') await loadCoverCandidates({ preserveView: true }); else await load({ preserveView: true })
       }
       setProposalMode('singles')
     }
@@ -693,6 +1084,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <button type="button" onClick={() => setQueueView('singles')} className={queueView === 'singles' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Release Classification</button>
       <button type="button" onClick={() => { setOffset(0); setQueueView('verified') }} className={queueView === 'verified' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Verified metadata repair</button>
       <button type="button" onClick={() => setQueueView('albums')} className={queueView === 'albums' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Album metadata review</button>
+      <button type="button" onClick={() => { setCoverOffset(0); setQueueView('covers') }} className={queueView === 'covers' ? 'rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black' : 'rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70'}>Covers</button>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" onClick={runScan} disabled={scanBusy || busy || loading || reviewBusy || appliedIds.length > 0} className="rounded-lg border border-emerald-300/30 px-3 py-2 text-sm text-emerald-100 disabled:opacity-40">{scanBusy ? 'Scanning…' : 'Scan Album Repair'}</button>
@@ -721,7 +1113,8 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
       <span>{queueView === 'verified' ? rows.length + ' verified track(s) on this page · refresh to check for missing imprints' : total + ' candidate track(s) · ' + selectedRows.length + ' selected on this page'}</span>
       <div className="flex flex-wrap items-center gap-4">
-        {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedReleases} onChange={event => { setOffset(0); setDisplayVerifiedReleases(event.target.checked) }} /> Display Verified Releases</label>}
+        {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedClassificationReleases} onChange={event => { setOffset(0); setDisplayVerifiedClassificationReleases(event.target.checked) }} /> Display Verified Releases</label>}
+        {queueView === 'verified' && <label className="flex items-center gap-2"><input type="checkbox" checked={displayVerifiedMetadataReleases} onChange={event => { setOffset(0); setDisplayVerifiedMetadataReleases(event.target.checked) }} /> Display Verified Releases</label>}
         {queueView === 'singles' && <label className="flex items-center gap-2"><input type="checkbox" checked={allSelectableSelected} disabled={!selectableRows.length} onChange={event => togglePage(event.target.checked)} /> Select this page</label>}
       </div>
     </div>
@@ -762,7 +1155,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
         setImprintSyncEntries(failed)
         setImprintSyncPending(failed.length > 0)
         setMessage(failed.length ? 'Some verified evidence snapshots still could not be refreshed. Do not reindex yet.' : 'All outstanding verified file snapshots were refreshed successfully. Run a successful catalogue scan before any reindex.')
-        if (!failed.length) { if (queueView === 'albums') await loadGroups({ preserveView: true }); else await load({ preserveView: true }) }
+        if (!failed.length) { if (queueView === 'albums') await loadGroups({ preserveView: true }); else if (queueView === 'covers') await loadCoverCandidates({ preserveView: true }); else await load({ preserveView: true }) }
       } finally { setBusy(false) }
     }} disabled={busy} className="rounded border border-amber-300/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry verified evidence sync ({imprintSyncEntries.length})</button>}
     {message && <p className="rounded-lg border border-white/10 bg-white/[0.03] p-3 text-sm text-white/75">{message}</p>}
@@ -778,14 +1171,110 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <button type="button" onClick={() => finalize(false)} disabled={busy} className="rounded-lg border border-white/20 px-4 py-2 text-sm text-white disabled:opacity-40">Restore changes</button>
     </div>}
     {queueView === 'albums' && <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.length} album identity group(s) need metadata review</span><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div>
-      {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No incomplete album metadata groups found.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
+      {pendingAlbumPreference && <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300/25 bg-amber-300/[0.04] p-3"><span className="text-xs text-amber-100">Preferred album tags were kept, but the durable preference record still needs saving. Do not reindex yet.</span><button type="button" onClick={retryAlbumPreferenceSave} disabled={busy} className="rounded border border-amber-200/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry preferred album save</button></div>}
+      <p className="text-[10px] text-white/45">This is a catalogue metadata and release-consistency review, grouped by normalized album title and album-artist identity. It is not a raw folder inventory.</p><div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55"><span>{albumGroups.reduce((count, group) => count + (group.albums || []).length, 0)} catalogue album(s) across {albumGroups.length} identity group(s) {displayVerifiedAlbumReleases ? 'shown' : 'non-verified albums shown'}</span><div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-white/65"><input type="checkbox" checked={displayVerifiedAlbumReleases} onChange={event => { setOffset(0); setDisplayVerifiedAlbumReleases(event.target.checked) }} /> Display Verified Releases</label><button type="button" onClick={loadGroups} disabled={loading || reviewBusy} className="rounded border border-white/15 px-3 py-2 text-white disabled:opacity-40">Refresh groups</button></div></div>
+      {loading ? <p className="py-8 text-center text-sm text-white/50">Loading album groups…</p> : albumGroups.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No album metadata review groups found for the current filter.</p> : albumGroups.map(group => <div key={group.key} className="space-y-2 rounded-lg border border-white/10 p-3">
         <div className="text-sm font-semibold text-white">{group.albums[0]?.title || group.normalizedTitle}</div><div className="text-xs text-white/50">Album artist: {group.albumArtistCredit || 'Not set'} · {group.albums.length} catalogue album identity/identities</div>
-        {group.albums.map(album => <div key={album.albumId} className="grid gap-2 border-t border-white/[0.07] pt-2 md:grid-cols-[1fr_auto] md:items-center">
-          <div className="min-w-0"><div className="text-xs text-white/80">{album.title} · {album.trackCount} track(s)</div><div className="mt-1 break-all text-[11px] text-white/40">{album.relativePath}</div><div className="mt-1 break-all text-[11px] text-white/50">Release: {album.verifiedReleaseId || album.releaseId || 'Missing'} · Release group: {album.releaseGroupId || 'Missing'} · Album artist ID: {album.albumArtistMusicBrainzId || 'Missing'} · Release year: {album.releaseYear || 'Missing'} · Original date: {album.releaseDate || 'Not set'}</div></div>
-          <div className="flex flex-wrap items-center gap-2"><span className={album.verification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{album.verification}</span><input value={releaseIds[album.albumId] ?? (album.verifiedReleaseId || album.releaseId || '')} onChange={event => setReleaseIds(current => ({ ...current, [album.albumId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="w-56 rounded border border-white/10 bg-black/30 px-2 py-1 text-[11px] text-white" /><button type="button" onClick={() => reviewRelease({ ...album, trackId: album.albumId, album: album.title, albumMusicBrainzReleaseId: album.releaseId })} disabled={reviewBusy} className="rounded border border-white/15 px-2 py-1 text-[11px] text-white disabled:opacity-40">Review release</button></div>
+        {group.albums.map(album => <div key={album.albumId} className="border-t border-white/[0.07] pt-2">
+          <button type="button" onClick={() => openAlbumPreferencePanel(album, group)} className="flex w-full flex-wrap items-center justify-between gap-3 rounded px-2 py-2 text-left hover:bg-white/[0.03]">
+            <span className="min-w-0"><span className="block text-xs text-white/85">{album.title} · {album.trackCount} track(s)</span><span className="mt-1 block break-all text-[11px] text-white/40">{album.relativePath}</span><span className="mt-1 block break-all text-[11px] text-white/50">Release: {album.verifiedReleaseId || album.releaseId || 'Missing'} · Release group: {album.releaseGroupId || 'Missing'} · Album artist ID: {album.albumArtistMusicBrainzId || 'Missing'} · Release year: {album.releaseYear || 'Missing'} · Original date: {album.releaseDate || 'Not set'}</span></span>
+            <span className="flex shrink-0 items-center gap-2"><span className={album.verification === 'verified' ? 'text-emerald-200' : 'text-amber-200'}>{album.verification}</span><span className="text-[11px] text-white/55">{expandedAlbumId === album.albumId ? 'Hide album options' : 'Album options & release review'}</span></span>
+          </button>
+          {expandedAlbumId === album.albumId && <div className="mt-2 space-y-3 rounded-lg border border-white/10 bg-black/20 p-3">
+            {albumPreferenceLoading[album.albumId] ? <p className="text-xs text-white/55">Loading album metadata and track snapshots…</p> : <>
+              <div className="grid gap-2 md:grid-cols-[1fr_auto] md:items-end">
+                <label className="block text-xs text-white/70">Preferred album name
+                  <input value={albumPreferenceDrafts[album.albumId]?.preferredName ?? album.title} onChange={event => updateAlbumPreferenceDraft(album.albumId, 'preferredName', event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-sm text-white" placeholder="Album name shown by Navidrome" />
+                  <span className="mt-1 block text-[10px] text-white/40">Written to each track's ALBUM tag with a stable Explo preference ID so the name can be restored after reindexing.</span>
+                </label>
+                <button type="button" onClick={() => previewPreferredAlbumName(album)} disabled={busy || reviewBusy || proposals.length > 0 || appliedIds.length > 0 || !(albumPreferenceTracks[album.albumId] || []).length} className="rounded border border-white/20 px-3 py-2 text-xs text-white disabled:opacity-40">Preview preferred name</button>
+              </div>
+              <div className="rounded border border-white/10 p-3">
+                <div className="mb-2 text-xs font-semibold text-white/75">Album cover art</div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => searchAlbumArtwork(album, 'musicbrainz')} disabled={busy || albumArtworkLoading[album.albumId]} className="rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">{albumArtworkLoading[album.albumId] ? 'Searching…' : 'Find with MusicBrainz'}</button>
+                  <button type="button" onClick={() => searchAlbumArtwork(album, 'ytmusic')} disabled={busy || albumArtworkLoading[album.albumId]} className="rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">Find with YouTube Music</button>
+                  <label className="cursor-pointer rounded border border-white/15 px-3 py-2 text-xs text-white">Upload custom cover<input type="file" accept="image/*" className="hidden" disabled={busy || proposals.length > 0 || appliedIds.length > 0} onChange={event => { const file = event.target.files?.[0]; if (file) prepareAlbumArtwork(album, 'custom', file); event.target.value = '' }} /></label>
+                </div>
+                {['musicbrainz','ytmusic'].map(source => {
+                  const suggestion = albumArtworkSuggestions[album.albumId]?.[source]
+                  return suggestion?.coverUrl ? <div key={source} className="mt-3 flex items-center gap-3 rounded border border-white/10 p-2">
+                    <img src={suggestion.coverUrl} alt={source === 'musicbrainz' ? 'MusicBrainz artwork suggestion' : 'YouTube Music artwork suggestion'} className="h-16 w-16 rounded object-cover" />
+                    <div className="min-w-0 flex-1"><div className="text-xs text-white">{source === 'musicbrainz' ? 'MusicBrainz suggestion' : 'YouTube Music suggestion'}</div><div className="mt-1 break-all text-[10px] text-white/40">{suggestion.releaseTitle || suggestion.title || suggestion.source || ''}</div></div>
+                    <button type="button" onClick={() => prepareAlbumArtwork(album, source)} disabled={busy || proposals.length > 0 || appliedIds.length > 0} className="rounded border border-white/20 px-2 py-1 text-[11px] text-white disabled:opacity-40">Use this cover</button>
+                  </div> : null
+                })}
+              </div>
+              <div className="grid gap-2 md:grid-cols-[1fr_auto] md:items-end">
+                <label className="block text-xs text-white/70">MusicBrainz release UUID
+                  <input value={releaseIds[album.albumId] ?? (album.verifiedReleaseId || album.releaseId || '')} onChange={event => setReleaseIds(current => ({ ...current, [album.albumId]: event.target.value }))} placeholder="MusicBrainz release UUID" className="mt-1 w-full rounded border border-white/10 bg-black/30 px-2 py-2 text-[11px] text-white" />
+                </label>
+                <button type="button" onClick={() => reviewRelease({ ...album, trackId: album.albumId, album: album.title, albumMusicBrainzReleaseId: album.releaseId })} disabled={reviewBusy || busy} className="rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">Review release</button>
+              </div>
+              <div className="text-[10px] text-white/40">Preferred album names and artwork are independent of MusicBrainz release verification. All track changes use preview, batch apply, and Keep/Restore safeguards.</div>
+            </>}
+          </div>}
         </div>)}
       </div>)}
+    </div>}
+    {queueView === 'covers' && <div className="space-y-3">
+      {pendingCoverRelation && <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-300/25 bg-amber-300/[0.04] p-3">
+        <span className="text-xs text-amber-100">Cover metadata tags were kept, but the durable cover relationship still needs saving. Do not reindex yet.</span>
+        <button type="button" onClick={retryCoverRelationSave} disabled={busy} className="rounded border border-amber-200/30 px-3 py-2 text-xs text-amber-100 disabled:opacity-40">Retry cover relationship save</button>
+      </div>}
+      <div className="rounded-lg border border-white/10 bg-white/[0.02] p-3">
+        <p className="text-xs leading-relaxed text-white/60">Mark a recording as a cover even when the covering artist or recording is absent from MusicBrainz. The performing artist remains the covering artist; the original song and original artist are stored separately. Cover approval does not verify a release.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input value={coverSearch} onChange={event => { setCoverSearch(event.target.value); setCoverOffset(0) }} placeholder="Search title, artist, album, or path" className="min-w-[220px] flex-1 rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" />
+          <button type="button" onClick={() => loadCoverCandidates()} disabled={coverLoading} className="rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">Refresh</button>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-xs text-white/50"><span>{coverTotal} track(s) · {coverCandidates.filter(item => item.isCover).length} marked as covers on this page</span><span>{coverLoading ? 'Loading…' : 'Review and curate cover relationships'}</span></div>
+      {coverLoading ? <p className="py-8 text-center text-sm text-white/50">Loading cover-song candidates…</p> : coverCandidates.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No tracks matched this cover review search.</p> : coverCandidates.map(candidate => {
+        const draft = coverDrafts[candidate.trackId] || {}
+        const coveringArtist = candidate.mainArtist || candidate.artistCredit || 'Unknown performing artist'
+        return <div key={candidate.trackId} className="space-y-3 rounded-lg border border-white/10 p-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0"><div className="text-sm font-semibold text-white">{candidate.title}</div><div className="mt-1 text-xs text-white/65">{candidate.artistCredit || 'Unknown artist'} · {candidate.album || 'No album'}</div><div className="mt-1 break-all text-[10px] text-white/35">{candidate.relativePath}</div></div>
+            <div className="flex flex-wrap items-center gap-2"><span className={candidate.isCover ? 'rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] text-emerald-100' : 'rounded-full bg-white/5 px-2 py-1 text-[10px] text-white/55'}>{candidate.isCover ? 'Approved cover' : 'Not marked as cover'}</span>{candidate.isCover && <span className="text-[10px] text-white/55">Release: {candidate.verification || 'unverified'}</span>}</div>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <label className="block text-xs text-white/70">Original song title
+              <input value={draft.originalTitle || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalTitle',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" />
+            </label>
+            <label className="block text-xs text-white/70">Original artist
+              <input value={draft.originalArtistCredit || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalArtistCredit',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Original performer, not the covering artist" />
+            </label>
+            <label className="block text-xs text-white/70">Original artist MusicBrainz IDs (optional)
+              <input value={draft.originalArtistIDs || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalArtistIDs',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="UUIDs separated by semicolons" />
+            </label>
+            <label className="block text-xs text-white/70">Original recording MusicBrainz ID (optional)
+              <input value={draft.originalRecordingID || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalRecordingID',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Recording UUID, if available" />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+            <div className="text-[10px] text-white/45">Covering artist: {candidate.artistCredit || coveringArtist} · Resulting album: Covers - {coveringArtist}</div>
+            <button type="button" onClick={() => previewCoverSong(candidate)} disabled={busy || reviewBusy || proposals.length > 0 || appliedIds.length > 0 || !candidate.fileHash} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">{candidate.isCover ? 'Review cover metadata changes' : 'Preview cover marking'}</button>
+          </div>
+          {candidate.isCover && <div className="space-y-2 rounded border border-white/10 bg-black/20 p-3">
+            <div className="text-xs font-semibold text-white/75">Independent release verification</div>
+            <p className="text-[10px] text-white/45">A MusicBrainz release UUID is optional. If the covering artist or release is not listed, provide manual evidence and explicitly verify the release here.</p>
+            <div className="grid gap-2 md:grid-cols-2">
+              <label className="block text-xs text-white/70">MusicBrainz release UUID (optional)
+                <input value={draft.releaseId || ''} onChange={event => updateCoverDraft(candidate.trackId,'releaseId',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Optional release UUID" />
+              </label>
+              <label className="block text-xs text-white/70">Verification evidence
+                <textarea value={draft.verificationEvidence || ''} onChange={event => updateCoverDraft(candidate.trackId,'verificationEvidence',event.target.value)} rows={2} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Source, release page, physical/digital release details, or manual verification notes" />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] text-white/45">Latest decision: {candidate.verification || 'unverified'} {candidate.verifiedReleaseId ? '· ' + candidate.verifiedReleaseId : ''}</span><button type="button" onClick={() => verifyCoverRelease(candidate)} disabled={busy || !!coverBusy[candidate.trackId]} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">{coverBusy[candidate.trackId] ? 'Saving…' : 'Verify cover release'}</button></div>
+          </div>}
+        </div>
+      })}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
+        <span>Showing {coverCandidates.length} of {coverTotal}</span>
+        <div className="flex gap-2"><button type="button" onClick={() => setCoverOffset(value => Math.max(0,value-PAGE_SIZE))} disabled={coverOffset===0 || coverLoading} className="rounded border border-white/15 px-3 py-2 disabled:opacity-40">Previous</button><button type="button" onClick={() => setCoverOffset(value => value+PAGE_SIZE)} disabled={coverOffset+coverCandidates.length>=coverTotal || coverLoading} className="rounded border border-white/15 px-3 py-2 disabled:opacity-40">Next</button></div>
+      </div>
     </div>}
   </section>
 }

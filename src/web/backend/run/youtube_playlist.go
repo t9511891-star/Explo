@@ -40,6 +40,7 @@ type youtubePlaylistDocument struct {
 
 type youtubePlaylistTrack struct {
 	SearchTrackResult
+	FullTitle string `json:"-"`
 	AlreadyDownloaded       bool   `json:"alreadyDownloaded"`
 	MetadataComplete        bool   `json:"metadataComplete"`
 	PotentialMatch          bool   `json:"potentialMatch"`
@@ -160,7 +161,8 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 		if !youtubeMusicVideoID.MatchString(videoID) {
 			videoID = ""
 		}
-		track := youtubePlaylistTrack{
+			track := youtubePlaylistTrack{
+			FullTitle: strings.TrimSpace(entry.Title),
 			SearchTrackResult: SearchTrackResult{
 				VideoID: videoID, Title: title, Artist: artist, MainArtist: mainArtist,
 				Artists: artists, Album: strings.TrimSpace(entry.Album), DurationMS: durationMS,
@@ -170,7 +172,7 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 		}
 		preview.Tracks = append(preview.Tracks, track)
 		if track.MetadataComplete {
-			queries = append(queries, catalog.SimilarTrackQuery{Title: title, Artist: artist, MainArtist: mainArtist, Artists: artists, Album: track.Album, DurationMS: int64(durationMS)})
+			queries = append(queries, catalog.SimilarTrackQuery{Title: title, AlternateTitles: playlistAlternateTitles(title, track.FullTitle), Artist: artist, MainArtist: mainArtist, Artists: artists, Album: track.Album, DurationMS: int64(durationMS)})
 		}
 	}
 
@@ -189,7 +191,7 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 			track.AlreadyDownloaded = exact[playlistTrackKey(track.Title, track.Artist)]
 			if !track.AlreadyDownloaded && track.MetadataComplete {
 				unmatched = append(unmatched, catalog.SimilarTrackQuery{
-					Title: track.Title, Artist: track.Artist, MainArtist: track.MainArtist,
+					Title: track.Title, AlternateTitles: playlistAlternateTitles(track.Title, track.FullTitle), Artist: track.Artist, MainArtist: track.MainArtist,
 					Artists: track.Artists, Album: track.Album, DurationMS: int64(track.DurationMS),
 				})
 			}
@@ -212,7 +214,16 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 					if playlistTrackKey(track.Title, track.Artist) != key || track.AlreadyDownloaded {
 						continue
 					}
-					if candidate.Confidence == "High" && playlistVersionMarkersCompatible(track.Title, candidate.ExistingTitle) {
+					if isCoverPotentialMatch(candidate.SelectedTitle,candidate.SelectedArtist,candidate.ExistingTitle,candidate.ExistingArtist) {
+						track.AlreadyDownloaded = false
+						track.PotentialMatch = true
+						track.PotentialMatchTitle = candidate.ExistingTitle
+						track.PotentialMatchArtist = candidate.ExistingArtist
+						track.PotentialMatchPath = candidate.ExistingRelativePath
+						track.PotentialMatchConfidence = candidate.Confidence
+						continue
+					}
+					if playlistCandidateIsAutomaticDuplicate(candidate, track.Title, candidate.ExistingTitle) {
 						track.AlreadyDownloaded = true
 						track.PotentialMatch = false
 						track.PotentialMatchTitle = candidate.ExistingTitle
@@ -235,6 +246,19 @@ func (mr *ManualRun) readYouTubePlaylist(ctx context.Context, raw string) (youtu
 	return preview, nil
 }
 
+
+func playlistCandidateIsAutomaticDuplicate(candidate catalog.PotentialTrackMatch, selectedTitle, existingTitle string) bool {
+	return candidate.Confidence == "High" && (!candidate.MatchedByAlternateTitle || (candidate.MatchedByKanaRomanization && candidate.MatchedByStrongArtist)) &&
+		playlistVersionMarkersCompatible(selectedTitle, existingTitle)
+}
+
+func playlistAlternateTitles(trackTitle, fullTitle string) []string {
+	fullTitle = strings.TrimSpace(fullTitle)
+	if fullTitle == "" || strings.EqualFold(fullTitle, strings.TrimSpace(trackTitle)) {
+		return nil
+	}
+	return []string{fullTitle}
+}
 
 func playlistVersionMarkersCompatible(selectedTitle, existingTitle string) bool {
 	markers := []string{"live", "remix", "acoustic", "instrumental", "karaoke", "cover", "sped up", "slowed", "nightcore", "radio edit", "extended", "demo", "remaster", "re-recorded", "re recorded"}
@@ -283,6 +307,7 @@ func (mr *ManualRun) HandleDownloadYouTubePlaylist(w http.ResponseWriter, r *htt
 		URL string `json:"url"`
 		VideoIDs []string `json:"videoIds"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
+		AllowCoverDownloads bool `json:"allowCoverDownloads,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -334,7 +359,8 @@ func (mr *ManualRun) HandleDownloadYouTubePlaylist(w http.ResponseWriter, r *htt
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches"`
-	}{Tracks: tracks, ConfirmPotentialMatches: input.ConfirmPotentialMatches})
+		AllowCoverDownloads bool `json:"allowCoverDownloads"`
+	}{Tracks: tracks, ConfirmPotentialMatches: input.ConfirmPotentialMatches, AllowCoverDownloads: input.AllowCoverDownloads})
 	if err != nil {
 		http.Error(w, "could not prepare selected playlist tracks", http.StatusInternalServerError)
 		return

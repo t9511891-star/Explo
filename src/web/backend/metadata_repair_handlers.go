@@ -97,7 +97,8 @@ func writeMetadataRepairError(w http.ResponseWriter, err error) {
 		strings.Contains(err.Error(), "invalid value"),
 		strings.Contains(err.Error(), "invalid track path"),
 		strings.Contains(err.Error(), "track must be"),
-		strings.Contains(err.Error(), "track needs a title and artist"):
+		strings.Contains(err.Error(), "track needs a title and artist"),
+		strings.Contains(err.Error(), "unsupported artist-credit research field"):
 		status = http.StatusBadRequest
 	}
 	http.Error(w, err.Error(), status)
@@ -138,9 +139,17 @@ func (s *Server) handleMetadataRepairRomanisationSuggest(w http.ResponseWriter, 
 func (s *Server) handleMetadataRepairArtistCreditsResearch(w http.ResponseWriter, r *http.Request) {
 	service, err := s.metadataRepairService(r)
 	if err != nil { http.Error(w, "tenant environment unavailable", http.StatusServiceUnavailable); return }
-	var input struct { Path string `json:"path"` }
+	var input struct {
+		Path string `json:"path"`
+		Field string `json:"field"`
+	}
 	if err := decodeMetadataRepairBody(w, r, &input); err != nil { http.Error(w, "invalid artist credit research request", http.StatusBadRequest); return }
-	result, err := service.ResearchArtistCreditAlternatives(r.Context(), input.Path)
+	var result map[string]any
+	if strings.TrimSpace(input.Field) != "" {
+		result, err = service.ResearchArtistCreditAlternative(r.Context(), input.Path, input.Field)
+	} else {
+		result, err = service.ResearchArtistCreditAlternatives(r.Context(), input.Path)
+	}
 	if err != nil { writeMetadataRepairError(w, err); return }
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)

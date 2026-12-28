@@ -13,6 +13,10 @@ import (
 	"explo/src/web/backend/tenant"
 )
 
+func shouldIncludeVerifiedRepairCandidate(candidate AlbumRepairCandidate, includeVerified bool) bool {
+	return includeVerified || candidate.ReleaseVerification != "verified"
+}
+
 // HandleVerifiedReleaseRepairCandidates reconstructs the repair queue from the
 // durable ledger rather than relying on the rebuildable verification table.
 // Path matches are used only to locate current tracks; changed file snapshots
@@ -32,6 +36,7 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 		offset = value
 	}
 	search := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search")))
+	includeVerified := r.URL.Query().Get("includeVerified") == "true"
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT verification_id,release_id,release_title,
 		release_artist_credit,COALESCE(release_type,''),evidence_json FROM music_verified_album_releases WHERE decision='verified'
 		ORDER BY verified_at DESC,verification_id DESC`)
@@ -336,8 +341,12 @@ func (m *Manager) HandleVerifiedReleaseRepairCandidates(w http.ResponseWriter, r
 			candidates=append(candidates,candidate)
 		}
 	}
-	filtered:=make([]AlbumRepairCandidate,0,len(candidates))
+filtered:=make([]AlbumRepairCandidate,0,len(candidates))
 	for _, candidate:=range candidates {
+		// Consistent verified records are hidden from the repair queue by default.
+		// Revalidation and reconciliation findings remain visible; the explicit
+		// Display Verified Releases toggle opts consistent records back in.
+		if !shouldIncludeVerifiedRepairCandidate(candidate, includeVerified) { continue }
 		haystack:=strings.ToLower(strings.Join([]string{candidate.Title,candidate.ArtistCredit,candidate.MainArtist,candidate.Album,candidate.RelativePath,candidate.VerifiedReleaseID}, " "))
 		if search!="" && !strings.Contains(haystack,search) { continue }
 		filtered=append(filtered,candidate)

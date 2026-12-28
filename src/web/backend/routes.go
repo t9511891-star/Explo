@@ -64,6 +64,18 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("GET /api/ui/music/catalog/album-repair/groups", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairGroups(w, r, env) }
 		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/tracks", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumRepairTracks(w, r, env) }
+		})))
+		s.mux.Handle("GET /api/ui/music/catalog/album-repair/covers", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleCoverSongCandidates(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/album-repair/covers", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleSaveCoverSongRelation(w, r, env) }
+		})))
+		s.mux.Handle("POST /api/ui/music/catalog/album-repair/covers/verification", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { manager.HandleCoverSongVerification(w, r, env) }
+		})))
 		s.mux.Handle("GET /api/ui/music/catalog/album-repair/release", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumReleaseReview(w, r, env) }
 		})))
@@ -101,6 +113,8 @@ func (s *Server) registerRoutes() {
 		s.mux.Handle("GET /api/ui/music/catalog/artist-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistNamePreferences(w, r, env) } })))
 		s.mux.Handle("POST /api/ui/music/catalog/artist-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistNamePreferences(w, r, env) } })))
 		s.mux.Handle("DELETE /api/ui/music/catalog/artist-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistNamePreferences(w, r, env) } })))
+		s.mux.Handle("GET /api/ui/music/catalog/album-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumNamePreferences(w, r, env) } })))
+		s.mux.Handle("POST /api/ui/music/catalog/album-name-preferences", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumNamePreferences(w, r, env) } })))
 		s.mux.Handle("GET /api/ui/music/catalog/artist-duplicates", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistDuplicateList(w, r, env) } })))
 		s.mux.Handle("POST /api/ui/music/catalog/artist-duplicates/reconcile", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleArtistDuplicateReconcile(w, r, env) } })))
 		s.mux.Handle("GET /api/ui/music/catalog/album-duplicates", s.auth(s.catalogHandler(func(manager *catalog.Manager, env tenant.Environment) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) { manager.HandleAlbumDuplicateList(w, r, env) } })))

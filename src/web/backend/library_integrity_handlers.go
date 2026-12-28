@@ -36,6 +36,55 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if env.ReadOnlyDB != nil {
+		if r.URL.Query().Get("includeVerified") != "true" {
+			verifiedRows, verifyErr := env.ReadOnlyDB.QueryContext(ctx, `
+				SELECT t.relative_path
+				FROM music_tracks t
+				WHERE t.is_missing=0 AND (
+					EXISTS (SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=t.album_id AND v.decision='verified')
+					OR EXISTS (SELECT 1 FROM music_verified_album_releases d WHERE d.decision='verified' AND (
+						(d.source_album_id=0 AND d.source_track_id=t.track_id) OR
+						(d.source_album_id=t.album_id AND d.source_track_id=0)
+					))
+				)
+			`)
+			if verifyErr != nil {
+				http.Error(w, "could not identify verified releases for metadata filtering", http.StatusInternalServerError)
+				return
+			}
+			verifiedPaths := make(map[string]struct{})
+			for verifiedRows.Next() {
+				var path string
+				if err := verifiedRows.Scan(&path); err != nil {
+					_ = verifiedRows.Close()
+					http.Error(w, "could not read verified release paths", http.StatusInternalServerError)
+					return
+				}
+				verifiedPaths[path] = struct{}{}
+			}
+			if err := verifiedRows.Err(); err != nil {
+				_ = verifiedRows.Close()
+				http.Error(w, "could not finish reading verified release paths", http.StatusInternalServerError)
+				return
+			}
+			if err := verifiedRows.Close(); err != nil {
+				http.Error(w, "could not close verified release path query", http.StatusInternalServerError)
+				return
+			}
+			filtered := report.MissingMetadata[:0]
+			for _, item := range report.MissingMetadata {
+				if _, verified := verifiedPaths[item.Path]; verified {
+					fields := item.MissingFields[:0]
+					for _, field := range item.MissingFields {
+						if field != "artist" { fields = append(fields, field) }
+					}
+					item.MissingFields = fields
+					if len(item.MissingFields) == 0 { continue }
+				}
+				filtered = append(filtered, item)
+			}
+			report.MissingMetadata = filtered
+		}
 		rows, err := env.ReadOnlyDB.QueryContext(ctx, `
 			SELECT t.track_id, t.relative_path, t.title, t.artist_credit,
 			       COALESCE(a.title,''), COALESCE(a.album_artist_credit,''),
@@ -43,8 +92,9 @@ func (s *Server) handleLibraryIntegrityScan(w http.ResponseWriter, r *http.Reque
 			FROM music_tracks t
 			LEFT JOIN music_albums a ON a.album_id=t.album_id
 			WHERE t.is_missing=0 AND t.artist_credit_needs_review=1
+			  AND (?=1 OR (NOT EXISTS (SELECT 1 FROM music_album_release_verifications v WHERE v.album_id=t.album_id AND v.decision='verified') AND NOT EXISTS (SELECT 1 FROM music_verified_album_releases d WHERE d.decision='verified' AND ((d.source_album_id=0 AND d.source_track_id=t.track_id) OR (d.source_album_id=t.album_id AND d.source_track_id=0)))))
 			ORDER BY t.relative_path
-		`)
+		`, r.URL.Query().Get("includeVerified") == "true")
 		if err != nil {
 			http.Error(w, "could not load artist-credit review findings", http.StatusInternalServerError)
 			return

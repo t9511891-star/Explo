@@ -1,3 +1,90 @@
+## 2026-12-27 — Playlist duplicate follow-up: kana-only tags and artist suffixes (in progress)
+
+Further real-playlist testing shows Otonoke is now treated as a possible match (unchecked by default), but Kekka Orai and tuki. — HYURIRAPAPPA (Live) can still appear as selectable even when already present in the library.
+
+- Root cause found: kana/romanisation detection was being calculated, but it did not contribute to title similarity when the local file lacked a romanised/original title tag. In addition, artist matching compared normalized text only and did not equate kana artist credits with their romanised form.
+- Added deterministic kana/romanisation title identity even when no alternate title metadata tag exists. It remains marked as a guarded cross-script match, requiring a strong artist identity and compatible version markers before automatic duplicate exclusion.
+- Added comparison-only handling for trailing numeric artist qualifiers such as `tuki.(17)`, so they can match the canonical artist `tuki.` without changing stored metadata.
+- Added regression cases for kana-only Kekka Orai/Kocchi no Kento tags and HYURIRAPAPPA (Live)/tuki.(17).
+- **Not yet validated:** CI is running; runtime behavior still needs checking with the user's full playlist. The Live marker safeguard remains in place: a live/non-live mismatch must not be silently treated as the same recording.
+
+No metadata tags, audio files, or catalogue rows are modified by matching. No reindex, production deployment, or merge.
+
+---
+
+## 2026-12-27 — Japanese cross-script playlist duplicate detection (in progress)
+
+Runtime testing of the combined playlist test image found that Japanese-title tracks can still slip through duplicate detection, including **Kekka Orai / けっかおーらい — Kocchi no Kento / こっちのけんと** and **Otonoke / オトノケ — Creepy Nuts**.
+
+- Root cause: the matcher depended on romanised title tags already existing in the catalogue. It did not reliably compare kana-only titles with romanised playlist titles, nor romanised artist credits with kana-only catalogue artist names. Candidate retrieval could also exclude a cross-script match before similarity scoring.
+- Added comparison-only hiragana/katakana romanisation, including small-tsu consonant doubling, digraphs, long-vowel variants, and kana segments embedded in mixed-script titles. Kanji readings are not guessed.
+- Artist comparison now checks kana/romanised equivalents. Candidate retrieval also includes duration-ranked candidates so cross-script pairs can reach the matcher.
+- A high-confidence deterministic kana/romanisation match can be marked **Already downloaded** only when version markers agree. Other translated, original, or full-YouTube-title aliases remain **Possible matches** for manual review.
+- Regression tests cover Kekka Orai, Kocchi no Kento, Otonoke, mixed-script Otonoke titles, and katakana digraph/small-tsu handling.
+
+**Safety and status:** matching is read-only; it does not rewrite tags, audio files, or catalogue rows. CI and test-image publication are running on the existing PR #63 branch. No ZimaOS deployment, reindex, production image, or PR merge has been performed. Runtime acceptance with the user's full playlist remains required.
+
+---
+
+## 2026-12-27 — Verified-release repair filtering and independent artist-credit review (in progress)
+
+User feedback from the current Metadata Repair / Album Repair test pass:
+
+### Artist-credit review
+
+- Review track primary artist, album artist, and each secondary contributor tag independently. Primary and album artist MusicBrainz research now has separate explicit controls; suggestions are read-only and are copied into the editor only after the user chooses a candidate. No MusicBrainz result is automatically applied.
+- Secondary contributor fields (composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist, and related tags) remain individually editable. The UI explains that they are independent manual credits, not auto-filled from MusicBrainz.
+- All changes continue through the existing proposal lifecycle: preview field-by-field, apply only after a verified backup, then explicitly accept or restore. No direct tag writes are introduced.
+
+### Verified releases and repair scans
+
+- The library Metadata Repair integrity scan excludes verified album releases and verified single-track releases from artist-credit findings by default. A Display Verified Releases checkbox reruns the scan with verified entries included when explicitly requested.
+- Album Repair diagnostic scan continues to report verification/revalidation/reconciliation state, but it no longer reports missing primary-artist or album-artist metadata for rows sourced from the verified-release ledger. Verified singles such as Aimai, BALALAIKA, and BLUE MOON should no longer appear as ordinary missing-album-artist findings.
+- Album Metadata Review now has its own Display Verified Releases checkbox. By default, verified albums are hidden; when checked, the query includes all non-Single catalogue albums with live tracks, including otherwise-complete verified albums. Durable verified-release ledger entries are included in status and release-ID resolution.
+- Album Metadata Review is a catalogue consistency/release-review queue, not a raw folder inventory: it groups catalogue album identities by normalized title and album-artist identity and is intended to expose release metadata gaps and alternate identities. The verified toggle makes verified catalogue albums visible; it does not fabricate catalogue entries for files that have not been indexed.
+
+### Possible download matches
+
+- YouTube Music playlist entries flagged as possible library matches are no longer preselected on initial load or by Select All. They remain individually selectable, and Deselect All clears every selection. Already-downloaded tracks remain disabled.
+
+Status: implementation is in progress on a branch stacked on PR #62. Full Go tests, lint, frontend build, Docker build, ZimaOS Compose validation, and test-image publication are still required. Live runtime acceptance is also required. No reindex, production deployment, or direct file/database cleanup is part of this work.
+
+## 2026-12-27 — Verified-release repair filtering and independent artist-credit review (in progress)
+
+User feedback from the current Metadata Repair / Album Repair test pass:
+
+### Artist-credit review
+
+- Review track primary artist, album artist, and each secondary contributor tag independently. Primary and album artist MusicBrainz research have separate explicit controls; suggestions are read-only and are copied into the editor only after the user chooses a candidate. No MusicBrainz result is automatically applied.
+- Secondary contributor fields (composer, performer, conductor, lyricist, arranger, remixer, producer, engineer, writer, orchestra, ensemble, soloist, and related tags) remain individually editable and independent of MusicBrainz suggestions.
+- All changes continue through the existing proposal lifecycle: preview field-by-field, apply only after a verified backup, then explicitly accept or restore. No direct tag writes are introduced.
+
+### Verified releases and repair placement
+
+- The general Metadata Repair integrity scan excludes verified album releases and verified single-track releases from routine artist-credit findings by default. It has no Display Verified Releases toggle; verified-release visibility controls belong in Repair → Album Repair.
+- Album Repair diagnostic scans continue to report verification/revalidation/reconciliation state, but do not report missing primary-artist or album-artist metadata for rows sourced from the verified-release ledger. Verified singles such as Aimai, BALALAIKA, and BLUE MOON must not reappear as ordinary missing-album-artist findings.
+- Release Classification retains its own independent Display Verified Releases checkbox.
+- Verified Metadata Repair now has a separate Display Verified Releases checkbox. Consistent verified records are hidden by default; revalidation/reconciliation findings remain visible. Enabling the checkbox includes consistent verified records.
+- Album Metadata Review has a third, independent Display Verified Releases checkbox. Its default query includes every non-verified non-Single catalogue album with live tracks, even when all metadata fields are complete; it hides verified albums. Enabling the checkbox includes all eligible verified catalogue albums too. This complete-nonverified behavior was already present and is preserved.
+- Album Metadata Review is a catalogue consistency/release-review queue, not a raw folder inventory. It groups catalogue album identities by normalized title and album-artist identity and does not fabricate entries for files that have not been indexed.
+
+### YouTube Music playlist matching
+
+- Possible-match selection behavior is already correct and must remain unchanged: possible matches are unchecked on initial load and by Select All, but remain manually selectable. Deselect All clears selection; already-downloaded tracks remain disabled.
+- Partial matching now compares the YouTube track title and the full title supplied by YouTube against each catalogue track's main, original, translated, and romanised title tags.
+- A match that depends on a translated/romanised/original/full-YouTube title remains a Possible match for user review; it is not silently promoted to Already downloaded. Existing high-confidence primary-title matching and version-marker safeguards remain intact.
+- Exact title + artist matching remains the first pass, and playlist downloads continue through the existing enrichment/retry pipeline.
+
+### Explicit exclusions
+
+- Do not change the album-verification flow; the user confirmed it now works as intended.
+- Do not change the playlist possible-match selection behavior; the user confirmed it now works as intended.
+- No reindex, production deployment, manual catalogue cleanup, or destructive media operation is part of this work.
+
+Status: implementation updates are committed to the open PR #63 branch. The current PR-head checks passed before these follow-up changes; the new commits require a fresh full CI run and test-image publication. Live ZimaOS runtime acceptance remains required.
+
+---
+
 ## 2026-12-27 — Playlist duplicate matching and stale folder-path owner follow-up (in progress)
 
 User runtime-tested the combined playlist/folder-repair image and reported two gaps:
@@ -2395,3 +2482,98 @@ This acceptance applies to MusicBrainz release lookup/review itself. It does **n
 - Added regression tests for matching IDs, mismatched IDs, missing IDs, and legacy evidence without immutable IDs.
 - This addresses the accepted-romanised-filename path specifically. Continue validating the wider Single lifecycle and compare against EP/Album behaviour; do not infer that every reported case has this cause.
 - No existing verification record or media file is rewritten by the code change itself. No reindex or deployment; preserve all path containment, symlink, regular-file, SHA-256 and explicit Keep/Restore safeguards.
+## 2026-12-27 — Next priorities: playlist lifecycle, download artwork, album naming, and cover verification
+
+The following issues are the next coordinated work items. Implement them with the existing catalogue, metadata, download, and file-integrity safeguards; keep each independently testable and do not treat UI status as proof that an underlying operation succeeded.
+
+### 1. Playlist download lifecycle visibility
+
+- Make each playlist entry visibly report its actual lifecycle state: **Queued**, **Downloading**, **Downloaded**, and a clear failure/retry state where applicable.
+- Ensure state transitions are driven by the real download queue and worker results, not optimistic UI assumptions. A queued item must remain distinguishable from an active transfer, and Downloaded must only appear after the download and required post-download processing have completed successfully.
+- Preserve the existing Already Downloaded / Possible Match selection rules and duplicate-detection safeguards. Do not mark an item downloaded merely because a possible match exists.
+
+### 2. Playlist downloads must use the complete enrichment and artwork pipeline
+
+- Trace playlist-triggered downloads end to end and verify that they use the same enrichment pipeline as other Explo downloads, including metadata enrichment, artwork lookup, embedding, and applicable post-download processing.
+- Investigate the report that playlist downloads are missing cover art. Identify whether artwork lookup is skipped, fails, is not propagated to the download worker, or is not embedded/persisted.
+- Make artwork lookup and embedding outcomes observable. A failed or unavailable artwork lookup must be reported accurately; do not silently claim artwork was saved.
+- Add regression coverage proving that a playlist download follows the normal enrichment path and that successfully found artwork is embedded and persisted without corrupting the audio file or overwriting valid existing artwork unexpectedly.
+
+**Initial code-path investigation (read-only; no enrichment code changed):**
+
+- Playlist entries copy yt-dlp's `thumbnail` field into `SearchTrackResult.CoverURL`. The selected entry is serialized into the private temporary download queue, and `loadCustomTracks` maps that value back to `models.Track.CoverURL`.
+- The playlist endpoint delegates to `HandleDownloadSearchedTracks`; that handler starts the normal CLI run with `DISCOVERY_SERVICE=ytmusic`. The CLI loads the custom queue and calls `discovery.EnrichYTMusicMetadata` for custom playlist tracks as well as ordinary YouTube Music discovery results. This includes the existing MusicBrainz recording/release lookup and Cover Art Archive lookup.
+- Individual-video URL downloads also delegate to `HandleDownloadSearchedTracks`, so playlist and direct-video downloads share the same queue and enrichment entry point.
+- The YouTube downloader embeds `CoverURL`/`CoverPath` when `EMBED_COVER_ART` is enabled (default: true). It downloads the cover image before passing it to FFmpeg; missing or unavailable artwork is logged and the audio is still saved without an embedded cover.
+- **Not yet established:** whether the live playlist response supplies a usable `thumbnail` for each affected entry, whether the image download succeeds, and whether the resulting audio file contains the embedded picture. Also, the enrichment function short-circuits MusicBrainz work when its metadata-completeness predicate is already satisfied, so a track with complete MB tags but no cover may not trigger a fresh Cover Art Archive lookup.
+- Next investigation: compare one affected playlist entry's preview/cache fields, worker logs (including artwork warnings), the effective `EMBED_COVER_ART` setting, and the resulting file's embedded-picture stream against a successful direct-video or ordinary YouTube Music download. Do not modify the enrichment pipeline while isolating the cause.
+
+### 3. Folder Repair: safely reconcile stale catalogue ownership of destination paths
+
+- Continue the unresolved curated/Hakos Baelz/Pandæmonium conflict: the destination is reported as already claimed by catalogue album 19 at the same path, preventing the move of PSYCHO-Hakos_Baelz.mp3.
+- Diagnose why the stale-owner preflight/reconciliation introduced for Folder Structure Repair has not resolved this real case. Surface the conflicting album's identity, live/missing state, indexed path, associated tracks, and the exact reason it is considered an owner.
+- Provide a reviewable, explicit reconciliation operation that can retire or correct a demonstrably stale catalogue path claim while preserving album/track identity and verification relationships. Do not delete an unrelated live album, overwrite a unique path owner, or mutate the catalogue based only on matching path text.
+- Preflight all destination path/hash constraints before filesystem changes. Preserve transactionality, file hashes, backups/journal, rollback, path containment, symlink rejection, exact-row checks, original filename/disc subfolder, and curated/non-curated partition boundaries.
+- Add regression coverage for this exact Pandæmonium/PSYCHO case, a genuinely stale/missing owner, an unrelated live owner, and failures during catalogue update/commit. Never ask the user to manually delete catalogue rows, rename the album, move files, or reindex as a workaround.
+
+### 4. Preferred album display names in Album Metadata Review
+
+- Add a persistent **Preferred album name** input for every album in **Repair → Album Repair → Album Metadata Review**, positioned directly beneath the MusicBrainz release input.
+- Match the usability and save/reset behaviour of Preferred Artist Name, while keeping preferred album naming a separate concept from MusicBrainz release title, release ID, release group, and canonical catalogue identity.
+- Apply an explicitly saved preferred album name only in the intended display/tag/folder-name workflows. Preserve canonical release identity and verification evidence; do not silently rewrite existing files. Existing tracks should be updated only through an explicit preview/backup-backed apply workflow with Keep/Restore safeguards.
+- Ensure preferred album names survive catalogue rebuild/reindex and are tenant-scoped. Add tests for persistence, reset to canonical name, Unicode names, and interaction with verified Single/EP/Album metadata and folder repair.
+
+### 5. Cover-song identification, original-song matching, and approval
+
+- Treat a **cover** as a song performed by an artist different from the artist who originally performed/released the song. This work is about musical cover versions, not cover artwork.
+- Detect likely cover recordings and identify the original song and original performing artist using MusicBrainz relationships and other reliable matching evidence. Surface the evidence and confidence so uncertain matches are not presented as facts.
+- Provide a review flow to inspect the proposed original song/artist, compare it with the current recording, and manually search for or assign the correct original when automatic matching is inconclusive.
+- Let the user explicitly approve or reject the cover relationship and mark an approved relationship as curated. Preserve the covering artist as the actual performing artist; store the original artist/song as a separate relationship and never replace the recording's artist credit with the original artist.
+- Keep cover approval independent from MusicBrainz release verification. Approving a cover relationship must not verify a release, alter release identity, or bypass artist-credit, recording, track, and durable-evidence checks.
+- Persist approved relationships with stable identity and tenant isolation so they survive catalogue rebuild/reindex and ordinary metadata repair. Do not infer or overwrite relationships solely from title similarity.
+- Add regression coverage for confirmed covers, original recordings (not covers), ambiguous matches, multiple cover versions, artist-name collisions, manual correction, persistence/reindex, and ensuring the performing artist and release-verification state remain unchanged.
+
+
+
+**Priority:** these five workstreams are the next coordinated priorities. Keep the existing verification and reindex blockers in force: do not reindex, deploy to production, or rewrite existing media/catalogue data as part of planning these items. Validate each change with CI and the dedicated explo-test runtime before considering it complete.
+
+
+## CRITICAL — Reindex must never destroy verification or preferred-name data
+
+A catalogue reindex is a rebuild of transient catalogue rows, **not** a reset of user decisions. This is a blocking invariant for every reindex implementation and must be validated on both successful reindex and failed-reindex rollback.
+
+Reindex must preserve and reattach:
+- Explicit MusicBrainz release verifications, verified release identities, ordered artist-credit IDs, recording/release-track relationships, verification evidence, and file-snapshot history.
+- Approved cover-song relationships, original-song/original-artist identity, covering-artist identity, and the separate cover-release verification ledger. Cover approval must never be treated as release verification.
+- Preferred artist names and preferred album names, including their stable IDs and canonical identity mappings.
+- Preferred album artwork source/selection and the persistent artwork stored with the album files.
+
+Implementation requirements:
+- Keep the verification and preference ledgers outside the tables that reindex drops/rebuilds; preserve them through both the successful rebuild and rollback path.
+- Rebuild transient catalogue references from embedded file tags and durable IDs. Where a tag is absent, reattach by a unique MusicBrainz release identity or unique canonical identity; if more than one candidate matches, leave the relationship unresolved and preserve the ledger rather than guessing.
+- A cover collection must retain its `Covers - <Covering Artist>` album identity and must not be overridden by a preferred album name belonging to the original release.
+- Never use reindex as a troubleshooting shortcut. The existing track-verification blockers must be fixed and validated before the user runs it.
+
+## 2026-12-28 — Corrected workstream requirements and implementation status
+
+### Preferred album names and artwork (item 4 clarification)
+- Album/release entries in Album Metadata Review are expandable/clickable. The expanded controls contain a preferred album name, custom cover-art upload, MusicBrainz artwork lookup, and YouTube Music artwork lookup; do not add another permanently visible field below the release input.
+- The preferred name must be written into audio-file `ALBUM` tags so Navidrome and its clients display it, with a stable Explo preference ID so the catalogue can reattach the preference after reindex.
+- Artwork selection must use preview, safe apply, backup, Keep/Restore, and durable persistence. Artwork lookup or selection must not imply release verification.
+
+### Cover songs (item 5 correction)
+- This means a song recording performed by an artist other than the original performer, **not cover artwork**. It is a fourth category under Album Repair.
+- Allow manual cover approval even when the covering artist, recording, or release is absent from MusicBrainz. Preserve the covering artist as the actual performing artist and store original title, original artist, optional original artist IDs, and optional original recording ID separately.
+- Marking a track as a cover writes the performing artist as the track artist, sets the album to `Covers - <Covering Artist>`, and stores the original-song metadata in dedicated tags/relationship records. The original recording and cover must remain separate, independently downloadable library entries.
+- Cover approval and cover-release verification are separate actions. A user can verify a release with manual evidence when MusicBrainz has no matching release; cover approval must not automatically verify it.
+- Add `Allow Cover Downloads` to every Find Tracks category. A same-title/different-performing-artist library match requires the checkbox and a separate confirmation naming the existing song. Do not relax exact same-title/same-artist duplicate protection or modify the original file.
+
+### Current development progress (not yet CI/runtime validated)
+- Added durable preferred-album and cover-song schemas and reindex-preserved ledgers; added scanner restoration for preferred artist names and preferred album names, with ambiguous fallback identities deliberately left unresolved.
+- Added expandable Album Metadata Review controls for preferred album names and custom/MusicBrainz/YouTube Music artwork, using the existing metadata/artwork proposal and rollback workflow.
+- Added the fourth Covers review category, manual original-song/artist assignment, metadata preview/approval, and independent release verification with manual evidence.
+- Added the `Allow Cover Downloads` confirmation path to search-result, direct-URL, and playlist downloads. Playlist previews leave possible cover matches unselected unless the override is enabled.
+- **Playlist enrichment recheck (2026-12-28):** confirmed again on the PR #63 branch that playlist entries copy yt-dlp's `thumbnail` into `CoverURL`, then delegate through the shared searched-track handler and temporary queue with `DISCOVERY_SERVICE=ytmusic`; `main.go` calls `EnrichYTMusicMetadata` for custom playlist queues. The YouTube downloader embeds an available `CoverURL`/`CoverPath` when `EMBED_COVER_ART=true` (the default), and warns/saves without embedded art when the image is unavailable. **A concrete gap is confirmed:** `hasCompleteMusicBrainzMetadata` does not consider artwork; when metadata is already complete, enrichment exits before attempting the MusicBrainz Cover Art Archive lookup. Therefore, a playlist entry with no thumbnail and otherwise complete MusicBrainz tags can finish without any artwork lookup. No enrichment or downloader code was changed. Remaining reproduction: verify the no-thumbnail/complete-metadata case and a failed image retrieval against the resulting audio file and event logs.
+- **Playlist per-track progress:** the playlist preview now shows the live per-track state from the existing structured download events (`Queued`, `Enriching metadata`, `Downloading`, `Downloaded`, `Already in library`, `Failed`, or `Check output`). The preview's already-downloaded rows remain explicitly labelled. This is implemented without changing the downloader or enrichment pipeline; it still needs a live mixed-result playlist validation.
+- Still outstanding: reproduction of missing playlist thumbnail/artwork retrieval/embedding failures; final safe Pandæmonium stale-owner reconciliation and MariaDB-backed validation; end-to-end Navidrome validation.
+- Do not mark this work complete until CI, full Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and the dedicated test runtime have passed. Do not reindex or deploy to production as part of this work.

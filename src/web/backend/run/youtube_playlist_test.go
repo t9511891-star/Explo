@@ -1,6 +1,10 @@
 package run
 
-import "testing"
+import (
+	"testing"
+
+	"explo/src/web/backend/catalog"
+)
 
 func TestYouTubePlaylistIDFromURL(t *testing.T) {
 	tests := []struct {
@@ -58,5 +62,36 @@ func TestPlaylistVersionMarkersPreventUnsafeAutomaticSkip(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestPlaylistAlternateTitleMatchesRemainPossible(t *testing.T) {
+	candidate := catalog.PotentialTrackMatch{Confidence: "High", MatchedByAlternateTitle: true}
+	if playlistCandidateIsAutomaticDuplicate(candidate, "Otonoke", "オトノケ") {
+		t.Fatal("a translated/romanised/original/full-title match must remain a possible match")
+	}
+	candidate.MatchedByAlternateTitle = false
+	if !playlistCandidateIsAutomaticDuplicate(candidate, "Song (Live)", "Song Live") {
+		t.Fatal("a high-confidence primary-title match with compatible version markers should retain existing auto-skip behavior")
+	}
+	candidate.MatchedByAlternateTitle = true
+	candidate.MatchedByKanaRomanization = true
+	candidate.MatchedByStrongArtist = true
+	if !playlistCandidateIsAutomaticDuplicate(candidate, "Kekka Orai", "けっかおーらい") {
+		t.Fatal("a high-confidence deterministic kana romanisation match with a strong artist identity should be auto-skipped")
+	}
+	candidate.MatchedByStrongArtist = false
+	if playlistCandidateIsAutomaticDuplicate(candidate, "Kekka Orai", "けっかおーらい") {
+		t.Fatal("a kana title match without a strong artist identity must remain a possible match")
+	}
+}
+
+func TestPlaylistAlternateTitlesPreservesFullYouTubeTitle(t *testing.T) {
+	got := playlistAlternateTitles("Otonoke", "Creepy Nuts - Otonoke [Official Music Video]")
+	if len(got) != 1 || got[0] != "Creepy Nuts - Otonoke [Official Music Video]" {
+		t.Fatalf("unexpected full-title alternatives: %#v", got)
+	}
+	if got := playlistAlternateTitles("Otonoke", " otonoke "); got != nil {
+		t.Fatalf("identical full title should not be duplicated: %#v", got)
 	}
 }

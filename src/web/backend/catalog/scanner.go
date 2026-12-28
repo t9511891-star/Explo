@@ -58,6 +58,13 @@ type indexedAudio struct {
 	ExploVerified string
 	ExploVerificationMethod string
 	ExploSingleCollectionID string
+	PreferredAlbumPreferenceID string
+	CoverRelationID string
+	CoverApproved bool
+	CoverOriginalTitle string
+	CoverOriginalArtistCredit string
+	CoverOriginalArtistIDs string
+	CoverOriginalRecordingID string
 	ReleaseYear          int
 	DurationMS           int64
 	TrackNumber          int
@@ -115,6 +122,10 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		}
 	}
 
+	preferredArtistNames, err := loadAllPreferredArtistNames(ctx, env.ReadOnlyDB)
+	if err != nil { return fmt.Errorf("load preferred artist names for catalogue rebuild: %w", err) }
+	preferredAlbumNames, err := loadAllPreferredAlbumNames(ctx, env.ReadOnlyDB)
+	if err != nil { return fmt.Errorf("load preferred album names for catalogue rebuild: %w", err) }
 	var firstFileError string
 	var fileErrors []string
 	failedFiles := 0
@@ -122,7 +133,7 @@ func (m *Manager) runScan(ctx context.Context, env tenant.Environment, scanID in
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := indexAudioFile(ctx, env, scanID, path); err != nil {
+		if err := indexAudioFileWithPreferences(ctx, env, scanID, path, preferredArtistNames, preferredAlbumNames); err != nil {
 			failedFiles++
 			if firstFileError == "" {
 				firstFileError = fmt.Sprintf("%s: %v", path, err)
@@ -205,11 +216,76 @@ func collectAudioFiles(root string) ([]string, error) {
 }
 
 const (
-	upsertTrackSQL = `INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, artist_credit, relative_path, path_hash, file_hash, file_size, file_modified_at, duration_ms, track_number, disc_number, bpm, replaygain_track_gain, replaygain_track_peak, replaygain_album_gain, replaygain_album_peak, musicbrainz_recording_id, musicbrainz_track_id, musicbrainz_release_track_id, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, artist_translated, artist_romanized, original_date, genres, isrcs_json, media, track_total, disc_total, musicbrainz_artist_id, musicbrainz_album_id, musicbrainz_release_group_id, musicbrainz_album_artist_id, artist_credit_needs_review, artist_credit_review_reason, metadata_json, title_original, musicbrainz_artist_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE track_id = LAST_INSERT_ID(track_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_id = VALUES(album_id), main_artist_id = VALUES(main_artist_id), artist_credit = VALUES(artist_credit), relative_path = VALUES(relative_path), file_hash = VALUES(file_hash), file_size = VALUES(file_size), file_modified_at = VALUES(file_modified_at), duration_ms = VALUES(duration_ms), track_number = VALUES(track_number), disc_number = VALUES(disc_number), bpm = VALUES(bpm), replaygain_track_gain = VALUES(replaygain_track_gain), replaygain_track_peak = VALUES(replaygain_track_peak), replaygain_album_gain = VALUES(replaygain_album_gain), replaygain_album_peak = VALUES(replaygain_album_peak), musicbrainz_recording_id = VALUES(musicbrainz_recording_id), musicbrainz_track_id = VALUES(musicbrainz_track_id), musicbrainz_release_track_id = VALUES(musicbrainz_release_track_id), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), artist_translated=VALUES(artist_translated), artist_romanized=VALUES(artist_romanized), original_date=VALUES(original_date), genres=VALUES(genres), isrcs_json=VALUES(isrcs_json), media=VALUES(media), track_total=VALUES(track_total), disc_total=VALUES(disc_total), musicbrainz_artist_id=VALUES(musicbrainz_artist_id), musicbrainz_album_id=VALUES(musicbrainz_album_id), musicbrainz_release_group_id=VALUES(musicbrainz_release_group_id), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), artist_credit_needs_review=VALUES(artist_credit_needs_review), artist_credit_review_reason=VALUES(artist_credit_review_reason), metadata_json=VALUES(metadata_json), title_original=VALUES(title_original), musicbrainz_artist_ids=VALUES(musicbrainz_artist_ids)`
-	upsertAlbumSQL = `INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, musicbrainz_release_id, musicbrainz_release_group_id, release_year, relative_path, path_hash, catalogue_identity_hash, cover_path, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, original_date, musicbrainz_album_artist_id, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE album_id = LAST_INSERT_ID(album_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_artist_id = VALUES(album_artist_id), album_artist_credit = VALUES(album_artist_credit), musicbrainz_release_id = VALUES(musicbrainz_release_id), musicbrainz_release_group_id = VALUES(musicbrainz_release_group_id), release_year = VALUES(release_year), relative_path = VALUES(relative_path), path_hash = VALUES(path_hash), cover_path = VALUES(cover_path), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), original_date=VALUES(original_date), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), metadata_json=VALUES(metadata_json)`
+	upsertTrackSQL = `INSERT INTO music_tracks (title, normalized_title, album_id, main_artist_id, artist_credit, relative_path, path_hash, file_hash, file_size, file_modified_at, duration_ms, track_number, disc_number, bpm, replaygain_track_gain, replaygain_track_peak, replaygain_album_gain, replaygain_album_peak, musicbrainz_recording_id, musicbrainz_track_id, musicbrainz_release_track_id, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, artist_translated, artist_romanized, original_date, genres, isrcs_json, media, track_total, disc_total, musicbrainz_artist_id, musicbrainz_album_id, musicbrainz_release_group_id, musicbrainz_album_artist_id, artist_credit_needs_review, artist_credit_review_reason, metadata_json, title_original, musicbrainz_artist_ids, cover_relation_id, is_cover, cover_original_title, cover_original_artist_credit, cover_original_artist_ids, cover_original_recording_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE track_id = LAST_INSERT_ID(track_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_id = VALUES(album_id), main_artist_id = VALUES(main_artist_id), artist_credit = VALUES(artist_credit), relative_path = VALUES(relative_path), file_hash = VALUES(file_hash), file_size = VALUES(file_size), file_modified_at = VALUES(file_modified_at), duration_ms = VALUES(duration_ms), track_number = VALUES(track_number), disc_number = VALUES(disc_number), bpm = VALUES(bpm), replaygain_track_gain = VALUES(replaygain_track_gain), replaygain_track_peak = VALUES(replaygain_track_peak), replaygain_album_gain = VALUES(replaygain_album_gain), replaygain_album_peak = VALUES(replaygain_album_peak), musicbrainz_recording_id = VALUES(musicbrainz_recording_id), musicbrainz_track_id = VALUES(musicbrainz_track_id), musicbrainz_release_track_id = VALUES(musicbrainz_release_track_id), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), artist_translated=VALUES(artist_translated), artist_romanized=VALUES(artist_romanized), original_date=VALUES(original_date), genres=VALUES(genres), isrcs_json=VALUES(isrcs_json), media=VALUES(media), track_total=VALUES(track_total), disc_total=VALUES(disc_total), musicbrainz_artist_id=VALUES(musicbrainz_artist_id), musicbrainz_album_id=VALUES(musicbrainz_album_id), musicbrainz_release_group_id=VALUES(musicbrainz_release_group_id), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), artist_credit_needs_review=VALUES(artist_credit_needs_review), artist_credit_review_reason=VALUES(artist_credit_review_reason), metadata_json=VALUES(metadata_json), title_original=VALUES(title_original), musicbrainz_artist_ids=VALUES(musicbrainz_artist_ids), cover_relation_id=VALUES(cover_relation_id), is_cover=VALUES(is_cover), cover_original_title=VALUES(cover_original_title), cover_original_artist_credit=VALUES(cover_original_artist_credit), cover_original_artist_ids=VALUES(cover_original_artist_ids), cover_original_recording_id=VALUES(cover_original_recording_id)`
+	upsertAlbumSQL = `INSERT INTO music_albums (title, normalized_title, album_artist_id, album_artist_credit, musicbrainz_release_id, musicbrainz_release_group_id, release_year, relative_path, path_hash, catalogue_identity_hash, cover_path, curated, is_missing, last_seen_scan_id, title_translated, title_romanized, original_date, musicbrainz_album_artist_id, metadata_json, preferred_name_preference_id, is_cover_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE album_id = LAST_INSERT_ID(album_id), title = VALUES(title), normalized_title = VALUES(normalized_title), album_artist_id = VALUES(album_artist_id), album_artist_credit = VALUES(album_artist_credit), musicbrainz_release_id = VALUES(musicbrainz_release_id), musicbrainz_release_group_id = VALUES(musicbrainz_release_group_id), release_year = VALUES(release_year), relative_path = VALUES(relative_path), path_hash = VALUES(path_hash), cover_path = VALUES(cover_path), curated = VALUES(curated), is_missing = 0, last_seen_scan_id = VALUES(last_seen_scan_id), title_translated=VALUES(title_translated), title_romanized=VALUES(title_romanized), original_date=VALUES(original_date), musicbrainz_album_artist_id=VALUES(musicbrainz_album_artist_id), metadata_json=VALUES(metadata_json), is_cover_collection=VALUES(is_cover_collection), preferred_name_preference_id=IF(VALUES(is_cover_collection)=1,'',IF(VALUES(preferred_name_preference_id)='',preferred_name_preference_id,VALUES(preferred_name_preference_id)))`
 )
 
-func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, path string) error {
+
+func applyPreferredAlbumName(indexed *indexedAudio, preferences []preferredAlbumNameRecord) {
+	if indexed == nil { return }
+	if indexed.CoverApproved {
+		indexed.PreferredAlbumPreferenceID = ""
+		return
+	}
+	preferenceID := strings.ToLower(strings.TrimSpace(indexed.PreferredAlbumPreferenceID))
+	if preferenceID != "" {
+		for _, preference := range preferences {
+			if strings.EqualFold(preference.PreferenceID, preferenceID) && strings.TrimSpace(preference.PreferredName) != "" {
+				indexed.Album = preference.PreferredName
+				return
+			}
+		}
+	}
+	releaseID := strings.ToLower(strings.TrimSpace(indexed.MusicBrainzAlbumID))
+	if releaseID != "" {
+		var match *preferredAlbumNameRecord
+		for index := range preferences {
+			preference := &preferences[index]
+			if !strings.EqualFold(preference.MusicBrainzReleaseID, releaseID) { continue }
+			if match != nil { return }
+			match = preference
+		}
+		if match != nil {
+			indexed.PreferredAlbumPreferenceID = match.PreferenceID
+			indexed.Album = match.PreferredName
+			return
+		}
+	}
+	canonicalTitle := normalizeName(indexed.Album)
+	canonicalArtist := normalizeName(indexed.AlbumArtistCredit)
+	if canonicalTitle == "" || canonicalArtist == "" { return }
+	var match *preferredAlbumNameRecord
+	for index := range preferences {
+		preference := &preferences[index]
+		if normalizeName(preference.CanonicalAlbumTitle) != canonicalTitle || normalizeName(preference.CanonicalAlbumArtistCredit) != canonicalArtist { continue }
+		if match != nil { return }
+		match = preference
+	}
+	if match != nil {
+		indexed.PreferredAlbumPreferenceID = match.PreferenceID
+		indexed.Album = match.PreferredName
+	}
+}
+
+func applyPreferredArtistNames(indexed *indexedAudio, preferences map[string]string) {
+	if indexed == nil || len(preferences) == 0 { return }
+	artistIDs := strings.Split(indexed.MusicBrainzArtistIDs, ";")
+	for index := range indexed.Artists {
+		id := ""
+		if len(artistIDs) == len(indexed.Artists) && index < len(artistIDs) { id = strings.ToLower(strings.TrimSpace(artistIDs[index])) }
+		if id == "" && index == 0 { id = strings.ToLower(strings.TrimSpace(indexed.MusicBrainzArtistID)) }
+		if preferred := strings.TrimSpace(preferences[id]); id != "" && preferred != "" { indexed.Artists[index].Name = preferred }
+	}
+	albumArtistIDs := strings.Split(indexed.MusicBrainzAlbumArtistIDs, ";")
+	for index := range indexed.AlbumArtists {
+		id := ""
+		if len(albumArtistIDs) == len(indexed.AlbumArtists) && index < len(albumArtistIDs) { id = strings.ToLower(strings.TrimSpace(albumArtistIDs[index])) }
+		if id == "" && index == 0 { id = strings.ToLower(strings.TrimSpace(indexed.MusicBrainzAlbumArtistID)) }
+		if preferred := strings.TrimSpace(preferences[id]); id != "" && preferred != "" { indexed.AlbumArtists[index].Name = preferred }
+	}
+}
+
+func indexAudioFileWithPreferences(ctx context.Context, env tenant.Environment, scanID int64, path string, preferredArtistNames map[string]string, preferredAlbumNames []preferredAlbumNameRecord) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("stat audio file: %w", err)
@@ -259,6 +335,8 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	var albumArtistNeedsReview bool
 	var albumArtistReviewReason string
 	indexed.AlbumArtists, albumArtistNeedsReview, albumArtistReviewReason = parseArtistCreditVerified(ctx, albumArtistCreditSource, indexed.AlbumArtistCredit, musicBrainzArtistExists)
+	applyPreferredArtistNames(&indexed, preferredArtistNames)
+	applyPreferredAlbumName(&indexed, preferredAlbumNames)
 	if albumArtistNeedsReview {
 		indexed.ArtistCreditNeedsReview = true
 		if indexed.ArtistCreditReviewReason != "" { indexed.ArtistCreditReviewReason += "; " }
@@ -326,7 +404,8 @@ func indexAudioFile(ctx context.Context, env tenant.Environment, scanID int64, p
 	}
 	modifiedAt := info.ModTime().UTC()
 	result, err := env.WriteDB.ExecContext(ctx, upsertTrackSQL,
-		indexed.Title, normalizeName(indexed.Title), albumID, mainArtistID, indexed.ArtistCredit, relative, pathHash[:], fileHash[:], info.Size(), modifiedAt, indexed.DurationMS, nullablePositiveInt(indexed.TrackNumber), nullablePositiveInt(indexed.DiscNumber), nullablePositiveInt(indexed.BPM), indexed.TrackGain, indexed.TrackPeak, indexed.AlbumGain, indexed.AlbumPeak, nullableString(indexed.MusicBrainzRecording), nullableString(indexed.MusicBrainzTrackID), nullableString(indexed.MusicBrainzReleaseTrackID), curated, scanID, indexed.TitleTranslated, indexed.TitleRomanized, indexed.ArtistTranslated, indexed.ArtistRomanized, indexed.OriginalDate, nullableString(indexed.Genres), nullableString(indexed.ISRCsJSON), indexed.Media, nullablePositiveInt(indexed.TrackTotal), nullablePositiveInt(indexed.DiscTotal), nullableString(indexed.MusicBrainzArtistID), nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullableString(indexed.MusicBrainzAlbumArtistID), indexed.ArtistCreditNeedsReview, nullableString(indexed.ArtistCreditReviewReason), nullableString(indexed.RawMetadata), indexed.OriginalTitle, indexed.MusicBrainzArtistIDs)
+		indexed.Title, normalizeName(indexed.Title), albumID, mainArtistID, indexed.ArtistCredit, relative, pathHash[:], fileHash[:], info.Size(), modifiedAt, indexed.DurationMS, nullablePositiveInt(indexed.TrackNumber), nullablePositiveInt(indexed.DiscNumber), nullablePositiveInt(indexed.BPM), indexed.TrackGain, indexed.TrackPeak, indexed.AlbumGain, indexed.AlbumPeak, nullableString(indexed.MusicBrainzRecording), nullableString(indexed.MusicBrainzTrackID), nullableString(indexed.MusicBrainzReleaseTrackID), curated, scanID, indexed.TitleTranslated, indexed.TitleRomanized, indexed.ArtistTranslated, indexed.ArtistRomanized, indexed.OriginalDate, nullableString(indexed.Genres), nullableString(indexed.ISRCsJSON), indexed.Media, nullablePositiveInt(indexed.TrackTotal), nullablePositiveInt(indexed.DiscTotal), nullableString(indexed.MusicBrainzArtistID), nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullableString(indexed.MusicBrainzAlbumArtistID), indexed.ArtistCreditNeedsReview, nullableString(indexed.ArtistCreditReviewReason), nullableString(indexed.RawMetadata), indexed.OriginalTitle, indexed.MusicBrainzArtistIDs,
+		indexed.CoverRelationID, indexed.CoverApproved, indexed.CoverOriginalTitle, indexed.CoverOriginalArtistCredit, indexed.CoverOriginalArtistIDs, indexed.CoverOriginalRecordingID)
 	if err != nil {
 		return fmt.Errorf("save catalogue track: %w", err)
 	}
@@ -507,6 +586,16 @@ func parseAudioTags(tags map[string]string, path string, probe audioProbe) index
 		ExploVerified: tagValue(tags, "explo_verified"),
 		ExploVerificationMethod: tagValue(tags, "explo_verification_method"),
 		ExploSingleCollectionID: tagValue(tags, "explo_single_collection_id"),
+		PreferredAlbumPreferenceID: tagValue(tags, "explo_preferred_album_id"),
+		CoverRelationID: tagValue(tags, "explo_cover_relation_id"),
+		CoverApproved: tagValue(tags, "explo_cover_approved") == "1" &&
+			tagValue(tags, "explo_cover_relation_id") != "" &&
+			tagValue(tags, "explo_cover_original_title") != "" &&
+			tagValue(tags, "explo_cover_original_artist") != "",
+		CoverOriginalTitle: tagValue(tags, "explo_cover_original_title"),
+		CoverOriginalArtistCredit: tagValue(tags, "explo_cover_original_artist"),
+		CoverOriginalArtistIDs: tagValue(tags, "explo_cover_original_artist_ids"),
+		CoverOriginalRecordingID: tagValue(tags, "explo_cover_original_recording_id"),
 		ReleaseYear: parseYear(tagValue(tags, "date", "year", "originalyear")),
 		DurationMS: int64(math.Round(durationSeconds * 1000)),
 		TrackNumber: parseNumber(tagValue(tags, "track", "tracknumber", "track_number")),
@@ -951,7 +1040,7 @@ func upsertAlbum(ctx context.Context, env tenant.Environment, scanID int64, rela
 	}
 
 	result, err := env.WriteDB.ExecContext(ctx, upsertAlbumSQL,
-		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], identityHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata))
+		indexed.Album, normalizeName(indexed.Album), albumArtistID, indexed.AlbumArtistCredit, nullableString(indexed.MusicBrainzAlbumID), nullableString(indexed.MusicBrainzGroupID), nullablePositiveInt(indexed.ReleaseYear), relativeDir, pathHash[:], identityHash[:], coverPath, curated, scanID, indexed.AlbumTranslated, indexed.AlbumRomanized, indexed.OriginalDate, nullableString(indexed.MusicBrainzAlbumArtistID), nullableString(indexed.RawMetadata), indexed.PreferredAlbumPreferenceID, indexed.CoverApproved)
 	if err != nil {
 		return 0, fmt.Errorf("save catalogue album: %w", err)
 	}

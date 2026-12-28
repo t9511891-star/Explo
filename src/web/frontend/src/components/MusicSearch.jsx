@@ -178,6 +178,8 @@ export default function MusicSearch({ initialPage = 'find' }) {
   const [replayGainError, setReplayGainError] = useState('')
   const [replayGainMessage, setReplayGainMessage] = useState('')
   const [potentialMatches, setPotentialMatches] = useState([])
+  const [allowCoverDownloads, setAllowCoverDownloads] = useState(false)
+  const [coverDownloadOverrideRequired, setCoverDownloadOverrideRequired] = useState(false)
   const [integrityReport, setIntegrityReport] = useState(null)
   const [duplicateArtistGroups, setDuplicateArtistGroups] = useState([])
   const [duplicateAlbumGroups, setDuplicateAlbumGroups] = useState([])
@@ -685,12 +687,17 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], fields: { ...(current[path]?.fields || {}), [field]: value }, proposal: null, message: '' } }))
   }
 
-  async function researchArtistCreditIssue(track) {
+  async function researchArtistCreditIssue(track, field) {
     const path = track.path
     setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: true, message: '' } }))
     try {
-      const research = await researchTrackArtistCredits(path)
-      setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], research, loading: false, message: Object.values(research.credits || {}).some(credit => !credit.complete) ? 'Some MusicBrainz lookups were incomplete. No partial suggestions were applied.' : 'Research completed. Choose an alternative only if it matches the recording.' } }))
+      const result = await researchTrackArtistCredits(path, field)
+      setArtistRepairByPath(current => {
+        const previous = current[path] || {}
+        const credits = { ...(previous.research?.credits || {}), ...(result.credits || {}) }
+        const incomplete = Object.values(result.credits || {}).some(credit => !credit.complete)
+        return { ...current, [path]: { ...previous, research: { ...result, credits }, loading: false, message: incomplete ? 'MusicBrainz lookup was incomplete. No suggestion was applied.' : 'Research completed for ' + (field === 'artist' ? 'primary artist' : 'album artist') + '. Choose a suggestion explicitly if it matches.' } }
+      })
     } catch (err) {
       setArtistRepairByPath(current => ({ ...current, [path]: { ...current[path], loading: false, message: err.message || 'Artist-credit research failed.' } }))
     }
@@ -1190,13 +1197,14 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setError('Select no more than 100 tracks for one download batch.')
       return
     }
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     setError('')
     setMessage('')
     setArtistCreditReviewById({})
     try {
-      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches)
+      const response = await downloadSearchedTracks(selectedTracks.map(prepareTrackForDownload), confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       setRunKind('download')
       setActiveTracks(selectedTracks)
       setProgress(Object.fromEntries(selectedTracks.map(track => [track.videoId, 'Queued'])))
@@ -1206,10 +1214,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
         (response.duplicates_removed ? ' Removed ' + response.duplicates_removed + ' duplicate selection(s).' : ''))
     } catch (err) {
       setProgress({})
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('search')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the download.')
@@ -1264,11 +1275,12 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setError('')
     setMessage('')
     setPotentialMatches([])
+    setCoverDownloadOverrideRequired(false)
     try {
       const preview = await previewYouTubeMusicPlaylist(directVideoURL)
       setPlaylistPreview(preview)
       setPlaylistSelectedById(Object.fromEntries((preview.tracks || [])
-        .filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded)
+        .filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && (!track.potentialMatch || allowCoverDownloads))
         .map(track => [track.videoId, true])))
       const available = (preview.tracks || []).filter(track => !track.alreadyDownloaded && track.metadataComplete).length
       const skipped = (preview.tracks || []).filter(track => track.alreadyDownloaded).length
@@ -1295,10 +1307,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     }
     setDirectURLLoading(true)
     setError('')
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     try {
-      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches)
+      const response = await downloadYouTubeMusicPlaylist(directVideoURL, selected.map(track => track.videoId), confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       const skipped = Number(response.already_downloaded_skipped || 0)
       if (response.status === 'skipped' || !response.selected) {
         setMessage('Nothing new needed downloading. Skipped ' + skipped + ' track(s) already in your library.')
@@ -1311,10 +1324,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setDownloading(true)
       setMessage('Queued ' + response.selected + ' track(s) for download.' + (skipped ? ' Skipped ' + skipped + ' already-downloaded track(s).' : ''))
     } catch (err) {
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('playlist')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the playlist download.')
@@ -1329,10 +1345,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
     setDirectURLLoading(true)
     setError('')
     setMessage('')
-    if (!confirmPotentialMatches) setPotentialMatches([])
+    if (!confirmPotentialMatches) { setPotentialMatches([]); setCoverDownloadOverrideRequired(false) }
     try {
-      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches)
+      await downloadTrackFromURL(directVideoURL, directURLTitleOverride, directURLMetadata, directURLCoverURL, confirmPotentialMatches, allowCoverDownloads)
       setPotentialMatches([])
+      setCoverDownloadOverrideRequired(false)
       setRunKind('url-download')
       setActiveTracks([])
       setProgress({})
@@ -1340,10 +1357,13 @@ export default function MusicSearch({ initialPage = 'find' }) {
       setDownloading(true)
       setMessage('Direct video download queued. Explo will download the exact linked video.')
     } catch (err) {
-      if (!confirmPotentialMatches && Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
+      if (Array.isArray(err.potentialMatches) && err.potentialMatches.length) {
         setPotentialMatchSource('url')
         setPotentialMatches(err.potentialMatches)
-        setMessage('Review the possible library matches below. Nothing has been downloaded yet.')
+        setCoverDownloadOverrideRequired(err.requiresCoverDownloadOverride === true)
+        setMessage(err.requiresCoverDownloadOverride
+          ? 'A possible cover of a song already in your library was found. Enable Allow Cover Downloads, then explicitly confirm below. Nothing has been downloaded yet.'
+          : 'Review the possible library matches below. Nothing has been downloaded yet.')
         return
       }
       setError(err.message || 'Could not start the URL download.')
@@ -1768,10 +1788,12 @@ export default function MusicSearch({ initialPage = 'find' }) {
               <div className="text-[11px] font-semibold text-[#ddd]">Library integrity & metadata repair</div>
               <p className="mt-1 text-[10px] text-[#888]">Scan your private music folder for missing tags or artwork and duplicate candidates. Nothing is changed or deleted by a scan.</p>
             </div>
-            <button type="button" onClick={handleIntegrityScan} disabled={integrityLoading}
-              className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
-              {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => handleIntegrityScan()} disabled={integrityLoading}
+                className="shrink-0 rounded-full border border-[#555] px-4 py-2 text-[11px] text-[#ddd] hover:border-accent hover:text-white disabled:opacity-40">
+                {integrityLoading ? 'Scanning library…' : 'Scan library integrity'}
+              </button>
+            </div>
           </div>
           <div className="mt-3 mb-3">
             <FolderStructureRepair />
@@ -2147,7 +2169,8 @@ export default function MusicSearch({ initialPage = 'find' }) {
                             <ArtistCreditComposer label="Album artist credit" value={editor.fields.album_artist || ''} secondary={false} onChange={value => { updateArtistRepairField(track.path, 'album_artist', value); updateArtistRepairField(track.path, 'album_artist_credit', value) }} />
                           </div>
                           <div className="mt-3 flex flex-wrap items-center gap-2">
-                            <button type="button" onClick={() => researchArtistCreditIssue(track)} disabled={busy} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">{busy ? 'Researching…' : 'Research MusicBrainz alternatives'}</button>
+                            <button type="button" onClick={() => researchArtistCreditIssue(track, 'artist')} disabled={editor.loading} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">Research primary artist suggestions</button>
+                            <button type="button" onClick={() => researchArtistCreditIssue(track, 'album_artist')} disabled={editor.loading} className="rounded-full border border-violet-300/30 px-3 py-1.5 text-[10px] text-violet-100 disabled:opacity-40">Research album artist suggestions</button>
                           </div>
                           {editor.research && <div className="mt-3 space-y-2">
                             {['artist','album_artist'].map(field => {
@@ -2164,7 +2187,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                               </div>
                             })}
                           </div>}
-                          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Secondary artist and contributor credits</div>
+                          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[#cbb88f]">Secondary artist and contributor credits</div><p className="mt-1 text-[10px] text-[#888]">Each contributor field is independent. MusicBrainz does not alter these credits; all manual edits still require preview, backup-backed apply, and explicit accept or restore.</p>
                           <div className="mt-2 grid gap-2 sm:grid-cols-2">
                             {secondaryFields.map(field => <label key={field} className="text-[9px] uppercase tracking-wider text-[#999]">{field.replaceAll('_',' ')} · multiple names supported
                               <textarea rows={1} value={editor.fields[field] || ''} onChange={event => updateArtistRepairField(track.path, field, event.target.value)} className="mt-1 w-full resize-y rounded border border-[#444] bg-[#181818] px-2 py-2 text-[10px] normal-case text-white" />
@@ -2282,6 +2305,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                 placeholder="https://music.youtube.com/watch?v=…"
                 className="mt-2 w-full bg-[#101010] border border-[#333] rounded-lg px-3 py-3 text-[14px] text-white outline-none focus:border-accent" />
             </label>
+            <label className="mt-3 flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
             <div className="mt-4 border-t border-[#2b2b2b] pt-4">
               <div className="text-[11px] font-semibold text-[#ddd]">Editable download metadata</div>
               <label className="mt-3 block text-[12px] text-[#aaa]">Track title
@@ -2355,29 +2379,32 @@ export default function MusicSearch({ initialPage = 'find' }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-white">{playlistPreview.title || 'YouTube Music playlist'}</div>
-                <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded from selection</div>
+                <div className="mt-1 text-[10px] text-[#888]">{playlistPreview.tracks.length} entries · already-downloaded tracks are excluded; possible matches stay unselected until you choose them</div>
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-[10px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
+                <button type="button" onClick={() => setPlaylistSelectedById(Object.fromEntries(playlistPreview.tracks.filter(track => track.videoId && track.metadataComplete && !track.alreadyDownloaded && (!track.potentialMatch || allowCoverDownloads)).map(track => [track.videoId, true])))} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Select all</button>
                 <button type="button" onClick={() => setPlaylistSelectedById({})} className="rounded-full border border-white/15 px-3 py-1.5 text-[10px] text-white/75">Deselect all</button>
               </div>
             </div>
             <div className="mt-3 max-h-[440px] space-y-1 overflow-y-auto">
               {playlistPreview.tracks.map((track, index) => <label key={track.videoId || index} className="flex items-center gap-3 rounded-lg border border-white/[0.06] bg-black/15 px-3 py-2">
-                <input type="checkbox" checked={!!playlistSelectedById[track.videoId]} disabled={!track.videoId || !track.metadataComplete || track.alreadyDownloaded || downloading || directURLLoading}
+                <input type="checkbox" checked={!!playlistSelectedById[track.videoId]} disabled={!track.videoId || !track.metadataComplete || track.alreadyDownloaded || (track.potentialMatch && !allowCoverDownloads) || downloading || directURLLoading}
                   onChange={event => setPlaylistSelectedById(current => ({ ...current, [track.videoId]: event.target.checked }))} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[11px] font-medium text-white">{track.title || 'Untitled playlist entry'}</div>
                   <div className="truncate text-[10px] text-white/55">{track.artist || 'Artist unavailable'}{track.album ? ' · ' + track.album : ''}</div>
                   {track.potentialMatch && <div className="truncate text-[9px] text-amber-200/80">Similar library track: {track.potentialMatchTitle}{track.potentialMatchArtist ? ' — ' + track.potentialMatchArtist : ''}</div>}
                 </div>
-                {track.alreadyDownloaded
-                  ? <span className="shrink-0 text-[9px] text-emerald-300">Already downloaded</span>
-                  : track.potentialMatch
-                    ? <span className="shrink-0 text-[9px] text-amber-200">Possible match</span>
-                    : !track.metadataComplete
-                      ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
-                      : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
+                {progress[track.videoId]
+                  ? <span className={`shrink-0 text-[9px] ${progress[track.videoId] === 'Failed' ? 'text-red-300' : ['Downloaded','Already in library'].includes(progress[track.videoId]) ? 'text-emerald-300' : progress[track.videoId] === 'Downloading' || progress[track.videoId] === 'Enriching metadata' ? 'text-sky-200' : 'text-white/55'}`}>{progress[track.videoId]}</span>
+                  : track.alreadyDownloaded
+                    ? <span className="shrink-0 text-[9px] text-emerald-300">Already downloaded</span>
+                    : track.potentialMatch
+                      ? <span className="shrink-0 text-[9px] text-amber-200">Possible match</span>
+                      : !track.metadataComplete
+                        ? <span className="shrink-0 text-[9px] text-amber-200">Missing metadata</span>
+                        : <span className="shrink-0 text-[9px] text-white/35">{durationLabel(track.durationMs)}</span>}
               </label>)}
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
@@ -2443,9 +2470,11 @@ export default function MusicSearch({ initialPage = 'find' }) {
 
         {potentialMatches.length > 0 && (
           <section role="alert" className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-4">
-            <div className="text-[13px] font-semibold text-amber-100">Possible similar tracks already in your library</div>
+            <div className="text-[13px] font-semibold text-amber-100">{coverDownloadOverrideRequired ? 'Possible cover of a song already in your library' : 'Possible similar tracks already in your library'}</div>
             <p className="mt-1 text-[11px] leading-relaxed text-amber-100/70">
-              These matches are based on title, artist and duration metadata. They are warnings, not confirmed duplicates. Existing files will not be changed.
+              {coverDownloadOverrideRequired
+              ? 'The selected result has the same song title as a track already in your library but a different performing artist. Enable Allow Cover Downloads and confirm that you want to download a cover of the existing song. The original file will remain untouched.'
+              : 'These matches are based on title, artist and duration metadata. They are warnings, not confirmed duplicates. Existing files will not be changed.'}
             </p>
             <div className="mt-3 space-y-3">
               {potentialMatches.map((match, index) => (
@@ -2461,6 +2490,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
                       <div className="text-[10px] uppercase tracking-wider text-white/40">Already in your library</div>
                       <div className="mt-1 truncate text-[12px] font-semibold text-white">{match.existingTitle}</div>
                       <div className="mt-1 truncate text-[11px] text-white/65">{match.existingArtist}{match.existingAlbum ? ' · ' + match.existingAlbum : ''}</div>
+                      {coverDownloadOverrideRequired && <p className="mt-2 text-[11px] font-medium text-amber-100">Are you sure you want to download a cover of “{match.existingTitle}” by {match.existingArtist}? The existing original will not be modified.</p>}
                       <div className="mt-1 text-[10px] text-white/40">{durationLabel(match.existingDurationMs)}</div>
                       {match.existingRelativePath && <div className="mt-1 break-all text-[10px] text-white/35">{match.existingRelativePath}</div>}
                     </div>
@@ -2473,8 +2503,8 @@ export default function MusicSearch({ initialPage = 'find' }) {
               ))}
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => { setPotentialMatches([]); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
-              <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : potentialMatchSource === 'playlist' ? handleDownloadYouTubePlaylist(true) : handleDownload(true)} disabled={downloading} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">Download anyway</button>
+              <button type="button" onClick={() => { setPotentialMatches([]); setCoverDownloadOverrideRequired(false); setMessage('Download cancelled. No files were changed.') }} className="rounded-full border border-white/15 px-4 py-2 text-[11px] text-white/70 hover:text-white">Cancel download</button>
+              <button type="button" onClick={() => potentialMatchSource === 'url' ? handleDownloadFromVideoURL(true) : potentialMatchSource === 'playlist' ? handleDownloadYouTubePlaylist(true) : handleDownload(true)} disabled={downloading || (coverDownloadOverrideRequired && !allowCoverDownloads)} className="rounded-full bg-accent px-4 py-2 text-[11px] font-semibold text-black disabled:opacity-40">{coverDownloadOverrideRequired ? 'Download cover anyway' : 'Download anyway'}</button>
             </div>
           </section>
         )}
@@ -2483,6 +2513,7 @@ export default function MusicSearch({ initialPage = 'find' }) {
           <div className="mt-6">
             <div className="flex items-center justify-between gap-4">
               <div className="text-[13px] font-semibold">Review matches <span className="text-[#777] font-normal">· {selectedTracks.length} selected across all searches</span></div>
+              <label className="flex items-center gap-2 text-[11px] text-[#ccc]"><input type="checkbox" checked={allowCoverDownloads} onChange={event => setAllowCoverDownloads(event.target.checked)} />Allow Cover Downloads</label>
               <button type="button" onClick={() => handleDownload(false)} disabled={!selectedTracks.length || selectedTracks.length > 100 || downloading}
                 className="rounded-full bg-accent text-black font-semibold text-[12px] px-5 py-2.5 disabled:opacity-40">
                 {downloading ? 'Downloading…' : 'Download selected (' + selectedTracks.length + ')'}

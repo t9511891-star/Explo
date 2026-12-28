@@ -2,6 +2,7 @@ package metadatarepair
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"explo/src/discovery"
@@ -13,6 +14,25 @@ import (
 // incomplete MusicBrainz research never returns a partial candidate list.
 func artistCreditNeedsReview(complete bool, candidateCount int) bool {
 	return complete && candidateCount == 0
+}
+
+func (s Service) ResearchArtistCreditAlternative(ctx context.Context, relativePath, field string) (map[string]any, error) {
+	if field != "artist" && field != "album_artist" {
+		return nil, errors.New("unsupported artist-credit research field")
+	}
+	target, err := s.safeTarget(relativePath)
+	if err != nil { return nil, err }
+	current, err := s.readTags(ctx, target)
+	if err != nil { return nil, err }
+	credit := strings.TrimSpace(current[field])
+	out := map[string]any{}
+	if credit == "" {
+		out[field] = map[string]any{"original":"", "candidates":[]discovery.ArtistCreditCandidate{}, "complete":true, "needs_review":false}
+		return map[string]any{"path":relativePath,"credits":out}, nil
+	}
+	candidates, complete, reason := discovery.EnumerateMusicBrainzArtistCredit(ctx, util.NewHttp(util.HttpClientConfig{Timeout:45}), credit)
+	out[field] = map[string]any{"original":credit,"candidates":candidates,"complete":complete,"needs_review":artistCreditNeedsReview(complete,len(candidates)),"research_incomplete":!complete,"reason":reason}
+	return map[string]any{"path":relativePath,"credits":out}, nil
 }
 
 func (s Service) ResearchArtistCreditAlternatives(ctx context.Context, relativePath string) (map[string]any, error) {

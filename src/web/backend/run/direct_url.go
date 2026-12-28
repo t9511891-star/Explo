@@ -65,6 +65,7 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 		MetadataOverrides map[string]string `json:"metadataOverrides,omitempty"`
 		CoverURL string `json:"coverUrl,omitempty"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
+		AllowCoverDownloads bool `json:"allowCoverDownloads,omitempty"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -168,7 +169,8 @@ func (mr *ManualRun) HandleDownloadFromURL(w http.ResponseWriter, r *http.Reques
 	body, err := json.Marshal(struct {
 		Tracks []SearchTrackResult `json:"tracks"`
 		ConfirmPotentialMatches bool `json:"confirmPotentialMatches,omitempty"`
-	}{Tracks: []SearchTrackResult{track}, ConfirmPotentialMatches: input.ConfirmPotentialMatches})
+		AllowCoverDownloads bool `json:"allowCoverDownloads,omitempty"`
+	}{Tracks: []SearchTrackResult{track}, ConfirmPotentialMatches: input.ConfirmPotentialMatches, AllowCoverDownloads: input.AllowCoverDownloads})
 	if err != nil {
 		http.Error(w, "could not prepare the direct video download", http.StatusInternalServerError)
 		return
