@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"explo/src/web/backend/tenant"
 )
@@ -199,7 +200,10 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	} else { newRelativePath=relativePath }
 	evidence:=map[string]any{"source":"album-repair-cover-review","relativePath":relativePath,"fileHash":fileHash,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit,"coverTitle":input.CoverTitle,"userEvidence":json.RawMessage(input.Evidence)}
 	evidenceJSON,err:=json.Marshal(evidence);if err!=nil { http.Error(w,"could not encode cover evidence",http.StatusInternalServerError); return }
-	_,err=env.WriteDB.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
+	tx,err:=env.WriteDB.BeginTx(r.Context(),nil)
+	if err!=nil { http.Error(w,"could not start cover relationship save",http.StatusInternalServerError); return }
+	defer func(){ _=tx.Rollback() }()
+	_,err=tx.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
 		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,
 		 original_title,original_artist_credit,original_artist_ids,cover_album_title,evidence_json)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?)
@@ -209,11 +213,12 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 		 cover_album_title=VALUES(cover_album_title),evidence_json=VALUES(evidence_json)`,
 		input.RelationID,input.TrackID,recordingID,input.OriginalRecordingID,coveringArtistCredit,artistIDs,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,coverAlbumTitle,string(evidenceJSON))
 	if err!=nil { http.Error(w,"could not save cover-song relationship",http.StatusInternalServerError); return }
-	result,err:=env.WriteDB.ExecContext(r.Context(),`UPDATE music_tracks SET cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
-		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
+	result,err:=tx.ExecContext(r.Context(),`UPDATE music_tracks SET relative_path=?,file_hash=UNHEX(?),cover_relation_id=?,is_cover=1,cover_original_title=?,cover_original_artist_credit=?,cover_original_artist_ids=?,cover_original_recording_id=?
+		WHERE track_id=? AND file_hash=UNHEX(?) AND is_missing=0`,newRelativePath,newFileHash,input.RelationID,input.OriginalTitle,input.OriginalArtistCredit,input.OriginalArtistIDs,input.OriginalRecordingID,input.TrackID,input.ExpectedFileHash)
 	if err!=nil { http.Error(w,"cover relationship saved but catalogue association failed; retry the save",http.StatusInternalServerError); return }
 	if affected,_:=result.RowsAffected();affected!=1 { http.Error(w,"cover track changed during relationship save; reload and reconcile it",http.StatusConflict); return }
-	writeJSON(w,http.StatusOK,map[string]any{"saved":true,"coverRelationId":input.RelationID,"coverAlbumTitle":coverAlbumTitle,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit})
+	if err=tx.Commit();err!=nil { http.Error(w,"cover relationship transaction could not be committed; retry the save",http.StatusInternalServerError); return }
+	writeJSON(w,http.StatusOK,map[string]any{"saved":true,"coverRelationId":input.RelationID,"coverAlbumTitle":coverAlbumTitle,"coveringArtist":coveringArtist,"coveringArtistCredit":coveringArtistCredit,"relativePath":newRelativePath,"fileHash":newFileHash})
 }
 
 func (m *Manager) HandleCoverSongVerification(w http.ResponseWriter,r *http.Request,env tenant.Environment) {
