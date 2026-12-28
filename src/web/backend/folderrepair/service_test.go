@@ -680,6 +680,13 @@ func TestStaleAlbumOwnerScanRejectsFolderWithAnyFileOrLiveTrack(t *testing.T) {
 			for _, op := range plan.Operations {
 				if op.Kind == "clear_stale_album_entry" { t.Fatalf("unsafe stale album owner was scheduled: %#v", op) }
 			}
+			if liveTracks > 0 {
+				found := false
+				for _, conflict := range plan.PathConflicts {
+					if conflict.Source == "catalogue album 19" && strings.Contains(conflict.Reason, "1 live track row") { found = true }
+				}
+				if !found { t.Fatalf("empty folder with live track rows was not surfaced as an integrity conflict: %#v", plan.PathConflicts) }
+			}
 		})
 	}
 }
