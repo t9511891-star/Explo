@@ -477,6 +477,9 @@ export default function AlbumRepair() {
     const coveringArtistCredit = String(candidate.artistCredit || coveringArtist).trim()
     const originalTitle = String(matched.releaseTrackTitle || '').trim()
     const originalArtistCredit = String(matched.releaseArtistCredit || '').trim()
+    const reviewedPath = String(matched.relativePath || candidate.relativePath || '')
+    const reviewedFileHash = String(matched.fileHash || candidate.fileHash || '')
+    if (!reviewedPath || !reviewedFileHash) { setError('The release review has no current safe file path and SHA-256 snapshot. Review the track again.'); return }
     if (!originalTitle || !originalArtistCredit) { setError('The matched MusicBrainz track is missing its original title or artist credit. Nothing was verified.'); return }
     setCoverBusy(current => ({ ...current, [candidate.trackId]: true }))
     setError('')
@@ -500,17 +503,17 @@ export default function AlbumRepair() {
       }
       const pending = {
         trackId: candidate.trackId,
-        expectedFileHash: candidate.fileHash,
+        expectedFileHash: reviewedFileHash,
         coverRelationId: candidate.coverRelationId,
         originalTitle,
         originalArtistCredit,
         originalArtistIDs: matched.releaseArtistIds || '',
         originalRecordingID: matched.recordingId || '',
-        evidence: { source: 'musicbrainz-release-review', releaseId: review.releaseId, evidenceHash: review.evidenceHash, reviewedPath: candidate.relativePath, reviewedFileHash: candidate.fileHash },
+        evidence: { source: 'musicbrainz-release-review', releaseId: review.releaseId, evidenceHash: review.evidenceHash, reviewedPath, reviewedFileHash },
       }
       let proposal
       try {
-        proposal = await previewManualTrackMetadataRepair(candidate.relativePath, metadata, candidate.fileHash || '')
+        proposal = await previewManualTrackMetadataRepair(reviewedPath, metadata, reviewedFileHash)
       } catch (previewError) {
         const detail = String(previewError.message || '')
         if (!detail.includes('does not change') && !detail.includes('no metadata changes')) throw previewError
@@ -534,7 +537,7 @@ export default function AlbumRepair() {
         evidence: { source: 'musicbrainz-release-review', evidenceHash: review.evidenceHash, matchedBy: matched.matchedBy },
       })
       setPendingCoverRelation(pending)
-      setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: candidate.relativePath, proposal }])
+      setProposals([{ trackId: candidate.trackId, title: originalTitle + ' — cover by ' + coveringArtist, path: reviewedPath, proposal }])
       setProposalMode('covers')
       setAppliedIds([])
       setMessage('Cover release verified. The original-song title, artist and recording identity are ready for a rollback-protected metadata preview. The cover artist remains the performing artist.')
