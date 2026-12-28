@@ -225,6 +225,14 @@ func (m *Manager) HandleSaveCoverSongRelation(w http.ResponseWriter,r *http.Requ
 	tx,err:=env.WriteDB.BeginTx(r.Context(),nil)
 	if err!=nil { http.Error(w,"could not start cover relationship save",http.StatusInternalServerError); return }
 	defer func(){ _=tx.Rollback() }()
+	var existingSourceTrackID int64
+	relationErr:=tx.QueryRowContext(r.Context(),"SELECT source_track_id FROM music_cover_song_relations WHERE cover_relation_id=? FOR UPDATE",input.RelationID).Scan(&existingSourceTrackID)
+	if relationErr==nil && existingSourceTrackID!=input.TrackID {
+		http.Error(w,"cover relation ID is already assigned to a different source track",http.StatusConflict); return
+	}
+	if relationErr!=nil && relationErr!=sql.ErrNoRows {
+		http.Error(w,"could not verify existing cover relation ownership",http.StatusInternalServerError); return
+	}
 	_,err=tx.ExecContext(r.Context(),`INSERT INTO music_cover_song_relations
 		(cover_relation_id,source_track_id,covering_recording_id,original_recording_id,covering_artist_credit,covering_artist_ids,
 		 original_title,original_artist_credit,original_artist_ids,cover_album_title,evidence_json)
