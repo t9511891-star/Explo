@@ -46,9 +46,14 @@ func sameAlbumPathIdentity(left, right albumPathIdentity) bool {
 	if normalizeAlbumIdentityText(left.Title) == "" || normalizeAlbumIdentityText(left.Title) != normalizeAlbumIdentityText(right.Title) {
 		return false
 	}
+	leftReleaseID := strings.TrimSpace(left.ReleaseID)
+	rightReleaseID := strings.TrimSpace(right.ReleaseID)
+	leftReleaseGroupID := strings.TrimSpace(left.ReleaseGroupID)
+	rightReleaseGroupID := strings.TrimSpace(right.ReleaseGroupID)
 	if left.Curated != right.Curated ||
-		!strings.EqualFold(strings.TrimSpace(left.ReleaseID), strings.TrimSpace(right.ReleaseID)) ||
-		!strings.EqualFold(strings.TrimSpace(left.ReleaseGroupID), strings.TrimSpace(right.ReleaseGroupID)) {
+		!strings.EqualFold(leftReleaseID, rightReleaseID) ||
+		!strings.EqualFold(leftReleaseGroupID, rightReleaseGroupID) ||
+		(leftReleaseID == "" && leftReleaseGroupID == "") {
 		return false
 	}
 	if left.AlbumArtistID.Valid != right.AlbumArtistID.Valid {
