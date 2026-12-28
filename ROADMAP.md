@@ -16,41 +16,11 @@ The replacement Covers panel is now a separate frontend component (`Covers.jsx`)
 - Also removed the former separate cover-verification API wrapper, backend route and handler. The independent relation-save transaction now validates the server-held MusicBrainz review session and records the verified decision together with the cover relation and renamed catalogue path.
 - CI run #2551 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation at commit 3b8362e20f059e182cf564581ae8b53d5754df2b. This run predates the final legacy-code cleanup; rerun #2555 is validating the cleaned component integration. No image-publish job ran or stable test image was changed.
 ### Still required before this is ready
-- First validation run exposed two metadatarepair test-fixture issues: the existing cover validation fixture omitted the new cover TITLE tag, and the fake ffprobe did not model tag read-back after remux. Corrected both fixtures and added a cover filename collision test that requires the original file and rollback backup to remain intact. Latest validation is running on commit 2471975ce402299fd007e8c077c6aabdf8329abf (Actions run #2530).
-- Validate the new component and backend changes with CI; fix every Go/frontend/lint failure.
-- Add/complete focused tests for cover metadata tag read-back, release-review recording-ID override, filename collision/rollback behavior, and cover relationship persistence.
-- Confirm the catalogue scan safely reconciles the renamed file path and refreshed hash after acceptance; do not reindex.
-- Ensure the dedicated Covers workflow's verified status and durable evidence semantics are coherent after metadata acceptance. Do not treat a tag-only review as a durable verification-ledger decision unless the file snapshot remains valid.
-- Remove the now-hidden legacy Covers handlers/state after the replacement has passed validation.
-- No stable test image has been published for this work.
-
-## 2026-12-28 — Independent Covers workflow rebuild (design and branch prepared)
-
-The current Covers implementation is being retired rather than incrementally patched. Rebuild it as an independent workflow by copying the complete Release Classification UI and its behavior into Covers, with dedicated cover-specific component state, handlers, API functions, and backend operations. Do not share Release Classification handlers or silently route Covers through ordinary release-verification behavior.
-
-### Required Covers workflow
-- Start with the same full queue/table, artwork, search, pagination, diagnostics, expansion/review layout and interaction pattern as Release Classification.
-- Each candidate has a **Mark as cover** action. It expands an inline editor that can be collapsed again.
-- The editor requires the cover artist name and a new displayed title. The new title must also rename the physical audio file safely, not merely change its TITLE tag.
-- The same editor accepts a MusicBrainz recording UUID and MusicBrainz release UUID. Those identifiers are used to resolve the original recording/release and populate the original-work metadata.
-- Persist the cover marker and cover identity in the audio file itself, together with the original-work metadata. Keep the performing/cover artist and displayed cover title distinct from the original artist/title.
-- Ordinary Release Classification must detect the persistent cover marker and preserve the cover artist, displayed title, cover marker and cover-specific fields when re-verifying. It must still be able to reverify the original release and refresh original-work metadata without converting the cover back into the original recording.
-- Use rollback-backed metadata and file-rename operations. Verify path safety, source file hash, destination collision and rollback state before any rename. No overwrite or deletion of another file.
-- Do not modify existing cover relationships or verification records as part of this UI rebuild until the new workflow can migrate/reconcile them safely. No catalogue reindex.
-
-### Metadata design / safeguards
-- Use explicit Explo-owned cover fields (including an Explo cover marker or equivalent) for cover status, displayed cover title/artist, original title/artist, original recording ID and original release ID. Confirm the repository's tag-key normalization and supported audio formats before choosing final on-disk key spelling.
-- Keep MusicBrainz recording/release IDs as original-work identifiers; do not overwrite the cover's own recording identity without retaining the cover/original distinction.
-- Treat the displayed title as the user-selected cover title and the original title as MusicBrainz-derived data. The file basename follows the displayed cover title.
-- Release Classification must be explicitly cover-aware at metadata-preview generation and at the backend apply boundary; frontend-only preservation is insufficient.
-
-### Status
-- New isolated branch: feature/covers-independent-workflow, based on the current Covers/Folder Repair work.
-- The current Covers UI and workflow remain unchanged. The isolated branch and implementation requirements are prepared; the independent component, backend operations, metadata safeguards and tests have not yet been applied.
-- No media files, tags, filenames, catalogue rows, or verification decisions have been changed by starting this rebuild.
-- Do not publish the stable test image until Go tests, lint, frontend build, Docker build and ZimaOS Compose validation pass; use only ghcr.io/t9511891-star/explo:test-image.
-
----
+- Add focused regression coverage for the recording-ID override and the transactional cover relation/verification/path update; current metadata read-back, cover-preservation, filename-rename and collision/rollback tests are in place.
+- Complete the latest CI run. Run #2551 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation before the final legacy cleanup. Run #2561 has passed Go lint, frontend build, Docker build and Compose validation; its separate Go test job is still finishing. Run #2562 is validating the latest artist-ID cleanup.
+- Validate one end-to-end cover in the stable test image after publication: confirm the selected title/artist tags, original recording/release metadata, filename, cover marker, verification ledger row and updated catalogue path/hash.
+- Confirm a normal catalogue scan keeps the updated track attached to the same catalogue identity and does not create a duplicate. Do not run a catalogue reindex.
+- No stable test image has been published for this work; all publish jobs have been skipped.
 
 ## 2026-12-28 — Cover verified-release lookup fallback and PSYCHO album-owner conflict (validation pending)
 
