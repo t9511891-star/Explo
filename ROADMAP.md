@@ -1,3 +1,24 @@
+## 2026-12-28 — Independent Covers workflow rebuild (implementation in progress)
+
+The replacement Covers panel is now a separate frontend component (`Covers.jsx`) with independent React state and its own API request functions. The old panel is no longer rendered. The replacement uses the Release Classification-style table layout, embedded artwork, filter, verified-release toggle, pagination, status and per-track expandable editor.
+
+### Implemented on the isolated branch
+- Added dedicated cover identity tags to the metadata repair tag allowlist and read-back validation: `EXPLO_IS_COVER`, `EXPLO_COVER_TITLE`, `EXPLO_COVER_ARTIST`, and `EXPLO_COVER_ORIGINAL_RELEASE_ID`.
+- Ordinary metadata proposals now detect existing cover markers (including the legacy approved-cover marker) and strip attempts to replace the cover's TITLE/ARTIST/album-artist identity. Original MusicBrainz release identifiers can still be refreshed.
+- Cover proposals must supply a consistent cover marker, display title and cover artist; the TITLE and ARTIST tags must match the dedicated cover identity tags.
+- Added a cover-specific accepted-filename path: only an explicitly cover-marking proposal renames the file, using the user-selected cover title and cover artist. It uses a no-overwrite hard-link/unlink operation and rejects destination collisions. Rename occurs only when the user chooses Keep changes; Restore remains available before that point.
+- Added an optional recording UUID override to track-scoped MusicBrainz release review. Covers can use the user-entered recording UUID to match the original recording on the selected release.
+- Added independent Covers API functions and a new expandable editor with cover artist, displayed cover title, recording UUID and release UUID. It requires a unique recording match and a stable file snapshot before preparing metadata.
+- Cover metadata preview writes the original recording/release identifiers and original title/artist separately from the cover title/artist. Catalogue relationship persistence is a separate retryable step after the file metadata is kept.
+
+### Still required before this is ready
+- Validate the new component and backend changes with CI; fix every Go/frontend/lint failure.
+- Add/complete focused tests for cover metadata tag read-back, release-review recording-ID override, filename collision/rollback behavior, and cover relationship persistence.
+- Confirm the catalogue scan safely reconciles the renamed file path and refreshed hash after acceptance; do not reindex.
+- Ensure the dedicated Covers workflow's verified status and durable evidence semantics are coherent after metadata acceptance. Do not treat a tag-only review as a durable verification-ledger decision unless the file snapshot remains valid.
+- Remove the now-hidden legacy Covers handlers/state after the replacement has passed validation.
+- No stable test image has been published for this work.
+
 ## 2026-12-28 — Independent Covers workflow rebuild (design and branch prepared)
 
 The current Covers implementation is being retired rather than incrementally patched. Rebuild it as an independent workflow by copying the complete Release Classification UI and its behavior into Covers, with dedicated cover-specific component state, handlers, API functions, and backend operations. Do not share Release Classification handlers or silently route Covers through ordinary release-verification behavior.
