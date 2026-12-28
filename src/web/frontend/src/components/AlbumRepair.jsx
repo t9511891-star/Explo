@@ -1302,42 +1302,34 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/50"><span>{coverTotal} track(s) · {coverCandidates.filter(item => item.isCover).length} marked as covers on this page</span><label className="flex items-center gap-2 text-white/65"><input type="checkbox" checked={displayVerifiedCoverReleases} onChange={event => { setCoverOffset(0); setDisplayVerifiedCoverReleases(event.target.checked) }} /> Display Verified Releases</label><span>{coverLoading ? 'Loading…' : 'Review and curate cover relationships'}</span></div>
       {coverLoading ? <p className="py-8 text-center text-sm text-white/50">Loading cover-song candidates…</p> : coverCandidates.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No tracks matched this cover review search.</p> : coverCandidates.map(candidate => {
         const draft = coverDrafts[candidate.trackId] || {}
+        const review = coverReviews[candidate.trackId]
+        const matched = review?.tracks?.[0]
         const coveringArtist = candidate.mainArtist || candidate.artistCredit || 'Unknown performing artist'
         return <div key={candidate.trackId} className="space-y-3 rounded-lg border border-white/10 p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0"><div className="text-sm font-semibold text-white">{candidate.title}</div><div className="mt-1 text-xs text-white/65">{candidate.artistCredit || 'Unknown artist'} · {candidate.album || 'No album'}</div><div className="mt-1 break-all text-[10px] text-white/35">{candidate.relativePath}</div></div>
-            <div className="flex flex-wrap items-center gap-2"><span className={candidate.isCover ? 'rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] text-emerald-100' : 'rounded-full bg-white/5 px-2 py-1 text-[10px] text-white/55'}>{candidate.isCover ? 'Approved cover' : 'Not marked as cover'}</span>{candidate.isCover && <span className="text-[10px] text-white/55">Release: {candidate.verification || 'unverified'}</span>}</div>
+            <div className="min-w-0"><div className="text-sm font-semibold text-white">{candidate.title}</div><div className="mt-1 text-xs text-white/65">Cover artist: {candidate.artistCredit || coveringArtist}</div><div className="mt-1 break-all text-[10px] text-white/35">{candidate.relativePath}</div></div>
+            <div className="flex flex-wrap items-center gap-2"><span className={candidate.isCover ? 'rounded-full bg-emerald-300/10 px-2 py-1 text-[10px] text-emerald-100' : 'rounded-full bg-white/5 px-2 py-1 text-[10px] text-white/55'}>{candidate.isCover ? 'Marked as cover' : 'Not marked as cover'}</span>{candidate.isCover && <span className="text-[10px] text-white/55">Release: {candidate.verification || 'unverified'}</span>}</div>
           </div>
-          <div className="grid gap-2 md:grid-cols-2">
-            <label className="block text-xs text-white/70">Original song title
-              <input value={draft.originalTitle || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalTitle',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" />
-            </label>
-            <label className="block text-xs text-white/70">Original artist
-              <input value={draft.originalArtistCredit || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalArtistCredit',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Original performer, not the covering artist" />
-            </label>
-            <label className="block text-xs text-white/70">Original artist MusicBrainz IDs (optional)
-              <input value={draft.originalArtistIDs || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalArtistIDs',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="UUIDs separated by semicolons" />
-            </label>
-            <label className="block text-xs text-white/70">Original recording MusicBrainz ID (optional)
-              <input value={draft.originalRecordingID || ''} onChange={event => updateCoverDraft(candidate.trackId,'originalRecordingID',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Recording UUID, if available" />
-            </label>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
-            <div className="text-[10px] text-white/45">Covering artist: {candidate.artistCredit || coveringArtist} · Resulting album: Covers - {coveringArtist}</div>
-            <button type="button" onClick={() => previewCoverSong(candidate)} disabled={busy || reviewBusy || proposals.length > 0 || appliedIds.length > 0 || !candidate.fileHash} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">{candidate.isCover ? 'Review cover metadata changes' : 'Preview cover marking'}</button>
-          </div>
-          {candidate.isCover && <div className="space-y-2 rounded border border-white/10 bg-black/20 p-3">
-            <div className="text-xs font-semibold text-white/75">Independent release verification</div>
-            <p className="text-[10px] text-white/45">A MusicBrainz release UUID is optional. If the covering artist or release is not listed, provide manual evidence and explicitly verify the release here.</p>
-            <div className="grid gap-2 md:grid-cols-2">
-              <label className="block text-xs text-white/70">MusicBrainz release UUID (optional)
-                <input value={draft.releaseId || ''} onChange={event => updateCoverDraft(candidate.trackId,'releaseId',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Optional release UUID" />
+          {!candidate.isCover ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+            <span className="text-[10px] text-white/45">The cover artist is taken from the downloaded track. Original-song details will be populated by MusicBrainz release verification.</span>
+            <button type="button" onClick={() => previewCoverSong(candidate)} disabled={busy || reviewBusy || proposals.length > 0 || appliedIds.length > 0 || !candidate.fileHash} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">Mark as cover</button>
+          </div> : <div className="space-y-2 rounded border border-white/10 bg-black/20 p-3">
+            <div className="text-xs font-semibold text-white/75">Verify original-song release</div>
+            <p className="text-[10px] text-white/45">Enter the MusicBrainz release for the original song. Explo matches the displayed title against that release, records the original artist separately, and keeps the performing cover artist as the track artist.</p>
+            <div className="grid gap-2 md:grid-cols-[1fr_auto]">
+              <label className="block text-xs text-white/70">MusicBrainz release UUID
+                <input value={draft.releaseId || ''} onChange={event => updateCoverDraft(candidate.trackId,'releaseId',event.target.value)} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Original-song release UUID" />
               </label>
-              <label className="block text-xs text-white/70">Verification evidence
-                <textarea value={draft.verificationEvidence || ''} onChange={event => updateCoverDraft(candidate.trackId,'verificationEvidence',event.target.value)} rows={2} className="mt-1 w-full rounded border border-white/15 bg-black/30 px-3 py-2 text-xs text-white" placeholder="Source, release page, physical/digital release details, or manual verification notes" />
-              </label>
+              <button type="button" onClick={() => reviewCoverRelease(candidate)} disabled={!!coverBusy[candidate.trackId] || busy} className="self-end rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">{coverBusy[candidate.trackId] ? 'Reviewing…' : 'Review release'}</button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] text-white/45">Latest decision: {candidate.verification || 'unverified'} {candidate.verifiedReleaseId ? '· ' + candidate.verifiedReleaseId : ''}</span><button type="button" onClick={() => verifyCoverRelease(candidate)} disabled={busy || !!coverBusy[candidate.trackId]} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">{coverBusy[candidate.trackId] ? 'Saving…' : 'Verify cover release'}</button></div>
+            {review && <div className="space-y-2 rounded border border-white/10 bg-white/[0.02] p-2 text-xs text-white/70">
+              <div className="font-semibold text-white">{review.releaseTitle}</div>
+              <div>{review.releaseArtistCredit} · {review.releaseType || 'Release type unavailable'} · {review.releaseDate || 'Release date unavailable'}</div>
+              <div className="rounded bg-black/20 p-2"><div className="font-semibold text-white/80">Matched original song</div><div>{matched?.releaseTrackTitle || 'No title match'} — {matched?.releaseArtistCredit || 'No original artist credit'}</div><div className="mt-1 text-[10px] text-white/45">Match: {matched?.matchedBy || '—'} · Stable file snapshot: {matched?.fileSnapshotStatus || '—'}</div></div>
+              <div className="text-[10px] text-white/45">The release review must identify exactly one original-song track and confirm that the local cover file has not changed since review.</div>
+              <button type="button" onClick={() => confirmCoverRelease(candidate)} disabled={!review.eligible || !matched?.matched || !!coverBusy[candidate.trackId] || busy || proposals.length > 0 || appliedIds.length > 0} className="rounded border border-emerald-300/30 px-3 py-2 text-xs text-emerald-100 disabled:opacity-40">Confirm release and prepare metadata</button>
+            </div>}
+            <div className="text-[10px] text-white/45">Latest decision: {candidate.verification || 'unverified'} {candidate.verifiedReleaseId ? '· ' + candidate.verifiedReleaseId : ''}</div>
           </div>}
         </div>
       })}
