@@ -68,6 +68,7 @@ func TestSameAlbumPathIdentityAllowsOnlyExactStableAlbumMatch(t *testing.T) {
 		{name: "different album artist is not merged", other: albumPathIdentity{Title: base.Title, AlbumArtistID: sql.NullInt64{Int64: 43, Valid: true}, AlbumArtistCredit: base.AlbumArtistCredit, ReleaseID: base.ReleaseID, ReleaseGroupID: base.ReleaseGroupID, Curated: true}},
 		{name: "different partition is not merged", other: albumPathIdentity{Title: base.Title, AlbumArtistID: artistID, AlbumArtistCredit: base.AlbumArtistCredit, ReleaseID: base.ReleaseID, ReleaseGroupID: base.ReleaseGroupID, Curated: false}},
 		{name: "missing release identity is not silently equated", other: albumPathIdentity{Title: base.Title, AlbumArtistID: artistID, AlbumArtistCredit: base.AlbumArtistCredit, Curated: true}},
+		{name: "two albums without durable release identity are not merged", other: albumPathIdentity{Title: base.Title, AlbumArtistID: artistID, AlbumArtistCredit: base.AlbumArtistCredit, Curated: true}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
