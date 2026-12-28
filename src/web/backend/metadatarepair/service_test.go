@@ -154,6 +154,12 @@ func TestOrdinaryReleaseVerificationDoesNotRenameMarkedCover(t *testing.T) {
 		"title_romanized":"Original Romanized",
 	})
 	if err != nil { t.Fatal(err) }
+	setTestFFprobeTags(t, s, map[string]string{
+		"title":"Cover Display Title", "artist":"Cover Artist",
+		"EXPLO_IS_COVER":"1", "EXPLO_COVER_APPROVED":"1",
+		"EXPLO_COVER_TITLE":"Cover Display Title", "EXPLO_COVER_ARTIST":"Cover Artist",
+		"title_romanized":"Original Romanized",
+	})
 	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
 	if _, err := s.Accept(proposal.ID); err != nil { t.Fatal(err) }
 	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); err != nil {
