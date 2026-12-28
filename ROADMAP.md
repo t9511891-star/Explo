@@ -2693,3 +2693,10 @@ Implementation requirements:
 - The Covers query still keeps verified releases hidden by default and includes them when the shared toggle is enabled; verified entries sort to the top of the page. The displayed verified count remains page-scoped.
 - These changes require Go tests/lint, frontend build, Docker build, ZimaOS Compose validation, and a live test with verified covers both with matching and stale relation pointers. Do not mark the filter fixed until the actual previously verified cover records appear in the Covers queue.
 - No reindex, production deployment, or live catalogue/file mutation has been performed.
+
+
+### CI snapshot — 2026-12-28
+- Run #2515 (commit 495c4eb0) passed Go tests, Go lint, frontend build, Docker build, and ZimaOS Compose validation. Its cover/folder test-image publish job was still running when this snapshot was written.
+- Run #2517 (commit 66eda4a2) passed Go tests, Go lint, Docker build, and ZimaOS Compose validation, including the new empty-folder/live-track integrity-conflict regression test. Its test-image publish job was still running.
+- Latest run #2519 (commit fd83fc0e, including the updated Folder Repair integrity-issue label) has passed Go lint, Docker build, and ZimaOS Compose validation; Go tests are still running.
+- The feature-branch publish workflow targets the stable ghcr.io/t9511891-star/explo:test-image tag. Do not tell the user to update ZimaOS until the latest validated commit's publish job completes successfully.
