@@ -122,6 +122,26 @@ func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); !os.IsNotExist(err) { t.Fatal("original filename should no longer exist after accepted rename") }
 }
 
+func TestCoverFilenameCollisionKeepsAppliedFileAndRollbackBackup(t *testing.T) {
+	s := testService(t)
+	destination := filepath.Join(s.MusicRoot, "Cover-Display-Title-Cover-Artist.mp3")
+	if err := os.WriteFile(destination, []byte("existing destination"), 0600); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title": "Cover Display Title", "artist": "Cover Artist",
+		"explo_is_cover": "1", "explo_cover_title": "Cover Display Title",
+		"explo_cover_artist": "Cover Artist",
+	})
+	if err != nil { t.Fatal(err) }
+	applied, err := s.Apply(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Accept(proposal.ID); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("expected destination collision to block acceptance, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); err != nil { t.Fatal("original source path should remain after collision") }
+	if _, err := os.Stat(destination); err != nil { t.Fatal("pre-existing destination should remain untouched") }
+	if _, err := os.Stat(applied.BackupPath); err != nil { t.Fatal("rollback backup must remain available after rename collision") }
+}
+
 func TestFailedRemuxLeavesOriginalAndCleansTemporaryBackup(t *testing.T) {
 	s := testService(t)
 	original, err := os.ReadFile(filepath.Join(s.MusicRoot, "song.mp3"))
