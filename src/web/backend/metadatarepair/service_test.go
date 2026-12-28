@@ -39,7 +39,9 @@ func TestOrdinaryReleaseVerificationPreservesMarkedCoverIdentity(t *testing.T) {
 	s := testService(t)
 	ffprobe := filepath.Join(filepath.Dir(s.FFprobe), "ffprobe-cover")
 	s.FFprobe = ffprobe
-	script := "#!/bin/sh\\nprintf '%s' '{\\"format\\":{\\"tags\\":{\\"title\\":\\"Cover Display Title\\",\\"artist\\":\\"Cover Artist\\",\\"EXPLO_IS_COVER\\":\\"1\\",\\"EXPLO_COVER_APPROVED\\":\\"1\\"}}}'\\n"
+script := `#!/bin/sh
+printf '%s' '{"format":{"tags":{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_APPROVED":"1"}}}'
+`
 	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
 	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
 		"title": "Original Song", "artist": "Original Artist",
