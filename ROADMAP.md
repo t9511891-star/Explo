@@ -15,7 +15,7 @@ Implementation on `feature/cover-release-review-and-psycho-reconciliation`:
 - Found a separate Folder Structure Repair UI gap: the backend already requires explicit confirmation before retiring an absent stale album-path owner as a missing tombstone, but the frontend never handled that confirmation response or sent the confirmation flag. Added a confirmation panel that explains the exact catalogue-only change and retries the selected move only after the user explicitly confirms. It does not delete media or overwrite a destination.
 - The PSYCHO stale track-path reconciliation remains guarded by exact relative-path equality and an `Lstat` proof that the destination is absent. If the live move still fails after this confirmation path is deployed, capture the exact displayed error and server log context; do not bypass the collision guard.
 
-Validation is pending. No production files were moved, no catalogue reindex was run, and no existing verified-release decisions were changed. Runtime acceptance must include the PSYCHO move, cover marking, original-song release review, metadata Keep/Restore, and verified-cover filter behavior.
+Validation on commit `a6be0f00f2fe0fd224d6f6d4f225cf27c4d3b768`: Go tests passed, Go lint passed, Docker build (including frontend production bundle) passed, and ZimaOS multi-user Compose validation passed. The dedicated cover-release test-image publication is in progress. No production files were moved, no catalogue reindex was run, and no existing verified-release decisions were changed. Runtime acceptance must include the PSYCHO move, cover marking, original-song release review, metadata Keep/Restore, and verified-cover filter behavior.
 
 ---
 
