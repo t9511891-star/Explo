@@ -74,6 +74,7 @@ export default function AlbumRepair() {
   const [coverTotal, setCoverTotal] = useState(0)
   const [coverSearch, setCoverSearch] = useState('')
   const [coverOffset, setCoverOffset] = useState(0)
+  const [displayVerifiedCoverReleases, setDisplayVerifiedCoverReleases] = useState(false)
   const [coverDrafts, setCoverDrafts] = useState({})
   const [coverLoading, setCoverLoading] = useState(false)
   const [pendingCoverRelation, setPendingCoverRelation] = useState(null)
@@ -147,7 +148,7 @@ export default function AlbumRepair() {
     if (!preserveView) setCoverLoading(true)
     setError('')
     try {
-      const result = await fetchCoverSongCandidates({ limit: PAGE_SIZE, offset: coverOffset, search: coverSearch })
+      const result = await fetchCoverSongCandidates({ limit: PAGE_SIZE, offset: coverOffset, search: coverSearch, includeVerified: displayVerifiedCoverReleases })
       setCoverCandidates(result.candidates || [])
       setCoverTotal(Number(result.total) || 0)
       setCoverDrafts(current => {
@@ -168,7 +169,7 @@ export default function AlbumRepair() {
       setError(err.message || 'Could not load cover-song review queue')
       if (!preserveView) { setCoverCandidates([]); setCoverTotal(0) }
     } finally { if (!preserveView) setCoverLoading(false) }
-  }, [coverOffset, coverSearch])
+  }, [coverOffset, coverSearch, displayVerifiedCoverReleases])
 
   useEffect(() => { if (queueView === 'covers') loadCoverCandidates() }, [queueView, loadCoverCandidates])
 
@@ -1232,7 +1233,7 @@ const releaseReviewPanel = reviewRow && <div className="space-y-3 rounded-lg bor
           <button type="button" onClick={() => loadCoverCandidates()} disabled={coverLoading} className="rounded border border-white/15 px-3 py-2 text-xs text-white disabled:opacity-40">Refresh</button>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-2 text-xs text-white/50"><span>{coverTotal} track(s) · {coverCandidates.filter(item => item.isCover).length} marked as covers on this page</span><span>{coverLoading ? 'Loading…' : 'Review and curate cover relationships'}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/50"><span>{coverTotal} track(s) · {coverCandidates.filter(item => item.isCover).length} marked as covers on this page</span><label className="flex items-center gap-2 text-white/65"><input type="checkbox" checked={displayVerifiedCoverReleases} onChange={event => { setCoverOffset(0); setDisplayVerifiedCoverReleases(event.target.checked) }} /> Display Verified Releases</label><span>{coverLoading ? 'Loading…' : 'Review and curate cover relationships'}</span></div>
       {coverLoading ? <p className="py-8 text-center text-sm text-white/50">Loading cover-song candidates…</p> : coverCandidates.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No tracks matched this cover review search.</p> : coverCandidates.map(candidate => {
         const draft = coverDrafts[candidate.trackId] || {}
         const coveringArtist = candidate.mainArtist || candidate.artistCredit || 'Unknown performing artist'
