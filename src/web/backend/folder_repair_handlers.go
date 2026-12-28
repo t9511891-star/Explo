@@ -104,7 +104,19 @@ func (s *Server) folderRepairService(r *http.Request) (folderrepair.Service,erro
 			}
 		} else if !os.IsNotExist(readErr) { return folderrepair.Service{},readErr }
 	}
-	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks,ExcludedPaths:excluded},nil
+	albumRows, albumErr := env.ReadOnlyDB.QueryContext(r.Context(), `SELECT a.album_id,a.relative_path,LOWER(HEX(a.path_hash)),COUNT(t.track_id)
+		FROM music_albums a LEFT JOIN music_tracks t ON t.album_id=a.album_id AND t.is_missing=0
+		WHERE a.is_missing=0 GROUP BY a.album_id,a.relative_path,a.path_hash ORDER BY a.album_id`)
+	if albumErr != nil { return folderrepair.Service{}, albumErr }
+	staleAlbums := make([]folderrepair.StaleAlbumOwner, 0)
+	for albumRows.Next() {
+		var owner folderrepair.StaleAlbumOwner
+		if scanErr := albumRows.Scan(&owner.AlbumID,&owner.RelativePath,&owner.PathHash,&owner.LiveTrackCount); scanErr != nil { _ = albumRows.Close(); return folderrepair.Service{}, scanErr }
+		staleAlbums = append(staleAlbums, owner)
+	}
+	if albumErr = albumRows.Err(); albumErr != nil { _ = albumRows.Close(); return folderrepair.Service{}, albumErr }
+	_ = albumRows.Close()
+	return folderrepair.Service{MusicRoot:env.MusicRoot,DataRoot:env.DataRoot,Tracks:tracks,StaleAlbumOwners:staleAlbums,ExcludedPaths:excluded},nil
 }
 
 func (s *Server) handleFolderRepairScan(w http.ResponseWriter,r *http.Request) {
@@ -160,6 +172,34 @@ func (s *Server) handleFolderRepairApply(w http.ResponseWriter, r *http.Request)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(payload)
+	}
+	// Retire explicitly selected stale album path owners before checking track
+	// moves. The update is transaction-scoped and is rolled back if any later
+	// filesystem or catalogue operation fails.
+	for _, op := range selected {
+		if op.Kind != "clear_stale_album_entry" { continue }
+		if op.CatalogueAlbumID <= 0 || op.CataloguePathHash == "" || filepath.ToSlash(filepath.Clean(filepath.FromSlash(op.Destination))) != op.Destination {
+			preflightFailure(http.StatusConflict, "the stale album repair operation is incomplete or unsafe; no files were moved")
+			return
+		}
+		var currentPath, currentHash string
+		var isMissing bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT relative_path,LOWER(HEX(path_hash)),is_missing FROM music_albums WHERE album_id=? FOR UPDATE", op.CatalogueAlbumID).Scan(&currentPath,&currentHash,&isMissing); err != nil ||
+			isMissing || currentPath != op.Destination || !strings.EqualFold(currentHash,op.CataloguePathHash) {
+			preflightFailure(http.StatusConflict, "the stale album owner changed after the scan; rescan Folder Structure Repair")
+			return
+		}
+		var liveTracks int64
+		if err := tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM music_tracks WHERE album_id=? AND is_missing=0", op.CatalogueAlbumID).Scan(&liveTracks); err != nil || liveTracks != 0 {
+			preflightFailure(http.StatusConflict, fmt.Sprintf("catalogue album %d now has live tracks and cannot be cleared as a stale folder entry", op.CatalogueAlbumID))
+			return
+		}
+		tombstonePath := filepath.ToSlash(filepath.Join("__stale_catalogue__", fmt.Sprintf("album-%d", op.CatalogueAlbumID)))
+		tombstoneHash := sha256.Sum256([]byte(tombstonePath))
+		retired, retireErr := tx.ExecContext(r.Context(), "UPDATE music_albums SET relative_path=?,path_hash=?,is_missing=1 WHERE album_id=? AND relative_path=? AND path_hash=UNHEX(?) AND is_missing=0",
+			tombstonePath,tombstoneHash[:],op.CatalogueAlbumID,op.Destination,op.CataloguePathHash)
+		if retireErr != nil { preflightFailure(http.StatusConflict, "the stale catalogue album entry could not be cleared; no files were moved"); return }
+		if affected, _ := retired.RowsAffected(); affected != 1 { preflightFailure(http.StatusConflict, "the stale catalogue album entry changed during reconciliation; rescan Folder Structure Repair"); return }
 	}
 	for _, op := range selected {
 		if op.Kind != "move_misplaced_track" { continue }
