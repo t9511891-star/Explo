@@ -961,14 +961,24 @@ export async function scanMusicFolderRepair() {
 }
 
 export async function applyMusicFolderRepair(planId, operationIds, confirmStaleAlbumOwnerReconciliation = false) {
+  // Keep the request payload deliberately primitive. A malformed/circular
+  // value from UI state must be reported here, not leak into JSON.stringify
+  // as the unhelpful browser error "cyclic object value".
+  if (typeof planId !== 'string' || !/^[a-f0-9]{32}$/.test(planId)) {
+    throw new Error('Folder repair plan is invalid or expired. Rescan before applying; no files were moved.')
+  }
+  if (!Array.isArray(operationIds) || operationIds.length === 0 || operationIds.some(id => typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id))) {
+    throw new Error('Folder repair selection contains an invalid operation ID. Rescan and select the operation again; no files were moved.')
+  }
+  const payload = {
+    plan_id: planId,
+    operation_ids: [...operationIds],
+    confirm_stale_album_owner_reconciliation: confirmStaleAlbumOwnerReconciliation === true,
+  }
   const res = await apiFetch('/api/ui/metadata/repair/folders/apply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      plan_id: planId,
-      operation_ids: operationIds,
-      confirm_stale_album_owner_reconciliation: confirmStaleAlbumOwnerReconciliation,
-    }),
+    body: JSON.stringify(payload),
   })
   if (!res.ok) {
     const body = await res.text()
