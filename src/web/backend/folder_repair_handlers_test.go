@@ -78,3 +78,10 @@ func TestSameAlbumPathIdentityAllowsOnlyExactStableAlbumMatch(t *testing.T) {
 		})
 	}
 }
+	withoutReleaseIdentity := base
+	withoutReleaseIdentity.ReleaseID = ""
+	withoutReleaseIdentity.ReleaseGroupID = ""
+	if sameAlbumPathIdentity(withoutReleaseIdentity, withoutReleaseIdentity) {
+		t.Fatal("albums without a shared MusicBrainz release or release-group identity must not be merged")
+	}
+
