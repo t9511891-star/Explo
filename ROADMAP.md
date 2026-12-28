@@ -2668,3 +2668,10 @@ Implementation requirements:
 - **Pandæmonium / album 19:** folder repair no longer treats every existing destination directory as proof that an album owner is stale. If the destination is already owned, the preflight now compares both catalogue album identities (title, album artist identity/credit, MusicBrainz release and release-group IDs, and curated partition). Only a strict matching identity may reuse the existing owner row; the moving track is then reassigned to that album ID while retaining its track ID, file hash, metadata, and verification/playlist relationships. Ambiguous identities, differing release IDs, differing artists/partitions, symlinks, non-directory destinations, and unreadable filesystem state remain blocked. The old tombstone flow remains limited to an exact absent destination with no live tracks and explicit confirmation.
 - Added focused tests for strict album identity matching and non-matching releases/artists/partitions. Full MariaDB-backed handler tests are still required to prove the PSYCHO case and transactional rollback before this is considered fixed.
 - **No user files or live catalogue rows were changed by these code edits.** No reindex or production deployment. Keep the issue open until CI passes and the stable test-image build is published and the user confirms the live PSYCHO move and verified-release toggle.
+
+
+## 2026-12-28 — Corrected CI test syntax failure
+
+- Run #2498 failed because the no-release-identity assertion in `folder_repair_handlers_test.go` was accidentally placed after the test function's closing brace. This produced a Go syntax/type-check error and consequently failed Go lint, Go tests, and the Docker build.
+- Moved the assertion inside `TestSameAlbumPathIdentityAllowsOnlyExactStableAlbumMatch` and pushed commit `25f5998e5256151a36fc957f9cf465284d0cdd03`.
+- Validation rerun #2499 is in progress. No image was published from the failed run; the stable test-image tag must not be considered updated until the publish job succeeds.
