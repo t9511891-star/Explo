@@ -48,8 +48,8 @@ export default function Covers() {
         for (const item of next) if (!updated[item.trackId]) updated[item.trackId] = {
           coverArtist: item.mainArtist || item.artistCredit || '',
           coverTitle: item.title || '',
-          recordingId: item.originalRecordingId || '',
-          releaseId: item.verifiedReleaseId || '',
+          recordingId: item.originalRecordingId || item.recordingId || '',
+          releaseId: item.verifiedReleaseId || item.releaseId || '',
         }
         return updated
       })
@@ -237,8 +237,8 @@ export default function Covers() {
       <span>{loading ? 'Loading…' : 'Independent cover metadata curation'}</span>
     </div>
     {loading ? <p className="py-8 text-center text-sm text-white/50">Loading candidates…</p> : candidates.length === 0 ? <p className="py-8 text-center text-sm text-white/50">No candidate tracks found.</p> : <div className="overflow-x-auto rounded-lg border border-white/10">
-      <table className="w-full min-w-[900px] text-left text-xs">
-        <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Status</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th></tr></thead>
+      <table className="w-full min-w-[980px] text-left text-xs">
+        <thead className="bg-white/[0.04] text-white/50"><tr><th className="p-3">Status</th><th className="p-3">Track / artist credits</th><th className="p-3">Current album</th><th className="p-3">Release identity</th><th className="p-3">Partition / path</th><th className="p-3 text-right">Action</th></tr></thead>
         <tbody>{candidates.map(item => {
           const draft = drafts[item.trackId] || {}
           const review = reviews[item.trackId]
@@ -247,11 +247,12 @@ export default function Covers() {
           const isApplied = !!applied[item.trackId]
           return <Fragment key={item.trackId}><tr className="border-t border-white/[0.07] align-top">
             <td className="p-3"><span className={item.isCover ? 'rounded bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-200' : 'text-white/50'}>{item.isCover ? 'Cover' : 'Unmarked'}</span>{item.verification === 'verified' && <div className="mt-2 text-[10px] text-emerald-200">Verified release</div>}</td>
-            <td className="p-3"><div className="flex items-start gap-3"><CoverArtwork path={item.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{item.title}</div><div className="mt-1 text-white/65">{item.artistCredit || item.mainArtist || 'Unknown artist'}</div>{!item.isCover && <div className="mt-1 text-white/40">Primary: {item.mainArtist || 'Unavailable'}</div>}<div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => toggleExpansion(item.trackId)} disabled={busyTrack !== null} className="rounded border border-emerald-300/30 px-2 py-1 text-[11px] text-emerald-100 disabled:opacity-40">{expandedTrackId === item.trackId ? 'Collapse editor' : item.isCover ? 'Edit cover' : 'Mark as cover'}</button>{pendingRelations[item.trackId] && <button type="button" onClick={() => retryRelation(item)} disabled={busyTrack !== null} className="rounded border border-amber-300/30 px-2 py-1 text-[11px] text-amber-100">Retry save</button>}</div></div></div></td>
+            <td className="p-3"><div className="flex items-start gap-3"><CoverArtwork path={item.relativePath} /><div className="min-w-0"><div className="font-medium text-white">{item.title}</div><div className="mt-1 text-white/65">{item.artistCredit || item.mainArtist || 'Unknown artist'}</div>{!item.isCover && <div className="mt-1 text-white/40">Primary: {item.mainArtist || 'Unavailable'}</div>}<div className="mt-2 text-[10px] text-white/40">{item.isCover ? 'Cover identity' : 'Not yet marked as a cover'}</div></div></div></td>
             <td className="p-3"><div className="text-white/80">{item.album || 'No album tag'}</div><div className="mt-1 text-white/40">Original: {item.originalTitle || 'Not recorded'}</div></td>
             <td className="p-3"><div className={item.verification === 'verified' ? 'text-emerald-200' : 'text-white/65'}>{item.verification === 'verified' ? 'Verified original release' : item.verification || 'No release verification'}</div><div className="mt-1 break-all text-white/40">{item.verifiedReleaseId || 'No release ID'}</div><div className="mt-1 break-all text-[10px] text-white/35">{item.originalRecordingId || 'No original recording ID'}</div></td>
             <td className="p-3"><div className="text-white/60">{item.relativePath?.startsWith('curated/') ? 'Curated' : item.relativePath?.startsWith('non-curated/') ? 'Non-curated' : 'Partition not identified'}</div><div className="mt-1 break-all text-white/40">{item.relativePath}</div></td>
-          </tr>{expandedTrackId === item.trackId && <tr><td colSpan={5} className="p-3">
+            <td className="p-3"><div className="flex h-full min-h-12 flex-col items-end justify-center gap-2"><button type="button" onClick={() => toggleExpansion(item.trackId)} disabled={busyTrack !== null} className="whitespace-nowrap rounded border border-emerald-300/30 px-3 py-2 text-[11px] text-emerald-100 disabled:opacity-40">{expandedTrackId === item.trackId ? 'Collapse editor' : item.isCover ? 'Edit cover' : 'Mark as cover'}</button>{pendingRelations[item.trackId] && <button type="button" onClick={() => retryRelation(item)} disabled={busyTrack !== null} className="whitespace-nowrap rounded border border-amber-300/30 px-2 py-1 text-[11px] text-amber-100">Retry save</button>}</div></td>
+          </tr>{expandedTrackId === item.trackId && <tr><td colSpan={6} className="p-3">
               <div className="space-y-3 rounded-lg border border-white/10 bg-black/20 p-3">
                 <div className="flex items-center justify-between gap-2"><div className="text-xs font-semibold text-white">Cover identity and original recording</div><button type="button" onClick={() => toggleExpansion(item.trackId)} className="text-[11px] text-white/55">Collapse</button></div>
                 <div className="grid gap-3 md:grid-cols-2">
