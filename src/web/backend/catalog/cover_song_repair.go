@@ -29,6 +29,7 @@ type coverSongCandidate struct {
 	OriginalArtistIDs string `json:"originalArtistIds,omitempty"`
 	OriginalRecordingID string `json:"originalRecordingId,omitempty"`
 	RecordingID string `json:"recordingId,omitempty"`
+	ReleaseID string `json:"releaseId,omitempty"`
 	Verification string `json:"verification"`
 	Verified bool `json:"verified"`
 	VerifiedReleaseID string `json:"verifiedReleaseId,omitempty"`
@@ -77,7 +78,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		COALESCE(NULLIF(t.cover_original_artist_ids, ''),cr.original_artist_ids,''),
 		COALESCE(NULLIF(t.cover_original_recording_id, ''),cr.original_recording_id,''),
 		COALESCE(v.decision,'unverified'),COALESCE(v.release_id,''),
-		CASE WHEN v.decision='verified' THEN 1 ELSE 0 END,COALESCE(t.musicbrainz_recording_id,'') ` + fromAndFilter + ` ORDER BY CASE WHEN ?=1 AND v.decision='verified' THEN 0 ELSE 1 END,t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`
+		CASE WHEN v.decision='verified' THEN 1 ELSE 0 END,COALESCE(t.musicbrainz_recording_id,''),COALESCE(NULLIF(v.release_id,''),NULLIF(t.musicbrainz_album_id,''),'') ` + fromAndFilter + ` ORDER BY CASE WHEN ?=1 AND v.decision='verified' THEN 0 ELSE 1 END,t.title,t.artist_credit,t.track_id LIMIT ? OFFSET ?`
 	rows, err := env.ReadOnlyDB.QueryContext(r.Context(), query, includeVerifiedInt, search, pattern, pattern, pattern, pattern, pattern, includeVerifiedInt, limit, offset)
 	if err != nil { http.Error(w, "could not load cover-song candidates", http.StatusInternalServerError); return }
 	defer func() { _ = rows.Close() }()
@@ -86,7 +87,7 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		var item coverSongCandidate
 		if err := rows.Scan(&item.TrackID,&item.Title,&item.ArtistCredit,&item.MainArtist,&item.Album,&item.RelativePath,&item.FileHash,
 			&item.IsCover,&item.CoverRelationID,&item.OriginalTitle,&item.OriginalArtistCredit,&item.OriginalArtistIDs,&item.OriginalRecordingID,
-			&item.Verification,&item.VerifiedReleaseID,&item.Verified,&item.RecordingID); err != nil {
+			&item.Verification,&item.VerifiedReleaseID,&item.Verified,&item.RecordingID,&item.ReleaseID); err != nil {
 			http.Error(w, "could not read cover-song candidate", http.StatusInternalServerError); return
 		}
 		items = append(items, item)
