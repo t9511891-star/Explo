@@ -1,3 +1,28 @@
+## 2026-12-29 — Final Covers visibility rule clarified and corrected
+
+User clarified the exact intended behavior:
+- The Covers page must **never** show releases already verified through ordinary Release Classification, regardless of the Covers checkbox.
+- By default, show only unverified cover candidates.
+- When **Display Verified Releases** is checked, additionally show only cover-specific verified covers.
+- Ordinary verified album/track ledger entries must never qualify as verified covers, and must never be reintroduced by an exception for an overlapping/stale cover-verification row.
+
+Corrected the candidate SQL to make ordinary verified album/track exclusions unconditional, then leave the checkbox to control only cover-specific verification visibility.
+
+Commit: `5e9aadaceb6ca6fa9073535f704a1b5a1b3b6dc8`.
+
+Acceptance matrix:
+1. Ordinary verified release, checkbox off → excluded.
+2. Ordinary verified release, checkbox on → still excluded.
+3. Unverified cover candidate, checkbox off → shown.
+4. Unverified cover candidate, checkbox on → shown.
+5. Cover-specific verified cover, checkbox off → hidden.
+6. Cover-specific verified cover, checkbox on → shown.
+7. Stale/overlapping cover relation on an ordinary verified release → ordinary verified release remains excluded.
+
+CI and runtime catalogue validation remain pending. Do not publish a test image or reindex until the matrix passes.
+
+---
+
 ## 2026-12-29 — Exclude ordinary Release Classification decisions from Covers
 
 User clarification: the unwanted rows shown by **Display Verified Releases** are tracks/releases that were verified in the regular Release Classification window. Those must not appear in Covers merely because the Covers checkbox is enabled.
