@@ -1,3 +1,22 @@
+## 2026-12-29 — Covers verified visibility, existing ID prefill, and row action alignment (new runtime feedback)
+
+Latest user test of Repair → Album Repair → Covers reports that **Display Verified Releases still does not work as intended**. The previously attempted relation-ledger lookup corrections must not be considered resolved: the actual verified cover records still need to appear when the checkbox is enabled.
+
+Required follow-up on the independent Covers workflow:
+- Trace the full candidate query and pagination/filter path, including the independent Covers API introduced in PR #67. Enabling the checkbox must retrieve every eligible previously verified cover record, including legacy records and records whose durable verification is associated through historical relation rows. Do not rely only on the current page, a stale track pointer, or a single selected relation row. Keep verified entries hidden by default and preserve the latest-decision semantics.
+- Automatically initialize the MusicBrainz recording UUID and release UUID editor fields from existing track metadata when the editor is opened. Use the existing recording ID and release ID already stored on the track/cover metadata; do not require the user to re-enter identifiers that are present. Preserve an in-progress user edit across queue refreshes and do not overwrite a manually edited value with a later server response. Keep both fields editable.
+- Move the **Mark as cover** action to the far right edge of the track row, aligned with the row's right boundary and vertically centered. Keep title, artwork and artist information grouped on the left; do not place the action beneath the artist name.
+
+Acceptance tests:
+- Verified cover appears when Display Verified Releases is enabled and is hidden when disabled, including verification linked to a historical relation ID and more than one page of unverified candidates.
+- Existing recording and release IDs prepopulate their respective inputs; missing IDs remain blank; editing either field is not lost on refresh/re-render.
+- Mark as cover is right-aligned on wide and narrow layouts without shifting the track metadata or overlapping the path/details.
+- Run full Go tests, lint, frontend build, Docker build and ZimaOS Compose validation. Publish only to the stable test tag after CI succeeds; then validate against the user's ZimaOS test instance.
+
+No reindex, production deployment, media-tag write, file move, or catalogue mutation is authorized as part of this follow-up. Keep the existing verification/reindex blockers in force.
+
+---
+
 ## 2026-12-28 — Independent Covers workflow rebuild (implementation in progress)
 
 The replacement Covers panel is now a separate frontend component (`Covers.jsx`) with independent React state and its own API request functions. The old panel is no longer rendered. The replacement uses the Release Classification-style table layout, embedded artwork, filter, verified-release toggle, pagination, status and per-track expandable editor.
