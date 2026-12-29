@@ -64,6 +64,18 @@ func (m *Manager) HandleCoverSongCandidates(w http.ResponseWriter, r *http.Reque
 		)
 		LEFT JOIN music_cover_song_verifications v ON v.verification_id=(` + coverVerificationLookup + `)
 		WHERE t.is_missing=0
+		-- A regular Release Classification decision is not a cover verification.
+		-- Exclude tracks/albums already verified in the ordinary repair window,
+		-- unless this exact track has its own verified cover relationship.
+		AND (
+			NOT EXISTS (SELECT 1 FROM music_album_release_verifications regular_album
+				WHERE regular_album.album_id=a.album_id AND regular_album.decision='verified')
+			AND NOT EXISTS (SELECT 1 FROM music_verified_album_releases regular_album_durable
+				WHERE regular_album_durable.source_album_id=a.album_id AND regular_album_durable.source_track_id=0 AND regular_album_durable.decision='verified')
+			AND NOT EXISTS (SELECT 1 FROM music_verified_album_releases regular_track_durable
+				WHERE regular_track_durable.source_album_id=0 AND regular_track_durable.source_track_id=t.track_id AND regular_track_durable.decision='verified')
+			OR COALESCE(v.decision,'')='verified'
+		)
 		AND (?=1 OR COALESCE(v.decision,'unverified')<>'verified')
 		AND (?='' OR LOWER(t.title) LIKE ? OR LOWER(t.artist_credit) LIKE ? OR LOWER(COALESCE(artist.name,'')) LIKE ? OR LOWER(COALESCE(a.title,'')) LIKE ? OR LOWER(t.relative_path) LIKE ?)`
 	var total int
