@@ -1,3 +1,18 @@
+## 2026-12-29 — Covers ID prefill and action alignment implementation (CI pending)
+
+Implemented on the independent Covers branch:
+- Candidate responses now expose the existing track-level MusicBrainz recording UUID and release UUID, in addition to cover-original and verified-ledger identifiers. The editor prefills the recording field from the stored original recording ID when present, otherwise the track's existing recording ID; it prefills the release field from the verified release ID when present, otherwise the track's existing MusicBrainz album/release ID.
+- Moved **Mark as cover / Edit cover** out of the track/artist information cell into a dedicated right-aligned Action column. The expanded editor spans the new column as well.
+- Preserved the editor's existing draft-once behavior so refreshing the queue does not replace values the user has already started editing.
+
+Commit sequence:
+- Backend candidate ID fields: `fa67cebd56d7cce5d3228f4de2309740e5569ef2`
+- Frontend ID prefill and right-aligned action: `bd4e9f04daac634c377706a44226c7cd6e375eb2`
+
+**Still open:** user reports that Display Verified Releases remains ineffective. The independent endpoint's complete verification-ledger and historical-relation lookup must be reproduced against existing verified covers and tested end-to-end; the previous checkbox/ordering changes are not accepted as a fix merely because the request includes `includeVerified=true`. No test image has been published from these commits, and no CI run is currently visible for the new commit. Do not deploy or reindex.
+
+---
+
 ## 2026-12-29 — Covers verified visibility, existing ID prefill, and row action alignment (new runtime feedback)
 
 Latest user test of Repair → Album Repair → Covers reports that **Display Verified Releases still does not work as intended**. The previously attempted relation-ledger lookup corrections must not be considered resolved: the actual verified cover records still need to appear when the checkbox is enabled.
