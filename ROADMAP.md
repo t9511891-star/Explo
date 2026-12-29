@@ -1,3 +1,19 @@
+## 2026-12-29 — Exclude ordinary Release Classification decisions from Covers
+
+User clarification: the unwanted rows shown by **Display Verified Releases** are tracks/releases that were verified in the regular Release Classification window. Those must not appear in Covers merely because the Covers checkbox is enabled.
+
+Implemented in `src/web/backend/catalog/cover_song_repair.go`:
+- Added an independent exclusion for ordinary verified album decisions in `music_album_release_verifications`.
+- Also excludes durable ordinary verified album and track decisions in `music_verified_album_releases`.
+- A track is exempt from those ordinary-verification exclusions only when the exact track has a cover-specific verified decision in `music_cover_song_verifications` through its cover relationship.
+- The existing Covers checkbox continues to control visibility of cover-specific verified decisions; ordinary release verification alone can never qualify a row as a verified cover.
+
+Commit: `19b7aea5b3c466d2b759147e40246ae053e67769`.
+
+Validation still required: run the full PR CI and test against a catalogue containing (1) an ordinary verified album, (2) an ordinary verified single, (3) an unverified cover candidate, and (4) a cover-specific verified track. Confirm cases 1 and 2 stay out of Covers regardless of checkbox state, case 3 remains available for cover curation, and case 4 appears only when Display Verified Releases is enabled. No image published and no live catalogue/reindex/production changes.
+
+---
+
 ## 2026-12-29 — Covers ID prefill and action alignment implementation (CI pending)
 
 Implemented on the independent Covers branch:
