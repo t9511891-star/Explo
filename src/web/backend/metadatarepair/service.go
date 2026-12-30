@@ -116,6 +116,13 @@ var allowedFields = map[string]string{
 	"explo_preferred_album_id": "EXPLO_PREFERRED_ALBUM_ID",
 	"explo_cover_relation_id": "EXPLO_COVER_RELATION_ID",
 	"explo_cover_approved": "EXPLO_COVER_APPROVED",
+	"explo_is_cover": "EXPLO_IS_COVER",
+	"explo_cover_title": "EXPLO_COVER_TITLE",
+	"explo_cover_artist": "EXPLO_COVER_ARTIST",
+	"explo_cover_original_release_id": "EXPLO_COVER_ORIGINAL_RELEASE_ID",
+	"explo_cover_original_release_title": "EXPLO_COVER_ORIGINAL_RELEASE_TITLE",
+	"explo_cover_original_release_artist": "EXPLO_COVER_ORIGINAL_RELEASE_ARTIST",
+	"explo_cover_original_release_artist_ids": "EXPLO_COVER_ORIGINAL_RELEASE_ARTIST_IDS",
 	"explo_cover_original_title": "EXPLO_COVER_ORIGINAL_TITLE",
 	"explo_cover_original_artist": "EXPLO_COVER_ORIGINAL_ARTIST",
 	"explo_cover_original_artist_ids": "EXPLO_COVER_ORIGINAL_ARTIST_IDS",
@@ -170,7 +177,7 @@ func requiresMetadataReadback(field string) bool {
 		"musicbrainz_release_group_id", "musicbrainz_release_track_id",
 		"explo_verified", "explo_verification_version", "explo_verification_method",
 		"explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
-		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved",
+		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id", "explo_cover_original_release_title", "explo_cover_original_release_artist", "explo_cover_original_release_artist_ids",
 		"explo_cover_original_title", "explo_cover_original_artist",
 		"explo_cover_original_artist_ids", "explo_cover_original_recording_id":
 		return true
@@ -217,6 +224,13 @@ func metadataTagAliases(field string) []string {
 	case "explo_single_collection_id": return []string{"explo_single_collection_id", "explo single collection id"}
 	case "explo_preferred_album_id": return []string{"explo_preferred_album_id"}
 	case "explo_cover_relation_id": return []string{"explo_cover_relation_id"}
+	case "explo_is_cover": return []string{"explo_is_cover"}
+	case "explo_cover_title": return []string{"explo_cover_title"}
+	case "explo_cover_artist": return []string{"explo_cover_artist"}
+	case "explo_cover_original_release_id": return []string{"explo_cover_original_release_id"}
+	case "explo_cover_original_release_title": return []string{"explo_cover_original_release_title"}
+	case "explo_cover_original_release_artist": return []string{"explo_cover_original_release_artist"}
+	case "explo_cover_original_release_artist_ids": return []string{"explo_cover_original_release_artist_ids"}
 	case "explo_cover_approved": return []string{"explo_cover_approved"}
 	case "explo_cover_original_title": return []string{"explo_cover_original_title"}
 	case "explo_cover_original_artist": return []string{"explo_cover_original_artist"}
@@ -297,19 +311,33 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 		if field == "explo_cover_approved" && value != "" && value != "0" && value != "1" {
 			return Proposal{}, errors.New("explo_cover_approved must be 0 or 1")
 		}
+		if field == "explo_is_cover" && value != "" && value != "0" && value != "1" {
+			return Proposal{}, errors.New("explo_is_cover must be 0 or 1")
+		}
+		if value != "" && field == "explo_cover_original_release_id" && !validMusicBrainzID(value) {
+			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz release UUID", field)
+		}
 		if value != "" && field == "explo_cover_original_recording_id" && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz recording UUID", field)
 		}
 		if value != "" && (field == "musicbrainz_track_id" || field == "musicbrainz_release_track_id" || field == "musicbrainz_album_id" || field == "musicbrainz_release_group_id" || field == "musicbrainz_artist_id") && !validMusicBrainzID(value) {
 			return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected a MusicBrainz UUID", field)
 		}
-		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id" || field == "musicbrainz_album_artist_ids" || field == "explo_cover_original_artist_ids") {
+		if value != "" && (field == "musicbrainz_artist_ids" || field == "musicbrainz_album_artist_id" || field == "musicbrainz_album_artist_ids" || field == "explo_cover_original_artist_ids" || field == "explo_cover_original_release_artist_ids") {
 			ids := strings.FieldsFunc(value, func(r rune) bool { return r == ';' || r == ',' })
 			if field == "musicbrainz_album_artist_id" && len(ids) != 1 { return Proposal{}, errors.New("musicbrainz_album_artist_id must contain exactly one MusicBrainz artist UUID; use musicbrainz_album_artist_ids for an ordered album artist credit") }
 			if len(ids) == 0 || len(ids) > 100 { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: expected 1 to 100 artist UUIDs", field) }
 			for _, id := range ids { if !validMusicBrainzID(strings.TrimSpace(id)) { return Proposal{}, fmt.Errorf("invalid value for metadata field %s: every artist must have a MusicBrainz UUID", field) } }
 		}
 		cleaned[field] = value
+	}
+	if cleaned["explo_is_cover"] == "1" {
+		if strings.TrimSpace(cleaned["explo_cover_title"]) == "" || strings.TrimSpace(cleaned["explo_cover_artist"]) == "" {
+			return Proposal{}, errors.New("cover marking requires both a cover title and cover artist")
+		}
+		if cleaned["title"] != cleaned["explo_cover_title"] || cleaned["artist"] != cleaned["explo_cover_artist"] {
+			return Proposal{}, errors.New("cover TITLE and ARTIST tags must match the persisted cover title and cover artist")
+		}
 	}
 	target, err := tenant.ResolveWithinRoot(s.MusicRoot, relativePath)
 	if err != nil { return Proposal{}, fmt.Errorf("invalid track path: %w", err) }
@@ -324,6 +352,19 @@ func (s Service) CreateProposalWithExpectedHash(ctx context.Context, relativePat
 	afterProbeHash, err := fileSHA256(target)
 	if err != nil { return Proposal{}, err }
 	if afterProbeHash != hash { return Proposal{}, ErrConflict }
+
+	// Ordinary Release Classification may refresh original-work identifiers and
+	// release metadata, but it must never replace a persisted cover's displayed
+	// identity. The dedicated cover editor opts in by explicitly setting the
+	// cover marker in the same proposal.
+	coverMarked := current["explo_is_cover"] == "1" || current["explo_cover_approved"] == "1"
+	coverEdit := cleaned["explo_is_cover"] == "1"
+	if coverMarked && !coverEdit {
+		for _, field := range []string{"title", "artist", "artist_credit", "album", "album_artist", "album_artist_credit", "musicbrainz_artist_id", "musicbrainz_artist_ids", "musicbrainz_album_artist_id", "musicbrainz_album_artist_ids"} {
+			delete(cleaned, field)
+		}
+		if len(cleaned) == 0 { return Proposal{}, errors.New("release verification cannot alter a marked cover's identity; no safe metadata changes remain") }
+	}
 
 	id, err := newID()
 	if err != nil { return Proposal{}, err }
@@ -1208,16 +1249,37 @@ func safeRomanisedFilename(value string) string {
 		}
 	}
 	name := strings.Trim(b.String(), " .-_")
-	if len(name) > 180 { name = strings.TrimRight(name[:180], " .-_") }
+	if len(name) > 180 {
+		var bounded strings.Builder
+		for _, r := range name {
+			if bounded.Len()+len(string(r)) > 180 { break }
+			bounded.WriteRune(r)
+		}
+		name = strings.Trim(bounded.String(), " .-_")
+	}
 	return name
 }
 
 func (s Service) renameAcceptedRomanisedTrack(p *Proposal, target string) error {
+	// Cover curation uses the user-selected display title and cover artist for
+	// the filename. Ordinary MusicBrainz release metadata must never rename a
+	// marked cover to the original recording's title.
+	coverEdit := p.Proposed["explo_is_cover"] == "1"
+	currentIsCover := strings.EqualFold(strings.TrimSpace(p.Current["explo_is_cover"]), "1") || strings.EqualFold(strings.TrimSpace(p.Current["explo_cover_approved"]), "1")
+	if currentIsCover && !coverEdit { return nil }
 	romanised := strings.TrimSpace(p.Proposed["title_romanized"])
-	if romanised == "" { return nil }
+	coverTitle := ""
+	if coverEdit { coverTitle = strings.TrimSpace(p.Proposed["explo_cover_title"]) }
+	if coverEdit && coverTitle == "" { return errors.New("cover filename rename requires the selected cover title") }
+	if !coverEdit && romanised == "" { return nil }
+	filenameTitle := romanised
 	artist := strings.TrimSpace(p.Proposed["artist"])
+	if coverEdit {
+		filenameTitle = coverTitle
+		artist = strings.TrimSpace(p.Proposed["explo_cover_artist"])
+	}
 	if artist == "" { artist = strings.TrimSpace(p.Current["artist"]) }
-	stem := safeRomanisedFilename(romanised)
+	stem := safeRomanisedFilename(filenameTitle)
 	if artist != "" { if a := safeRomanisedFilename(artist); a != "" { stem += "-" + a } }
 	if stem == "" { return errors.New("romanised title cannot produce a safe filename") }
 	newName := stem + filepath.Ext(target)

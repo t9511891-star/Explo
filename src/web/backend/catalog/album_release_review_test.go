@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestFindCoverReleaseTrackMatchesOriginalTitleWithoutCoverArtistCredit(t *testing.T) {
@@ -19,6 +20,28 @@ func TestFindCoverReleaseTrackMatchesOriginalTitleWithoutCoverArtistCredit(t *te
 	index, method := findCoverReleaseTrack("Original Song", "", 0, 0, tracks)
 	if index != 0 || method != "original-title" {
 		t.Fatalf("cover match = (%d, %q), want (0, original-title)", index, method)
+	}
+}
+
+func TestFindCoverReleaseTrackPrefersEnteredRecordingID(t *testing.T) {
+	tracks := []releaseTrackCandidate{
+		{title: "Local Cover Title", artist: "Cover Performer", recordingID: "123e4567-e89b-12d3-a456-426614174000", discNumber: 1, trackNumber: 1},
+		{title: "Original Song", artist: "Original Artist", recordingID: "223e4567-e89b-12d3-a456-426614174000", discNumber: 1, trackNumber: 2},
+	}
+	index, method := findCoverReleaseTrack("Local Cover Title", "223e4567-e89b-12d3-a456-426614174000", 0, 0, tracks)
+	if index != 1 || method != "recording-id" {
+		t.Fatalf("recording ID override match = (%d, %q), want (1, recording-id)", index, method)
+	}
+}
+
+func TestSafeCoverFilenamePreservesUnicodeAndRemovesPathSeparators(t *testing.T) {
+	if got := safeCoverFilename("歌/Artist: Title"); got != "歌Artist-Title" {
+		t.Fatalf("safe cover filename = %q", got)
+	}
+	long := strings.Repeat("歌", 80)
+	got := safeCoverFilename(long)
+	if len(got) > 180 || !utf8.ValidString(got) {
+		t.Fatalf("truncated cover filename is not valid UTF-8 within the byte limit: len=%d value=%q", len(got), got)
 	}
 }
 

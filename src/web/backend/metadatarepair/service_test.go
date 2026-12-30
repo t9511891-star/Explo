@@ -19,12 +19,20 @@ func testService(t *testing.T) Service {
 	if err := os.MkdirAll(data, 0700); err != nil { t.Fatal(err) }
 	ffprobe := filepath.Join(root, "ffprobe")
 	ffmpeg := filepath.Join(root, "ffmpeg")
-	if err := os.WriteFile(ffprobe, []byte("#!/bin/sh\ncase \" $* \" in\n  *\" -show_packets \"*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;;\nesac\n"), 0700); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(ffprobe, []byte("#!/bin/sh\ncase \"$*\" in\n  *-show_packets*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '{\"format\":{\"tags\":{\"title\":\"Before\",\"artist\":\"Example\"}}}' ;;\nesac\n"), 0700); err != nil { t.Fatal(err) }
 	script := "#!/bin/sh\ninput=''\nprevious=''\noutput=''\nfor arg in \"$@\"; do\n  if [ \"$previous\" = '-i' ]; then input=\"$arg\"; fi\n  previous=\"$arg\"\n  output=\"$arg\"\ndone\ncp \"$input\" \"$output\"\n"
 	if err := os.WriteFile(ffmpeg, []byte(script), 0700); err != nil { t.Fatal(err) }
 	track := filepath.Join(music, "song.mp3")
 	if err := os.WriteFile(track, []byte("original audio fixture"), 0600); err != nil { t.Fatal(err) }
 	return Service{MusicRoot: music, DataRoot: data, FFmpeg: ffmpeg, FFprobe: ffprobe}
+}
+
+func setTestFFprobeTags(t *testing.T, s Service, tags map[string]string) {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"format": map[string]any{"tags": tags}})
+	if err != nil { t.Fatal(err) }
+	script := "#!/bin/sh\ncase \"$*\" in\n  *-show_packets*) printf '%s\\n' 'SHA256:fixture-audio-packet' ;;\n  *) printf '%s' '" + strings.ReplaceAll(string(payload), "'", "'\\''") + "' ;;\nesac\n"
+	if err := os.WriteFile(s.FFprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
 }
 
 func TestCreateProposalRequiresSafeRelativeTrackPath(t *testing.T) {
@@ -33,6 +41,30 @@ func TestCreateProposalRequiresSafeRelativeTrackPath(t *testing.T) {
 	if err == nil { t.Fatal("expected path traversal to be rejected") }
 	_, err = s.CreateProposal(context.Background(), "song.mp3", map[string]string{"unknown":"value"})
 	if err == nil || !strings.Contains(err.Error(), "unsupported metadata field") { t.Fatalf("unexpected unsupported-field error: %v", err) }
+}
+
+func TestOrdinaryReleaseVerificationPreservesMarkedCoverIdentity(t *testing.T) {
+	s := testService(t)
+	ffprobe := filepath.Join(filepath.Dir(s.FFprobe), "ffprobe-cover")
+	s.FFprobe = ffprobe
+script := `#!/bin/sh
+printf '%s' '{"format":{"tags":{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_APPROVED":"1"}}}'
+`
+	if err := os.WriteFile(ffprobe, []byte(script), 0700); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title": "Original Song", "artist": "Original Artist", "album": "Original Release",
+		"musicbrainz_artist_ids": "c23e4567-e89b-12d3-a456-426614174000",
+		"musicbrainz_album_artist_ids": "d23e4567-e89b-12d3-a456-426614174000",
+		"musicbrainz_album_id": "b23e4567-e89b-12d3-a456-426614174000",
+	})
+	if err != nil { t.Fatal(err) }
+	if _, ok := proposal.Proposed["title"]; ok { t.Fatal("ordinary release verification must not replace the cover display title") }
+	if _, ok := proposal.Proposed["artist"]; ok { t.Fatal("ordinary release verification must not replace the cover artist") }
+	if _, ok := proposal.Proposed["album"]; ok { t.Fatal("ordinary release verification must not replace the cover album grouping") }
+	if _, ok := proposal.Proposed["musicbrainz_artist_ids"]; ok { t.Fatal("ordinary release verification must not replace the cover artist IDs") }
+	if _, ok := proposal.Proposed["musicbrainz_album_artist_ids"]; ok { t.Fatal("ordinary release verification must not replace the cover album-artist IDs") }
+	if proposal.Proposed["musicbrainz_album_id"] == "" { t.Fatal("original release identity should still be refreshable") }
+	if len(proposal.Changes) != 1 { t.Fatalf("expected only the original release ID change, got %#v", proposal.Changes) }
 }
 
 func TestRepairApplyAndRestoreKeepsOriginalUntilAcceptance(t *testing.T) {
@@ -83,6 +115,80 @@ func TestAcceptRemovesRollbackCopyOnlyAfterApply(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if accepted.Status != "accepted" { t.Fatalf("expected accepted status, got %q", accepted.Status) }
 	if _, err := os.Stat(applied.BackupPath); !os.IsNotExist(err) { t.Fatal("accepted repair should remove its rollback copy") }
+}
+
+func TestAcceptedCoverUsesDisplayTitleAndArtistForFilename(t *testing.T) {
+	s := testService(t)
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title": "Cover Display Title", "artist": "Cover Artist",
+		"explo_is_cover": "1", "explo_cover_title": "Cover Display Title",
+		"explo_cover_artist": "Cover Artist",
+		"explo_cover_original_release_id": "b23e4567-e89b-12d3-a456-426614174000",
+		"explo_cover_original_release_title": "Original Album",
+		"explo_cover_original_release_artist": "Original Album Artist",
+		"explo_cover_original_release_artist_ids": "c23e4567-e89b-12d3-a456-426614174000,d23e4567-e89b-12d3-a456-426614174000",
+	})
+	if err != nil { t.Fatal(err) }
+	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist","EXPLO_COVER_ORIGINAL_RELEASE_ID":"b23e4567-e89b-12d3-a456-426614174000","EXPLO_COVER_ORIGINAL_RELEASE_TITLE":"Original Album","EXPLO_COVER_ORIGINAL_RELEASE_ARTIST":"Original Album Artist","EXPLO_COVER_ORIGINAL_RELEASE_ARTIST_IDS":"c23e4567-e89b-12d3-a456-426614174000,d23e4567-e89b-12d3-a456-426614174000"})
+	preflightTags, err := s.readTags(context.Background(), filepath.Join(s.MusicRoot, "song.mp3"))
+	if err != nil { t.Fatal(err) }
+	if preflightTags["explo_cover_original_release_artist_ids"] != "c23e4567-e89b-12d3-a456-426614174000,d23e4567-e89b-12d3-a456-426614174000" { t.Fatalf("preflight original release artist IDs = %q", preflightTags["explo_cover_original_release_artist_ids"]) }
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	accepted, err := s.Accept(proposal.ID)
+	if err != nil { t.Fatal(err) }
+	want := filepath.Join(s.MusicRoot, "Cover-Display-Title-Cover-Artist.mp3")
+	if _, err := os.Stat(want); err != nil { t.Fatalf("accepted cover filename missing: %v", err) }
+	if accepted.Path != "Cover-Display-Title-Cover-Artist.mp3" { t.Fatalf("accepted path = %q", accepted.Path) }
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); !os.IsNotExist(err) { t.Fatal("original filename should no longer exist after accepted rename") }
+}
+
+func TestOrdinaryReleaseVerificationDoesNotRenameMarkedCover(t *testing.T) {
+	s := testService(t)
+	setTestFFprobeTags(t, s, map[string]string{
+		"title":"Cover Display Title", "artist":"Cover Artist",
+		"EXPLO_IS_COVER":"1", "EXPLO_COVER_APPROVED":"1",
+		"EXPLO_COVER_TITLE":"Cover Display Title", "EXPLO_COVER_ARTIST":"Cover Artist",
+	})
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title":"Original Song", "artist":"Original Artist", "album":"Original Release",
+		"title_romanized":"Original Romanized",
+	})
+	if err != nil { t.Fatal(err) }
+	setTestFFprobeTags(t, s, map[string]string{
+		"title":"Cover Display Title", "artist":"Cover Artist",
+		"EXPLO_IS_COVER":"1", "EXPLO_COVER_APPROVED":"1",
+		"EXPLO_COVER_TITLE":"Cover Display Title", "EXPLO_COVER_ARTIST":"Cover Artist",
+		"title_romanized":"Original Romanized",
+	})
+	if _, err := s.Apply(context.Background(), proposal.ID); err != nil { t.Fatal(err) }
+	if _, err := s.Accept(proposal.ID); err != nil { t.Fatal(err) }
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); err != nil {
+		t.Fatal("ordinary release verification must keep the cover filename unchanged")
+	}
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "Original-Romanized-Cover-Artist.mp3")); err == nil {
+		t.Fatal("ordinary release verification renamed a marked cover to the original romanised title")
+	}
+}
+
+func TestCoverFilenameCollisionKeepsAppliedFileAndRollbackBackup(t *testing.T) {
+	s := testService(t)
+	destination := filepath.Join(s.MusicRoot, "Cover-Display-Title-Cover-Artist.mp3")
+	if err := os.WriteFile(destination, []byte("existing destination"), 0600); err != nil { t.Fatal(err) }
+	proposal, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{
+		"title": "Cover Display Title", "artist": "Cover Artist",
+		"explo_is_cover": "1", "explo_cover_title": "Cover Display Title",
+		"explo_cover_artist": "Cover Artist",
+	})
+	if err != nil { t.Fatal(err) }
+	setTestFFprobeTags(t, s, map[string]string{"title":"Cover Display Title","artist":"Cover Artist","EXPLO_IS_COVER":"1","EXPLO_COVER_TITLE":"Cover Display Title","EXPLO_COVER_ARTIST":"Cover Artist"})
+	applied, err := s.Apply(context.Background(), proposal.ID)
+	if err != nil { t.Fatal(err) }
+	if _, err := s.Accept(proposal.ID); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("expected destination collision to block acceptance, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.MusicRoot, "song.mp3")); err != nil { t.Fatal("original source path should remain after collision") }
+	if _, err := os.Stat(destination); err != nil { t.Fatal("pre-existing destination should remain untouched") }
+	if _, err := os.Stat(applied.BackupPath); err != nil { t.Fatal("rollback backup must remain available after rename collision") }
 }
 
 func TestFailedRemuxLeavesOriginalAndCleansTemporaryBackup(t *testing.T) {
@@ -565,7 +671,7 @@ func TestVerifiedReleaseMetadataTagMappings(t *testing.T) {
 		"explo_verification_method", "explo_verified_at", "explo_evidence_hash", "explo_single_collection_id",
 		"explo_preferred_album_id", "explo_cover_relation_id", "explo_cover_approved",
 		"explo_cover_original_title", "explo_cover_original_artist", "explo_cover_original_artist_ids",
-		"explo_cover_original_recording_id",
+		"explo_cover_original_recording_id", "explo_is_cover", "explo_cover_title", "explo_cover_artist", "explo_cover_original_release_id",
 	}
 	extensions := []string{".mp3", ".flac", ".opus", ".ogg", ".ape"}
 	for _, extension := range extensions {
@@ -671,6 +777,7 @@ func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
 	fields := map[string]string{
 		"album": "Covers - Covering Artist",
 		"artist": "Covering Artist",
+		"title": "My Cover Title",
 		"explo_preferred_album_id": "723e4567-e89b-12d3-a456-426614174000",
 		"explo_cover_relation_id": "823e4567-e89b-12d3-a456-426614174000",
 		"explo_cover_approved": "1",
@@ -678,6 +785,10 @@ func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
 		"explo_cover_original_artist": "Original Artist",
 		"explo_cover_original_artist_ids": "923e4567-e89b-12d3-a456-426614174000",
 		"explo_cover_original_recording_id": "a23e4567-e89b-12d3-a456-426614174000",
+		"explo_is_cover": "1",
+		"explo_cover_title": "My Cover Title",
+		"explo_cover_artist": "Covering Artist",
+		"explo_cover_original_release_id": "b23e4567-e89b-12d3-a456-426614174000",
 	}
 	proposal, err := s.CreateProposal(context.Background(), "song.mp3", fields)
 	if err != nil { t.Fatalf("valid preferred album/cover metadata rejected: %v", err) }
@@ -689,6 +800,7 @@ func TestPreferredAlbumAndCoverMetadataFieldsValidate(t *testing.T) {
 		"explo_cover_approved": "yes",
 		"explo_cover_original_recording_id": "not-a-mbid",
 		"explo_cover_original_artist_ids": "not-a-mbid",
+		"explo_cover_original_release_artist_ids": "not-a-mbid",
 	} {
 		if _, err := s.CreateProposal(context.Background(), "song.mp3", map[string]string{field:value}); err == nil {
 			t.Errorf("invalid %s value %q was accepted", field, value)

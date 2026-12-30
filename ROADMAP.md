@@ -1,3 +1,141 @@
+## 2026-12-30 — Covers table must not scroll horizontally
+
+User explicitly rejects any horizontal scrolling in the Covers list. A reduced `min-width` was insufficient because the table still had a 900px minimum and an `overflow-x-auto` wrapper.
+
+Implemented:
+- Removed the minimum table width and horizontal-scroll wrapper.
+- Set the table to `w-full table-fixed` with proportional five-column widths.
+- Changed the wrapper to `w-full max-w-full overflow-hidden`.
+- Reduced cell padding and enabled wrapping for titles, artist credits, IDs, paths, and action labels; the action button can wrap instead of forcing the row wider.
+
+Commit: `ef90f319ac966bcfc79224536ce8eb7d64b165a3`.
+
+Acceptance: At the user's viewport, the Covers list must have no horizontal scrollbar and no clipped content. The entire action button must remain visible within the Partition / path column; long path/ID text must wrap. Check expanded editor width as well.
+
+---
+
+## 2026-12-30 — Covers action moved inside Partition / path cell
+
+User reports that the rightmost Action column pushes the **Mark as cover** button partly outside the visible table, forcing horizontal scrolling to see the complete row. The intended layout is to keep the full entry visible without needing to scroll just to reach its action.
+
+Implemented in `src/web/frontend/src/components/Covers.jsx`:
+- Removed the separate rightmost Action column.
+- Moved **Mark as cover / Edit cover** and **Retry save** into the bottom of the existing Partition / path cell, directly beneath the partition and file path.
+- Reduced the table minimum width from 980px to 900px.
+- Updated the expanded editor row colspan to match the five-column table.
+
+Commit: `075ae5c5d5304aae084678b08c2583bfb7d08fbd`.
+
+Validation: verify at the user's viewport that the complete path cell and button are visible without horizontal scrolling; also verify the expanded editor spans all five columns. CI/runtime validation pending. Do not publish a test image until checks pass.
+
+---
+
+## 2026-12-29 — Final Covers visibility rule clarified and corrected
+
+User clarified the exact intended behavior:
+- The Covers page must **never** show releases already verified through ordinary Release Classification, regardless of the Covers checkbox.
+- By default, show only unverified cover candidates.
+- When **Display Verified Releases** is checked, additionally show only cover-specific verified covers.
+- Ordinary verified album/track ledger entries must never qualify as verified covers, and must never be reintroduced by an exception for an overlapping/stale cover-verification row.
+
+Corrected the candidate SQL to make ordinary verified album/track exclusions unconditional, then leave the checkbox to control only cover-specific verification visibility.
+
+Commit: `5e9aadaceb6ca6fa9073535f704a1b5a1b3b6dc8`.
+
+Acceptance matrix:
+1. Ordinary verified release, checkbox off → excluded.
+2. Ordinary verified release, checkbox on → still excluded.
+3. Unverified cover candidate, checkbox off → shown.
+4. Unverified cover candidate, checkbox on → shown.
+5. Cover-specific verified cover, checkbox off → hidden.
+6. Cover-specific verified cover, checkbox on → shown.
+7. Stale/overlapping cover relation on an ordinary verified release → ordinary verified release remains excluded.
+
+CI and runtime catalogue validation remain pending. Do not publish a test image or reindex until the matrix passes.
+
+---
+
+## 2026-12-29 — Exclude ordinary Release Classification decisions from Covers
+
+User clarification: the unwanted rows shown by **Display Verified Releases** are tracks/releases that were verified in the regular Release Classification window. Those must not appear in Covers merely because the Covers checkbox is enabled.
+
+Implemented in `src/web/backend/catalog/cover_song_repair.go`:
+- Added an independent exclusion for ordinary verified album decisions in `music_album_release_verifications`.
+- Also excludes durable ordinary verified album and track decisions in `music_verified_album_releases`.
+- A track is exempt from those ordinary-verification exclusions only when the exact track has a cover-specific verified decision in `music_cover_song_verifications` through its cover relationship.
+- The existing Covers checkbox continues to control visibility of cover-specific verified decisions; ordinary release verification alone can never qualify a row as a verified cover.
+
+Commit: `19b7aea5b3c466d2b759147e40246ae053e67769`.
+
+Validation still required: run the full PR CI and test against a catalogue containing (1) an ordinary verified album, (2) an ordinary verified single, (3) an unverified cover candidate, and (4) a cover-specific verified track. Confirm cases 1 and 2 stay out of Covers regardless of checkbox state, case 3 remains available for cover curation, and case 4 appears only when Display Verified Releases is enabled. No image published and no live catalogue/reindex/production changes.
+
+---
+
+## 2026-12-29 — Covers ID prefill and action alignment implementation (CI pending)
+
+Implemented on the independent Covers branch:
+- Candidate responses now expose the existing track-level MusicBrainz recording UUID and release UUID, in addition to cover-original and verified-ledger identifiers. The editor prefills the recording field from the stored original recording ID when present, otherwise the track's existing recording ID; it prefills the release field from the verified release ID when present, otherwise the track's existing MusicBrainz album/release ID.
+- Moved **Mark as cover / Edit cover** out of the track/artist information cell into a dedicated right-aligned Action column. The expanded editor spans the new column as well.
+- Preserved the editor's existing draft-once behavior so refreshing the queue does not replace values the user has already started editing.
+
+Commit sequence:
+- Backend candidate ID fields: `fa67cebd56d7cce5d3228f4de2309740e5569ef2`
+- Frontend ID prefill and right-aligned action: `bd4e9f04daac634c377706a44226c7cd6e375eb2`
+
+**Still open:** user reports that Display Verified Releases remains ineffective. The independent endpoint's complete verification-ledger and historical-relation lookup must be reproduced against existing verified covers and tested end-to-end; the previous checkbox/ordering changes are not accepted as a fix merely because the request includes `includeVerified=true`. No test image has been published from these commits, and no CI run is currently visible for the new commit. Do not deploy or reindex.
+
+---
+
+## 2026-12-29 — Covers verified visibility, existing ID prefill, and row action alignment (new runtime feedback)
+
+Latest user test of Repair → Album Repair → Covers reports that **Display Verified Releases still does not work as intended**. The previously attempted relation-ledger lookup corrections must not be considered resolved: the actual verified cover records still need to appear when the checkbox is enabled.
+
+Required follow-up on the independent Covers workflow:
+- Trace the full candidate query and pagination/filter path, including the independent Covers API introduced in PR #67. Enabling the checkbox must retrieve every eligible previously verified cover record, including legacy records and records whose durable verification is associated through historical relation rows. Do not rely only on the current page, a stale track pointer, or a single selected relation row. Keep verified entries hidden by default and preserve the latest-decision semantics.
+- Automatically initialize the MusicBrainz recording UUID and release UUID editor fields from existing track metadata when the editor is opened. Use the existing recording ID and release ID already stored on the track/cover metadata; do not require the user to re-enter identifiers that are present. Preserve an in-progress user edit across queue refreshes and do not overwrite a manually edited value with a later server response. Keep both fields editable.
+- Move the **Mark as cover** action to the far right edge of the track row, aligned with the row's right boundary and vertically centered. Keep title, artwork and artist information grouped on the left; do not place the action beneath the artist name.
+
+Acceptance tests:
+- Verified cover appears when Display Verified Releases is enabled and is hidden when disabled, including verification linked to a historical relation ID and more than one page of unverified candidates.
+- Existing recording and release IDs prepopulate their respective inputs; missing IDs remain blank; editing either field is not lost on refresh/re-render.
+- Mark as cover is right-aligned on wide and narrow layouts without shifting the track metadata or overlapping the path/details.
+- Run full Go tests, lint, frontend build, Docker build and ZimaOS Compose validation. Publish only to the stable test tag after CI succeeds; then validate against the user's ZimaOS test instance.
+
+No reindex, production deployment, media-tag write, file move, or catalogue mutation is authorized as part of this follow-up. Keep the existing verification/reindex blockers in force.
+
+---
+
+## 2026-12-28 — Independent Covers workflow rebuild (implementation in progress)
+
+The replacement Covers panel is now a separate frontend component (`Covers.jsx`) with independent React state and its own API request functions. The old panel is no longer rendered. The replacement uses the Release Classification-style table layout, embedded artwork, filter, verified-release toggle, pagination, status and per-track expandable editor.
+
+### Implemented on the isolated branch
+- Added dedicated cover identity tags to the metadata repair tag allowlist and read-back validation: `EXPLO_IS_COVER`, `EXPLO_COVER_TITLE`, `EXPLO_COVER_ARTIST`, and `EXPLO_COVER_ORIGINAL_RELEASE_ID`.
+- Ordinary metadata proposals now detect existing cover markers (including the legacy approved-cover marker) and strip attempts to replace the cover's TITLE/ARTIST/album-artist identity. Original MusicBrainz release identifiers can still be refreshed.
+- Cover proposals must supply a consistent cover marker, display title and cover artist; the TITLE and ARTIST tags must match the dedicated cover identity tags.
+- Added a cover-specific accepted-filename path: only an explicitly cover-marking proposal renames the file, using the user-selected cover title and cover artist. It uses a no-overwrite hard-link/unlink operation and rejects destination collisions. Rename occurs only when the user chooses Keep changes; Restore remains available before that point.
+- Added an optional recording UUID override to track-scoped MusicBrainz release review. Covers can use the user-entered recording UUID to match the original recording on the selected release.
+- Added independent Covers API functions and a new expandable editor with cover artist, displayed cover title, recording UUID and release UUID. It requires a unique recording match and a stable file snapshot before preparing metadata.
+- Cover metadata preview writes the original recording/release identifiers and original title/artist separately from the cover title/artist. Catalogue relationship persistence is a separate retryable step after the file metadata is kept.
+- The file metadata also retains the original MusicBrainz release title, release artist credit and ordered release-artist UUIDs in dedicated cover-original-release tags, keeping those distinct from the cover's album grouping and performer.
+- The cover relation transaction also synchronizes the original recording/release UUIDs into the track catalogue identity. Ordinary Release Classification review now automatically reads the cover-original title and recording UUID for marked covers and uses recording-ID-first matching while retaining the ordinary verification mode; this lets it reverify the original work without invoking the independent Covers save path.
+- When editing an already marked cover, the relation save preserves the existing cover-performance recording ID separately instead of mistaking the newly synchronized original recording ID for the cover's own recording.
+- Marked covers are forced through track-scoped re-verification even when the original MusicBrainz release is an EP or Album; this avoids trying to match an entire unrelated local album to a single cover track.
+- Ordinary release verification is also prevented from renaming a marked cover based on the original work's romanised title. Only an explicit cover-edit proposal can rename a cover file; a regression test exercises the normal verification path and confirms the existing cover filename remains.
+- Added focused tests for recording-ID-first release matching and UTF-8-safe cover filename sanitization/truncation. The first CI pass for the additional release-level tags caught duplicate read-back switch cases; removed the duplicate entries and reran validation on #2570.
+- After the cover file is accepted and renamed, the dedicated relation-save handler now validates the exact derived filename, hashes the renamed file, checks catalogue path ownership, and atomically updates the existing track row's relative path and file hash together with the cover relation. The same transaction stores the verified cover-release decision from the server-held review session; relation IDs cannot be reassigned to another track, and a committed save can be retried idempotently.
+
+- Removed the retired Covers panel markup, legacy cover state, handlers, loader and API wiring from Album Repair. The tab now mounts only the independent Covers component; it owns its own candidate loading and interactions.
+- Also removed the former separate cover-verification API wrapper, backend route and handler. The independent relation-save transaction now validates the server-held MusicBrainz review session and records the verified decision together with the cover relation and renamed catalogue path.
+- CI run #2551 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation at commit 3b8362e20f059e182cf564581ae8b53d5754df2b. This run predates the final legacy-code cleanup; rerun #2555 is validating the cleaned component integration. No image-publish job ran or stable test image was changed.
+### Still required before this is ready
+- Add an integration test for the cover relation transaction and the automatic cover-aware Release Classification review query. Unit coverage now includes recording-ID-first matching, UTF-8-safe filename generation, metadata tag read-back, filename collision/rollback and preserving a marked cover's filename during ordinary re-verification.
+- CI runs #2586 and #2587 passed Go tests, Go lint, frontend build, Docker build and ZimaOS Compose validation with the new cover-aware track-scoped re-verification. Runs #2594 and #2595 passed all required checks with the filename-preservation and cover-performance identity safeguards. Run #2596 also passed all required checks after the final null-safe handling of the stored cover-performance recording ID.
+- Validate one end-to-end cover in the stable test image after publication: confirm the selected title/artist tags, original track and release metadata, filename, cover marker, verification ledger row, standard MusicBrainz IDs and updated catalogue path/hash.
+- Confirm a normal catalogue scan keeps the updated track attached to the same catalogue identity and does not create a duplicate. Do not run a catalogue reindex.
+- No stable test image has been published for this work; all publish jobs have been skipped.
+
+
 ## 2026-12-28 — Cover verified-release lookup fallback and PSYCHO album-owner conflict (validation pending)
 
 Latest ZimaOS test reports:
