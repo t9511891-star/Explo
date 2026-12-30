@@ -1,3 +1,19 @@
+## 2026-12-30 — Covers action moved inside Partition / path cell
+
+User reports that the rightmost Action column pushes the **Mark as cover** button partly outside the visible table, forcing horizontal scrolling to see the complete row. The intended layout is to keep the full entry visible without needing to scroll just to reach its action.
+
+Implemented in `src/web/frontend/src/components/Covers.jsx`:
+- Removed the separate rightmost Action column.
+- Moved **Mark as cover / Edit cover** and **Retry save** into the bottom of the existing Partition / path cell, directly beneath the partition and file path.
+- Reduced the table minimum width from 980px to 900px.
+- Updated the expanded editor row colspan to match the five-column table.
+
+Commit: `075ae5c5d5304aae084678b08c2583bfb7d08fbd`.
+
+Validation: verify at the user's viewport that the complete path cell and button are visible without horizontal scrolling; also verify the expanded editor spans all five columns. CI/runtime validation pending. Do not publish a test image until checks pass.
+
+---
+
 ## 2026-12-29 — Final Covers visibility rule clarified and corrected
 
 User clarified the exact intended behavior:
