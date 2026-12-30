@@ -1,3 +1,19 @@
+## 2026-12-30 — Covers table must not scroll horizontally
+
+User explicitly rejects any horizontal scrolling in the Covers list. A reduced `min-width` was insufficient because the table still had a 900px minimum and an `overflow-x-auto` wrapper.
+
+Implemented:
+- Removed the minimum table width and horizontal-scroll wrapper.
+- Set the table to `w-full table-fixed` with proportional five-column widths.
+- Changed the wrapper to `w-full max-w-full overflow-hidden`.
+- Reduced cell padding and enabled wrapping for titles, artist credits, IDs, paths, and action labels; the action button can wrap instead of forcing the row wider.
+
+Commit: `ef90f319ac966bcfc79224536ce8eb7d64b165a3`.
+
+Acceptance: At the user's viewport, the Covers list must have no horizontal scrollbar and no clipped content. The entire action button must remain visible within the Partition / path column; long path/ID text must wrap. Check expanded editor width as well.
+
+---
+
 ## 2026-12-30 — Covers action moved inside Partition / path cell
 
 User reports that the rightmost Action column pushes the **Mark as cover** button partly outside the visible table, forcing horizontal scrolling to see the complete row. The intended layout is to keep the full entry visible without needing to scroll just to reach its action.
